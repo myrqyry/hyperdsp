@@ -475,6 +475,54 @@ int main(int argc,char** argv){
                     widget_events.mouseClick(apply,Qt::LeftButton);
                     data=obs_source_get_settings(filter);
                     duck_ok=duck_ok&&QJsonDocument::fromJson(obs_data_get_string(data,"graph_json")).object()==draft;obs_data_release(data);
+
+                    // Exercise the actual new sidechain widgets under both
+                    // application palettes and widget-specific host QSS.
+                    const auto priorPalette=app.palette();
+                    const auto priorStyle=app.styleSheet();
+                    auto* flow=builder.findChild<QLabel*>("routeFlow");
+                    auto* detail=builder.findChild<QLabel*>("routeDirection");
+                    auto* amount=builder.findChild<QDoubleSpinBox*>("routeAmount");
+                    auto* quick=builder.findChild<QPushButton*>("addSidechainRoute");
+                    bool sideTheme=flow&&detail&&amount&&quick;
+                    if(sideTheme){
+                        const auto text=flow->text(),description=detail->text();
+                        for(bool light:{true,false}){
+                            auto palette=priorPalette;
+                            const QColor bg(light?"#fff1d8":"#202b36"),fg(light?"#29241e":"#e8f4fa"),accent(light?"#7a326c":"#e7b55d");
+                            palette.setColor(QPalette::Window,bg);palette.setColor(QPalette::Base,bg);
+                            palette.setColor(QPalette::WindowText,fg);palette.setColor(QPalette::Text,fg);
+                            palette.setColor(QPalette::Button,bg);palette.setColor(QPalette::ButtonText,fg);
+                            palette.setColor(QPalette::Highlight,accent);
+                            app.setPalette(palette);widget_events.qWait(40);
+                            for(auto* label:{flow,detail})
+                                sideTheme=sideTheme&&label->palette().color(QPalette::WindowText)==fg&&label->styleSheet().isEmpty();
+                            for(auto* spin:{duckDepth,amount,attack,release})
+                                sideTheme=sideTheme&&spin->palette().color(QPalette::Text)==fg&&spin->palette().color(QPalette::Base)==bg&&spin->styleSheet().isEmpty();
+                            for(auto* button:{duck,quick})
+                                sideTheme=sideTheme&&button->palette().color(QPalette::ButtonText)==fg&&button->styleSheet().isEmpty();
+                            sideTheme=sideTheme&&routeChannel->palette().color(QPalette::ButtonText)==fg&&routeChannel->styleSheet().isEmpty();
+                            sideTheme=sideTheme&&builder.draft()==draft&&routeChannel->currentData().toString()==voiceId&&
+                                duckDepth->value()==18&&attack->value()==35&&release->value()==500&&flow->text()==text&&detail->text()==description;
+                            if(qEnvironmentVariableIsSet("HYPERDSP_BUILDER_SCREENSHOT"))
+                                builder.grab().save(qEnvironmentVariable("HYPERDSP_BUILDER_SCREENSHOT")+(light?".duck-light.png":".duck-dark.png"));
+                        }
+                        app.setStyleSheet(priorStyle+"\nQLabel#routeFlow, QLabel#routeDirection { color: #b5e8ce; background-color: #20372c; } QDoubleSpinBox#routeDuckingDepth { color: #b5e8ce; background-color: #20372c; } QPushButton#addDucking { color: #b5e8ce; background-color: #20372c; }");
+                        widget_events.qWait(40);
+                        const QColor textColor("#b5e8ce"),background("#20372c");
+                        sideTheme=sideTheme&&flow->palette().color(QPalette::WindowText)==textColor&&
+                            detail->palette().color(QPalette::WindowText)==textColor&&
+                            duckDepth->palette().color(QPalette::Text)==textColor&&duckDepth->palette().color(QPalette::Base)==background&&
+                            duck->palette().color(QPalette::ButtonText)==textColor&&builder.draft()==draft;
+                        auto rendered=flow->grab().toImage();
+                        int readable=0;
+                        for(int y=0;y<rendered.height();++y)for(int x=0;x<rendered.width();++x)
+                            if(contrast(rendered.pixelColor(x,y),background)>=4.0)++readable;
+                        sideTheme=sideTheme&&!rendered.isNull()&&readable>10;
+                    }
+                    app.setStyleSheet(priorStyle);app.setPalette(priorPalette);widget_events.qWait(40);
+                    std::printf("BUILDER_SIDECHAIN_THEME_PASS=%d\n",sideTheme);
+                    duck_ok=duck_ok&&sideTheme;
                 }
                 obs_source_remove(voice);obs_source_release(voice);
             }

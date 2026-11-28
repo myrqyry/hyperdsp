@@ -187,3 +187,19 @@ Silicon issues corrected. New sidechain commits remain local and
 uninstalled. Next: live activity/contribution, sensitivity/threshold,
 visual control cables and no-existing-filter setup; not yet a
 threshold-based or sample-aligned compressor sidechain.
+
+## 2026-11-27 — Theme inheritance for sidechain and ducking
+
+Reviewed the sidechain UI changes: standard Qt controls and OBS-native
+properties, no hardcoded palette or stylesheet. Existing graph/plot
+renderers derive colors from effective host widget palettes with contrast
+correction. Extended actual Builder widget regression to switch custom
+light/dark application palettes and host widget-specific QSS after
+creating and applying a ducking graph. Checks inherited roles in the
+connection labels, source picker, shortcuts and numeric editors; rendered
+summary contrast; preserved source UUID, dB range, attack/release, text
+and draft. Both rendered light/dark screenshots inspected. Existing
+graph/plot theme and new sidechain theme regressions pass. Test-only
+checkpoint; real OBS desktop theme switching (including Colorway) and
+native-platform coverage remain unverified. No production changes,
+installation or push.
