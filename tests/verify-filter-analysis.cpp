@@ -268,6 +268,7 @@ int main(int argc,char** argv){
         if(dialog){
             auto* status=dialog->findChild<QLabel*>("vocoderPitchStatus");
             auto* target=dialog->findChild<QLabel*>("vocoderPitchTarget");
+            auto* consonants=dialog->findChild<QLabel*>("vocoderConsonantMix");
             auto* a=dialog->findChild<QPushButton*>("note_a");
             auto* as=dialog->findChild<QPushButton*>("note_as");
             pitchOk=pitchOk&&status&&target&&a&&as&&a->isChecked()&&as->isChecked();
@@ -301,7 +302,14 @@ int main(int argc,char** argv){
                 pitchOk=pitchOk&&status->text().contains("Waiting")&&!a->text().contains("Target");
                 dialog->hide();widget_events.qWait(70);dialog->show();stream(224);
                 pitchOk=pitchOk&&status->text().startsWith("Live")&&target->text().contains("A3");
+                auto* patch=obs_data_create();obs_data_set_double(patch,"consonants",1);
+                obs_source_update(f,patch);obs_data_release(patch);
+                stream(5000);
+                pitchOk=pitchOk&&consonants&&consonants->text().contains("100%");
+                stream(200);
+                pitchOk=pitchOk&&consonants&&consonants->text().contains("0%");
                 obs_source_set_enabled(f,false);widget_events.qWait(80);
+                pitchOk=pitchOk&&consonants&&consonants->text().contains("—");
                 pitchOk=pitchOk&&status->text().contains("Waiting");
             }
         }

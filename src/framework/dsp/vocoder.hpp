@@ -18,6 +18,7 @@ struct VocoderSettings {
     unsigned bands=16,carrier=0; // saw, pulse, triangle, noise
     float low=120,high=7500,width=1,shift=0,attack=5,release=80;
     float pitch=110,noise=.2f,sensitivity=4,wet=1,output_db=0;
+    float consonants=0,consonant_threshold=.35f,consonant_attack=2,consonant_release=40;
 };
 struct VocoderConfig {
     static constexpr unsigned max_bands=32;
@@ -26,6 +27,7 @@ struct VocoderConfig {
     uint64_t revision=0;
     std::array<SvfCoefficients,max_bands> analysis{},synthesis{};
     float attack_step=0,release_step=0,output_gain=1,harmony1_ratio=.5f,harmony2_ratio=1.498307f;
+    float consonant_lp=0,consonant_power=0,consonant_up=0,consonant_down=0;
     static VocoderConfig prepare(unsigned rate,VocoderSettings s){
         VocoderConfig c;c.rate=std::clamp(rate,8000u,192000u);
         auto bound=MixSettings::bounded;
@@ -47,6 +49,14 @@ struct VocoderConfig {
         s.harmony1_level=bound(s.harmony1_level,0,1,0);s.harmony2_level=bound(s.harmony2_level,0,1,0);
         s.vibrato_rate=bound(s.vibrato_rate,.1,12,5);s.vibrato_depth=bound(s.vibrato_depth,0,200,0);
         c.harmony1_ratio=std::exp2(s.harmony1_interval/12);c.harmony2_ratio=std::exp2(s.harmony2_interval/12);
+        s.consonants=bound(s.consonants,0,1,0);
+        s.consonant_threshold=bound(s.consonant_threshold,.1,.8,.35);
+        s.consonant_attack=bound(s.consonant_attack,1,30,2);
+        s.consonant_release=bound(s.consonant_release,5,200,40);
+        c.consonant_lp=float(-std::expm1(-2*std::numbers::pi*1500/c.rate));
+        c.consonant_power=float(-std::expm1(-1000./(5*c.rate)));
+        c.consonant_up=float(-std::expm1(-1000./(s.consonant_attack*c.rate)));
+        c.consonant_down=float(-std::expm1(-1000./(s.consonant_release*c.rate)));
         c.s=s;
         const double ratio=std::pow(double(s.high)/s.low,1./(s.bands-1));
         const double q=std::clamp(1./((std::sqrt(ratio)-1/std::sqrt(ratio))*s.width),.5,20.);
@@ -65,11 +75,31 @@ struct VocoderConfig {
 class Vocoder {
     struct Band {SvfState analysis1,analysis2,synthesis1,synthesis2;float envelope=0;};
     std::array<std::array<Band,VocoderConfig::max_bands>,8> channel_{};
+    struct Articulation {
+        float low=0,low_energy=0,high_energy=0,mix=0;
+        float step(float x,const VocoderConfig& c){
+            low+=c.consonant_lp*(x-low);
+            const float high=x-low;
+            low_energy+=c.consonant_power*(low*low-low_energy);
+            high_energy+=c.consonant_power*(high*high-high_energy);
+            const float total=low_energy+high_energy;
+            // Ignore silence and low-frequency periodic energy. This is a
+            // spectral articulation heuristic, not a phoneme classifier.
+            const float target=total>1e-7f?std::clamp((high_energy/total-c.s.consonant_threshold)/.30f,0.f,1.f):0;
+            mix+=(target-mix)*(target>mix?c.consonant_up:c.consonant_down);
+            if(mix<1e-20f)mix=0;
+            if(total<1e-20f)low_energy=high_energy=0;
+            if(std::abs(low)<1e-20f)low=0;
+            return mix;
+        }
+    };
+    std::array<Articulation,8> articulation_{};
     VocoderConfig config_{};
     bool ready_=false;
     double phase_=0,harmony1_phase_=0,harmony2_phase_=0,vibrato_phase_=0;
     uint32_t random_=0x12345678u;
-    LinearRamp pitch_,noise_,sensitivity_,wet_,gain_;
+    LinearRamp pitch_,noise_,sensitivity_,wet_,gain_,consonants_;
+    float white_=0,consonant_mix_=0;
     LinearRamp harmony1_ratio_,harmony2_ratio_,harmony1_level_,harmony2_level_,vibrato_rate_,vibrato_depth_;
     PitchTracker tracker_;
     float pitch_target_=110;
@@ -117,10 +147,11 @@ class Vocoder {
         if(l2>0)wave+=l2*oscillator(hz*r2,harmony2_phase_);
         if(l1>0||l2>0)wave/=1+l1+l2;
         random_^=random_<<13;random_^=random_>>17;random_^=random_<<5;
-        const float white=float(random_>>8)*(2.f/16777216.f)-1;
-        return config_.s.carrier==3?white:std::lerp(wave,white,noise);
+        white_=float(random_>>8)*(2.f/16777216.f)-1;
+        return config_.s.carrier==3?white_:std::lerp(wave,white_,noise);
     }
 public:
+    float consonant_mix()const{return consonant_mix_;}
     struct PitchStatus {float detected=0,target=0,carrier=0,tuning=440;unsigned mode=0;bool pitched=true;};
     PitchStatus pitch_status()const{
         return {config_.s.pitch_mode?tracker_.hz():0.f,pitch_target_,pitch_.current(),config_.s.tuning,config_.s.pitch_mode,config_.s.carrier!=3};
@@ -129,10 +160,12 @@ public:
         const auto& a=config_.s;const auto& b=c.s;
         const bool reset=!ready_||config_.rate!=c.rate||a.bands!=b.bands||a.low!=b.low||a.high!=b.high||a.width!=b.width||a.shift!=b.shift;
         if(reset)channel_={};
+        if(!ready_||config_.rate!=c.rate)articulation_={};
         if(!ready_||config_.rate!=c.rate||a.pitch_mode!=b.pitch_mode)tracker_.reset(c.rate);
         const unsigned ramp=c.rate/100;
         auto update=[&](LinearRamp& r,float v){if(!ready_)r.reset(v);else r.set(v,ramp);};
         if(!ready_||!b.pitch_mode||a.pitch_mode!=b.pitch_mode){update(pitch_,b.pitch);pitch_target_=b.pitch;}
+        update(consonants_,b.consonants);
         update(noise_,b.noise);update(sensitivity_,b.sensitivity);
         update(wet_,b.wet);update(gain_,c.output_gain);
 
@@ -161,9 +194,13 @@ public:
             }
             const float carrier=excitation(pitch_.next(),noise_.next());
             const float sensitivity=sensitivity_.next(),wet=wet_.next(),gain=gain_.next();
+            const float strength=consonants_.next();consonant_mix_=0;
             for(unsigned ch=0;ch<channels;++ch)if(buffers[ch]){
                 const float dry=std::isfinite(buffers[ch][i])?buffers[ch][i]:0;
                 const float voice=std::clamp(dry,-8.f,8.f);
+                const float mix=articulation_[ch].step(voice,config_)*strength;
+                consonant_mix_=std::max(consonant_mix_,mix);
+                const float channel_carrier=mix>0?std::lerp(carrier,white_,mix):carrier;
                 float sum=0;
                 for(unsigned j=0;j<config_.s.bands;++j){
                     auto& band=channel_[ch][j];
@@ -171,7 +208,7 @@ public:
                     const float rect=std::abs(band.analysis2.run(band.analysis1.run(voice,ac),ac));
                     band.envelope+=(rect-band.envelope)*(rect>band.envelope?config_.attack_step:config_.release_step);
                     if(band.envelope<1e-20f)band.envelope=0;
-                    const float synth=band.synthesis2.run(band.synthesis1.run(carrier,sc),sc);
+                    const float synth=band.synthesis2.run(band.synthesis1.run(channel_carrier,sc),sc);
                     sum+=synth*std::min(4.f,band.envelope*sensitivity);
                 }
                 buffers[ch][i]=wet==0?dry:std::lerp(dry,sum*gain,wet);

@@ -45,7 +45,7 @@ int main(int argc,char** argv){
     if(!source||!filter)return 6;
     auto* props=obs_source_properties(filter);
     bool ok=props;
-    for(auto key:{"bands","low","high","width","shift","attack","release","carrier","pitch","noise","sensitivity","wet","output_db","pitch_mode","root","scale","tuning","glide","correction","harmony1_interval","harmony2_interval","harmony1_level","harmony2_level","vibrato_rate","vibrato_depth","harmony_mode","harmony1_steps","harmony2_steps"})
+    for(auto key:{"bands","low","high","width","shift","attack","release","carrier","pitch","noise","sensitivity","wet","output_db","pitch_mode","root","scale","tuning","glide","correction","harmony1_interval","harmony2_interval","harmony1_level","harmony2_level","vibrato_rate","vibrato_depth","harmony_mode","harmony1_steps","harmony2_steps","consonants","consonant_threshold","consonant_attack","consonant_release"})
         ok=ok&&obs_properties_get(props,key);
     if(props)obs_properties_destroy(props);
     obs_source_filter_add(source,filter);
@@ -98,6 +98,21 @@ int main(int argc,char** argv){
     diagnostic=diagnostic&&pitch_status(false,0);
     ok=ok&&diagnostic;
     std::printf("VOCODER_PITCH_DIAGNOSTIC pass=%d\n",diagnostic);
+    obs_data_set_int(data,"pitch_mode",0);obs_data_set_double(data,"pitch",200);
+    obs_data_set_double(data,"consonants",1);obs_source_update(filter,data);
+    measure(true,5000);
+    auto excitation=[&](){
+        calldata_t d;calldata_init(&d);
+        bool called=proc_handler_call(obs_source_get_proc_handler(filter),"hyperdsp_vocoder_excitation_v1",&d);
+        double amount=called&&calldata_bool(&d,"available")?calldata_float(&d,"consonant_mix"):-1;
+        calldata_free(&d);return amount;
+    };
+    double hiss=excitation();
+    measure(true,200);double vowel=excitation();
+    measure(false);double silent=excitation();
+    bool consonants=hiss>.7&&vowel<.05&&silent<.05;
+    ok=ok&&consonants;
+    std::printf("VOCODER_OBS_CONSONANTS high=%g vowel=%g silence=%g pass=%d\n",hiss,vowel,silent,consonants);
     std::printf("VOCODER_OBS_TUNING snapped=%g fixed=%g\n",snapped,fixed);
     std::printf("VOCODER_OBS wet_energy=%g difference=%g right=%g dry_diff=%g frames=%u pass=%d\n",wet.energy,wet.difference,wet.right,dry.difference,wet.frames,ok);
     obs_source_dec_active(source);obs_set_output_source(1,nullptr);obs_source_filter_remove(source,filter);

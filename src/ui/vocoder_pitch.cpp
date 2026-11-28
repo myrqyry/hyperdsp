@@ -43,7 +43,7 @@ unsigned selection(obs_data_t* settings){
 }
 class PitchDialog final:public QDialog {
     obs_weak_source_t* weak_;
-    QLabel *status_,*detected_,*target_,*carrier_,*selection_;
+    QLabel *status_,*detected_,*target_,*carrier_,*selection_,*consonants_;
     std::array<QPushButton*,12> buttons_{};
     QTimer timer_;
     void toggle(unsigned i,bool on){
@@ -74,7 +74,12 @@ class PitchDialog final:public QDialog {
         const bool ready=obs_source_enabled(source)&&proc_handler_call(obs_source_get_proc_handler(source),"hyperdsp_vocoder_pitch_v1",&d)&&calldata_bool(&d,"available");
         const bool voiced=ready&&calldata_bool(&d,"voiced"),pitched=ready&&calldata_bool(&d,"pitched");
         const double input=voiced?calldata_float(&d,"detected_hz"):0,goal=pitched?calldata_float(&d,"target_hz"):0,current=pitched?calldata_float(&d,"carrier_hz"):0;
+        calldata_free(&d);
+        calldata_init(&d);
+        const bool excitationReady=ready&&proc_handler_call(obs_source_get_proc_handler(source),"hyperdsp_vocoder_excitation_v1",&d)&&calldata_bool(&d,"available");
+        const double amount=excitationReady?calldata_float(&d,"consonant_mix"):0;
         calldata_free(&d);obs_source_release(source);
+        consonants_->setText(excitationReady?QString("Automatic consonant excitation: %1%").arg(int(std::round(100*std::clamp(amount,0.,1.)))):QString("Automatic consonant excitation: —"));
         status_->setText(!ready?"Waiting for active vocoder audio":!pitched?"Live · noise carrier":voiced?"Live · tracking":"Live · no detected pitch");
         detected_->setText(note(input,tuning));target_->setText(note(goal,tuning));carrier_->setText(note(current,tuning));
         selection_->setText(!mask?"Custom · all off uses chromatic":custom?"Custom notes · ✓ allowed · click to toggle":"Scale preset · click a key to edit as custom");
@@ -102,6 +107,7 @@ public:
         target_=label(1,"Target","vocoderPitchTarget");
         carrier_=label(2,"Carrier (before vibrato)","vocoderPitchCarrier");
         layout->addLayout(readouts);
+        consonants_=new QLabel;consonants_->setObjectName("vocoderConsonantMix");layout->addWidget(consonants_);
         selection_=new QLabel;selection_->setWordWrap(true);layout->addWidget(selection_);
         auto* keyboard=new QGridLayout;
         const int columns[]={0,1,2,3,4,6,7,8,9,10,11,12};

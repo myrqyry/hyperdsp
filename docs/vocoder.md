@@ -51,8 +51,7 @@ audio buffer is added; pitch tracking itself has response lag. The
 first audio channel supplies the shared pitch; other channels retain
 independent analysis envelopes. Unvoiced/low-confidence estimates hold
 the previous carrier pitch, or the fixed-note setting before the first
-valid estimate. Noise blend remains manually adjustable, rather than
-an automatic consonant detector. This is a monophonic estimator, not
+valid estimate. Noise blend remains manually adjustable; optional automatic consonant excitation operates independently of pitch tracking. This is a monophonic estimator, not
 polyphonic note recognition; real vocals, octave errors and jitter
 near note boundaries still require listening qualification.
 
@@ -113,6 +112,41 @@ C versus C-sharp output for two keys using the same carrier note.
 No claim of independent vocal pitch shifting, MIDI-controlled chords
 or listening qualification.
 
+## Automatic consonant excitation
+
+Automatic consonant excitation (0–1, default off) blends broadband
+noise into the internal carrier when the input contains predominantly
+high-frequency energy. Unlike the constant noise blend, this lets
+low-frequency voiced sounds retain their harmonic carrier while
+bright consonant-like sounds receive a noisier excitation.
+
+The high-frequency ratio threshold (0.1–0.8), attack (1–30 ms) and
+release (5–200 ms) are independently adjustable. The detector splits
+each channel using a 1.5 kHz one-pole lowpass and its residual, smooths
+the two energies over 5 ms, and maps the high-energy share from the
+threshold to threshold + 0.30. A small silence gate suppresses the
+detector in silence. Detection is independent of carrier pitch mode;
+the channel envelopes and adaptive blend are independent, with a
+shared noise generator. A noise-only carrier is already unpitched.
+The default zero amount preserves the previous sound.
+
+This is a spectral heuristic, not automatic phoneme recognition.
+Bright pitched material may also activate it. The live pitch window
+displays the maximum adaptive blend across active channels; a
+versioned hyperdsp_vocoder_excitation_v1 procedure provides available
+and consonant_mix with the same 250 ms freshness window. This value
+describes the additional adaptive blend, not total noise or measured
+speech intelligibility.
+
+Core regression: synthetic 200 Hz vowel followed by high-passed noise
+and silence. Vowel energy changed from 707.456 to 703.162; broadband
+nonperiodic energy increased from 0.0204229 to 4.55464. Packet partition
+invariance, silent channel isolation and decay passed. Actual libobs
+test reports adaptive mix 0.999997 for 5 kHz, approximately zero for
+200 Hz and zero for silence. Qt monitor updates and disabled clearing
+are verified. Real speech intelligibility and dedicated profiling
+remain unqualified.
+
 ## Implementation and scope
 
 Double cascaded state-variable bandpass filters for analysis and synthesis,
@@ -125,7 +159,7 @@ source lookup or processing mutex in the filter's sample loop; dedicated
 timing/allocator qualification remains open. This is not a phase vocoder
 or an exact reproduction of a specific hardware instrument.
 
-An independently routed external PCM carrier, automatic voiced/unvoiced excitation mixing,
+An independently routed external PCM carrier, more precise voiced/unvoiced classification,
 per-band controls/meters, MIDI-controlled polyphony, and graph-node integration are
 future work. The existing scalar sidechain receiver is not a substitute
 for a sample-rate carrier. Native UI inherits the host; desktop appearance

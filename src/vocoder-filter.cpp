@@ -13,7 +13,7 @@
 #endif
 namespace {
 using namespace hyperdsp;
-struct PitchFrame {Vocoder::PitchStatus pitch{};uint64_t stamp=0;};
+struct PitchFrame {Vocoder::PitchStatus pitch{};uint64_t stamp=0;float consonant_mix=0;};
 constexpr const char* note_keys[]={"note_c","note_cs","note_d","note_ds","note_e","note_f","note_fs","note_g","note_gs","note_a","note_as","note_b"};
 constexpr const char* note_names[]={"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
 struct Source {
@@ -42,6 +42,10 @@ constexpr Parameter params[]={
     {"harmony2_level","Harmony 2 level",&VocoderSettings::harmony2_level,0,1,.01,""},
     {"vibrato_rate","Vibrato rate",&VocoderSettings::vibrato_rate,.1,12,.1," Hz"},
     {"vibrato_depth","Vibrato depth",&VocoderSettings::vibrato_depth,0,200,1," cents"},
+    {"consonants","Automatic consonant excitation",&VocoderSettings::consonants,0,1,.01,""},
+    {"consonant_threshold","Consonant high-frequency ratio",&VocoderSettings::consonant_threshold,.1,.8,.01,""},
+    {"consonant_attack","Consonant attack",&VocoderSettings::consonant_attack,1,30,1," ms"},
+    {"consonant_release","Consonant release",&VocoderSettings::consonant_release,5,200,1," ms"},
     {"noise","Carrier noise blend",&VocoderSettings::noise,0,1,.01,""},
     {"sensitivity","Envelope sensitivity",&VocoderSettings::sensitivity,.1,16,.1," ×"},
     {"wet","Vocoder mix",&VocoderSettings::wet,0,1,.01,""},
@@ -83,6 +87,15 @@ bool read_pitch(Source* f,Vocoder::PitchStatus& out){
         out=frame.pitch;return true;
     });
 }
+void excitation_proc(void* p,calldata_t* d){
+    auto* f=static_cast<Source*>(p);
+    float mix=0;bool available=f&&obs_source_enabled(f->source)&&f->telemetry.visit([&](const PitchFrame& frame){
+        const auto now=os_gettime_ns();
+        if(!frame.stamp||now<frame.stamp||now-frame.stamp>250000000ULL)return false;
+        mix=frame.consonant_mix;return true;
+    });
+    calldata_set_bool(d,"available",available);calldata_set_float(d,"consonant_mix",available?mix:0);
+}
 void pitch_proc(void* p,calldata_t* d){
     Vocoder::PitchStatus pitch;
     const bool available=read_pitch(static_cast<Source*>(p),pitch);
@@ -114,6 +127,7 @@ void* create(obs_data_t* d,obs_source_t* source){
     try{
         auto f=std::make_unique<Source>();f->source=source;update(f.get(),d);
         proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_vocoder_pitch_v1(out bool available, out bool voiced, out bool pitched, out float detected_hz, out float target_hz, out float carrier_hz)",pitch_proc,f.get());
+        proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_vocoder_excitation_v1(out bool available, out float consonant_mix)",excitation_proc,f.get());
         return f.release();
     }catch(...){return nullptr;}
 }
@@ -172,7 +186,7 @@ obs_audio_data* process(void* ptr,obs_audio_data* audio){
     std::array<float*,8> buffers{};
     for(unsigned j=0;j<channels;++j)buffers[j]=reinterpret_cast<float*>(audio->data[j]);
     f.engine.process(buffers.data(),channels,audio->frames);
-    if(audio->frames)f.telemetry.publish({f.engine.pitch_status(),os_gettime_ns()});
+    if(audio->frames)f.telemetry.publish({f.engine.pitch_status(),os_gettime_ns(),f.engine.consonant_mix()});
     return audio;
 }
 }

@@ -109,6 +109,8 @@ Standalone conventional audio effects and hosting for OBS, with optional inputs 
 
 - Native live vocoder pitch keyboard and custom note editing, applied DSP snapshots with stale/disabled clearing, host theme inheritance.
 
+- Optional vocoder adaptive high-frequency noise excitation with independent channel detectors, attack/release/threshold controls and live diagnostic feedback.
+
 ## Next layers
 
 - Extend the vocoder with an external PCM carrier, explicit voice/carrier routing, band visualization and graph integration; qualify intelligibility, pitch jitter/octave handling, timing and allocation behavior.

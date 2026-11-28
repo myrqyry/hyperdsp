@@ -164,6 +164,43 @@ int main(){
     customVoice.process(p,1,n);
     custom=custom&&amplitude(220)>5*amplitude(233.0819)&&amplitude(220)>10;
     std::printf("VOCODER_CUSTOM_NOTES pass=%d\n",custom);
+    // A voiced vowel surrogate, high-passed noise consonant and silence.
+    // Preserve the vowel spectrum; add broadband excitation only to the
+    // consonant. Check actual output energy away from carrier harmonics.
+    VocoderSettings articulation;articulation.pitch=220;articulation.noise=0;
+    articulation.bands=24;articulation.attack=2;articulation.release=30;
+    articulation.consonants=1;
+    auto articulate=[&](float amount,bool partition){
+        articulation.consonants=amount;
+        Vocoder v;v.apply(VocoderConfig::prepare(rate,articulation));
+        uint32_t rng=123456;float previous=0;
+        for(unsigned i=0;i<n;++i){
+            rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;
+            float white=float(rng>>8)/16777216.f-.5f;
+            x[i]=i<n/3?.3f*std::sin(2*std::numbers::pi*220*i/rate):
+                 i<2*n/3?.4f*(white-previous):0.f;
+            previous=white;
+        }
+        std::vector<float> right(n,0);
+        auto process=[&](unsigned offset,unsigned length){float* q[]={x.data()+offset,right.data()+offset};v.process(q,2,length);};
+        if(partition)for(unsigned i=0;i<n;i+=137)process(i,std::min(137u,n-i));else process(0,n);
+        double vowel=0,noise=0,tail=0,leak=0;
+        // Difference from a copy delayed by exactly one carrier period:
+        // harmonic energy cancels (use 200 Hz below for integral period).
+        for(unsigned i=4000;i<14000;++i)vowel+=x[i]*x[i];
+        for(unsigned i=20000;i<30000;++i){const double d=x[i]-x[i-240];noise+=d*d;}
+        for(unsigned i=44000;i<n;++i)tail+=x[i]*x[i];
+        for(float value:right)leak+=value*value;
+        return std::array<double,4>{vowel,noise,tail,leak};
+    };
+    articulation.pitch=200;
+    const auto plain=articulate(0,false);
+    const auto autoNoise=articulate(1,false);y=x;
+    const auto partitionNoise=articulate(1,true);
+    bool consonants=x==y&&autoNoise==partitionNoise&&autoNoise[1]>2*plain[1]&&
+        std::abs(autoNoise[0]-plain[0])<.01*plain[0]&&autoNoise[2]<.01&&autoNoise[3]==0;
+    std::printf("VOCODER_CONSONANTS vowel=%g/%g broadband=%g/%g tail=%g leak=%g pass=%d\n",plain[0],autoNoise[0],plain[1],autoNoise[1],autoNoise[2],autoNoise[3],consonants);
+    ok=ok&&consonants;
     ok=ok&&custom;
     ok=ok&&scale_harmony;
     ok=ok&&harmonies;

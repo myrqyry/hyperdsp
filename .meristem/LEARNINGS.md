@@ -355,3 +355,22 @@ Native widget palette tested; actual desktop Colorway switching not
 qualified for this window. No installation/push. Existing unrelated
 Builder files preserved. External carrier, finer phoneme timing and
 additional qualified historical engines remain open.
+
+## 2026-11-28 — Adaptive vocoder consonant excitation
+
+Optional per-channel high-frequency energy detector adds noise excitation
+to internal carrier. Independent strength, threshold and attack/release;
+default zero preserves earlier sound. 1.5 kHz lowpass/residual energy
+split, 5 ms energy smoothing, silence gate, bounded noise interpolation.
+No additional heap allocation or mutex on processing path. Spectral
+heuristic, not phoneme recognition; bright pitched signals can trigger.
+Core red before feature, actual OBS red missing diagnostics, green
+measured synthetic vowel energy 707.456/703.162, nonperiodic consonant
+energy 0.0204229/4.55464, silent right channel zero and partition
+invariance. Actual OBS reports high 0.999997, vowel 1.48631e-11,
+silence zero. New versioned excitation proc and live keyboard label
+verified with actual Qt/OBS audio and stale/disable clearing. Full
+Linux 63/63 in 52.05s, exact inventory; backend-disabled 3/3. Real
+speech intelligibility and dedicated performance profiling remain
+unqualified. No installation/push; unrelated Builder edits preserved.
+External PCM carrier and finer speech synthesis controls remain open.

@@ -102,7 +102,7 @@ Classic 4–32-band channel vocoder for microphone, media or Retro Speech
 audio. Internal saw/pulse/triangle/noise carrier, pitch, noise blend, band
 range/width, formant shift, envelope attack/release/sensitivity and wet
 mix/gain controls. No inference model or optional historical engine
-required. Fixed, voice-following and nearest-note carrier modes support all twelve keys, five scale presets plus custom note selection and a native live pitch keyboard (Qt builds), correction strength, reference tuning and glide, two chromatic or scale-aware harmony voices and vibrato. See [Vocoder](docs/vocoder.md). External PCM carrier and graph
+required. Fixed, voice-following and nearest-note carrier modes support all twelve keys, five scale presets plus custom note selection and a native live pitch keyboard (Qt builds), correction strength, reference tuning and glide, two chromatic or scale-aware harmony voices, vibrato and optional adaptive consonant excitation. See [Vocoder](docs/vocoder.md). External PCM carrier and graph
 integration are follow-ups.
 
 ## Retro Speech source
