@@ -23,5 +23,24 @@ int main(){
     a.destination=2;matrix.configure(0,48000,a,false);
     frame=matrix.next(x,2);
     ok=ok&&frame.sum(0)==0&&std::abs(frame.sum(2))<.01;
+    // Source 11 must expose real, independent attack and recovery timing.
+    // Repeated host packets must not restart a ramp toward an unchanged value.
+    ModulationMatrix side;
+    side.configure(0,48000,{11,0,0,1,1,20,350,0},true);
+    side.external_values({1,0,0,0});
+    for(int i=0;i<480;++i)frame=side.next(x,2);
+    const float half_attack=frame.sum(0);
+    side.external_values({1,0,0,0});
+    for(int i=0;i<480;++i)frame=side.next(x,2);
+    const float attack=frame.sum(0);
+    side.external_values({0,0,0,0});
+    for(int i=0;i<8400;++i)frame=side.next(x,2);
+    const float half_release=frame.sum(0);
+    side.external_values({0,0,0,0});
+    for(int i=0;i<8400;++i)frame=side.next(x,2);
+    const float release=frame.sum(0);
+    const bool timing=near(half_attack,.5)&&near(attack,1)&&near(half_release,.5)&&near(release,0);
+    std::printf("SIDECHAIN_TIMING half_attack=%g attack=%g half_release=%g release=%g pass=%d\n",half_attack,attack,half_release,release,timing);
+    ok=ok&&timing;
     std::printf("MOD_MATRIX_PASS=%d\n",ok);return ok?0:1;
 }

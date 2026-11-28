@@ -62,7 +62,7 @@ inline bool visibility(obs_properties_t* p,obs_property_t*,obs_data_t* s){
         auto show=[&](const char* f,bool v){if(auto* prop=obs_properties_get(p,k(f).c_str()))obs_property_set_visible(prop,v);};
         show("target",src!=0);show("amount",src!=0);
         show("shape",src==1);show("rate",src==1);
-        show("attack",src>=2&&src<=5);show("release",src>=2&&src<=5);show("sensitivity",src>=3&&src<=5);
+        show("attack",(src>=2&&src<=5)||src==11);show("release",(src>=2&&src<=5)||src==11);show("sensitivity",src>=3&&src<=5);
         show("sound_channel",src==6);show("sound_category",src==6);show("sight_channel",src>=7&&src<=10);show("audio_source",src==11);
         if(src==6)sound_channel_choices(obs_properties_get(p,k("sound_channel").c_str()),obs_data_get_string(s,k("sound_channel").c_str()));
         if(src==11)audio_source_choices(obs_properties_get(p,k("audio_source").c_str()),obs_data_get_string(s,k("audio_source").c_str()));
@@ -92,8 +92,10 @@ inline void add(obs_properties_t* p,std::initializer_list<const char*> targets,c
         obs_property_set_long_description(amount,amount_description);
         list("shape","Waveform",{"Sine","Triangle","Square","Saw"});
         slider("rate","Rate (Hz)",.05,20,.05);
-        slider("attack","Detector attack (ms)",1,200,1);
-        slider("release","Detector release (ms)",10,2000,10);
+        auto* attack=slider("attack","Detector attack (ms)",1,200,1);
+        auto* release=slider("release","Detector release (ms)",10,2000,10);
+        obs_property_set_long_description(attack,"Sidechain: time to ramp to a higher measured peak. Input envelope/bands: detector time constant.");
+        obs_property_set_long_description(release,"Sidechain: time to ramp to a lower measured peak. Input envelope/bands: detector time constant.");
         slider("sensitivity","Band sensitivity (dB)",-24,24,.1);
         auto* sound=obs_properties_add_list(p,k("sound_channel").c_str(),(prefix+"Sound classifier").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
         obs_property_list_add_string(sound,"Choose Sound classifier","");

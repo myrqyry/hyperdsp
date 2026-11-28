@@ -441,6 +441,44 @@ int main(int argc,char** argv){
                 builder.resize(previousSize);widget_events.qWait(50);
             }
             std::printf("BUILDER_ROUTES_PASS=%d\n",routes);ok=ok&&routes;
+            // A first-time user can append a ducking stage without creating
+            // a macro. All generated pieces remain ordinary editable graph data.
+            auto* duck=builder.findChild<QPushButton*>("addDucking");
+            auto* duckDepth=builder.findChild<QDoubleSpinBox*>("routeDuckingDepth");
+            auto* attack=builder.findChild<QDoubleSpinBox*>("routeAttack");
+            auto* release=builder.findChild<QDoubleSpinBox*>("routeRelease");
+            bool duck_ok=duck&&duckDepth&&attack&&release;
+            if(duck_ok){
+                const auto before=QJsonDocument::fromJson(R"({"schema":1,"nodes":[{"effect":"gain","params":{"gain_db":-3},"inputs":[{"source":-1,"weight":1}]}],"output":0})").object();
+                builder.setDraft(before);tabs->setCurrentIndex(3);
+                auto* data=obs_source_get_settings(filter);
+                auto original=QJsonDocument::fromJson(obs_data_get_string(data,"graph_json")).object();obs_data_release(data);
+                auto* voice=obs_source_create("builder_test_audio","Voice for ducking",nullptr,nullptr);
+                const auto voiceId=QString::fromUtf8(obs_source_get_uuid(voice));
+                duck_ok=duck->isEnabled();
+                widget_events.mouseClick(duck,Qt::LeftButton);
+                auto draft=builder.draft();auto nodes=draft.value("nodes").toArray();
+                auto controls=draft.value("controls").toArray();auto routes=draft.value("routes").toArray();
+                duck_ok=duck_ok&&nodes.size()==2&&nodes[0]==before.value("nodes").toArray()[0]&&draft.value("output").toInt()==1&&
+                    controls.size()==1&&routes.size()==1&&nodes[1].toObject().value("inputs").toArray()[0].toObject().value("source").toInt()==0;
+                if(duck_ok){
+                    auto c=controls[0].toObject(),r=routes[0].toObject(),binding=c.value("bindings").toArray()[0].toObject();
+                    duck_ok=c.value("default").toDouble()==1&&binding.value("low").toDouble()==-12&&binding.value("high").toDouble()==0&&
+                        r.value("source").toInt()==11&&r.value("amount").toDouble()==-1&&r.value("attack").toDouble()==20&&r.value("release").toDouble()==350&&
+                        r.value("control")==c.value("id")&&duckDepth->isVisible()&&attack->isVisible()&&release->isVisible();
+                    int idx=routeChannel->findData(voiceId);duck_ok=duck_ok&&idx>=0;
+                    routeChannel->setCurrentIndex(idx);duckDepth->setValue(18);attack->setValue(35);release->setValue(500);
+                    draft=builder.draft();c=draft.value("controls").toArray()[0].toObject();r=draft.value("routes").toArray()[0].toObject();
+                    duck_ok=duck_ok&&c.value("bindings").toArray()[0].toObject().value("low").toDouble()==-18&&r.value("attack").toDouble()==35&&r.value("release").toDouble()==500&&r.value("channel").toString()==voiceId;
+                    data=obs_source_get_settings(filter);
+                    duck_ok=duck_ok&&QJsonDocument::fromJson(obs_data_get_string(data,"graph_json")).object()==original;obs_data_release(data);
+                    widget_events.mouseClick(apply,Qt::LeftButton);
+                    data=obs_source_get_settings(filter);
+                    duck_ok=duck_ok&&QJsonDocument::fromJson(obs_data_get_string(data,"graph_json")).object()==draft;obs_data_release(data);
+                }
+                obs_source_remove(voice);obs_source_release(voice);
+            }
+            std::printf("BUILDER_DUCKING_PASS=%d\n",duck_ok);ok=ok&&duck_ok;
             auto* meter=builder.findChild<QWidget*>("graphMonitor");
             auto* monitorStatus=builder.findChild<QLabel*>("monitorStatus");
             bool monitored=meter&&monitorStatus;

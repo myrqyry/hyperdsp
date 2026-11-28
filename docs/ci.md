@@ -250,3 +250,5 @@ changed. Focused Linux rerun: Color fallback 0.282843; LADSPA 25
 structural edits, one metadata read, zero errors. Full Linux suite
 59/59 in 39.16 seconds, exact JUnit inventory verified. Native rerun
 is needed to establish repeatability on the previously failing host.
+
+Native follow-up: [run 46092205201](https://github.com/myrqyry/hyperdsp/actions/runs/46092205201) passed all eight platform/OBS combinations at commit 9026c97, including both previously failing Apple Silicon jobs. This qualifies the fixture corrections, not subsequent local sidechain development.

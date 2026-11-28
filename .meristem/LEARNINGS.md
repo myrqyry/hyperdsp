@@ -163,3 +163,27 @@ at normal width (parameter detail scrolls below controls). Full Linux
 59/59, 44.26s, exact inventory. No DSP changes, no install/push.
 Direct no-macro ducking setup, live peak and contribution indicators,
 visual cables, legacy adapters and native-platform qualification remain.
+
+## 2026-11-27 — Intent-first ducking, no restricted editing mode
+
+User clarified that approachability should never come from hiding useful
+professional controls. Add convenience actions that produce ordinary
+editable graph objects; explain the relationship and outcome, retain
+all meaningful settings. Builder Lower volume when… appends a gain
+node, unique macro with -12/0 dB endpoints and base 1, and peak route
+with amount -1, attack 20 ms, release 350 ms. Existing graph preserved;
+no live changes before Apply. Direct reduction range edits the actual
+binding endpoint. Source 11 uses configurable linear attack/release
+ramp durations (1–200 / 10–2000 ms); other external sources retain 10 ms
+smoothing. Repeated equal snapshots do not restart a ramp. Red tests
+proved missing shortcut and ignored timing (half attack 1, half release
+0); green half attack .500003, half release .499822, exact settled 1/0.
+Qt test verifies graph append, original graph preservation, reduction
+and timing edits, selected UUID and explicit Apply. Real libobs dynamics
+and graph sidechain regressions pass; all five focused cases and full
+59/59 suite (44.19s), exact JUnit inventory verified. Previous 9026c97
+native qualification completed 8/8 at run 46092205201, both Apple
+Silicon issues corrected. New sidechain commits remain local and
+uninstalled. Next: live activity/contribution, sensitivity/threshold,
+visual control cables and no-existing-filter setup; not yet a
+threshold-based or sample-aligned compressor sidechain.

@@ -28,10 +28,30 @@ affect the actual result. Apply remains explicit. Renaming a source and
 refreshing inputs updates the displayed name while retaining its UUID;
 a removed source is marked unavailable, not silently substituted.
 
-The quick route still requires an existing macro. Automatic ducking
-graph creation, a live input meter and per-route measured contribution,
-and visual modulation cables to individual graph nodes are follow-up
-opportunities, not features already implemented.
+**Lower volume when…** in the Builder Modulation tab is the no-macro
+entry point. Select the receiving HyperDSP Graph filter at the top of
+the Builder, click the action, and select the controlling audio.
+The action appends a gain node to the current output, creates a new
+unique exposed control (default 1, endpoints -12 to 0 dB), and creates
+a sidechain route (amount -1, attack 20 ms, release 350 ms). The existing
+draft, node positions, controls and routes are retained; normal graph
+capacity limits apply. No live change until Apply.
+
+The gain reduction range (0–24 dB) is directly editable when a route
+targets a single gain binding with endpoints [-24,0] to 0 dB. The range
+edits the actual macro endpoint, not a second settings store. Source,
+destination, signed amount, attack and release remain available, and
+the Controls tab exposes the generated binding endpoints and manual
+base value. No restricted beginner mode. At default settings a peak of
+0.5 gives -6 dB and a peak of 1 gives -12 dB; quiet returns to 0 dB.
+This is proportional peak modulation, not threshold-based speech
+detection. Weak microphones may yield modest reduction.
+
+The receiving filter must already exist; this shortcut does not create
+or overwrite a live OBS filter. Input sensitivity, threshold-based
+ducking, a live input meter and per-route measured contribution,
+and visual modulation cables to individual graph nodes remain follow-up
+opportunities.
 
 ## Example: voice-controlled ducking
 
@@ -81,8 +101,15 @@ frames, clamps the peak to [0,1] and publishes the value plus monotonic
 arrival time in one lock-free atomic. Muted, invalid, empty or oversized
 packets contribute zero. No PCM is retained. The receiver reads the
 latest peak at the host packet boundary; after 150 ms without a new
-packet it uses zero. The existing 10 ms modulation ramp and graph's
-64-sample control quantum apply. No new processing mutex, allocation,
+packet it uses zero. For source 11, the configurable attack (1–200 ms)
+and release (10–2000 ms) are linear ramp durations toward higher and
+lower peak targets respectively. Unchanged targets do not restart a
+ramp. Default timing is 10/100 ms; the ducking shortcut chooses 20/350
+ms. Other external sources retain the fixed 10 ms ramp. Amount edits
+still use 10 ms smoothing; graph's 64-sample control quantum and
+downstream parameter smoothing also apply. Stopped packets may first
+incur up to 150 ms of expiry delay, so release is not a guarantee of
+total end-to-end recovery time. No new processing mutex, allocation,
 source lookup or call to the producer is made in the receiving audio
 callback. OBS itself holds its host audio/capture locks during callback
 delivery; this is not a claim that libobs is lock-free.
@@ -91,7 +118,7 @@ Attachment and removal reconciliation run with the existing nominal
 100 ms worker; a delayed Sound/Sight procedure can delay attachment,
 but an already attached sidechain publishes directly from capture, not
 through the worker. There is no sample-aligned buffering, lookahead,
-independent attack/release, frequency-selective detection, multichannel
+threshold/sensitivity mapping, frequency-selective detection, multichannel
 sidechain routing, scene-mix capture or feedback-cycle prevention. Avoid
 mutual/self-modulation unless deliberately experimenting with bounded
 control feedback. Each separate subscription currently has its own tap;

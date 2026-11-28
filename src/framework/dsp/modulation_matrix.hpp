@@ -23,7 +23,7 @@ class ModulationMatrix {
         ReactiveSource signal;
         LinearRamp amount,external;
         int source=0,destination=-1;
-        unsigned ramp=480;
+        unsigned ramp=480,attack=480,release=480;
     };
     std::array<Slot,modulation_slots> slots_{};
 public:
@@ -36,6 +36,9 @@ public:
         s.source=c.source;s.destination=c.destination;
         s.signal.configure(rate,c.source>=6?0:c.source,c.shape,c.hz,c.attack,c.release,c.sensitivity);
         s.ramp=std::max(1u,rate/100);
+        const auto bounded_rate=std::clamp(rate,8000u,192000u);
+        s.attack=std::max(1u,unsigned(bounded_rate*MixSettings::bounded(c.attack,1,200,10)/1000.));
+        s.release=std::max(1u,unsigned(bounded_rate*MixSettings::bounded(c.release,10,2000,100)/1000.));
         if(reset||changed)s.external.reset(0);
         const float amount=c.source?MixSettings::bounded(c.amount,-10000,10000,0):0;
         if(reset)s.amount.reset(amount);
@@ -47,8 +50,12 @@ public:
     bool active(unsigned i)const{return i<slots_.size()&&slots_[i].source!=0;}
     int destination(unsigned i)const{return active(i)?slots_[i].destination:-1;}
     void external_values(const std::array<float,modulation_slots>& values){
-        for(unsigned i=0;i<slots_.size();++i)if(slots_[i].source>=6)
-            slots_[i].external.set(MixSettings::bounded(values[i],0,1,0),slots_[i].ramp);
+        for(unsigned i=0;i<slots_.size();++i){
+            auto& s=slots_[i];if(s.source<6)continue;
+            const auto value=MixSettings::bounded(values[i],0,1,0);
+            const auto samples=s.source==11?(value>s.external.current()?s.attack:s.release):s.ramp;
+            s.external.set(value,samples);
+        }
     }
     ModulationFrame next(const float* samples,unsigned channels){
         ModulationFrame frame;

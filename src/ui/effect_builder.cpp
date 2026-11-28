@@ -1783,7 +1783,11 @@ QWidget* EffectBuilder::makeRoutePanel(){
     row->addWidget(routeList_,1);row->addWidget(addRoute_);row->addWidget(removeRoute_);layout->addLayout(row);
     addSidechainRoute_=button("+ Sidechain","addSidechainRoute",panel);
     addSidechainRoute_->setToolTip("Choose which audio controls an existing exposed control. No changes to live audio until Apply.");
-    layout->addWidget(addSidechainRoute_);
+    auto* shortcuts=new QHBoxLayout;
+    addDucking_=button("Lower volume when…","addDucking",panel);
+    addDucking_->setToolTip("Append an editable gain stage driven by another audio source. Existing nodes and routes are preserved.");
+    shortcuts->addWidget(addDucking_,1);shortcuts->addWidget(addSidechainRoute_,1);
+    layout->addLayout(shortcuts);
     auto* scroll=new QScrollArea;scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);
     auto* content=new QWidget;routeForm_=new QVBoxLayout(content);routeForm_->setContentsMargins(4,3,4,3);routeForm_->setSpacing(4);
     auto field=[&](const char* label,QWidget* widget){
@@ -1808,7 +1812,11 @@ QWidget* EffectBuilder::makeRoutePanel(){
     routeDirection_->setTextFormat(Qt::PlainText);routeDirection_->setWordWrap(true);
     routeSource_=combo("routeSource","Driven by");
     for(int i=1;i<=11;++i)routeSource_->addItem(routeSourceName(i),i);
+    routeChannel_=combo("routeChannel","Controlling input");
+    refreshChannels_=button("Refresh inputs","refreshRouteChannels",panel);routeForm_->addWidget(refreshChannels_);routeRows_[refreshChannels_]=refreshChannels_;
     routeTarget_=combo("routeTarget","Changes control");
+    routeDuckingDepth_=spin("routeDuckingDepth","Gain reduction range",0,24,.5,1," dB");
+    routeDuckingDepth_->setToolTip("Gain at macro zero is minus this value; gain at macro one is 0 dB. Actual reduction also depends on the input peak, base and amount.");
     routeAmount_=spin("routeAmount","Amount",-1,1,.05,3);
     routeAmount_->setToolTip("Signed contribution to the normalized macro. Added to its manual base, then clamped to 0–1.");
     routeShape_=combo("routeShape","Waveform");
@@ -1817,8 +1825,6 @@ QWidget* EffectBuilder::makeRoutePanel(){
     routeAttack_=spin("routeAttack","Attack",1,200,1,1," ms");
     routeRelease_=spin("routeRelease","Release",10,2000,10,1," ms");
     routeSensitivity_=spin("routeSensitivity","Band sensitivity",-24,24,.1,1," dB");
-    routeChannel_=combo("routeChannel","Input channel");
-    refreshChannels_=button("Refresh inputs","refreshRouteChannels",panel);routeForm_->addWidget(refreshChannels_);routeRows_[refreshChannels_]=refreshChannels_;
     routeCategory_=new QLineEdit;routeCategory_->setObjectName("routeCategory");routeCategory_->setPlaceholderText("Exact label, e.g. Speech");routeCategory_->setMaxLength(256);
     field("Sound category",routeCategory_);routeForm_->addWidget(routeDirection_);routeForm_->addStretch(1);
     scroll->setWidget(content);layout->addWidget(scroll,1);
@@ -1827,6 +1833,8 @@ QWidget* EffectBuilder::makeRoutePanel(){
     connect(routeList_,&QComboBox::currentIndexChanged,this,[this]{inspectRoute();});
     connect(addRoute_,&QPushButton::clicked,this,[this]{addRoute();});
     connect(addSidechainRoute_,&QPushButton::clicked,this,[this]{addRoute(11);});
+    connect(addDucking_,&QPushButton::clicked,this,[this]{addDucking();});
+    connect(routeDuckingDepth_,&QDoubleSpinBox::valueChanged,this,[this](double v){changeDuckingDepth(v);});
     connect(target_,&QComboBox::currentIndexChanged,this,[this]{updateRouteFlow();});
     connect(removeRoute_,&QPushButton::clicked,this,[this]{removeRoute();});
     connect(refreshChannels_,&QPushButton::clicked,this,[this]{refreshRouteChannels();});
@@ -1860,6 +1868,8 @@ void EffectBuilder::refreshRoutes(){
     }
     addRoute_->setEnabled(routes.size()<modulation_slots&&!controls.isEmpty());
     addSidechainRoute_->setEnabled(addRoute_->isEnabled());
+    addDucking_->setEnabled(canAddDucking());
+    addDucking_->setToolTip(canAddDucking()?"Append a gain stage, control and sidechain route without replacing your draft.":"Needs room for one node, edge, control, binding and route, and a valid output.");
     addRoute_->setToolTip(controls.isEmpty()?"Create an exposed control first.":routes.size()>=modulation_slots?"All four modulation slots are in use.":"Add a modulation route to an exposed control.");
     inspectRoute();
 }
@@ -1883,7 +1893,16 @@ void EffectBuilder::inspectRoute(){
         routeRows_.at(field)->setVisible(visible);
     };
     show(routeShape_,active&&source==1);show(routeRate_,active&&source==1);
-    show(routeAttack_,active&&source>=2&&source<=5);show(routeRelease_,active&&source>=2&&source<=5);
+    show(routeAttack_,active&&((source>=2&&source<=5)||source==11));
+    show(routeRelease_,active&&((source>=2&&source<=5)||source==11));
+    const int duck=active?duckingControl(r):-1;
+    show(routeDuckingDepth_,duck>=0);
+    if(duck>=0){
+        QSignalBlocker block(routeDuckingDepth_);
+        routeDuckingDepth_->setValue(-draft_.value("controls").toArray()[duck].toObject().value("bindings").toArray()[0].toObject().value("low").toDouble());
+    }
+    routeAttack_->setToolTip(source==11?"Time to ramp to a higher peak.":"Detector attack time constant.");
+    routeRelease_->setToolTip(source==11?"Time to ramp to a lower peak (after missing packets expire, if stopped).":"Detector release time constant.");
     show(routeSensitivity_,active&&source>=3&&source<=5);
     show(routeChannel_,active&&channelDomain(source)!=0);show(refreshChannels_,active&&channelDomain(source)!=0);
     show(routeCategory_,active&&source==6);
@@ -1969,6 +1988,60 @@ void EffectBuilder::updateRouteFlow(){
         detail+="\nIllustration, not a live meter. Other routes, manual values and smoothing affect the result. Apply to activate.";
     }else detail="Signed amount changes the control before its parameter bindings. Apply to activate.";
     routeDirection_->setText(detail);
+}
+bool EffectBuilder::canAddDucking()const{
+    const auto nodes=draft_.value("nodes").toArray(),controls=draft_.value("controls").toArray(),routes=draft_.value("routes").toArray();
+    const auto output=draft_.value("output").toInt(-2);
+    if(draft_.value("schema").toInt()!=1||!draft_.value("nodes").isArray()||
+       nodes.size()>=16||controls.size()>=8||routes.size()>=modulation_slots||
+       (nodes.isEmpty()?output!=-1:output<0||output>=nodes.size()))return false;
+    qsizetype edges=0,bindings=0;
+    for(const auto& n:nodes)edges+=n.toObject().value("inputs").toArray().size();
+    for(const auto& c:controls)bindings+=c.toObject().value("bindings").toArray().size();
+    return edges<32&&bindings<32;
+}
+void EffectBuilder::addDucking(){
+    if(!canAddDucking())return;
+    auto nodes=draft_.value("nodes").toArray(),controls=draft_.value("controls").toArray(),routes=draft_.value("routes").toArray();
+    const int previous=draft_.value("output").toInt(-1),node=int(nodes.size());
+    const auto id=QString("c_")+QUuid::createUuid().toString(QUuid::Id128).left(30);
+    nodes.append(QJsonObject{{"effect","gain"},{"params",QJsonObject{{"gain_db",0}}},
+        {"inputs",QJsonArray{QJsonObject{{"source",previous},{"weight",1}}}}});
+    controls.append(QJsonObject{{"id",id},{"name","Ducking volume"},{"default",1},
+        {"bindings",QJsonArray{QJsonObject{{"node",node},{"parameter","gain_db"},{"low",-12},{"high",0}}}}});
+    routes.append(QJsonObject{{"control",id},{"source",11},{"amount",-1},{"attack",20},{"release",350}});
+    draft_["nodes"]=nodes;draft_["output"]=node;draft_["controls"]=controls;draft_["routes"]=routes;
+    selected_=node;
+    // Move only the output if its current position conflicts with the new node.
+    const QPointF defaultNew(142+(node%3)*188,28+(node/3)*110);
+    if(positions_.contains(output_id)&&positions_[output_id]==defaultNew)
+        positions_[output_id]=QPointF(142+std::min(node+1,3)*188,28);
+    redraw();inspect();macros_->setCurrentIndex(macros_->findData(id));
+    routeList_->setCurrentIndex(routes.size()-1);
+    message("Choose controlling audio. Adjust reduction, attack and release, then Apply. Existing draft retained.");
+}
+int EffectBuilder::duckingControl(const QJsonObject& route)const{
+    if(route.value("source").toInt()!=11)return -1;
+    const auto controls=draft_.value("controls").toArray(),nodes=draft_.value("nodes").toArray();
+    for(int i=0;i<controls.size();++i){
+        const auto c=controls[i].toObject();if(c.value("id")!=route.value("control"))continue;
+        const auto bindings=c.value("bindings").toArray();
+        if(bindings.size()!=1)return -1;
+        const auto b=bindings[0].toObject();const int node=b.value("node").toInt(-1);
+        const double lo=b.value("low").toDouble(1);
+        return node>=0&&node<nodes.size()&&nodes[node].toObject().value("effect")=="gain"&&
+            b.value("parameter")=="gain_db"&&b.value("high").toDouble(1)==0&&lo>=-24&&lo<=0?i:-1;
+    }
+    return -1;
+}
+void EffectBuilder::changeDuckingDepth(double depth){
+    const auto routes=draft_.value("routes").toArray();const int route=routeList_->currentIndex();
+    if(route<0||route>=routes.size())return;
+    const int index=duckingControl(routes[route].toObject());if(index<0)return;
+    auto controls=draft_.value("controls").toArray();auto c=controls[index].toObject();
+    auto bindings=c.value("bindings").toArray();auto b=bindings[0].toObject();b["low"]=-depth;
+    bindings[0]=b;c["bindings"]=bindings;controls[index]=c;draft_["controls"]=controls;
+    inspectMacro();updateRouteFlow();
 }
 void EffectBuilder::addRoute(int source){
     auto routes=draft_.value("routes").toArray(),controls=draft_.value("controls").toArray();

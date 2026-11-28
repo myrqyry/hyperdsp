@@ -18,6 +18,7 @@ public:
         if(!samples){reset(v);return;}
         target_=v;left_=samples;step_=(target_-current_)/float(samples);
     }
+    float current()const{return current_;}
     float next(){
         if(left_){current_+=step_;if(!--left_)current_=target_;}
         return current_;

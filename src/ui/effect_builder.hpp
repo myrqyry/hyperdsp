@@ -63,8 +63,8 @@ private:
     QJsonObject bindingMetadata(int node,const QString& key)const;
     QComboBox *routeList_=nullptr,*routeSource_=nullptr,*routeTarget_=nullptr,*routeChannel_=nullptr,*routeShape_=nullptr;
     QLineEdit* routeCategory_=nullptr;
-    QDoubleSpinBox *routeAmount_=nullptr,*routeRate_=nullptr,*routeAttack_=nullptr,*routeRelease_=nullptr,*routeSensitivity_=nullptr;
-    QPushButton *addRoute_=nullptr,*removeRoute_=nullptr,*refreshChannels_=nullptr,*addSidechainRoute_=nullptr;
+    QDoubleSpinBox *routeAmount_=nullptr,*routeRate_=nullptr,*routeAttack_=nullptr,*routeRelease_=nullptr,*routeSensitivity_=nullptr,*routeDuckingDepth_=nullptr;
+    QPushButton *addRoute_=nullptr,*removeRoute_=nullptr,*refreshChannels_=nullptr,*addSidechainRoute_=nullptr,*addDucking_=nullptr;
     QLabel *routeFlow_=nullptr,*routeDirection_=nullptr;
     QVBoxLayout* routeForm_=nullptr;
     std::map<QWidget*,QWidget*> routeRows_;
@@ -76,6 +76,10 @@ private:
     QString routeLabel(const QJsonObject&)const;
     void updateRouteFlow();
     void addRoute(int source=1);
+    bool canAddDucking()const;
+    void addDucking();
+    int duckingControl(const QJsonObject&)const;
+    void changeDuckingDepth(double);
     void removeRoute();
     QLabel* status_=nullptr;
     bool statusError_=false,themeRefreshPending_=false;
