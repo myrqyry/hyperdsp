@@ -240,3 +240,23 @@ Private historical parser still experimental/noninterruptible during
 render; further audit required before unattended use. No private code
 or library packaged. No install or push. Existing unrelated Builder
 geometry edits left untouched.
+
+## 2026-11-27 — Both Retro Speech and a live channel vocoder
+
+User explicitly wants both, separately usable and composable. Added the
+native channel vocoder with 4–32 log-spaced analysis/synthesis bands,
+internal saw/pulse/triangle/noise carrier, frequency, noise, formant
+shift, width, attack/release, sensitivity, wet and gain controls.
+Prepared coefficients published through RealtimeHandoff; no processing
+mutex or allocation in sample loop. Core and actual OBS registration
+tests red before implementation. OBS automatically adds ASYNC to audio
+filters; registration check uses audio flag bit, not exact equality.
+Frequency selectivity, channel isolation, packet partition invariance,
+silence decay and dry recovery passed. Actual OBS captures 48000 frames;
+Retro Speech through vocoder captures 35237 frames, 21593 nonzero,
+zero invalid. Full local suite 63/63, 45.53s, exact inventory verified.
+Separate default build passes vocoder core and OBS plus explicit missing
+SAM backend. Neither installed nor pushed. External PCM carrier,
+voiced/unvoiced detection, per-band controls, graph integration,
+subjective listening and dedicated profiling remain open. Unrelated
+Builder edits preserved. See docs/vocoder.md.

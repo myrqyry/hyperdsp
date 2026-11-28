@@ -97,7 +97,11 @@ Standalone conventional audio effects and hosting for OBS, with optional inputs 
 
 - Intent-first ducking shortcut appends a gain node, macro and sidechain to the existing draft, with editable gain reduction range and independent linear peak attack/release. All underlying graph controls remain exposed; no simplified-mode lockout.
 
+- Native channel vocoder filter with internal oscillators/noise, 4–32 analysis/synthesis bands and full envelope/voice controls. Separate Retro Speech source retained; actual libobs combined chain verified locally.
+
 ## Next layers
+
+- Extend the vocoder with an external PCM carrier, explicit voice/carrier routing, band visualization and graph integration; qualify intelligibility, timing and allocation behavior.
 
 - **Retro Speech next:** expand the first native SAM source with qualified historical backends, interruptible rendering, Timeline/text triggers and optional repeat; preserve fidelity and full editable voice controls. See [Retro Speech](retro-speech.md).
 

@@ -102,3 +102,5 @@ tests. Full Linux Release suite: 61/61, exact required inventory,
 passed the missing-backend test with zero emitted frames. Native-platform
 and installed desktop checks remain open. These tests do not establish
 arbitrary-input safety of the experimental reference.
+
+The separate [Vocoder filter](vocoder.md) can process Retro Speech directly. The combined local libobs regression captures actual SAM replay through the vocoder, rather than substituting a synthetic speech waveform.

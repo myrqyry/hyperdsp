@@ -96,6 +96,15 @@ HyperDSP generates native OBS sliders from the accepted graph. Moving a slider u
 
 Shared native parameter definitions drive OBS controls, graph validation and the effect-library JSON metadata. LADSPA nodes use the same host engine as the standalone filter and validate live port hints before activation. Use the catalog ID from the JSON inventory, with numeric port_N parameters and optional mix/input_db/output_db. Only locally scanned IDs are accepted. LADSPA latency is unknown and not compensated; native fixed-latency alignment remains active. See [graph contract and verification](docs/effect-graph.md) for limitations and schema.
 
+## Vocoder filter
+
+Classic 4–32-band channel vocoder for microphone, media or Retro Speech
+audio. Internal saw/pulse/triangle/noise carrier, pitch, noise blend, band
+range/width, formant shift, envelope attack/release/sensitivity and wet
+mix/gain controls. No inference model or optional historical engine
+required. See [Vocoder](docs/vocoder.md). External PCM carrier and graph
+integration are follow-ups.
+
 ## Retro Speech source
 
 Experimental native, offline speech input built on the separate Voice Synth Lab

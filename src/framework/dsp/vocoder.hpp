@@ -1,0 +1,109 @@
+#pragma once
+#include "native_filter.hpp"
+#include <array>
+#include <cstdint>
+
+namespace hyperdsp {
+// Classic channel vocoder: a speech analysis filter bank controls an
+// independent excitation's synthesis filter bank, rather than pitch shifting.
+struct VocoderSettings {
+    unsigned bands=16,carrier=0; // saw, pulse, triangle, noise
+    float low=120,high=7500,width=1,shift=0,attack=5,release=80;
+    float pitch=110,noise=.2f,sensitivity=4,wet=1,output_db=0;
+};
+struct VocoderConfig {
+    static constexpr unsigned max_bands=32;
+    VocoderSettings s;
+    unsigned rate=48000;
+    uint64_t revision=0;
+    std::array<SvfCoefficients,max_bands> analysis{},synthesis{};
+    float attack_step=0,release_step=0,output_gain=1;
+    static VocoderConfig prepare(unsigned rate,VocoderSettings s){
+        VocoderConfig c;c.rate=std::clamp(rate,8000u,192000u);
+        auto bound=MixSettings::bounded;
+        s.bands=std::clamp(s.bands,4u,max_bands);
+        s.carrier=std::min(s.carrier,3u);
+        s.low=bound(s.low,60,1000,120);s.high=bound(s.high,1500,12000,7500);
+        s.high=std::min(s.high,.40f*c.rate);
+        s.width=bound(s.width,.5,2,1);s.shift=bound(s.shift,-12,12,0);
+        s.attack=bound(s.attack,1,100,5);s.release=bound(s.release,5,1000,80);
+        s.pitch=bound(s.pitch,40,400,110);s.noise=bound(s.noise,0,1,.2);
+        s.sensitivity=bound(s.sensitivity,.1,16,4);s.wet=bound(s.wet,0,1,1);
+        s.output_db=bound(s.output_db,-24,12,0);
+        c.s=s;
+        const double ratio=std::pow(double(s.high)/s.low,1./(s.bands-1));
+        const double q=std::clamp(1./((std::sqrt(ratio)-1/std::sqrt(ratio))*s.width),.5,20.);
+        const double shift=std::exp2(s.shift/12.);
+        for(unsigned j=0;j<s.bands;++j){
+            const double f=s.low*std::pow(ratio,j);
+            c.analysis[j]=SvfCoefficients::design(FilterMode::BandPass,c.rate,f,q,0);
+            c.synthesis[j]=SvfCoefficients::design(FilterMode::BandPass,c.rate,std::clamp(f*shift,30.,.45*c.rate),q,0);
+        }
+        c.attack_step=float(-std::expm1(-1000./(s.attack*c.rate)));
+        c.release_step=float(-std::expm1(-1000./(s.release*c.rate)));
+        c.output_gain=std::pow(10.f,s.output_db/20);
+        return c;
+    }
+};
+class Vocoder {
+    struct Band {SvfState analysis1,analysis2,synthesis1,synthesis2;float envelope=0;};
+    std::array<std::array<Band,VocoderConfig::max_bands>,8> channel_{};
+    VocoderConfig config_{};
+    bool ready_=false;
+    double phase_=0;
+    uint32_t random_=0x12345678u;
+    LinearRamp pitch_,noise_,sensitivity_,wet_,gain_;
+    static float blep(float p,float dt){
+        if(p<dt){float t=p/dt;return t+t-t*t-1;}
+        if(p>1-dt){float t=(p-1)/dt;return t*t+t+t+1;}
+        return 0;
+    }
+    float excitation(float hz,float noise){
+        const float p=float(phase_),dt=hz/config_.rate;
+        float wave=0;
+        switch(config_.s.carrier){
+        case 0:wave=2*p-1-blep(p,dt);break;
+        case 1:wave=(p<.5f?1.f:-1.f)+blep(p,dt)-blep(p<.5f?p+.5f:p-.5f,dt);break;
+        case 2:wave=1-4*std::abs(p-.5f);break;
+        default:break;
+        }
+        phase_+=double(hz)/config_.rate;
+        if(phase_>=1)phase_-=1;
+        random_^=random_<<13;random_^=random_>>17;random_^=random_<<5;
+        const float white=float(random_>>8)*(2.f/16777216.f)-1;
+        return config_.s.carrier==3?white:std::lerp(wave,white,noise);
+    }
+public:
+    void apply(const VocoderConfig& c){
+        const auto& a=config_.s;const auto& b=c.s;
+        const bool reset=!ready_||config_.rate!=c.rate||a.bands!=b.bands||a.low!=b.low||a.high!=b.high||a.width!=b.width||a.shift!=b.shift;
+        if(reset)channel_={};
+        const unsigned ramp=c.rate/100;
+        auto update=[&](LinearRamp& r,float v){if(!ready_)r.reset(v);else r.set(v,ramp);};
+        update(pitch_,b.pitch);update(noise_,b.noise);update(sensitivity_,b.sensitivity);
+        update(wet_,b.wet);update(gain_,c.output_gain);config_=c;ready_=true;
+    }
+    void process(float* const* buffers,unsigned channels,unsigned frames){
+        if(!ready_||!buffers||channels>channel_.size())return;
+        for(unsigned i=0;i<frames;++i){
+            const float carrier=excitation(pitch_.next(),noise_.next());
+            const float sensitivity=sensitivity_.next(),wet=wet_.next(),gain=gain_.next();
+            for(unsigned ch=0;ch<channels;++ch)if(buffers[ch]){
+                const float dry=std::isfinite(buffers[ch][i])?buffers[ch][i]:0;
+                const float voice=std::clamp(dry,-8.f,8.f);
+                float sum=0;
+                for(unsigned j=0;j<config_.s.bands;++j){
+                    auto& band=channel_[ch][j];
+                    const auto& ac=config_.analysis[j];const auto& sc=config_.synthesis[j];
+                    const float rect=std::abs(band.analysis2.run(band.analysis1.run(voice,ac),ac));
+                    band.envelope+=(rect-band.envelope)*(rect>band.envelope?config_.attack_step:config_.release_step);
+                    if(band.envelope<1e-20f)band.envelope=0;
+                    const float synth=band.synthesis2.run(band.synthesis1.run(carrier,sc),sc);
+                    sum+=synth*std::min(4.f,band.envelope*sensitivity);
+                }
+                buffers[ch][i]=wet==0?dry:std::lerp(dry,sum*gain,wet);
+            }
+        }
+    }
+};
+}

@@ -1,0 +1,79 @@
+#include <obs-module.h>
+#include "framework/dsp/vocoder.hpp"
+#include "framework/dsp/realtime_handoff.hpp"
+#include <mutex>
+namespace {
+using namespace hyperdsp;
+struct Source {
+    std::mutex control;
+    RealtimeHandoff<VocoderConfig> config;
+    Vocoder engine;
+    uint64_t published=0,applied=0;
+};
+struct Parameter {const char* key;const char* label;float VocoderSettings::*member;double min,max,step;const char* suffix;};
+constexpr Parameter params[]={
+    {"low","Analysis low frequency",&VocoderSettings::low,60,1000,10," Hz"},
+    {"high","Analysis high frequency",&VocoderSettings::high,1500,12000,100," Hz"},
+    {"width","Band width",&VocoderSettings::width,.5,2,.05," ×"},
+    {"shift","Synthesis formant shift",&VocoderSettings::shift,-12,12,.5," st"},
+    {"attack","Envelope attack",&VocoderSettings::attack,1,100,1," ms"},
+    {"release","Envelope release",&VocoderSettings::release,5,1000,5," ms"},
+    {"pitch","Carrier note frequency",&VocoderSettings::pitch,40,400,1," Hz"},
+    {"noise","Carrier noise blend",&VocoderSettings::noise,0,1,.01,""},
+    {"sensitivity","Envelope sensitivity",&VocoderSettings::sensitivity,.1,16,.1," ×"},
+    {"wet","Vocoder mix",&VocoderSettings::wet,0,1,.01,""},
+    {"output_db","Wet output gain",&VocoderSettings::output_db,-24,12,.5," dB"}
+};
+void defaults(obs_data_t* d){
+    VocoderSettings s;obs_data_set_default_int(d,"bands",s.bands);obs_data_set_default_int(d,"carrier",s.carrier);
+    for(auto& p:params)obs_data_set_default_double(d,p.key,s.*p.member);
+}
+void update(void* ptr,obs_data_t* d){
+    auto& f=*static_cast<Source*>(ptr);obs_audio_info ai{};
+    if(!obs_get_audio_info(&ai)||ai.samples_per_sec<8000||ai.samples_per_sec>192000)return;
+    VocoderSettings s;
+    s.bands=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"bands"),4,32));
+    s.carrier=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"carrier"),0,3));
+    for(auto& p:params)s.*p.member=float(obs_data_get_double(d,p.key));
+    try{
+        std::lock_guard lock(f.control);
+        auto c=std::make_unique<VocoderConfig>(VocoderConfig::prepare(ai.samples_per_sec,s));
+        c->revision=++f.published;f.config.publish(std::move(c));
+    }catch(...){blog(LOG_WARNING,"[HyperDSP Vocoder] Configuration preparation failed");}
+}
+void* create(obs_data_t* d,obs_source_t*){
+    try{auto f=std::make_unique<Source>();update(f.get(),d);return f.release();}catch(...){return nullptr;}
+}
+void destroy(void* p){delete static_cast<Source*>(p);}
+const char* name(void*){return "HyperDSP Vocoder";}
+obs_properties_t* properties(void*){
+    auto* p=obs_properties_create();
+    auto* note=obs_properties_add_text(p,"flow","Voice (this source) → Analysis bands → Internal carrier → Vocoded voice",OBS_TEXT_INFO);
+    obs_property_text_set_info_word_wrap(note,true);
+    auto* carrier=obs_properties_add_list(p,"carrier","Carrier sound",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+    const char* names[]={"Saw — classic robot","Pulse — hollow","Triangle — soft","Noise — whisper"};
+    for(unsigned j=0;j<4;++j)obs_property_list_add_int(carrier,names[j],j);
+    obs_properties_add_int_slider(p,"bands","Number of bands",4,32,1);
+    for(auto& spec:params){
+        auto* prop=obs_properties_add_float_slider(p,spec.key,spec.label,spec.min,spec.max,spec.step);
+        if(*spec.suffix)obs_property_float_set_suffix(prop,spec.suffix);
+    }
+    return p;
+}
+obs_audio_data* process(void* ptr,obs_audio_data* audio){
+    if(!ptr||!audio)return audio;
+    auto& f=*static_cast<Source*>(ptr);auto* c=f.config.consume();obs_audio_info ai{};
+    if(!c||!obs_get_audio_info(&ai)||ai.samples_per_sec!=c->rate)return audio;
+    const auto channels=get_audio_channels(ai.speakers);if(!channels||channels>8)return audio;
+    if(c->revision!=f.applied){f.engine.apply(*c);f.applied=c->revision;}
+    std::array<float*,8> buffers{};
+    for(unsigned j=0;j<channels;++j)buffers[j]=reinterpret_cast<float*>(audio->data[j]);
+    f.engine.process(buffers.data(),channels,audio->frames);return audio;
+}
+}
+extern "C" {
+obs_source_info vocoder_filter={
+    .id="hyperdsp_vocoder_filter",.type=OBS_SOURCE_TYPE_FILTER,.output_flags=OBS_SOURCE_AUDIO,
+    .get_name=name,.create=create,.destroy=destroy,.get_defaults=defaults,.get_properties=properties,.update=update,.filter_audio=process
+};
+}

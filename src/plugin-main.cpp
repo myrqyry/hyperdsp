@@ -6,6 +6,7 @@
 #endif
 
 extern "C" struct obs_source_info retro_speech_source;
+extern "C" struct obs_source_info vocoder_filter;
 extern "C" struct obs_source_info mic_filter;
 extern "C" struct obs_source_info ladspa_filter;
 extern "C" struct obs_source_info native_filter;
@@ -29,6 +30,7 @@ bool obs_module_load(void)
 {
     hyperdsp::start_external_polling();
     obs_register_source(&retro_speech_source);
+    obs_register_source(&vocoder_filter);
     obs_register_source(&mic_filter);
     obs_register_source(&ladspa_filter);
     obs_register_source(&native_filter);

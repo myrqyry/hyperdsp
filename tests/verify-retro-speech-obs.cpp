@@ -68,6 +68,20 @@ int main(int argc,char** argv){
         CHECK(wait_for([&]{return status(s)=="Finished";}));
         std::fprintf(stderr,"RETRO_FIRST frames=%u nonzero=%u invalid=%u\n",c.frames.load(),c.nonzero.load(),c.invalid.load());
         CHECK(c.frames>30000&&c.frames<37000&&c.nonzero>10000&&c.invalid==0);
+        // Verify both features together through a real OBS filter chain.
+        auto* vd=obs_data_create();obs_data_set_double(vd,"output_db",-12);
+        auto* vocoder=obs_source_create("hyperdsp_vocoder_filter","Retro vocoder",vd,nullptr);
+        CHECK(vocoder);obs_data_release(vd);
+        Capture combined;
+        obs_source_remove_audio_capture_callback(s,capture,&c);
+        obs_source_filter_add(s,vocoder);
+        obs_source_add_audio_capture_callback(s,capture,&combined);
+        CHECK(click(s,"replay"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+        CHECK(combined.frames>30000&&combined.frames<37000&&combined.nonzero>1000&&combined.invalid==0);
+        std::printf("RETRO_VOCODER_OBS frames=%u nonzero=%u invalid=%u pass=1\n",combined.frames.load(),combined.nonzero.load(),combined.invalid.load());
+        obs_source_remove_audio_capture_callback(s,capture,&combined);
+        obs_source_filter_remove(s,vocoder);obs_source_release(vocoder);
+        obs_source_add_audio_capture_callback(s,capture,&c);
         auto first=c.frames.load();
         CHECK(click(s,"replay"));CHECK(wait_for([&]{return c.frames>first+2000;}));
         CHECK(click(s,"stop"));CHECK(wait_for([&]{return status(s)=="Stopped";}));

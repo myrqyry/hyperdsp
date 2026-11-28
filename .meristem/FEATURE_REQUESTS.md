@@ -22,3 +22,7 @@ Use entries like:
 - **Current gap:** Voice Synth Lab already has a working historical SAM reference and local experimental native bridge; first HyperDSP source implemented and verified with actual libobs capture; full parser safety and deployment qualification remain. Klatt/VOSIM references do not yet provide arbitrary text input. IBM 704/Dandy fidelity remains research.
 - **Constraints:** Authentic mechanisms, explicit provenance and separate optional assets, no fake historical voice or silent substitution, no Python/service requirement, bounded synthesis on a worker, native theme-aware properties, full parameter access.
 - **Related:** [Retro Speech design](../docs/retro-speech.md), [roadmap](../docs/roadmap.md). Existing local project: Voice Synth Lab.
+
+## Vocoder
+
+User clarified they want **both** Retro Speech and a true live channel vocoder, not one replacing the other. First native vocoder uses 4–32 banks and internal carrier; optional SAM input remains separate. External PCM carrier and per-band controls/monitoring remain follow-ups. See [Vocoder](../docs/vocoder.md).
