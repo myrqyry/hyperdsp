@@ -6,6 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cmath>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -48,6 +49,8 @@ struct Request {
     bool sam=true;
     unsigned pitch=64,speed=72,mouth=128,throat=128;
     bool sing=false,phonetic=false;
+    unsigned repeat_count=1,repeat_gap=0,dac_bits=8,sample_hold=1;
+    float volume=1;
 };
 bool valid(const std::string& text){
     if(text.empty()||text.size()>80)return false;
@@ -83,7 +86,7 @@ struct State {
         std::lock_guard lock(mutex);
         if(closing)return false;
         ++generation;pending=true;replay=repeat;
-        if(!repeat)request=std::move(r);
+        request=std::move(r);
         status="Queued";cv.notify_all();return true;
     }
 };
@@ -115,7 +118,7 @@ bool play(State& s,const std::vector<float>& samples,uint64_t g){
     return s.current(g);
 }
 void run(State* s){
-    std::vector<float> last;
+    std::vector<uint8_t> last;
     for(;;){
         Request r;uint64_t g;bool replay;
         {
@@ -143,16 +146,32 @@ void run(State* s){
                 if(rc||!n||n>raw.size()){
                     s->report(g,"SAM render rejected or failed");continue;
                 }
-                std::vector<float> pcm(n);
-                // Preserve the unsigned reference PCM before conversion. Leave
-                // 3 dB of playback headroom for OBS resampler overshoot.
-                for(size_t i=0;i<n;++i)pcm[i]=(int(raw[i])-128)*(0.70710678f/128.f);
-                last=std::move(pcm);
+                raw.resize(n);last=std::move(raw);
             }
             if(last.empty()){s->report(g,"Nothing to replay");continue;}
             if(!s->current(g))continue;
-            s->report(g,"Speaking");
-            s->report(g,play(*s,last,g)?"Finished":"Stopped");
+            // Keep the successful native DAC render unchanged. Playback
+            // coloration can be adjusted even when replaying cached speech.
+            std::vector<float> pcm(last.size());
+            const unsigned mask=0xffu<<(8-r.dac_bits);
+            for(size_t i=0;i<last.size();++i){
+                const unsigned value=last[i-i%r.sample_hold]&mask;
+                pcm[i]=(int(value)-128)*(0.70710678f/128.f)*r.volume;
+            }
+            bool completed=true;
+            for(unsigned i=0;i<r.repeat_count;++i){
+                if(!s->current(g)){completed=false;break;}
+                s->report(g,"Speaking");
+                if(!play(*s,pcm,g)){completed=false;break;}
+                if(i+1<r.repeat_count&&r.repeat_gap){
+                    s->report(g,"Repeat gap");
+                    std::unique_lock lock(s->mutex);
+                    if(s->cv.wait_for(lock,std::chrono::milliseconds(r.repeat_gap),[&]{return !s->current(g);})){
+                        completed=false;break;
+                    }
+                }
+            }
+            s->report(g,completed?"Finished":"Stopped");
         }catch(...){s->report(g,"Speech render failed");}
     }
 }
@@ -162,13 +181,23 @@ void defaults(obs_data_t* d){
     obs_data_set_default_int(d,"pitch",64);obs_data_set_default_int(d,"speed",72);
     obs_data_set_default_int(d,"mouth",128);obs_data_set_default_int(d,"throat",128);
     obs_data_set_default_bool(d,"sing",false);obs_data_set_default_bool(d,"phonetic",false);
+    obs_data_set_default_int(d,"repeat_count",1);obs_data_set_default_int(d,"repeat_gap",0);
+    obs_data_set_default_int(d,"dac_bits",8);obs_data_set_default_int(d,"sample_hold",1);
+    obs_data_set_default_double(d,"volume",1);
 }
 Request read_request(obs_data_t* d){
     Request r;r.text=obs_data_get_string(d,"text");
     r.sam=std::string_view(obs_data_get_string(d,"engine"))=="sam";
     auto value=[&](const char* key){return unsigned(std::clamp<int64_t>(obs_data_get_int(d,key),1,255));};
     r.pitch=value("pitch");r.speed=value("speed");r.mouth=value("mouth");r.throat=value("throat");
-    r.sing=obs_data_get_bool(d,"sing");r.phonetic=obs_data_get_bool(d,"phonetic");return r;
+    r.sing=obs_data_get_bool(d,"sing");r.phonetic=obs_data_get_bool(d,"phonetic");
+    r.repeat_count=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"repeat_count"),1,16));
+    r.repeat_gap=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"repeat_gap"),0,5000));
+    r.dac_bits=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"dac_bits"),2,8));
+    r.sample_hold=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"sample_hold"),1,16));
+    const double volume=obs_data_get_double(d,"volume");
+    r.volume=std::isfinite(volume)?float(std::clamp(volume,0.,1.)):1.f;
+    return r;
 }
 bool speak(obs_properties_t*,obs_property_t*,void* p){
     auto* s=static_cast<State*>(p);if(!s)return false;
@@ -177,7 +206,11 @@ bool speak(obs_properties_t*,obs_property_t*,void* p){
     s->enqueue(false,std::move(r));return true;
 }
 bool replay(obs_properties_t*,obs_property_t*,void* p){
-    if(p)static_cast<State*>(p)->enqueue(true);
+    if(p){
+        auto* s=static_cast<State*>(p);auto* d=obs_source_get_settings(s->source);
+        Request r=read_request(d);obs_data_release(d);
+        s->enqueue(true,std::move(r));
+    }
     return true;
 }
 bool stop(obs_properties_t*,obs_property_t*,void* p){
@@ -201,6 +234,12 @@ obs_properties_t* properties(void* p){
     obs_properties_add_int_slider(props,"throat","Throat",1,255,1);
     obs_properties_add_bool(props,"sing","Singing mode");
     obs_properties_add_bool(props,"phonetic","Phonetic input");
+    obs_properties_add_int_slider(props,"dac_bits","DAC resolution",2,8,1);
+    obs_properties_add_int_slider(props,"sample_hold","Sample hold",1,16,1);
+    obs_properties_add_float_slider(props,"volume","Playback volume",0,1,.01);
+    obs_properties_add_int_slider(props,"repeat_count","Play count",1,16,1);
+    auto* gap=obs_properties_add_int_slider(props,"repeat_gap","Pause between repeats",0,5000,10);
+    obs_property_int_set_suffix(gap," ms");
     auto* s=static_cast<State*>(p);
     const char* current="Ready";
     if(s){std::lock_guard lock(s->mutex);current=s->status;}

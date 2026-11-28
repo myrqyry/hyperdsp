@@ -56,6 +56,25 @@ an automatic consonant detector. This is a monophonic estimator, not
 polyphonic note recognition; real vocals, octave errors and jitter
 near note boundaries still require listening qualification.
 
+## Musical harmonies and vibrato
+
+Two additional oscillator voices can each be set to -24 to +24
+semitones relative to the main carrier, with independent levels 0–1.
+Levels default to zero, preserving the earlier sound. Try an octave
+below (-12) and a fifth above (+7) for a layered computer choir.
+The carrier sum is normalized by the total voice weight. These are
+fixed chromatic intervals, not automatically scale-corrected harmony
+notes; the base carrier still obeys its selected pitch mode. Vibrato
+rate (0.1–12 Hz) and depth (0–200 cents) affect all pitched carrier
+voices, after pitch correction. Depth defaults to zero. The noise-only
+carrier remains unpitched. Interval ratios, levels and vibrato controls
+ramp over 10 ms; oscillator phases are independent.
+
+Core tests measure additional octave/fifth components, a vibrato
+sideband and packet-partition invariance with harmonies enabled.
+No claim of independent vocal pitch shifting, MIDI-controlled chords
+or listening qualification.
+
 ## Implementation and scope
 
 Double cascaded state-variable bandpass filters for analysis and synthesis,
@@ -69,7 +88,7 @@ timing/allocator qualification remains open. This is not a phase vocoder
 or an exact reproduction of a specific hardware instrument.
 
 An independently routed external PCM carrier, automatic voiced/unvoiced excitation mixing,
-per-band controls/meters, MIDI/polyphony, and graph-node integration are
+per-band controls/meters, MIDI-controlled polyphony, and graph-node integration are
 future work. The existing scalar sidechain receiver is not a substitute
 for a sample-rate carrier. Native UI inherits the host; desktop appearance
 and listening quality still need hands-on qualification.

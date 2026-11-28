@@ -101,6 +101,8 @@ Standalone conventional audio effects and hosting for OBS, with optional inputs 
 
 - Vocoder voice-following and nearest-note carrier modes with bounded monophonic pitch detection, all keys and five scales, adjustable tuning, correction and glide. Core and actual OBS output tests verify note selection; dry vocal remains uncorrected.
 
+- Vocoder two independent chromatic harmony intervals/levels and carrier vibrato; Retro Speech cached-PCM playback coloration (DAC resolution, sample hold, volume), bounded repeats and cancellable repeat gaps.
+
 ## Next layers
 
 - Extend the vocoder with an external PCM carrier, explicit voice/carrier routing, band visualization and graph integration; qualify intelligibility, pitch jitter/octave handling, timing and allocation behavior.

@@ -107,6 +107,34 @@ int main(){
         tuning=tuning&&close(tracker.hz(),110);
     }
     std::printf("VOCODER_TUNING detected=%g/%g/%g snapped=%g fixed=%g pass=%d\n",f1,f2,f3,snapped,fixed,tuning);
+    // Independent harmony oscillators: a 220 Hz carrier plus an octave
+    // below and a fifth above must produce additional spectral components.
+    VocoderSettings chord;chord.pitch=220;chord.bands=24;chord.low=80;chord.noise=0;
+    chord.harmony1_interval=-12;chord.harmony2_interval=7;
+    chord.harmony1_level=.6f;chord.harmony2_level=.6f;
+    auto chord_render=[&](VocoderSettings settings,std::vector<float>& output,bool partition){
+        Vocoder v;v.apply(VocoderConfig::prepare(rate,settings));
+        const double fifth=220*std::exp2(7./12);
+        for(unsigned i=0;i<n;++i){double t=2*std::numbers::pi*i/rate;
+            output[i]=.15f*(std::sin(110*t)+std::sin(220*t)+std::sin(fifth*t));}
+        if(partition){for(unsigned i=0;i<n;i+=137){float* q[]={output.data()+i};v.process(q,1,std::min(137u,n-i));}}
+        else {float* q[]={output.data()};v.process(q,1,n);}
+    };
+    chord_render(chord,x,false);
+    const auto octave=amplitude(110),fifth=amplitude(220*std::exp2(7./12));
+    chord_render(chord,y,true);bool harmonies=x==y;
+    chord.harmony1_level=chord.harmony2_level=0;
+    chord_render(chord,x,false);
+    std::printf("HARMONY_BASELINE octave=%g fifth=%g\n",amplitude(110),amplitude(220*std::exp2(7./12)));
+    harmonies=harmonies&&octave>5*amplitude(110)&&fifth>5*amplitude(220*std::exp2(7./12))&&octave>10&&fifth>10;
+    chord.vibrato_depth=50;chord.vibrato_rate=4;
+    chord_render(chord,x,false);
+    const auto vibrato=amplitude(224);
+    chord.vibrato_depth=0;chord_render(chord,x,false);
+    std::printf("VIBRATO_BASELINE=%g\n",amplitude(224));
+    harmonies=harmonies&&vibrato>5*amplitude(224)&&vibrato>5;
+    std::printf("VOCODER_HARMONY octave=%g fifth=%g vibrato=%g pass=%d\n",octave,fifth,vibrato,harmonies);
+    ok=ok&&harmonies;
     ok=ok&&tuning;
     std::printf("VOCODER low=%g/%g high=%g/%g energy=%g/%g tail=%g partition=%d pass=%d\n",low[0],low[1],high[0],high[1],low[2],high[2],tail,int(fixed_partition&&tuned_partition),ok);
     return ok?0:1;

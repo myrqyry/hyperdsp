@@ -53,7 +53,7 @@ int main(int argc,char** argv){
     auto* d=obs_data_create();obs_data_set_string(d,"text","HELLO THERE");
     auto* s=obs_source_create("hyperdsp_retro_speech","Retro speech test",d,nullptr);CHECK(s);
     auto* p=obs_source_properties(s);
-    for(auto key:{"engine","text","pitch","speed","mouth","throat","sing","phonetic","speak","stop","replay","status"})CHECK(obs_properties_get(p,key));
+    for(auto key:{"engine","text","pitch","speed","mouth","throat","sing","phonetic","speak","stop","replay","status","repeat_count","repeat_gap","dac_bits","sample_hold","volume"})CHECK(obs_properties_get(p,key));
     obs_properties_destroy(p);
     Capture c;
     obs_set_output_source(1,s);obs_source_set_audio_mixers(s,1);
@@ -93,6 +93,33 @@ int main(int argc,char** argv){
         obs_data_set_string(d,"text","HELLO THERE");obs_source_update(s,d);
         CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
         CHECK(c.frames>stopped+30000&&c.invalid==0);
+        auto before_repeat=c.frames.load();
+        obs_data_set_int(d,"repeat_count",2);obs_data_set_int(d,"repeat_gap",120);
+        obs_data_set_int(d,"dac_bits",4);obs_data_set_int(d,"sample_hold",3);
+        obs_source_update(s,d);
+        const auto repeat_start=std::chrono::steady_clock::now();
+        CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+        const auto repeat_ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-repeat_start).count();
+        auto repeated=c.frames.load()-before_repeat;
+        CHECK(repeated>60000&&repeated<75000&&repeat_ms>=1500&&c.invalid==0);
+        // A replay in a long inter-repeat gap must be cancellable.
+        obs_data_set_int(d,"repeat_gap",2000);obs_source_update(s,d);
+        CHECK(click(s,"replay"));CHECK(wait_for([&]{return status(s)=="Repeat gap";}));
+        CHECK(click(s,"stop"));CHECK(wait_for([&]{return status(s)=="Stopped";}));
+        auto gap_stopped=c.frames.load();std::this_thread::sleep_for(150ms);CHECK(c.frames==gap_stopped);
+        obs_data_set_int(d,"repeat_count",1);obs_data_set_int(d,"repeat_gap",0);
+        obs_data_set_int(d,"dac_bits",8);obs_data_set_int(d,"sample_hold",1);
+        obs_source_update(s,d);
+        std::printf("RETRO_REPEAT frames=%u elapsed_ms=%lld gap_stop=1\n",repeated,(long long)repeat_ms);
+        // Replay can apply new playback controls to cached reference PCM
+        // without re-rendering, even when the edited text is invalid.
+        auto before_mute=c.frames.load(),before_nonzero=c.nonzero.load();
+        obs_data_set_string(d,"text","");obs_data_set_double(d,"volume",0);
+        obs_source_update(s,d);
+        CHECK(click(s,"replay"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+        CHECK(c.frames>before_mute+30000&&c.nonzero-before_nonzero<100&&c.invalid==0);
+        obs_data_set_string(d,"text","HELLO THERE");obs_data_set_double(d,"volume",1);
+        obs_source_update(s,d);
         auto finished=c.frames.load();
         obs_data_set_string(d,"engine","missing-engine");obs_source_update(s,d);
         CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Unknown speech engine";}));

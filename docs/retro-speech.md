@@ -40,7 +40,7 @@ and historical references remain separately held, not bundled here.
 
 Add **HyperDSP Retro Speech** as an audio input, activate/enable it,
 enter supported text and select Speak. Edits and scene loading never
-automatically speak. Replay uses the last successful render; Stop cancels
+automatically speak. Replay uses the last successful render with the currently selected playback coloration and repeat settings; Stop cancels
 queued work and further audio packets. Refresh status reports asynchronous
 render/playback state. A missing backend is explicitly unavailable; no
 substitute voice is generated.
@@ -72,11 +72,28 @@ is experimental, not exhaustively safe or interruptible. Do not enable
 this backend for unattended or untrusted text. No backend code or binary
 is bundled here.
 
+## Retro playback and repeats
+
+The original unsigned 8-bit render is cached without modification.
+DAC resolution (2–8 bits), sample hold (1–16 native samples), and
+playback volume (0–1) apply only to playback. Lower DAC resolution
+truncates low bits; holding samples produces a stepped, lower-rate
+texture without changing phrase duration. Defaults retain the original
+8-bit texture, no sample hold, and existing 3 dB headroom.
+
+Play count (1–16) and repeat pause (0–5000 ms) reuse the cached render,
+not additional engine calls. Speak renders the edited text; Replay
+can use new playback controls even if the text has since changed.
+Each explicit request snapshots its settings. No autoplay or
+unbounded loop. Stop cancels pending repeats and wakes the timed pause;
+deactivation also cancels. The output is delivered in normal OBS audio
+packets; the pause does not itself emit additional silence packets.
+
 ## Remaining integration milestones
 
 1. Extend the private backend parser and lifetime audit, particularly
    malformed phonemes, extreme parameters, and bounded render cancellation.
-2. Add direct Timeline/text-input integration and optional repeat.
+2. Add direct Timeline/text-input integration and longer scripted utterances.
 3. Qualify real desktop audio, existing filter routing and native platforms.
    Verify the native UI under host themes, including Colorway geometry.
 4. Extend independently qualified engines, editable phoneme timing and

@@ -102,14 +102,14 @@ Classic 4–32-band channel vocoder for microphone, media or Retro Speech
 audio. Internal saw/pulse/triangle/noise carrier, pitch, noise blend, band
 range/width, formant shift, envelope attack/release/sensitivity and wet
 mix/gain controls. No inference model or optional historical engine
-required. Fixed, voice-following and nearest-note carrier modes support all twelve keys, five scales, correction strength, reference tuning and glide. See [Vocoder](docs/vocoder.md). External PCM carrier and graph
+required. Fixed, voice-following and nearest-note carrier modes support all twelve keys, five scales, correction strength, reference tuning and glide, two harmony voices and vibrato. See [Vocoder](docs/vocoder.md). External PCM carrier and graph
 integration are follow-ups.
 
 ## Retro Speech source
 
 Experimental native, offline speech input built on the separate Voice Synth Lab
 SAM C-port reference. Text/phonetic input, pitch, speed, mouth, throat, singing,
-Speak/Stop/Replay and explicit status are native OBS properties. Optional
+DAC resolution, sample hold, volume, bounded repeat/pause, Speak/Stop/Replay and explicit status are native OBS properties. Optional
 trusted local v1 backend configured at build time; standard packages contain no
 historical reference code and clearly report unavailable rather than substituting
 another voice. See [Retro Speech](docs/retro-speech.md) for limitations and setup.

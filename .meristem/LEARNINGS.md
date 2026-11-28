@@ -279,3 +279,24 @@ exact inventory; diagnostic-only test refinement passed focused rerun.
 No install/push; unrelated Builder edits retained. Listening quality,
 pitch stability, stereo analysis selection, dedicated timing/allocation
 qualification and external PCM carrier remain open. See docs/vocoder.md.
+
+## 2026-11-28 — Retro voice performance and coloration
+
+Extended both independently usable voice tools per user request. Vocoder
+has two additional independently phased carriers with +/-24 semitone
+intervals, 0–1 weights, normalized sum, and vibrato 0.1–12 Hz / 0–200
+cents after tuning. New controls default neutral; 10 ms ramps. Tests
+measure octave/fifth components and vibrato sideband; fixed/variable
+packet partitions match. Vibrato test uses 4 Hz with an integral-cycle
+measurement window to avoid leakage from the main tone. Retro Speech
+caches unchanged unsigned PCM and applies optional DAC truncation,
+sample hold and playback volume when speaking or replaying. Explicit
+1–16 repetitions and 0–5000 ms pauses, stop wakes the pause. Replay
+uses current playback controls even when edited text is invalid.
+Actual libobs repeat/cancel/muted replay and existing concurrent source
+tests pass. Full Linux 63/63 in 45.89 s, exact inventory; separate
+backend-disabled focused 3/3. No private backend distributed, no
+install/push, unrelated Builder edits preserved. Harmony intervals
+are chromatic relative to corrected carrier, not diatonic harmony.
+Additional engines, external carrier, phoneme scripting, live note
+display and measured listening/performance remain open.

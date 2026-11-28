@@ -40,7 +40,7 @@ int main(int argc,char** argv){
     if(!source||!filter)return 6;
     auto* props=obs_source_properties(filter);
     bool ok=props;
-    for(auto key:{"bands","low","high","width","shift","attack","release","carrier","pitch","noise","sensitivity","wet","output_db","pitch_mode","root","scale","tuning","glide","correction"})
+    for(auto key:{"bands","low","high","width","shift","attack","release","carrier","pitch","noise","sensitivity","wet","output_db","pitch_mode","root","scale","tuning","glide","correction","harmony1_interval","harmony2_interval","harmony1_level","harmony2_level","vibrato_rate","vibrato_depth"})
         ok=ok&&obs_properties_get(props,key);
     if(props)obs_properties_destroy(props);
     obs_source_filter_add(source,filter);
