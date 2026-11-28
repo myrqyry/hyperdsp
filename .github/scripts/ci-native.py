@@ -86,7 +86,7 @@ def stage(root, installed, stage_root, target, version):
                 module_dir / 'hyperdsp.dll', env=env)
     report = work / 'native.xml'
     sdk.run('ctest', '--test-dir', build, '-C', 'RelWithDebInfo', '--output-on-failure', '--no-tests=error', '--output-junit', report, env=env)
-    sdk.run(sys.executable, root / 'tests/verify-ci-report.py', report, '59')
+    sdk.run(sys.executable, root / 'tests/verify-ci-report.py', report, '61')
     binary, data, notice = caller.layout(stage_root, MODULE, target, version)
     suffix = '.exe' if target == 'windows-x64' else ''
     module = installed / ('hyperdsp.dll' if suffix else 'hyperdsp.so')
@@ -133,5 +133,5 @@ def stage(root, installed, stage_root, target, version):
     catalog = work/'stage-catalog.json'
     sdk.run(sys.executable, tool_dir/'scan-ladspa.py', '--probe', tool_dir/tools[0], '--output', catalog, amp, env=env)
     sdk.run(sys.executable, root/'tests/verify-library-cli.py', tool_dir/tools[1], catalog, env=env)
-    print(f'Native package verified: {len([p for p in stage_root.rglob("*") if p.is_file()])} files; all 59 tests and installed tools')
+    print(f'Native package verified: {len([p for p in stage_root.rglob("*") if p.is_file()])} files; all 61 tests and installed tools')
     return binary

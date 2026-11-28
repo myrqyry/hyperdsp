@@ -1,7 +1,7 @@
-# Retro Speech — proposed native OBS audio source
+# Retro Speech — native OBS audio source
 
-Status: requested, not yet implemented in HyperDSP. Builds on the existing
-Voice Synth Lab project rather than starting another speech engine.
+Status: first experimental native SAM source implemented; optional local backend.
+Builds on Voice Synth Lab rather than starting another speech engine.
 
 ## User experience
 
@@ -36,18 +36,48 @@ sanitizer cases passed (50 rendered, six rejected). This is not exhaustive
 parser, concurrency or production safety qualification. The experiment
 and historical references remain separately held, not bundled here.
 
-## Native integration milestones
+## Using the first implementation
 
-1. Qualify a versioned native rendering boundary with bounded input/output,
-   deterministic state reset, cancellation and failure handling. Retain
-   the original reference and add adversarial parser and lifetime tests.
-   Missing engines fail clearly without a generic substitute.
-2. Add an OBS audio input source with explicit playback, off-callback
-   synthesis, bounded phrase buffers, sample-rate conversion and paced
-   timestamped audio output. No network, Python service or subprocess
-   requirement for the native path. No synthesis on the host audio callback.
-3. Verify actual libobs capture, timing, stop/replay, source deletion,
-   concurrent sources, missing backend behavior and existing filter routing.
+Add **HyperDSP Retro Speech** as an audio input, activate/enable it,
+enter supported text and select Speak. Edits and scene loading never
+automatically speak. Replay uses the last successful render; Stop cancels
+queued work and further audio packets. Refresh status reports asynchronous
+render/playback state. A missing backend is explicitly unavailable; no
+substitute voice is generated.
+
+The optional experimental library is selected by the trusted build-time
+CMake FILEPATH setting HYPERDSP_SAM_REFERENCE_LIBRARY. It must export
+voice_sam_abi_version (returns 1) and voice_sam_render (ABI below).
+No scene-controlled executable/library path is accepted. Default builds
+do not load or distribute the historical reference. Local research builds
+can explicitly point at the separately held Voice Synth Lab bridge.
+
+```cpp
+unsigned voice_sam_abi_version();
+int voice_sam_render(const char* text, unsigned pitch, unsigned speed,
+    unsigned mouth, unsigned throat, int sing, int phonetic,
+    uint8_t* out, size_t capacity, size_t* written);
+```
+
+A successful render returns 0 and 1–220500 unsigned mono 8-bit samples
+at 22050 Hz. Text is limited to 1–80 supported ASCII characters (at least
+one letter or digit); the four controls are 1–255. Backend rendering is
+serialized on source workers, with one latest request per source. Playback
+uses 20 ms timestamped packets at the original sample rate and a fixed
+3 dB headroom before OBS resampling. The reference PCM remains unchanged
+until this output conversion. OBS routes the audio normally. Stop or
+deactivation cancels delivery at packet boundaries; a native render already
+executing must return before its worker can exit. The historical parser
+is experimental, not exhaustively safe or interruptible. Do not enable
+this backend for unattended or untrusted text. No backend code or binary
+is bundled here.
+
+## Remaining integration milestones
+
+1. Extend the private backend parser and lifetime audit, particularly
+   malformed phonemes, extreme parameters, and bounded render cancellation.
+2. Add direct Timeline/text-input integration and optional repeat.
+3. Qualify real desktop audio, existing filter routing and native platforms.
    Verify the native UI under host themes, including Colorway geometry.
 4. Extend independently qualified engines, editable phoneme timing and
    musical controls as their rendering contracts mature. Consider Votrax,
@@ -57,4 +87,18 @@ and historical references remain separately held, not bundled here.
 Keep historical code, ROMs and voice-bank redistribution decisions
 separate from local fidelity research. Never silently replace a missing
 historical engine with a vaguely robotic voice. No third-party reference
-source, binary or commercial voice asset is included by this proposal.
+source, binary or commercial voice asset is included in the HyperDSP repository.
+
+## Verified local checkpoint
+
+The registration test failed against the previous module (no Retro Speech
+source). The native build then captured 35,203 frames of the HELLO THERE
+phrase at OBS's 48 kHz rate. Before the playback-headroom correction,
+two resampled samples exceeded full scale; after correction, zero invalid
+samples. Speak, replay, stop, invalid text recovery, two concurrently
+playing sources and source deletion during replay passed actual libobs
+tests. Full Linux Release suite: 61/61, exact required inventory,
+45.62 seconds. A separate default build without the reference library
+passed the missing-backend test with zero emitted frames. Native-platform
+and installed desktop checks remain open. These tests do not establish
+arbitrary-input safety of the experimental reference.

@@ -221,3 +221,22 @@ native-obs and ladspa-graph-obs passed. Full suite launched, qualification
 not yet complete at this checkpoint. No measured CPU/physical-device
 claim. Existing unrelated effect-builder edits retained; no installation
 of mixed working-tree build and no push.
+
+## 2026-11-27 — Native Retro Speech source
+
+Reused Voice Synth Lab's separately held historical SAM C-port bridge;
+added v1 ABI version check and optional trusted build-time library path.
+Public build defaults to no reference backend, with no substitute voice.
+OBS source exposes all current SAM parameters and explicit Speak/Stop/
+Replay/Refresh status. Worker serializes historical renders, paces 20 ms
+native-rate audio, cancels delivery by generation; no synthesis on OBS
+audio callback or service/subprocess. No autoplay. Original PCM parity
+verified in private bridge (16187 samples); OBS resampler initially
+overshot two samples, fixed by 3 dB output headroom. Actual libobs capture
+35,203 frames, zero invalid, replay/stop/recovery/concurrent sources and
+deletion pass. Full 61/61 in 45.62s, exact JUnit inventory. Separate
+backend-disabled build verified unavailable status and zero output.
+Private historical parser still experimental/noninterruptible during
+render; further audit required before unattended use. No private code
+or library packaged. No install or push. Existing unrelated Builder
+geometry edits left untouched.

@@ -96,6 +96,15 @@ HyperDSP generates native OBS sliders from the accepted graph. Moving a slider u
 
 Shared native parameter definitions drive OBS controls, graph validation and the effect-library JSON metadata. LADSPA nodes use the same host engine as the standalone filter and validate live port hints before activation. Use the catalog ID from the JSON inventory, with numeric port_N parameters and optional mix/input_db/output_db. Only locally scanned IDs are accepted. LADSPA latency is unknown and not compensated; native fixed-latency alignment remains active. See [graph contract and verification](docs/effect-graph.md) for limitations and schema.
 
+## Retro Speech source
+
+Experimental native, offline speech input built on the separate Voice Synth Lab
+SAM C-port reference. Text/phonetic input, pitch, speed, mouth, throat, singing,
+Speak/Stop/Replay and explicit status are native OBS properties. Optional
+trusted local v1 backend configured at build time; standard packages contain no
+historical reference code and clearly report unavailable rather than substituting
+another voice. See [Retro Speech](docs/retro-speech.md) for limitations and setup.
+
 ## Native filter
 
 Add **HyperDSP Filter** to an OBS audio source. The native topology-preserving state-variable engine provides low-pass, high-pass, band-pass, notch, peaking EQ, low/high shelves and all-pass, plus a fractional-delay feedforward comb and bypass. It has independent state per channel and shares parameter changes across channels. Low/high-pass cascades offer 12, 24, 36 and 48 dB/octave asymptotic slopes with two response alignments. Resonant cascade (existing default) uses adjustable Q per identical stage. Butterworth uses fixed stage-specific Q and a maximally flat passband with a −3.01 dB cutoff at every slope. Q controls and Q modulation do not affect Butterworth; shelves use fixed slope. Changing alignment resets filter state. Comb frequency sets notch spacing, depth controls cancellation.

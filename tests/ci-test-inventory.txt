@@ -16,8 +16,8 @@ effect-builder
 effect-library
 effect-mix
 external-sharing
-filter-analysis
 fft
+filter-analysis
 formant
 formant-obs
 graph-audition
@@ -46,6 +46,7 @@ portable-discovery
 reactive-source
 realtime-handoff
 realtime-snapshot
+retro-speech-obs
 scan-process
 space
 space-obs

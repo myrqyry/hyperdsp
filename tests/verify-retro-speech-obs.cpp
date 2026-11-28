@@ -1,0 +1,111 @@
+#include <obs.h>
+#include <obs-module.h>
+#include <callback/proc.h>
+#include <callback/calldata.h>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <thread>
+using namespace std::chrono_literals;
+#define CHECK(x) do{if(!(x)){std::fprintf(stderr,"RETRO_FAIL line=%d: %s\n",__LINE__,#x);return 1;}}while(0)
+struct Capture{
+    std::atomic<unsigned> frames{0},nonzero{0},invalid{0};
+};
+void capture(void* p,obs_source_t*,const audio_data* a,bool){
+    auto& c=*static_cast<Capture*>(p);
+    auto* samples=reinterpret_cast<const float*>(a->data[0]);
+    if(!samples)return;
+    unsigned nonzero=0,invalid=0;
+    for(unsigned i=0;i<a->frames;++i){
+        if(!std::isfinite(samples[i])||std::abs(samples[i])>1.01f)++invalid;
+        else if(std::abs(samples[i])>.01f)++nonzero;
+    }
+    c.nonzero+=nonzero;c.invalid+=invalid;c.frames+=a->frames;
+}
+std::string status(obs_source_t* s){
+    calldata_t d;calldata_init(&d);
+    std::string result;
+    if(proc_handler_call(obs_source_get_proc_handler(s),"hyperdsp_retro_speech_status_v1",&d))
+        if(auto* v=calldata_string(&d,"status"))result=v;
+    calldata_free(&d);return result;
+}
+bool click(obs_source_t* s,const char* key){
+    auto* p=obs_source_properties(s);if(!p)return false;
+    auto* b=obs_properties_get(p,key);
+    if(b)obs_property_button_clicked(b,s);
+    obs_properties_destroy(p);return b!=nullptr;
+}
+template<class F> bool wait_for(F f){
+    const auto deadline=std::chrono::steady_clock::now()+5s;
+    do{if(f())return true;std::this_thread::sleep_for(5ms);}while(std::chrono::steady_clock::now()<deadline);
+    return false;
+}
+int main(int argc,char** argv){
+    CHECK(argc==4);bool backend=std::string(argv[3])=="ON";
+    CHECK(obs_startup("en-US",nullptr,nullptr));
+    obs_audio_info ai{};ai.samples_per_sec=48000;ai.speakers=SPEAKERS_STEREO;
+    CHECK(obs_reset_audio(&ai));
+    obs_module_t* m=nullptr;CHECK(obs_open_module(&m,argv[1],argv[2])==MODULE_SUCCESS&&obs_init_module(m));
+    CHECK(obs_get_source_output_flags("hyperdsp_retro_speech")==OBS_SOURCE_AUDIO);
+    auto* d=obs_data_create();obs_data_set_string(d,"text","HELLO THERE");
+    auto* s=obs_source_create("hyperdsp_retro_speech","Retro speech test",d,nullptr);CHECK(s);
+    auto* p=obs_source_properties(s);
+    for(auto key:{"engine","text","pitch","speed","mouth","throat","sing","phonetic","speak","stop","replay","status"})CHECK(obs_properties_get(p,key));
+    obs_properties_destroy(p);
+    Capture c;
+    obs_set_output_source(1,s);obs_source_set_audio_mixers(s,1);
+    obs_source_inc_active(s);obs_source_set_audio_active(s,true);
+    obs_source_add_audio_capture_callback(s,capture,&c);
+    std::this_thread::sleep_for(100ms);CHECK(c.frames==0); // never speak on load
+    CHECK(click(s,"speak"));
+    if(!backend){
+        CHECK(wait_for([&]{return status(s)=="SAM backend unavailable";}));
+        CHECK(c.frames==0);
+    }else{
+        CHECK(wait_for([&]{return status(s)=="Finished";}));
+        std::fprintf(stderr,"RETRO_FIRST frames=%u nonzero=%u invalid=%u\n",c.frames.load(),c.nonzero.load(),c.invalid.load());
+        CHECK(c.frames>30000&&c.frames<37000&&c.nonzero>10000&&c.invalid==0);
+        auto first=c.frames.load();
+        CHECK(click(s,"replay"));CHECK(wait_for([&]{return c.frames>first+2000;}));
+        CHECK(click(s,"stop"));CHECK(wait_for([&]{return status(s)=="Stopped";}));
+        std::this_thread::sleep_for(50ms);auto stopped=c.frames.load();
+        std::this_thread::sleep_for(150ms);CHECK(c.frames==stopped&&stopped<first*2);
+        obs_data_set_string(d,"text",std::string(81,'A').c_str());obs_source_update(s,d);
+        CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Invalid text (1-80 supported ASCII characters required)";}));
+        CHECK(c.frames==stopped);
+        obs_data_set_string(d,"text","HELLO THERE");obs_source_update(s,d);
+        CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+        CHECK(c.frames>stopped+30000&&c.invalid==0);
+        auto finished=c.frames.load();
+        obs_data_set_string(d,"engine","missing-engine");obs_source_update(s,d);
+        CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Unknown speech engine";}));
+        CHECK(c.frames==finished);
+        obs_data_set_string(d,"engine","sam");obs_source_update(s,d);
+
+        // Two active sources use the reference concurrently, not separate
+        // processes. Releasing a source during playback must join its worker.
+        auto* other=obs_source_create("hyperdsp_retro_speech","Second retro speech",d,nullptr);
+        CHECK(other);
+        Capture second;
+        obs_set_output_source(2,other);obs_source_set_audio_mixers(other,1);
+        obs_source_inc_active(other);obs_source_set_audio_active(other,true);
+        obs_source_add_audio_capture_callback(other,capture,&second);
+        CHECK(click(s,"speak")&&click(other,"speak"));
+        CHECK(wait_for([&]{return c.frames>finished+2000&&second.frames>2000;}));
+        CHECK(wait_for([&]{return status(s)=="Finished"&&status(other)=="Finished";}));
+        CHECK(second.frames>30000&&second.frames<37000&&second.invalid==0);
+        auto secondFinished=second.frames.load();
+        CHECK(click(other,"replay"));CHECK(wait_for([&]{return second.frames>secondFinished+2000;}));
+        obs_source_remove_audio_capture_callback(other,capture,&second);
+        obs_source_dec_active(other);obs_set_output_source(2,nullptr);
+        obs_source_release(other);obs_wait_for_destroy_queue();
+        CHECK(c.invalid==0);
+    }
+    std::printf("RETRO_SPEECH_OBS backend=%d frames=%u nonzero=%u invalid=%u pass=1\n",backend,c.frames.load(),c.nonzero.load(),c.invalid.load());
+    obs_source_remove_audio_capture_callback(s,capture,&c);
+    obs_source_dec_active(s);obs_set_output_source(1,nullptr);obs_source_release(s);obs_data_release(d);
+    obs_wait_for_destroy_queue();obs_shutdown();return 0;
+}
