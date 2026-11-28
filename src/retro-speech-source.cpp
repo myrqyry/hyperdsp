@@ -237,6 +237,36 @@ bool render_espeak(State& s,uint64_t g,const std::string& program,int engine,con
     (void)s;(void)g;(void)program;(void)engine;(void)cue;(void)out;return false;
 #endif
 }
+bool render_tract_text(State& s,uint64_t g,const std::string& program,const Cue& cue,std::vector<int16_t>& out){
+#ifdef HYPERDSP_WITH_BUILDER
+    QProcess process;process.setStandardErrorFile(QProcess::nullDevice());
+    const QString executable=QString::fromUtf8(program.data(),qsizetype(program.size()));
+    const QString dataRoot=QFileInfo(executable).absolutePath();
+    auto environment=QProcessEnvironment::systemEnvironment();
+    environment.insert("ESPEAK_DATA_PATH",dataRoot);process.setProcessEnvironment(environment);
+    process.setWorkingDirectory(dataRoot);
+    // Only phoneme text is requested. No eSpeak PCM reaches this engine.
+    process.start(executable,{"--path="+dataRoot,"--stdin","-v","en-us","-q","-x","--sep=_"});
+    if(!process.waitForStarted(1000))return false;
+    auto abort=[&]{process.kill();process.waitForFinished(1000);return false;};
+    if(process.write(cue.text.data(),qint64(cue.text.size()))!=qint64(cue.text.size()))return abort();
+    process.closeWriteChannel();
+    QByteArray bytes;QElapsedTimer clock;clock.start();
+    do{
+        if(!s.current(g)||clock.elapsed()>4000)return abort();
+        process.waitForReadyRead(25);
+        auto chunk=process.readAllStandardOutput();
+        if(chunk.size()>4096-bytes.size())return abort();
+        bytes.append(chunk);
+    }while(process.state()!=QProcess::NotRunning);
+    if(process.exitStatus()!=QProcess::NormalExit||process.exitCode()!=0)return false;
+    std::string score;
+    return hyperdsp::tract_score_from_espeak(std::string_view(bytes.constData(),size_t(bytes.size())),cue.voice[0],cue.voice[1],score)&&
+        hyperdsp::render_tract_score(score,out);
+#else
+    (void)s;(void)g;(void)program;(void)cue;(void)out;return false;
+#endif
+}
 bool play(State& s,const std::vector<float>& samples,uint64_t g,unsigned rate){
     const size_t block=rate/50; // 20 ms at native rate
     const auto start=std::chrono::steady_clock::now();
@@ -319,7 +349,7 @@ void run(State* s){
                     std::vector<int16_t> candidate,phrase;
                     std::vector<uint8_t> raw(r.engine==0?sam_capacity:0);
                     bool failed=false;
-                    const unsigned rate=r.engine==9?hyperdsp::lpc_rate:sam_rate;
+                    const unsigned rate=r.engine==11?hyperdsp::tract_rate:r.engine==9?hyperdsp::lpc_rate:sam_rate;
                     const size_t capacity=rate*(r.sequence_mode?20:10);
                     for(const auto& cue:cues){
                         if(!s->current(g)){failed=true;break;}
@@ -328,7 +358,9 @@ void run(State* s){
                             if(n>capacity-candidate.size()){failed=true;break;}
                             candidate.insert(candidate.end(),n,int16_t(0));continue;
                         }
-                        if(r.engine){
+                        if(r.engine==11){
+                            if(!render_tract_text(*s,g,program,cue,phrase)){failed=true;break;}
+                        }else if(r.engine){
                             if(!render_espeak(*s,g,program,r.engine==9?6:r.engine,cue,phrase)){failed=true;break;}
                             if(r.engine==9){
                                 std::string frames;
@@ -352,7 +384,7 @@ void run(State* s){
                     }
                     if(!s->current(g))continue;
                     if(failed||candidate.empty()){
-                        s->report(g,r.sequence_mode?"Speech sequence render rejected or too long":r.engine==9?"TMS5220 text render rejected or failed":r.engine?"eSpeak render rejected or failed":"SAM render rejected or failed");continue;
+                        s->report(g,r.sequence_mode?"Speech sequence render rejected or too long":r.engine==11?"Vocal tract text or phoneme mapping rejected":r.engine==9?"TMS5220 text render rejected or failed":r.engine?"eSpeak render rejected or failed":"SAM render rejected or failed");continue;
                     }
                     last=std::move(candidate);last_rate=rate;
                 }
@@ -405,7 +437,7 @@ Request read_request(obs_data_t* d){
     Request r;r.text=obs_data_get_string(d,"text");r.lpc_frames=obs_data_get_string(d,"lpc_frames");r.tract_score=obs_data_get_string(d,"tract_score");
     r.sequence_mode=obs_data_get_bool(d,"sequence_mode");r.sequence=obs_data_get_string(d,"sequence");
     const std::string_view engine=obs_data_get_string(d,"engine");
-    r.engine=engine=="sam"?0:engine.size()==6&&engine.starts_with("klatt")&&engine[5]>='1'&&engine[5]<='5'?engine[5]-'0':engine=="espeak"?6:engine=="espeak_robot"?7:engine=="tms5220_lpc"?8:engine=="tms5220_text"?9:engine=="kelly_lochbaum"?10:-1;
+    r.engine=engine=="sam"?0:engine.size()==6&&engine.starts_with("klatt")&&engine[5]>='1'&&engine[5]<='5'?engine[5]-'0':engine=="espeak"?6:engine=="espeak_robot"?7:engine=="tms5220_lpc"?8:engine=="tms5220_text"?9:engine=="kelly_lochbaum"?10:engine=="kelly_lochbaum_text"?11:-1;
     auto value=[&](const char* key){return unsigned(std::clamp<int64_t>(obs_data_get_int(d,key),1,255));};
     r.pitch=value("pitch");r.speed=value("speed");r.mouth=value("mouth");r.throat=value("throat");
     r.sing=obs_data_get_bool(d,"sing");r.phonetic=obs_data_get_bool(d,"phonetic");
@@ -450,13 +482,14 @@ obs_properties_t* properties(void* p){
     for(unsigned i=0;i<7;++i)obs_property_list_add_string(engine,labels[i],ids[i]);
     obs_property_list_add_string(engine,"TI TMS5220 — native LPC frames","tms5220_lpc");
     obs_property_list_add_string(engine,"TI TMS5220 — text (new LPC encoder)","tms5220_text");
-    obs_property_list_add_string(engine,"Kelly–Lochbaum — experimental oral tract","kelly_lochbaum");
+    obs_property_list_add_string(engine,"Kelly–Lochbaum — manual phoneme score","kelly_lochbaum");
+    obs_property_list_add_string(engine,"Kelly–Lochbaum — text (experimental)","kelly_lochbaum_text");
     obs_property_set_long_description(engine,"eSpeak voices use the renderer and voice data included in the HyperDSP package (Qt-enabled builds). They use pitch and speed; mouth, throat, singing and SAM phonetic input are SAM-specific. TMS5220 text uses eSpeak as an analysis input, then renders quantized LPC through the native chip core. It does not reproduce original Textalker voice tables.");
     obs_properties_add_text(props,"text","Text / phonemes",OBS_TEXT_MULTILINE);
     auto* lpc=obs_properties_add_text(props,"lpc_frames","TMS5220 LPC bytes (hex)",OBS_TEXT_MULTILINE);
     obs_property_set_long_description(lpc,"Native 8 kHz chip synthesis from LSB-first SPEAK EXTERNAL frames, including a stop frame; not text-to-speech. Use 16-bit DAC to retain the native output.");
     auto* tract=obs_properties_add_text(props,"tract_score","Vocal tract phoneme score",OBS_TEXT_MULTILINE);
-    obs_property_set_long_description(tract,"PHONE:milliseconds:pitchHz, separated by spaces. AA AH AE EH IY IH OW UW UH L W Y HH S SH F M N NG Z ZH V TH DH P B T D K G SIL. 20–2000 ms, 50–500 Hz; up to 64 cues / 9 seconds. Experimental original area shapes, not the recovered IBM 704/Dandy voice.");
+    obs_property_set_long_description(tract,"PHONE:milliseconds:pitchHz, separated by spaces. AA AH AE EH IY IH OW UW UH L W Y HH S SH F M N NG Z ZH V TH DH P B T D K G R ER AO SIL. 20–2000 ms, 50–500 Hz; up to 64 cues / 9 seconds. Experimental original area shapes, not the recovered IBM 704/Dandy voice.");
     obs_properties_add_bool(props,"sequence_mode","Use speech sequence");
     auto* sequence=obs_properties_add_text(props,"sequence","Speech sequence",OBS_TEXT_MULTILINE);
     obs_property_set_long_description(sequence,"One phrase per line (up to 8). @voice PITCH SPEED MOUTH THROAT changes voice settings for following phrases. @pause MILLISECONDS inserts silence. @tempo BPM sets 40–300 BPM; @rest TICKS inserts sixteenth-note rests; @repeat N retriggers the next phrase (1–8). The whole sequence must render within 20 seconds.");

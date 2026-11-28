@@ -89,7 +89,7 @@ A positive glottal reflection and negative lip reflection establish
 the closed/open resonator. Each step includes bounded propagation
 loss; the mouth output uses a simple radiation derivative.
 
-Select **Kelly–Lochbaum — experimental oral tract**, then enter a
+Select **Kelly–Lochbaum — manual phoneme score**, then enter a
 phoneme score. For example:
 
 ```text
@@ -97,9 +97,9 @@ HH:100:125 EH:180:125 L:80:125 OW:250:125
 ```
 
 Each token is PHONE:duration_ms:pitch_Hz, with whitespace separators.
-Supported phones (31):
-- Vowels: AA AH AE EH IY IH OW UW UH.
-- Approximants: L W Y.
+Supported phones (34):
+- Vowels: AA AH AE EH IY IH OW UW UH ER AO.
+- Approximants: L W Y R.
 - Nasals: M N NG.
 - Fricatives: HH S SH F Z ZH V TH DH.
 - Stops: P B T D K G.
@@ -133,8 +133,8 @@ Other text modes and SAM-specific switches are separate.
 The coarse area targets are original illustrative geometry, not
 recovered historical data. Fixed oral length, simplified glottal
 source, simplified nasal geometry, loss and lip radiation, and no lateral branch limit
-the phoneme set. There is no arbitrary text-to-phoneme conversion,
-complete consonant inventory, original IBM parameter score or Dandy
+the phoneme set. The optional text mode below maps English phonemes to this approximate
+inventory. There is no original IBM parameter score or Dandy
 704 preset reproduction yet. Do not conflate the actual physical
 mechanism with historical voice identity.
 
@@ -153,6 +153,27 @@ oral response when opened, and nasal dominance with an oral constriction.
 Stop regression verifies closure then release, all fourteen new phonemes
 render distinct sample sequences, and actual OBS nasal score playback
 passes. Historical listening comparison remains open.
+
+## Kelly–Lochbaum typed speech (experimental)
+
+Select **Kelly–Lochbaum — text (experimental)** and type English
+in the ordinary text field. The bundled eSpeak engine is invoked
+with quiet phoneme output, explicitly separated mnemonic tokens
+(-q -x --sep=_). It supplies only pronunciation symbols; no eSpeak
+PCM is rendered into the vocal tract voice. A bounded native mapper
+translates known symbols into the physical tract's manual score.
+Diphthongs and affricates use successive area targets, primary and
+secondary stress increase duration and pitch, clause boundaries add
+rests, and the common Pitch/Speed controls set baseline frequency
+and duration. Added approximate R, ER and AO targets. Unknown
+tokens or oversized scores reject the phrase rather than silently
+drop sounds. The existing manual score remains independent of
+eSpeak. Automatic mode uses the bundled offline helper, including
+the existing sequence, tempo-relative rests and repeat controls.
+SAM-specific phonetic/singing switches remain separate; manual
+scores support precise pitches and durations. This is a new English
+pronunciation front end, not recovered IBM or Dandy data, and its
+pronunciation and acoustic quality require listening qualification.
 
 ## TI TMS5220: typed speech (new analysis front end)
 

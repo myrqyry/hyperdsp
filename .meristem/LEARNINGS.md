@@ -475,3 +475,18 @@ oral resonance/pitch and replay tests pass. Linux full 63/63 in
 identity or subjective intelligibility qualification. Next:
 bundled text-to-phoneme front end driving native tract, preserving
 manual scores and explicit unsupported-phoneme handling.
+
+## 2026-11-28 — Physical tract typed-text front end
+
+Committed prior nasal/consonant milestone afe2192. Added separate
+Kelly-Lochbaum text mode; package-owned eSpeak emits only separated
+phoneme symbols (-q -x --sep=_), never audio. Explicit bounded native
+mapping to timed physical area scores, approximate R/ER/AO targets
+(34 tokens), compound phones, stress pitch/duration and clause rests.
+Unknown symbols reject rather than silently drop. Manual score mode
+works without helper. Focused actual OBS Hello there 27648 and Daisy
+daisy 41616 frames; mapping tests cover pangram, speed and invalid
+token rejection. Linux full 63/63 in 68.63s; DSP-only tests passed.
+Original illustrative area shapes and approximate pronunciation,
+not IBM 704 or Dandy voice parity; listening and measured geometry
+remain open. No installation or push; unrelated Builder edits preserved.

@@ -442,6 +442,38 @@ int main(int argc,char** argv){
     auto nasalBefore=c.frames.load(),nasalNz=c.nonzero.load();
     CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
     CHECK(c.frames>nasalBefore+35000&&c.frames<nasalBefore+36000&&c.nonzero>nasalNz+3000&&c.invalid==0);
+    // Explicit token boundaries: no guessing within an unknown phone.
+    std::string generated;
+    CHECK(hyperdsp::tract_score_from_espeak("h_@_l_'oU D_e@\n",64,72,generated));
+    CHECK(generated.find("HH:")!=std::string::npos&&generated.find("DH:")!=std::string::npos);
+    CHECK(generated.find("OW:")!=std::string::npos&&generated.find("EH:")!=std::string::npos);
+    const auto originalScore=generated;
+    CHECK(!hyperdsp::tract_score_from_espeak("h_FAKE",64,72,generated)&&generated==originalScore);
+    CHECK(!hyperdsp::tract_score_from_espeak("",64,72,generated)&&generated==originalScore);
+    CHECK(hyperdsp::render_tract_score(generated,otherPcm));
+    CHECK(hyperdsp::tract_score_from_espeak("d_'eI_z_i d_'eI_z_i",64,72,generated));
+    CHECK(hyperdsp::render_tract_score(generated,otherPcm));
+    CHECK(hyperdsp::tract_score_from_espeak("D_@2 k_w_'I_k b_r_'aU_n f_'0_k_s dZ_'V_m_p_s ,oU_v_3 D_@2 l_'eI_z_i d_'u:",64,72,generated));
+    CHECK(hyperdsp::render_tract_score(generated,otherPcm));
+    CHECK(hyperdsp::tract_score_from_espeak("h_@_l_'oU D_e@",64,144,generated));
+    CHECK(hyperdsp::render_tract_score(generated,otherPcm)&&otherPcm.size()>10000);
+    obs_data_set_string(d,"engine","kelly_lochbaum_text");
+    obs_data_set_string(d,"text","Hello there");obs_source_update(s,d);
+    auto physicalBefore=c.frames.load(),physicalNz=c.nonzero.load();
+    CHECK(click(s,"speak"));
+    if(klatt){
+        CHECK(wait_for([&]{return status(s)=="Finished";}));
+        const auto frames=c.frames.load()-physicalBefore;
+        CHECK(frames>15000&&frames<100000&&c.nonzero>physicalNz+3000&&c.invalid==0);
+        auto secondBefore=c.frames.load();
+        obs_data_set_string(d,"text","Daisy daisy");obs_source_update(s,d);
+        CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+        CHECK(c.frames>secondBefore+15000&&c.invalid==0);
+        std::printf("RETRO_TRACT_TEXT frames=%u second=%u pass=1\n",frames,c.frames.load()-secondBefore);
+    }else{
+        CHECK(wait_for([&]{return status(s)=="eSpeak NG backend unavailable";}));
+        CHECK(c.frames==physicalBefore);
+    }
     std::printf("RETRO_TRACT peaks=%g,%g,%g frames=%u pass=1\n",response(500),response(1500),response(2500),tractFrames);
     std::printf("RETRO_SPEECH_OBS backend=%d frames=%u nonzero=%u invalid=%u pass=1\n",backend,c.frames.load(),c.nonzero.load(),c.invalid.load());
     obs_source_remove_audio_capture_callback(s,capture,&c);

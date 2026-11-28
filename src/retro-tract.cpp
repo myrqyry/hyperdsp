@@ -98,6 +98,9 @@ constexpr Phone phones[]={
     {"D",{.8,1.5,2.5,3.5,3.4,2.6,1.8,.05,.9,2},.22,.24,8,0,true},
     {"K",{.8,1.5,2.5,3.2,2.7,.05,1.6,2.5,3,2.5},0,.30,6,0,true},
     {"G",{.8,1.5,2.5,3.2,2.7,.05,1.6,2.5,3,2.5},.22,.24,6,0,true},
+    {"R",{.9,1.8,3.8,4.2,2.3,.65,1.1,2.7,3.5,2.5},.85,0,0},
+    {"ER",{.9,1.8,3.8,4.2,2.3,.65,1.1,2.7,3.5,2.5},1,0,0},
+    {"AO",{.7,1.1,2.0,3.4,5.2,5.4,4.8,3.2,2.0,1.0},1,0,0},
     {"SIL",{1,1,1,1,1,1,1,1,1,1},0,0,0}
 };
 struct Segment {const Phone* phone;unsigned ms,hz;};
@@ -126,6 +129,70 @@ bool parse(std::string_view score,std::vector<Segment>& segments){
     }
     return audible;
 }
+}
+bool tract_score_from_espeak(std::string_view input,unsigned pitch,unsigned speed,std::string& score){
+    if(input.empty()||input.size()>4096||pitch<1||pitch>255||speed<1||speed>255)return false;
+    struct Map {std::string_view code,first,second;unsigned ms;bool vowel;};
+    // Explicit approximation of English eSpeak mnemonic phones to our
+    // own oral/nasal area targets. Compound phones split into two cues.
+    constexpr Map map[]={
+        {"a","AE","",105,true},{"a#","AE","",85,true},{"aa","AA","",120,true},
+        {"A","AA","",115,true},{"A:","AA","",140,true},{"A@","AA","R",145,true},
+        {"0","AA","",115,true},{"O","AO","",120,true},{"O:","AO","",145,true},
+        {"o","AO","",110,true},{"oU","OW","UW",145,true},{"o@","AO","R",145,true},
+        {"aI","AA","IY",150,true},{"aU","AA","UW",150,true},{"OI","AO","IY",150,true},
+        {"eI","EH","IY",145,true},{"e@","EH","R",140,true},{"e","EH","",100,true},
+        {"E","EH","",105,true},{"E:","EH","",135,true},{"I","IH","",90,true},
+        {"i","IY","",95,true},{"i:","IY","",130,true},{"i@","IY","R",140,true},
+        {"i@3","IY","ER",150,true},{"I@","IH","R",140,true},
+        {"V","AH","",105,true},{"@","AH","",65,true},{"@2","AH","",65,true},
+        {"3","ER","",100,true},{"3:","ER","",145,true},{"@3","ER","",95,true},
+        {"U","UH","",95,true},{"u","UW","",105,true},{"u:","UW","",135,true},
+        {"U@","UH","R",140,true},{"u@","UW","R",140,true},
+        {"h","HH","",70,false},{"h#","HH","",70,false},
+        {"l","L","",80,false},{"l/","L","",80,false},{"r","R","",80,false},{"r-","R","",80,false},
+        {"w","W","",75,false},{"j","Y","",75,false},
+        {"m","M","",95,false},{"n","N","",85,false},{"N","NG","",95,false},
+        {"s","S","",90,false},{"z","Z","",90,false},{"S","SH","",95,false},{"Z","ZH","",95,false},
+        {"f","F","",85,false},{"v","V","",85,false},{"T","TH","",85,false},{"D","DH","",80,false},
+        {"p","P","",75,false},{"b","B","",70,false},{"t","T","",75,false},{"t#","D","",50,false},
+        {"d","D","",70,false},{"k","K","",80,false},{"g","G","",75,false},
+        {"tS","T","SH",120,false},{"dZ","D","ZH",115,false},{"?","SIL","",35,false}
+    };
+    std::string candidate;unsigned count=0,total=0;bool audible=false;
+    const unsigned baseHz=unsigned(std::clamp(125*std::exp2((64.-pitch)/64.),50.,500.));
+    auto append=[&](std::string_view name,unsigned ms,unsigned hz){
+        ms=std::clamp(unsigned(std::lround(double(ms)*speed/72.)),20u,2000u);
+        if(++count>64||ms>9000-total)return false;
+        total+=ms;if(!candidate.empty())candidate+=' ';
+        candidate+=name;candidate+=':';candidate+=std::to_string(ms);candidate+=':';candidate+=std::to_string(hz);
+        audible|=name!="SIL";return true;
+    };
+    bool pause=false;
+    while(!input.empty()){
+        const auto start=input.find_first_not_of("_ \t\r\n");
+        if(start==std::string_view::npos)break;
+        pause|=input.substr(0,start).find('\n')!=std::string_view::npos;
+        input.remove_prefix(start);
+        const auto end=input.find_first_of("_ \t\r\n");
+        auto token=input.substr(0,end);
+        input=end==std::string_view::npos?std::string_view{}:input.substr(end);
+        unsigned stress=0;
+        while(!token.empty()&&(token.front()=='\''||token.front()==',')){
+            stress=std::max(stress,token.front()=='\''?2u:1u);token.remove_prefix(1);
+        }
+        if(token.empty())return false;
+        const auto it=std::find_if(std::begin(map),std::end(map),[&](const Map& m){return m.code==token;});
+        if(it==std::end(map))return false;
+        if(pause&&audible&&!append("SIL",130,baseHz))return false;
+        pause=false;
+        unsigned ms=it->ms,hz=baseHz;
+        if(it->vowel&&stress){ms=ms*(stress==2?125:110)/100;hz=std::min(500u,baseHz*(stress==2?112:105)/100);}
+        if(it->second.empty()){if(!append(it->first,ms,hz))return false;}
+        else if(!append(it->first,ms*3/5,hz)||!append(it->second,ms-ms*3/5,hz))return false;
+    }
+    if(!audible)return false;
+    score=std::move(candidate);return true;
 }
 bool render_tract_score(std::string_view score,std::vector<int16_t>& out){
     std::vector<Segment> segments;

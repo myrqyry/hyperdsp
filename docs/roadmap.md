@@ -117,7 +117,7 @@ Standalone conventional audio effects and hosting for OBS, with optional inputs 
 
 - TMS5220 text analysis front end: bundled offline speech PCM -> native LPC encoding -> actual 8 kHz chip synthesis. Original Textalker data and listening qualification remain separate.
 
-- Native experimental Kelly–Lochbaum ten-section oral waveguide with timed phoneme/pitch score, acoustic resonance verification and no required text helper. Added seven-section nasal cavity, interpolated velum coupling, voiced fricatives and timed plosive closure/release. Measured historical tract parameters, lateral branching and automatic text front end remain open.
+- Native experimental Kelly–Lochbaum ten-section oral waveguide with timed phoneme/pitch score, acoustic resonance verification and no required text helper. Added seven-section nasal cavity, interpolated velum coupling, voiced fricatives and timed plosive closure/release. Added experimental automatic English phoneme mapping (symbol-only eSpeak front end), stress-dependent duration and pitch, diphthongs/affricates, 34 native tokens. Measured historical tract parameters, lateral branching and listening qualification remain open.
 
 ## Next layers
 
