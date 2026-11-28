@@ -490,3 +490,20 @@ token rejection. Linux full 63/63 in 68.63s; DSP-only tests passed.
 Original illustrative area shapes and approximate pronunciation,
 not IBM 704 or Dandy voice parity; listening and measured geometry
 remain open. No installation or push; unrelated Builder edits preserved.
+
+## 2026-11-28 — MRI-derived vocal tract geometry
+
+Selectable measured-anchor profile uses three numerical area functions
+(IY, AA, UW) from Story, Titze & Hoffman 1996, NCVS report 9 table 3;
+recorded formant references from table 4. Fixed-length ten-section
+overlap-weighted harmonic reduction preserves series inertance.
+Original illustrative default and other phones unchanged. Both text
+and manual scores use the selected geometry. Actual native waveguide
+nine-peak mean absolute relative error 13.01% -> 10.46%; IY F1 and
+AA F1 worsen, so no blanket fidelity claim. Native tests verify
+geometry distinction, unchanged non-anchor phone, invalid names,
+selected OBS playback. Linux full 63/63 in 69.72s and DSP-only
+actual OBS test passed. Higher-resolution measured tract with
+original lengths, full vowel inventory and listening comparison
+remain open. MRI subject is not historical IBM 704/Dandy voice.
+No install/push; unrelated Builder edits preserved.

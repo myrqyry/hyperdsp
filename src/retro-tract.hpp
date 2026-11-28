@@ -22,5 +22,7 @@ public:
     double step(double glottal,unsigned noise_section=0,double noise=0);
 };
 bool tract_score_from_espeak(std::string_view phones,unsigned pitch,unsigned speed,std::string& score);
-bool render_tract_score(std::string_view score,std::vector<int16_t>& out);
+enum class TractGeometry { Illustrative, MeasuredAnchors };
+bool tract_phone_areas(std::string_view phone,TractGeometry geometry,std::array<double,10>& out);
+bool render_tract_score(std::string_view score,std::vector<int16_t>& out,TractGeometry geometry=TractGeometry::Illustrative);
 }

@@ -103,6 +103,48 @@ constexpr Phone phones[]={
     {"AO",{.7,1.1,2.0,3.4,5.2,5.4,4.8,3.2,2.0,1.0},1,0,0},
     {"SIL",{1,1,1,1,1,1,1,1,1,1},0,0,0}
 };
+// Story, Titze & Hoffman (1996), NCVS report 9, Table 3.
+// Equal-length MRI-derived tube areas (cm^2), glottis to lips.
+// Numerical measurements only; no historical voice bank.
+constexpr std::array<double,42> mri_iy={
+ .33,.30,.36,.34,.68,.50,2.43,3.15,2.66,2.49,3.39,3.80,3.78,4.35,
+ 4.50,4.43,4.68,4.52,4.15,4.09,3.51,2.95,2.03,1.66,1.38,1.05,.60,
+ .35,.32,.12,.10,.16,.25,.24,.38,.28,.36,.65,1.58,2.05,2.01,1.58};
+constexpr std::array<double,44> mri_aa={
+ .45,.20,.26,.21,.32,.30,.33,1.05,1.12,.85,.63,.39,.26,.28,.23,.32,
+ .29,.28,.40,.66,1.20,1.05,1.62,2.09,2.56,2.78,2.86,3.02,3.75,4.60,
+ 5.09,6.02,6.55,6.29,6.27,5.94,5.28,4.70,3.87,4.13,4.25,4.27,4.69,5.03};
+constexpr std::array<double,44> mri_uw={
+ .32,.39,.39,.43,.56,1.46,2.20,2.06,1.58,1.11,1.11,1.26,1.30,.98,.93,
+ .83,.61,.97,.75,.93,.53,.65,.95,.99,1.07,1.39,1.47,1.79,2.34,2.68,
+ 3.36,3.98,4.74,5.48,5.69,5.57,4.99,4.48,3.07,1.67,1.13,.64,.15,.22};
+// Preserve series acoustic inertance: effective area = length /
+// integral(dx / area). Normalize length to the existing fixed tract.
+// Integer overlap weights in tenths of one input section avoid
+// rounding at boundaries. No optimizer or fitted formant coefficients.
+template<size_t N> constexpr std::array<double,10> reduce_area(const std::array<double,N>& input){
+    std::array<double,10> output{};
+    for(size_t i=0;i<10;++i){
+        double inverse=0;
+        for(size_t j=0;j<N;++j){
+            const size_t lo=std::max(i*N,j*10),hi=std::min((i+1)*N,(j+1)*10);
+            if(hi>lo)inverse+=double(hi-lo)/input[j];
+        }
+        output[i]=double(N)/inverse;
+    }
+    return output;
+}
+constexpr auto measured_iy=reduce_area(mri_iy);
+constexpr auto measured_aa=reduce_area(mri_aa);
+constexpr auto measured_uw=reduce_area(mri_uw);
+const std::array<double,10>& area_for(const Phone& phone,TractGeometry geometry){
+    if(geometry==TractGeometry::MeasuredAnchors){
+        if(phone.name=="IY")return measured_iy;
+        if(phone.name=="AA")return measured_aa;
+        if(phone.name=="UW")return measured_uw;
+    }
+    return phone.area;
+}
 struct Segment {const Phone* phone;unsigned ms,hz;};
 bool integer(std::string_view s,unsigned& v){
     if(s.empty())return false;
@@ -194,11 +236,16 @@ bool tract_score_from_espeak(std::string_view input,unsigned pitch,unsigned spee
     if(!audible)return false;
     score=std::move(candidate);return true;
 }
-bool render_tract_score(std::string_view score,std::vector<int16_t>& out){
+bool tract_phone_areas(std::string_view phone,TractGeometry geometry,std::array<double,10>& out){
+    const auto it=std::find_if(std::begin(phones),std::end(phones),[&](const Phone& p){return p.name==phone;});
+    if(it==std::end(phones))return false;
+    out=area_for(*it,geometry);return true;
+}
+bool render_tract_score(std::string_view score,std::vector<int16_t>& out,TractGeometry geometry){
     std::vector<Segment> segments;
     if(!parse(score,segments))return false;
     VocalTract tract;
-    std::array<double,10> area=segments.front().phone->area;
+    std::array<double,10> area=area_for(*segments.front().phone,geometry);
     tract.set_areas(area);
     double phase=0,previous=0,voice=0,noise_level=0,velum=0,hz=segments.front().hz;
     uint32_t rng=0x418793ab;
@@ -207,18 +254,19 @@ bool render_tract_score(std::string_view score,std::vector<int16_t>& out){
         const auto& seg=segments[index];
         const unsigned count=seg.ms*(tract_rate/1000);
         const auto start_area=area;
+        const auto& goal_area=area_for(*seg.phone,geometry);
         const double start_voice=voice,start_noise=noise_level,start_hz=hz,start_velum=velum;
         const unsigned transition=std::min(count/2,tract_rate*30/1000);
         for(unsigned i=0;i<count;++i){
             const double t=std::min(1.,double(i+1)/transition);
-            for(unsigned j=0;j<10;++j)area[j]=std::lerp(start_area[j],seg.phone->area[j],t);
+            for(unsigned j=0;j<10;++j)area[j]=std::lerp(start_area[j],goal_area[j],t);
             // Stop release occupies the final <=20 ms; interpolate toward
             // the following phone so the constriction actually opens.
             double burst=1;
             if(seg.phone->stop){
                 const unsigned release=std::min(count/3,tract_rate/50);
                 const double q=i<count-release?0.:double(i-(count-release))/release;
-                const auto& target=index+1<segments.size()?segments[index+1].phone->area:phones[1].area;
+                const auto& target=area_for(index+1<segments.size()?*segments[index+1].phone:phones[1],geometry);
                 for(unsigned j=0;j<10;++j)area[j]=std::lerp(area[j],target[j],q);
                 burst=q>0?std::sin(std::numbers::pi*q):0;
             }

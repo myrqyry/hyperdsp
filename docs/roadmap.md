@@ -119,6 +119,8 @@ Standalone conventional audio effects and hosting for OBS, with optional inputs 
 
 - Native experimental Kelly–Lochbaum ten-section oral waveguide with timed phoneme/pitch score, acoustic resonance verification and no required text helper. Added seven-section nasal cavity, interpolated velum coupling, voiced fricatives and timed plosive closure/release. Added experimental automatic English phoneme mapping (symbol-only eSpeak front end), stress-dependent duration and pitch, diphthongs/affricates, 34 native tokens. Measured historical tract parameters, lateral branching and listening qualification remain open.
 
+- Selectable MRI-derived IY/AA/UW geometry from Story et al. (1996) with inertance-preserving 10-section reduction and native impulse-response comparison. Nine-peak mean relative error 13.01% → 10.46%; some peaks worsen. Higher-resolution measured tract and historical recording comparison remain open.
+
 ## Next layers
 
 - Extend the vocoder with an external PCM carrier, explicit voice/carrier routing, band visualization and graph integration; qualify intelligibility, pitch jitter/octave handling, timing and allocation behavior.

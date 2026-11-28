@@ -154,6 +154,46 @@ Stop regression verifies closure then release, all fourteen new phonemes
 render distinct sample sequences, and actual OBS nasal score playback
 passes. Historical listening comparison remains open.
 
+## MRI-derived anchor vowel geometry
+
+The optional **Vocal tract geometry → MRI-derived anchor vowels
+(experimental)** profile replaces IY (/i/), AA (/ɑ/) and UW (/u/)
+with geometry based on one male speaker's published MRI measurements.
+Both manual score and automatic text use the same profile, including
+transitions toward these vowels. The original illustrative geometry
+remains the default; all other phone targets are unchanged.
+
+Source: B. H. Story, I. R. Titze and E. A. Hoffman, "Vocal tract area
+functions from magnetic resonance imaging", JASA 100 (1996), 537–554,
+doi:10.1121/1.415960. Numerical areas transcribed from the authors'
+April 1996 NCVS Status and Progress Report 9, Table 3, and recorded
+formant references from Table 4:
+https://ncvs.org/archive/ProgressReports/NCVS%20Status%20%26%20Progress%20Report%20Vol.%209%2C%20April%201996%20copy.pdf
+
+The 42/44-section measured area functions (0.396825 cm spacing) are
+normalized to the existing fixed 17.15 cm oral tract and reduced to
+ten equal sections by overlap-weighted harmonic averaging. This
+preserves series acoustic inertance in the reduction, but not the
+full measured geometry or original length. No fitted formant filters,
+third-party voice samples or proprietary data are included.
+
+Native waveguide impulse-response peaks, sampled at 5 Hz intervals:
+
+| Phone | Recorded F1/F2/F3 (Hz) | Original | MRI-derived |
+|---|---|---|---|
+| IY | 333/2332/2986 | 255/2425/2715 | 220/2395/3255 |
+| AA | 754/1195/2685 | 775/1520/2545 | 875/1265/2845 |
+| UW | 389/987/2299 | 280/995/2680 | 400/975/2680 |
+
+Mean absolute relative error across the nine peaks decreases from
+13.01% to 10.46%. Some individual peaks worsen, particularly IY F1
+and AA F1. This is not an intelligibility or listening result; the
+model's coarse resolution, fixed length, approximate boundaries,
+radiation and source still matter. Higher-resolution waveguides
+using original measured lengths and further measured vowels are
+a better next target than further hand-tuning these three profiles.
+The measured speaker is not IBM 704 or Dandy 704 voice data.
+
 ## Kelly–Lochbaum typed speech (experimental)
 
 Select **Kelly–Lochbaum — text (experimental)** and type English

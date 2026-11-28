@@ -474,6 +474,65 @@ int main(int argc,char** argv){
         CHECK(wait_for([&]{return status(s)=="eSpeak NG backend unavailable";}));
         CHECK(c.frames==physicalBefore);
     }
+    // Compare native acoustic response to the recorded formants in
+    // Story, Titze & Hoffman (1996), Table 4, not a synthetic target.
+    using Geometry=hyperdsp::TractGeometry;
+    auto formants=[&](const std::array<double,10>& areas){
+        hyperdsp::VocalTract model;model.set_areas(areas);
+        std::array<double,1600> wave{};
+        for(size_t i=0;i<wave.size();++i)wave[i]=model.step(i==0?1.:0.);
+        std::array<double,3> result{};
+        double prev=0,peak=0;unsigned found=0;
+        for(unsigned hz=50;hz<=5000&&found<3;hz+=5){
+            double re=0,im=0;
+            for(size_t i=0;i<wave.size();++i){
+                double angle=2*std::numbers::pi*hz*i/hyperdsp::tract_rate;
+                re+=wave[i]*std::cos(angle);im+=wave[i]*std::sin(angle);
+            }
+            const double value=std::hypot(re,im);
+            if(peak>prev&&peak>=value)result[found++]=hz-5;
+            prev=peak;peak=value;
+        }
+        return result;
+    };
+    struct Anchor{const char* name;std::array<double,3> measured;};
+    const Anchor anchors[]={{"IY",{333,2332,2986}},{"AA",{754,1195,2685}},{"UW",{389,987,2299}}};
+    double oldError=0,newError=0;
+    for(const auto& anchor:anchors){
+        std::array<double,10> original{},mri{};
+        CHECK(hyperdsp::tract_phone_areas(anchor.name,Geometry::Illustrative,original));
+        CHECK(hyperdsp::tract_phone_areas(anchor.name,Geometry::MeasuredAnchors,mri)&&original!=mri);
+        const auto before=formants(original),after=formants(mri);
+        for(unsigned j=0;j<3;++j){
+            CHECK(before[j]>0&&after[j]>0);
+            oldError+=std::abs(before[j]-anchor.measured[j])/anchor.measured[j];
+            newError+=std::abs(after[j]-anchor.measured[j])/anchor.measured[j];
+        }
+        std::printf("RETRO_MRI %s old=%g,%g,%g measured-derived=%g,%g,%g\n",anchor.name,before[0],before[1],before[2],after[0],after[1],after[2]);
+    }
+    CHECK(newError<oldError);
+    std::array<double,10> original{},mri{};
+    CHECK(hyperdsp::tract_phone_areas("EH",Geometry::Illustrative,original));
+    CHECK(hyperdsp::tract_phone_areas("EH",Geometry::MeasuredAnchors,mri)&&original==mri);
+    CHECK(!hyperdsp::tract_phone_areas("UNKNOWN",Geometry::MeasuredAnchors,mri)&&original==mri);
+    CHECK(hyperdsp::render_tract_score("IY:200:125 AA:200:125 UW:200:125",tractPcm));
+    CHECK(hyperdsp::render_tract_score("IY:200:125 AA:200:125 UW:200:125",otherPcm,Geometry::Illustrative)&&tractPcm==otherPcm);
+    CHECK(hyperdsp::render_tract_score("IY:200:125 AA:200:125 UW:200:125",otherPcm,Geometry::MeasuredAnchors)&&tractPcm.size()==otherPcm.size()&&tractPcm!=otherPcm);
+    // Exercise the actual source property and selected renderer.
+    obs_data_set_string(d,"engine","kelly_lochbaum");
+    obs_data_set_string(d,"tract_score","IY:200:125 AA:200:125 UW:200:125");
+    obs_data_set_string(d,"tract_geometry","illustrative");obs_source_update(s,d);
+    auto* geometryProps=obs_source_properties(s);
+    CHECK(obs_properties_get(geometryProps,"tract_geometry"));
+    obs_properties_destroy(geometryProps);
+    c.fingerprint=14695981039346656037ULL;
+    CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+    auto originalHash=c.fingerprint.load();
+    obs_data_set_string(d,"tract_geometry","measured_anchors");obs_source_update(s,d);
+    c.fingerprint=14695981039346656037ULL;
+    CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+    CHECK(c.fingerprint!=originalHash&&c.invalid==0);
+    std::printf("RETRO_MRI_ERROR old=%g new=%g pass=1\n",oldError/9,newError/9);
     std::printf("RETRO_TRACT peaks=%g,%g,%g frames=%u pass=1\n",response(500),response(1500),response(2500),tractFrames);
     std::printf("RETRO_SPEECH_OBS backend=%d frames=%u nonzero=%u invalid=%u pass=1\n",backend,c.frames.load(),c.nonzero.load(),c.invalid.load());
     obs_source_remove_audio_capture_callback(s,capture,&c);

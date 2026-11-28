@@ -59,6 +59,7 @@ std::mutex render_gate; // historical reference has global state; workers only.
 struct Request {
     std::string text,sequence,lpc_frames,tract_score;
     bool sequence_mode=false;
+    hyperdsp::TractGeometry tract_geometry=hyperdsp::TractGeometry::Illustrative;
     int engine=0; // 0 SAM, 1–5 Klatt, 6 classic eSpeak, 7 Anika Robot, 8 TMS5220 LPC, 9 TMS5220 text, 10 vocal tract, -1 unknown
     unsigned pitch=64,speed=72,mouth=128,throat=128;
     bool sing=false,phonetic=false;
@@ -237,7 +238,7 @@ bool render_espeak(State& s,uint64_t g,const std::string& program,int engine,con
     (void)s;(void)g;(void)program;(void)engine;(void)cue;(void)out;return false;
 #endif
 }
-bool render_tract_text(State& s,uint64_t g,const std::string& program,const Cue& cue,std::vector<int16_t>& out){
+bool render_tract_text(State& s,uint64_t g,const std::string& program,const Cue& cue,std::vector<int16_t>& out,hyperdsp::TractGeometry geometry){
 #ifdef HYPERDSP_WITH_BUILDER
     QProcess process;process.setStandardErrorFile(QProcess::nullDevice());
     const QString executable=QString::fromUtf8(program.data(),qsizetype(program.size()));
@@ -262,9 +263,9 @@ bool render_tract_text(State& s,uint64_t g,const std::string& program,const Cue&
     if(process.exitStatus()!=QProcess::NormalExit||process.exitCode()!=0)return false;
     std::string score;
     return hyperdsp::tract_score_from_espeak(std::string_view(bytes.constData(),size_t(bytes.size())),cue.voice[0],cue.voice[1],score)&&
-        hyperdsp::render_tract_score(score,out);
+        hyperdsp::render_tract_score(score,out,geometry);
 #else
-    (void)s;(void)g;(void)program;(void)cue;(void)out;return false;
+    (void)s;(void)g;(void)program;(void)cue;(void)out;(void)geometry;return false;
 #endif
 }
 bool play(State& s,const std::vector<float>& samples,uint64_t g,unsigned rate){
@@ -319,7 +320,7 @@ void run(State* s){
                     }
                     s->report(g,"Rendering");
                     std::vector<int16_t> candidate;
-                    if(!hyperdsp::render_tract_score(r.tract_score,candidate)){
+                    if(!hyperdsp::render_tract_score(r.tract_score,candidate,r.tract_geometry)){
                         s->report(g,"Invalid vocal tract score");continue;
                     }
                     if(!s->current(g))continue;
@@ -359,7 +360,7 @@ void run(State* s){
                             candidate.insert(candidate.end(),n,int16_t(0));continue;
                         }
                         if(r.engine==11){
-                            if(!render_tract_text(*s,g,program,cue,phrase)){failed=true;break;}
+                            if(!render_tract_text(*s,g,program,cue,phrase,r.tract_geometry)){failed=true;break;}
                         }else if(r.engine){
                             if(!render_espeak(*s,g,program,r.engine==9?6:r.engine,cue,phrase)){failed=true;break;}
                             if(r.engine==9){
@@ -424,6 +425,7 @@ void defaults(obs_data_t* d){
 #endif
     obs_data_set_default_string(d,"text","");
     obs_data_set_default_string(d,"lpc_frames","");
+    obs_data_set_default_string(d,"tract_geometry","illustrative");
     obs_data_set_default_string(d,"tract_score","HH:100:125 EH:180:125 L:80:125 OW:250:125");
     obs_data_set_default_bool(d,"sequence_mode",false);obs_data_set_default_string(d,"sequence","");
     obs_data_set_default_int(d,"pitch",64);obs_data_set_default_int(d,"speed",72);
@@ -435,6 +437,7 @@ void defaults(obs_data_t* d){
 }
 Request read_request(obs_data_t* d){
     Request r;r.text=obs_data_get_string(d,"text");r.lpc_frames=obs_data_get_string(d,"lpc_frames");r.tract_score=obs_data_get_string(d,"tract_score");
+    if(std::string_view(obs_data_get_string(d,"tract_geometry"))=="measured_anchors")r.tract_geometry=hyperdsp::TractGeometry::MeasuredAnchors;
     r.sequence_mode=obs_data_get_bool(d,"sequence_mode");r.sequence=obs_data_get_string(d,"sequence");
     const std::string_view engine=obs_data_get_string(d,"engine");
     r.engine=engine=="sam"?0:engine.size()==6&&engine.starts_with("klatt")&&engine[5]>='1'&&engine[5]<='5'?engine[5]-'0':engine=="espeak"?6:engine=="espeak_robot"?7:engine=="tms5220_lpc"?8:engine=="tms5220_text"?9:engine=="kelly_lochbaum"?10:engine=="kelly_lochbaum_text"?11:-1;
@@ -490,6 +493,10 @@ obs_properties_t* properties(void* p){
     obs_property_set_long_description(lpc,"Native 8 kHz chip synthesis from LSB-first SPEAK EXTERNAL frames, including a stop frame; not text-to-speech. Use 16-bit DAC to retain the native output.");
     auto* tract=obs_properties_add_text(props,"tract_score","Vocal tract phoneme score",OBS_TEXT_MULTILINE);
     obs_property_set_long_description(tract,"PHONE:milliseconds:pitchHz, separated by spaces. AA AH AE EH IY IH OW UW UH L W Y HH S SH F M N NG Z ZH V TH DH P B T D K G R ER AO SIL. 20–2000 ms, 50–500 Hz; up to 64 cues / 9 seconds. Experimental original area shapes, not the recovered IBM 704/Dandy voice.");
+    auto* geometry=obs_properties_add_list(props,"tract_geometry","Vocal tract geometry",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+    obs_property_list_add_string(geometry,"Original illustrative","illustrative");
+    obs_property_list_add_string(geometry,"MRI-derived anchor vowels (experimental)","measured_anchors");
+    obs_property_set_long_description(geometry,"Kelly–Lochbaum only. MRI-derived IY, AA and UW area functions reduced to ten sections; other phones retain original shapes. Not historical IBM or Dandy voice data.");
     obs_properties_add_bool(props,"sequence_mode","Use speech sequence");
     auto* sequence=obs_properties_add_text(props,"sequence","Speech sequence",OBS_TEXT_MULTILINE);
     obs_property_set_long_description(sequence,"One phrase per line (up to 8). @voice PITCH SPEED MOUTH THROAT changes voice settings for following phrases. @pause MILLISECONDS inserts silence. @tempo BPM sets 40–300 BPM; @rest TICKS inserts sixteenth-note rests; @repeat N retriggers the next phrase (1–8). The whole sequence must render within 20 seconds.");
