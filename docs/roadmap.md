@@ -99,6 +99,8 @@ Standalone conventional audio effects and hosting for OBS, with optional inputs 
 
 ## Next layers
 
+- **Retro Speech source:** native, offline historical computer speech synthesis, beginning with the existing Voice Synth Lab SAM reference. Expose text/phonetic input, pitch, speed, mouth, throat, singing, preview/replay and explicit playback. Reuse the lab rather than duplicate its engines; preserve historical fidelity and keep optional reference assets separate. See [Retro Speech design](retro-speech.md).
+
 - Continue making sidechain setup understandable without prior routing knowledge: controlling source/affected source selection without requiring an existing graph filter, explicit control-vs-audio cable visualization, live peak/activity and resulting modulation meters, missing/inactive signal states. Preserve the existing draft/Apply boundary and avoid installing a second routing system.
 
 - Extend sidechain support to legacy Native Filter and LADSPA route adapters, deduplicate source taps, add sensitivity/threshold mapping and detector bands, then qualify independent sample-aligned dynamics sidechain audio. Profile capture and multi-consumer overhead.

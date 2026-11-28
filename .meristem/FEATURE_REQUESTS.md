@@ -14,3 +14,11 @@ Use entries like:
 - **Current gap:**
 - **Constraints:**
 **Related project state / references:**
+
+## Retro Speech
+
+- **Capability:** Native OBS audio source for offline historical computer speech with full editable synthesis parameters.
+- **Why it matters:** Creative retro announcements, character voices, musical speech and integration with existing HyperDSP effects and modulation.
+- **Current gap:** Voice Synth Lab already has a working historical SAM reference and local experimental native bridge; no HyperDSP source is implemented. Klatt/VOSIM references do not yet provide arbitrary text input. IBM 704/Dandy fidelity remains research.
+- **Constraints:** Authentic mechanisms, explicit provenance and separate optional assets, no fake historical voice or silent substitution, no Python/service requirement, bounded synthesis on a worker, native theme-aware properties, full parameter access.
+- **Related:** [Retro Speech design](../docs/retro-speech.md), [roadmap](../docs/roadmap.md). Existing local project: Voice Synth Lab.
