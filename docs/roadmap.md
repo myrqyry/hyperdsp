@@ -115,6 +115,8 @@ Standalone conventional audio effects and hosting for OBS, with optional inputs 
 
 - Native TI TMS5220 raw LPC mode, MAME-derived reference core, exact synthetic PCM fixture and OBS playback. Original Textalker text front end and voice data remain separate targets.
 
+- TMS5220 text analysis front end: bundled offline speech PCM -> native LPC encoding -> actual 8 kHz chip synthesis. Original Textalker data and listening qualification remain separate.
+
 ## Next layers
 
 - Extend the vocoder with an external PCM carrier, explicit voice/carrier routing, band visualization and graph integration; qualify intelligibility, pitch jitter/octave handling, timing and allocation behavior.

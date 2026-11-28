@@ -1,6 +1,6 @@
 # Retro Speech — native OBS audio source
 
-Status: native TMS5220 LPC playback, optional experimental native SAM, and seven bundled eSpeak voices.
+Status: native TMS5220 LPC playback and typed speech analysis, optional experimental native SAM, and seven bundled eSpeak voices.
 Builds on Voice Synth Lab rather than starting another speech engine.
 
 ## User experience
@@ -76,6 +76,40 @@ The cache stores PCM16: SAM samples are widened exactly from
 unsigned PCM8, while eSpeak retains all 16 bits. Select 16-bit DAC
 resolution for full eSpeak playback precision; the existing 8-bit
 default and 3 dB playback headroom remain unchanged.
+
+## TI TMS5220: typed speech (new analysis front end)
+
+Choose **TI TMS5220 — text (new LPC encoder)** to synthesize ordinary
+supported English text using the native chip. The bundled Classic eSpeak
+voice supplies temporary speech PCM, never the final output. The native
+encoder resamples it to 8 kHz with a windowed-sinc anti-alias filter,
+analyzes 25 ms frames with a 37.5 ms Hamming window, estimates voiced
+pitch by normalized correlation, and calculates reflection coefficients
+using stabilized Levinson-Durbin recursion (10 voiced / 4 unvoiced).
+The energy, pitch and reflection indices are selected from the exact
+TMS5220 coefficient tables; energy uses the prediction residual and
+actual chirp/noise amplitude estimate. Silence uses zero-energy frames.
+The packed LPC data is validated and decoded by the same native
+TMS5220 implementation as the raw mode. Final PCM is cached at 8 kHz.
+No new executable or runtime setup is needed beyond the included speech
+runtime. Missing runtime is reported explicitly.
+
+Text pitch and speed are applied to the analysis voice. This mode shares
+the existing phrase sequence, rest, repeat, replay and playback controls.
+Each phrase is bounded to nine seconds of input and under ten seconds
+of decoded PCM; aggregate sequence cap is 20 seconds. There is no
+separate original TI pronunciation dictionary or commercial voice
+bank. This is a new speech analysis front end to authentic chip
+synthesis, not the original Echo II, Speak & Spell or Textalker voice.
+Intelligibility and fidelity to historical recordings still need
+listening tests. Background worker only; not a new real-time effect.
+
+For encoder context, see BlueWizard
+(https://github.com/patrick99e99/BlueWizard) and speakie
+(https://github.com/raphlinus/speakie), which document independently
+developed TMS5220 speech encoders. Our implementation uses its existing
+vendored chip tables and standard LPC mathematics, not copied encoder
+source.
 
 ## TI TMS5220: native speech chip synthesis
 

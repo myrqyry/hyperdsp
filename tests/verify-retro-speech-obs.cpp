@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <chrono>
 #include <cmath>
+#include <numbers>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -271,6 +272,72 @@ int main(int argc,char** argv){
     CHECK(click(s,"replay"));CHECK(wait_for([&]{return status(s)=="Finished";}));
     CHECK(std::abs(double(c.frames.load()-lpcPrior)-lpcFrames)<250);
     std::printf("RETRO_TMS5220 frames=%u pass=1\n",lpcFrames);
+    // Analyze original voiced / unvoiced / silent material, then actually
+    // decode the resulting native chip frames. No external ROM or decoder.
+    std::vector<int16_t> signal(4800);
+    uint32_t rng=12345;
+    for(size_t i=0;i<signal.size();++i){
+        rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;
+        if(i<2400)signal[i]=int16_t(8000*std::sin(2*std::numbers::pi*200*i/8000.));
+        else if(i<4000)signal[i]=int16_t(int(rng%6000)-3000);
+    }
+    std::string encoded;
+    CHECK(hyperdsp::encode_tms5220_pcm(signal,8000,encoded));
+    CHECK(hyperdsp::render_tms5220(encoded,native));
+    CHECK(native.size()>4700&&native.size()<5600);
+    unsigned voiced=0,unvoiced=0,silence=0;
+    size_t bit=0;
+    auto get=[&](unsigned n){
+        unsigned value=0;
+        for(unsigned j=0;j<n;++j,++bit){
+            auto digit=[](char c){return c<='9'?c-'0':c-'a'+10;};
+            unsigned byte=digit(encoded[2*(bit/8)])*16+digit(encoded[2*(bit/8)+1]);
+            value=(value<<1)|((byte>>(bit%8))&1);
+        }
+        return value;
+    };
+    for(unsigned i=0;i<24;++i){
+        unsigned energy=get(4);CHECK(energy!=15);
+        if(!energy){++silence;continue;}
+        CHECK(get(1)==0);
+        unsigned pitch=get(6);
+        if(pitch){++voiced;CHECK(pitch>=23&&pitch<=29);get(25);get(14);}
+        else{++unvoiced;get(18);}
+    }
+    CHECK(get(4)==15&&voiced>=9&&unvoiced>=5&&silence>=2);
+    const auto previousEncoded=encoded;
+    CHECK(!hyperdsp::encode_tms5220_pcm(signal,44100,encoded)&&encoded==previousEncoded);
+    CHECK(!hyperdsp::encode_tms5220_pcm({},8000,encoded)&&encoded==previousEncoded);
+    std::printf("RETRO_LPC_ENCODER voiced=%u unvoiced=%u silence=%u samples=%zu pass=1\n",voiced,unvoiced,silence,native.size());
+    // Text uses our packaged speech front end but final sound comes only
+    // from the actual chip, at its own sample rate.
+    obs_data_set_string(d,"engine","tms5220_text");
+    obs_data_set_string(d,"text","HELLO THERE");obs_source_update(s,d);
+    const auto textBefore=c.frames.load(),textNz=c.nonzero.load();
+    CHECK(click(s,"speak"));
+    if(klatt){
+        CHECK(wait_for([&]{return status(s)=="Finished";}));
+        CHECK(c.frames>textBefore+15000&&c.frames<textBefore+80000&&c.nonzero>textNz+3000&&c.invalid==0);
+        auto textFrames=c.frames.load()-textBefore;
+        auto before=c.frames.load();
+        obs_data_set_bool(d,"sequence_mode",true);
+        obs_data_set_string(d,"sequence","HELLO THERE\n@pause 200\nHELLO THERE");
+        obs_source_update(s,d);
+        CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+        const auto seqFrames=c.frames.load()-before;
+        CHECK(std::abs(double(seqFrames)-2*textFrames-9600)<300&&c.invalid==0);
+        obs_data_set_bool(d,"sequence_mode",false);
+        obs_data_set_string(d,"text","SYSTEM READY");obs_source_update(s,d);
+        before=c.frames.load();
+        CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+        auto other=c.frames.load()-before;
+        CHECK(other>10000&&other!=textFrames&&c.invalid==0);
+        std::printf("RETRO_TMS5220_TEXT frames=%u sequence=%u other=%u pass=1\n",textFrames,seqFrames,other);
+    }else{
+        CHECK(wait_for([&]{return status(s)=="eSpeak NG backend unavailable";}));
+        CHECK(c.frames==textBefore);
+    }
+
     std::printf("RETRO_SPEECH_OBS backend=%d frames=%u nonzero=%u invalid=%u pass=1\n",backend,c.frames.load(),c.nonzero.load(),c.invalid.load());
     obs_source_remove_audio_capture_callback(s,capture,&c);
     obs_source_dec_active(s);obs_set_output_source(1,nullptr);obs_source_release(s);obs_data_release(d);

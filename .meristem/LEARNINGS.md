@@ -414,3 +414,25 @@ Next: historically grounded text/LPC front end, Votrax ROM-specific
 emulation, IBM 704/Dandy distinction, original VOSIM/Klatt mechanisms.
 Voice Synth Lab authenticity contract also updated (20afa5f).
 Prior bundled TTS checkpoint 0a497d6. No installation/push.
+
+## 2026-11-28 — TMS5220 typed speech front end
+
+User clarified that within Retro Speech and Vocoder, prioritize actual
+speech mechanisms and voices over additional creative effects; overall
+HyperDSP effect development remains in scope. Native raw chip rendering
+unchanged. New TMS5220 text mode reuses the bundled offline Classic
+eSpeak PCM as analysis input, converts to 8 kHz with windowed sinc,
+25 ms frames / 37.5 ms Hamming window, normalized correlation pitch,
+stabilized Levinson-Durbin 10/4 order reflection coefficients and
+nearest actual TMS5220 table codes. Native chip generates final audio,
+not postprocessed eSpeak PCM. No external user setup. Nine-second
+phrase input cap, decoded <10s, aggregate sequence cap 20s, native-rate
+rests and replay. No copied encoder source or historical word bank.
+Tests red missing encoder, green 12 voiced/8 unvoiced/4 silent frames,
+200 Hz quantized period, 5201 decoded samples, actual libobs typed
+speech and sequence playback; existing raw reference preserved.
+Full Linux 63/63 in 63.68s, DSP-only raw/encoder tests pass and
+text explicitly unavailable without bundled front end. Historical
+Textalker pronunciation tables, intelligibility listening, original
+Dandy 704 and other chip voice engines, Windows/macOS remain open.
+No install or push; unrelated Builder edits preserved.
