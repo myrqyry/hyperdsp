@@ -1,5 +1,6 @@
 #include <obs.h>
 #include "retro-lpc.hpp"
+#include "retro-tract.hpp"
 #include <obs-module.h>
 #include <callback/proc.h>
 #include <callback/calldata.h>
@@ -338,6 +339,67 @@ int main(int argc,char** argv){
         CHECK(c.frames==textBefore);
     }
 
+    // A uniform 17.15 cm closed/open acoustic tube should resonate
+    // near 500, 1500 and 2500 Hz, not at arbitrary formant constants.
+    hyperdsp::VocalTract tract;
+    std::array<double,10> tube{};tube.fill(1);
+    tract.set_areas(tube);
+    std::array<double,2000> impulse{};
+    for(size_t j=0;j<impulse.size();++j)impulse[j]=tract.step(j==0?1:0);
+    auto response=[&](double hz){
+        double re=0,im=0;
+        for(size_t j=0;j<impulse.size();++j){
+            const double phase=2*std::numbers::pi*hz*j/hyperdsp::tract_rate;
+            re+=impulse[j]*std::cos(phase);im+=impulse[j]*std::sin(phase);
+        }
+        return std::hypot(re,im);
+    };
+    CHECK(response(500)>3*response(1000)&&response(1500)>3*response(1000)&&response(2500)>3*response(2000));
+    std::vector<int16_t> tractPcm,otherPcm;
+    CHECK(hyperdsp::render_tract_score("AA:300:125 IY:300:125",tractPcm));
+    CHECK(tractPcm.size()==12000);
+    // Fundamental follows the explicit score independently of area.
+    std::vector<int16_t> lowVoice,highVoice;
+    CHECK(hyperdsp::render_tract_score("AA:400:125",lowVoice));
+    CHECK(hyperdsp::render_tract_score("AA:400:250",highVoice));
+    auto spectral=[&](const std::vector<int16_t>& data,double freq){
+        double re=0,im=0;
+        for(size_t j=2000;j<6000;++j){
+            double phase=2*std::numbers::pi*freq*j/hyperdsp::tract_rate;
+            re+=data[j]*std::cos(phase);im+=data[j]*std::sin(phase);
+        }
+        return std::hypot(re,im);
+    };
+    CHECK(spectral(lowVoice,125)>1000&&spectral(highVoice,250)>1000);
+    CHECK(spectral(highVoice,250)>20*spectral(highVoice,125));
+    CHECK(spectral(lowVoice,125)>20*spectral(lowVoice,187.5));
+    const double lowFundamental=spectral(lowVoice,125),highFundamental=spectral(highVoice,250);
+    CHECK(hyperdsp::render_tract_score("AA:100:125 SIL:300:125",highVoice));
+    for(size_t j=7500;j<highVoice.size();++j)CHECK(std::abs(int(highVoice[j]))<=2);
+    std::printf("RETRO_TRACT_PITCH low=%g high=%g pass=1\n",lowFundamental,highFundamental);
+
+    CHECK(hyperdsp::render_tract_score("AA:300:125 IY:300:125",otherPcm)&&tractPcm==otherPcm);
+    CHECK(hyperdsp::render_tract_score("IY:300:125 AA:300:125",otherPcm)&&tractPcm!=otherPcm);
+    CHECK(!hyperdsp::render_tract_score("AA:300:125 BAD:200:125",otherPcm)&&otherPcm.size()==12000);
+    CHECK(!hyperdsp::render_tract_score("AA:1000000:125",otherPcm));
+    CHECK(!hyperdsp::render_tract_score("AA:100:0",otherPcm));
+    CHECK(hyperdsp::render_tract_score("HH:100:125 EH:180:125 L:80:125 OW:250:125",otherPcm));
+    CHECK(otherPcm.size()==12200);
+    // Real OBS, without dependence on either text helper.
+    obs_data_set_string(d,"engine","kelly_lochbaum");
+    obs_data_set_string(d,"tract_score","HH:100:125 EH:180:125 L:80:125 OW:250:125");
+    obs_data_set_bool(d,"sequence_mode",false);obs_source_update(s,d);
+    auto tractBefore=c.frames.load(),tractNz=c.nonzero.load();
+    CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+    auto tractFrames=c.frames.load()-tractBefore;
+    CHECK(tractFrames>28500&&tractFrames<29600&&c.nonzero>tractNz+3000&&c.invalid==0);
+    obs_data_set_string(d,"tract_score","UNKNOWN:100:125");obs_source_update(s,d);
+    auto badBefore=c.frames.load();
+    CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Invalid vocal tract score";}));
+    CHECK(c.frames==badBefore);
+    CHECK(click(s,"replay"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+    CHECK(std::abs(double(c.frames.load()-badBefore)-tractFrames)<250);
+    std::printf("RETRO_TRACT peaks=%g,%g,%g frames=%u pass=1\n",response(500),response(1500),response(2500),tractFrames);
     std::printf("RETRO_SPEECH_OBS backend=%d frames=%u nonzero=%u invalid=%u pass=1\n",backend,c.frames.load(),c.nonzero.load(),c.invalid.load());
     obs_source_remove_audio_capture_callback(s,capture,&c);
     obs_source_dec_active(s);obs_set_output_source(1,nullptr);obs_source_release(s);obs_data_release(d);

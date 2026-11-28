@@ -77,6 +77,59 @@ unsigned PCM8, while eSpeak retains all 16 bits. Select 16-bit DAC
 resolution for full eSpeak playback precision; the existing 8-bit
 default and 3 dB playback headroom remain unchanged.
 
+## Kelly–Lochbaum oral tract (experimental)
+
+A separate, self-contained native physical-model engine implements the
+Kelly–Lochbaum waveguide approach behind early IBM 704 speech synthesis.
+Ten one-sample bidirectional tube sections at 20 kHz correspond to a
+nominal 17.15 cm tract at 343 m/s. Each area discontinuity scatters
+power-normalized pressure waves using
+r = (A_left - A_right)/(A_left + A_right) and t = sqrt(1-r*r).
+A positive glottal reflection and negative lip reflection establish
+the closed/open resonator. Each step includes bounded propagation
+loss; the mouth output uses a simple radiation derivative.
+
+Select **Kelly–Lochbaum — experimental oral tract**, then enter a
+phoneme score. For example:
+
+```text
+HH:100:125 EH:180:125 L:80:125 OW:250:125
+```
+
+Each token is PHONE:duration_ms:pitch_Hz, with whitespace separators.
+Supported phones: AA AH AE EH IY IH OW UW UH L W Y HH S SH F SIL.
+Durations 20–2000 ms, pitch 50–500 Hz, up to 64 segments and nine
+seconds. The example is an approximate "hello" score, not a verified
+recording of that utterance. Individual tokens set timing and pitch
+independently for speaking or singing. Adjacent oral shapes, pitch,
+and source amplitudes interpolate over up to 30 ms; voiced phones
+use a phase-continuous raised-cosine glottal pulse and unvoiced
+constrictions use deterministic noise at a selected tube section.
+SIL reduces excitation to zero. The score is rendered and validated
+before replacing the cache; playback stays at its native 20 kHz.
+The common repeat, replay, DAC and volume controls apply. Set DAC
+resolution to 16 and sample hold to 1 for least extra coloration.
+Other text modes and SAM-specific switches are separate.
+
+The coarse area targets are original illustrative geometry, not
+recovered historical data. Fixed oral length, simplified glottal
+source, loss and lip radiation, and no nasal or lateral branch limit
+the phoneme set. There is no arbitrary text-to-phoneme conversion,
+complete consonant inventory, original IBM parameter score or Dandy
+704 preset reproduction yet. Do not conflate the actual physical
+mechanism with historical voice identity.
+
+Model reference: Julius O. Smith III, Physical Audio Signal Processing,
+"Singing Kelly-Lochbaum Vocal Tract,"
+https://www.dsprelated.com/freebooks/pasp/Singing_Kelly_Lochbaum_Vocal_Tract.html
+and "Digital Waveguide Theory,"
+https://www.dsprelated.com/freebooks/pasp/Digital_Waveguide_Theory.html.
+The implementation is new; no proprietary waveform or voice bank used.
+The uniform-tube regression verifies quarter-wave resonance peaks at
+500, 1500, and 2500 Hz relative to inter-resonance points. Actual
+OBS playback, deterministic scores, invalid-score rejection and
+cache replay are verified. Historical listening comparison remains open.
+
 ## TI TMS5220: typed speech (new analysis front end)
 
 Choose **TI TMS5220 — text (new LPC encoder)** to synthesize ordinary

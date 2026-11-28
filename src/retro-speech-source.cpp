@@ -1,5 +1,6 @@
 #include <obs-module.h>
 #include "retro-lpc.hpp"
+#include "retro-tract.hpp"
 #include <util/platform.h>
 #include <callback/proc.h>
 #include <callback/calldata.h>
@@ -56,9 +57,9 @@ struct Backend {
 };
 std::mutex render_gate; // historical reference has global state; workers only.
 struct Request {
-    std::string text,sequence,lpc_frames;
+    std::string text,sequence,lpc_frames,tract_score;
     bool sequence_mode=false;
-    int engine=0; // 0 SAM, 1–5 Klatt, 6 classic eSpeak, 7 Anika Robot, 8 TMS5220 LPC, 9 TMS5220 text, -1 unknown
+    int engine=0; // 0 SAM, 1–5 Klatt, 6 classic eSpeak, 7 Anika Robot, 8 TMS5220 LPC, 9 TMS5220 text, 10 vocal tract, -1 unknown
     unsigned pitch=64,speed=72,mouth=128,throat=128;
     bool sing=false,phonetic=false;
     unsigned repeat_count=1,repeat_gap=0,dac_bits=8,sample_hold=1;
@@ -282,7 +283,18 @@ void run(State* s){
             if(!replay){
                 if(r.engine<0){s->report(g,"Unknown speech engine");continue;}
                 if(r.engine==0&&!s->backend.render){s->report(g,unavailable);continue;}
-                if(r.engine==8){
+                if(r.engine==10){
+                    if(r.sequence_mode||r.sing||r.phonetic){
+                        s->report(g,"Vocal tract uses its own phoneme score");continue;
+                    }
+                    s->report(g,"Rendering");
+                    std::vector<int16_t> candidate;
+                    if(!hyperdsp::render_tract_score(r.tract_score,candidate)){
+                        s->report(g,"Invalid vocal tract score");continue;
+                    }
+                    if(!s->current(g))continue;
+                    last=std::move(candidate);last_rate=hyperdsp::tract_rate;
+                }else if(r.engine==8){
                     if(r.sequence_mode||r.sing||r.phonetic){
                         s->report(g,"TMS5220 accepts LPC frames only");continue;
                     }
@@ -380,6 +392,7 @@ void defaults(obs_data_t* d){
 #endif
     obs_data_set_default_string(d,"text","");
     obs_data_set_default_string(d,"lpc_frames","");
+    obs_data_set_default_string(d,"tract_score","HH:100:125 EH:180:125 L:80:125 OW:250:125");
     obs_data_set_default_bool(d,"sequence_mode",false);obs_data_set_default_string(d,"sequence","");
     obs_data_set_default_int(d,"pitch",64);obs_data_set_default_int(d,"speed",72);
     obs_data_set_default_int(d,"mouth",128);obs_data_set_default_int(d,"throat",128);
@@ -389,10 +402,10 @@ void defaults(obs_data_t* d){
     obs_data_set_default_double(d,"volume",1);
 }
 Request read_request(obs_data_t* d){
-    Request r;r.text=obs_data_get_string(d,"text");r.lpc_frames=obs_data_get_string(d,"lpc_frames");
+    Request r;r.text=obs_data_get_string(d,"text");r.lpc_frames=obs_data_get_string(d,"lpc_frames");r.tract_score=obs_data_get_string(d,"tract_score");
     r.sequence_mode=obs_data_get_bool(d,"sequence_mode");r.sequence=obs_data_get_string(d,"sequence");
     const std::string_view engine=obs_data_get_string(d,"engine");
-    r.engine=engine=="sam"?0:engine.size()==6&&engine.starts_with("klatt")&&engine[5]>='1'&&engine[5]<='5'?engine[5]-'0':engine=="espeak"?6:engine=="espeak_robot"?7:engine=="tms5220_lpc"?8:engine=="tms5220_text"?9:-1;
+    r.engine=engine=="sam"?0:engine.size()==6&&engine.starts_with("klatt")&&engine[5]>='1'&&engine[5]<='5'?engine[5]-'0':engine=="espeak"?6:engine=="espeak_robot"?7:engine=="tms5220_lpc"?8:engine=="tms5220_text"?9:engine=="kelly_lochbaum"?10:-1;
     auto value=[&](const char* key){return unsigned(std::clamp<int64_t>(obs_data_get_int(d,key),1,255));};
     r.pitch=value("pitch");r.speed=value("speed");r.mouth=value("mouth");r.throat=value("throat");
     r.sing=obs_data_get_bool(d,"sing");r.phonetic=obs_data_get_bool(d,"phonetic");
@@ -437,10 +450,13 @@ obs_properties_t* properties(void* p){
     for(unsigned i=0;i<7;++i)obs_property_list_add_string(engine,labels[i],ids[i]);
     obs_property_list_add_string(engine,"TI TMS5220 — native LPC frames","tms5220_lpc");
     obs_property_list_add_string(engine,"TI TMS5220 — text (new LPC encoder)","tms5220_text");
+    obs_property_list_add_string(engine,"Kelly–Lochbaum — experimental oral tract","kelly_lochbaum");
     obs_property_set_long_description(engine,"eSpeak voices use the renderer and voice data included in the HyperDSP package (Qt-enabled builds). They use pitch and speed; mouth, throat, singing and SAM phonetic input are SAM-specific. TMS5220 text uses eSpeak as an analysis input, then renders quantized LPC through the native chip core. It does not reproduce original Textalker voice tables.");
     obs_properties_add_text(props,"text","Text / phonemes",OBS_TEXT_MULTILINE);
     auto* lpc=obs_properties_add_text(props,"lpc_frames","TMS5220 LPC bytes (hex)",OBS_TEXT_MULTILINE);
     obs_property_set_long_description(lpc,"Native 8 kHz chip synthesis from LSB-first SPEAK EXTERNAL frames, including a stop frame; not text-to-speech. Use 16-bit DAC to retain the native output.");
+    auto* tract=obs_properties_add_text(props,"tract_score","Vocal tract phoneme score",OBS_TEXT_MULTILINE);
+    obs_property_set_long_description(tract,"PHONE:milliseconds:pitchHz, separated by spaces. AA AH AE EH IY IH OW UW UH L W Y HH S SH F SIL. 20–2000 ms, 50–500 Hz; up to 64 cues / 9 seconds. Experimental original area shapes, not the recovered IBM 704/Dandy voice.");
     obs_properties_add_bool(props,"sequence_mode","Use speech sequence");
     auto* sequence=obs_properties_add_text(props,"sequence","Speech sequence",OBS_TEXT_MULTILINE);
     obs_property_set_long_description(sequence,"One phrase per line (up to 8). @voice PITCH SPEED MOUTH THROAT changes voice settings for following phrases. @pause MILLISECONDS inserts silence. @tempo BPM sets 40–300 BPM; @rest TICKS inserts sixteenth-note rests; @repeat N retriggers the next phrase (1–8). The whole sequence must render within 20 seconds.");

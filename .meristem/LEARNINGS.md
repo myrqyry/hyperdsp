@@ -436,3 +436,25 @@ text explicitly unavailable without bundled front end. Historical
 Textalker pronunciation tables, intelligibility listening, original
 Dandy 704 and other chip voice engines, Windows/macOS remain open.
 No install or push; unrelated Builder edits preserved.
+
+## 2026-11-28 — Native Kelly–Lochbaum oral tract
+
+Added original native ten-section power-normalized waveguide,
+20 kHz, nominal 17.15 cm oral length, area-dependent lossless
+junctions with propagation loss and opposite-sign glottal/lip
+reflections. Original illustrative areas for 17 phone tokens;
+per-phone duration and Hz, continuous tract/pitch/source transitions,
+glottal pulse, local frication, simple lip radiation. Score bounded
+to 64 cues and 9 seconds; no text helper required, cache replacement
+only after full valid render. Native OBS score mode with default
+approximate HELLO, not named Dandy or IBM hardware recreation.
+Uniform tube resonance verified at 500/1500/2500 Hz; 125 and 250 Hz
+fundamental checks, deterministic score, silence decay, invalid input
+and actual OBS capture 29242 frames, replay passed. Full Linux
+63/63 in 63.85s, DSP-only actual source test passed; final diagnostic
+label correction separately retested. No measured historical tract
+areas, nasal/lateral branch, full consonant inventory, arbitrary text
+front end or listening parity yet. Reference Smith PASP waveguide
+theory and Kelly–Lochbaum chapter. No private voice assets imported.
+Existing Builder edits preserved. Remote main advanced independently
+with README commit d35dbde; no merge, install or push.
