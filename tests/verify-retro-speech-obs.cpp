@@ -355,6 +355,44 @@ int main(int argc,char** argv){
         return std::hypot(re,im);
     };
     CHECK(response(500)>3*response(1000)&&response(1500)>3*response(1000)&&response(2500)>3*response(2000));
+    // Closing the velum must preserve the original oral-only response.
+    hyperdsp::VocalTract closed,opened;
+    closed.set_areas(tube);opened.set_areas(tube);
+    closed.set_velum(0);opened.set_velum(1.5);
+    double oralEnergy=0,nasalEnergy=0,difference=0;
+    for(unsigned j=0;j<2000;++j){
+        double a=closed.step(j==0?1:0),b=opened.step(j==0?1:0);
+        CHECK(a==impulse[j]&&closed.nasal_output()==0);
+        oralEnergy+=a*a;nasalEnergy+=opened.nasal_output()*opened.nasal_output();
+        difference+=(a-b)*(a-b);
+    }
+    CHECK(nasalEnergy>.01&&difference>.01&&std::isfinite(nasalEnergy));
+    // Close an oral constriction and open the velum: nasal radiation
+    // must dominate, not a filtered copy of the oral output.
+    auto blocked=tube;blocked[9]=.05;
+    hyperdsp::VocalTract nasal;nasal.set_areas(blocked);nasal.set_velum(1.5);
+    double mouth=0,nose=0;
+    for(unsigned j=0;j<2000;++j){
+        double a=nasal.step(j==0?1:0);
+        mouth+=a*a;nose+=nasal.nasal_output()*nasal.nasal_output();
+    }
+    CHECK(nose>mouth*2);
+    std::vector<std::vector<int16_t>> newPhones;
+    for(const char* name:{"M","N","NG","Z","ZH","V","TH","DH","P","B","T","D","K","G"}){
+        std::vector<int16_t> phone;
+        CHECK(hyperdsp::render_tract_score(std::string(name)+":200:125",phone)&&phone.size()==4000);
+        for(const auto& prior:newPhones)CHECK(phone!=prior);
+        newPhones.push_back(std::move(phone));
+    }
+    std::vector<int16_t> nasalPcm,stopPcm;
+    CHECK(hyperdsp::render_tract_score("M:180:125 AE:200:125 N:180:125 NG:180:125",nasalPcm)&&nasalPcm.size()==14800);
+    CHECK(hyperdsp::render_tract_score("P:120:125 AA:200:125 T:120:125 AA:200:125 K:120:125 AA:200:125",stopPcm)&&stopPcm.size()==19200);
+    // A plosive must have closure and release, not steady white noise.
+    double closure=0,release=0;
+    for(unsigned j=300;j<1200;++j)closure+=double(stopPcm[j])*stopPcm[j];
+    for(unsigned j=1800;j<2300;++j)release+=double(stopPcm[j])*stopPcm[j];
+    CHECK(release>100*closure&&release>10000);
+    std::printf("RETRO_TRACT_NASAL nose=%g mouth=%g coupling=%g release=%g pass=1\n",nose,mouth,difference,release);
     std::vector<int16_t> tractPcm,otherPcm;
     CHECK(hyperdsp::render_tract_score("AA:300:125 IY:300:125",tractPcm));
     CHECK(tractPcm.size()==12000);
@@ -399,6 +437,11 @@ int main(int argc,char** argv){
     CHECK(c.frames==badBefore);
     CHECK(click(s,"replay"));CHECK(wait_for([&]{return status(s)=="Finished";}));
     CHECK(std::abs(double(c.frames.load()-badBefore)-tractFrames)<250);
+    obs_data_set_string(d,"tract_score","M:180:125 AE:200:125 N:180:125 NG:180:125");
+    obs_source_update(s,d);
+    auto nasalBefore=c.frames.load(),nasalNz=c.nonzero.load();
+    CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+    CHECK(c.frames>nasalBefore+35000&&c.frames<nasalBefore+36000&&c.nonzero>nasalNz+3000&&c.invalid==0);
     std::printf("RETRO_TRACT peaks=%g,%g,%g frames=%u pass=1\n",response(500),response(1500),response(2500),tractFrames);
     std::printf("RETRO_SPEECH_OBS backend=%d frames=%u nonzero=%u invalid=%u pass=1\n",backend,c.frames.load(),c.nonzero.load(),c.invalid.load());
     obs_source_remove_audio_capture_callback(s,capture,&c);

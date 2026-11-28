@@ -456,7 +456,7 @@ obs_properties_t* properties(void* p){
     auto* lpc=obs_properties_add_text(props,"lpc_frames","TMS5220 LPC bytes (hex)",OBS_TEXT_MULTILINE);
     obs_property_set_long_description(lpc,"Native 8 kHz chip synthesis from LSB-first SPEAK EXTERNAL frames, including a stop frame; not text-to-speech. Use 16-bit DAC to retain the native output.");
     auto* tract=obs_properties_add_text(props,"tract_score","Vocal tract phoneme score",OBS_TEXT_MULTILINE);
-    obs_property_set_long_description(tract,"PHONE:milliseconds:pitchHz, separated by spaces. AA AH AE EH IY IH OW UW UH L W Y HH S SH F SIL. 20–2000 ms, 50–500 Hz; up to 64 cues / 9 seconds. Experimental original area shapes, not the recovered IBM 704/Dandy voice.");
+    obs_property_set_long_description(tract,"PHONE:milliseconds:pitchHz, separated by spaces. AA AH AE EH IY IH OW UW UH L W Y HH S SH F M N NG Z ZH V TH DH P B T D K G SIL. 20–2000 ms, 50–500 Hz; up to 64 cues / 9 seconds. Experimental original area shapes, not the recovered IBM 704/Dandy voice.");
     obs_properties_add_bool(props,"sequence_mode","Use speech sequence");
     auto* sequence=obs_properties_add_text(props,"sequence","Speech sequence",OBS_TEXT_MULTILINE);
     obs_property_set_long_description(sequence,"One phrase per line (up to 8). @voice PITCH SPEED MOUTH THROAT changes voice settings for following phrases. @pause MILLISECONDS inserts silence. @tempo BPM sets 40–300 BPM; @rest TICKS inserts sixteenth-note rests; @repeat N retriggers the next phrase (1–8). The whole sequence must render within 20 seconds.");

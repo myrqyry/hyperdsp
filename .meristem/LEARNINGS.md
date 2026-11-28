@@ -458,3 +458,20 @@ front end or listening parity yet. Reference Smith PASP waveguide
 theory and Kelly–Lochbaum chapter. No private voice assets imported.
 Existing Builder edits preserved. Remote main advanced independently
 with README commit d35dbde; no merge, install or push.
+
+## 2026-11-28 — Nasal branching and consonant articulation
+
+Seven-section nasal waveguide with three-port power-normalized
+scattering at oral junction four. Zero velum aperture preserves
+original oral response; interpolated coupling, separate nasal
+radiation. Added M N NG, Z ZH V TH DH, P B T D K G (31 total tokens).
+Stops use near-closure then up to 20 ms release toward next oral
+shape and a shaped local noise burst. Original approximate geometry.
+Native impulse test nasal energy 1.02947 vs mouth 0.202577 with
+oral constriction, coupling difference 1.37534; closure/release,
+all new phone outputs distinct, actual libobs nasal score, prior
+oral resonance/pitch and replay tests pass. Linux full 63/63 in
+67.01s and DSP-only actual source passed. No historical voice
+identity or subjective intelligibility qualification. Next:
+bundled text-to-phoneme front end driving native tract, preserving
+manual scores and explicit unsupported-phoneme handling.

@@ -4,17 +4,29 @@
 #include <cmath>
 #include <numbers>
 namespace hyperdsp {
+namespace {
+constexpr unsigned branch=3;
+constexpr std::array<double,7> nasal_area={1.5,2.1,2.8,3.1,2.6,1.9,1.2};
+}
 VocalTract::VocalTract(){
     std::array<double,10> areas{};areas.fill(1);set_areas(areas);
+    for(unsigned i=0;i<6;++i){
+        const double k=(nasal_area[i]-nasal_area[i+1])/(nasal_area[i]+nasal_area[i+1]);
+        nasal_reflection_[i]=k;nasal_transmission_[i]=std::sqrt(1-k*k);
+    }
 }
 void VocalTract::set_areas(const std::array<double,10>& areas){
     auto safe=[](double a){return std::isfinite(a)?std::clamp(a,.05,12.):1.;};
+    junction_left_=safe(areas[branch]);junction_right_=safe(areas[branch+1]);
     for(unsigned i=0;i<9;++i){
         const double a=safe(areas[i]),b=safe(areas[i+1]);
         const double k=(a-b)/(a+b);
         reflection_[i]=k;
         transmission_[i]=std::sqrt(1-k*k);
     }
+}
+void VocalTract::set_velum(double area){
+    velum_=std::isfinite(area)?std::clamp(area,0.,3.):0.;
 }
 double VocalTract::step(double glottal,unsigned noise_section,double noise){
     constexpr double loss=.995,glottis=.88,lips=-.92;
@@ -25,6 +37,25 @@ double VocalTract::step(double glottal,unsigned noise_section,double noise){
         b[i]=k*forward_[i]+t*backward_[i+1];
         f[i+1]=t*forward_[i]-k*backward_[i+1];
     }
+    // A three-port lossless scattering junction in power-normalized
+    // coordinates. A zero-area branch exactly restores the oral path.
+    std::array<double,7> nf{},nb{};
+    if(velum_>0){
+        const double a=std::sqrt(junction_left_),b0=std::sqrt(junction_right_),c=std::sqrt(velum_);
+        const double incoming=2*(a*forward_[branch]+b0*backward_[branch+1]+c*nasal_backward_[0])/
+                              (junction_left_+junction_right_+velum_);
+        b[branch]=a*incoming-forward_[branch];
+        f[branch+1]=b0*incoming-backward_[branch+1];
+        nf[0]=c*incoming-nasal_backward_[0];
+    }else nf[0]=-nasal_backward_[0];
+    for(unsigned i=0;i<6;++i){
+        const double k=nasal_reflection_[i],t=nasal_transmission_[i];
+        nb[i]=k*nasal_forward_[i]+t*nasal_backward_[i+1];
+        nf[i+1]=t*nasal_forward_[i]-k*nasal_backward_[i+1];
+    }
+    nasal_output_=nasal_forward_.back();
+    nb.back()=-.90*nasal_output_;
+    for(unsigned i=0;i<7;++i){nasal_forward_[i]=loss*nf[i];nasal_backward_[i]=loss*nb[i];}
     const double output=forward_.back();
     b.back()=lips*output;
     if(noise_section<10)f[noise_section]+=noise;
@@ -35,7 +66,7 @@ namespace {
 // Original coarse illustrative oral area targets (cm^2), not measured
 // Bell Labs, Fant or proprietary voice-bank data. Glottis -> lips.
 // Rounded vowels constrict at lips; front vowels constrict near palate.
-struct Phone {std::string_view name;std::array<double,10> area;double voice,noise;unsigned noise_at;};
+struct Phone {std::string_view name;std::array<double,10> area;double voice,noise;unsigned noise_at;double velum=0;bool stop=false;};
 constexpr Phone phones[]={
     {"AA",{.6,.8,1.2,1.8,3,5,7,8,7,5},1,0,0},
     {"AH",{.8,1.2,2.1,2.8,3,3.2,3.5,3.8,3.5,3},1,0,0},
@@ -53,6 +84,20 @@ constexpr Phone phones[]={
     {"S",{.8,1.4,2.5,3.4,3.3,2.5,1.8,.12,.3,1.8},0,.22,8},
     {"SH",{.8,1.8,3,4,3,2,.2,.4,2.2,2.8},0,.2,7},
     {"F",{.8,1.2,2.1,2.8,3,3.2,3.5,3.8,1,.2},0,.15,9},
+    {"M",{.8,1.2,2,3,3.5,3.5,3,2,1,.05},.8,0,0,1.5},
+    {"N",{.8,1.5,2.5,3.5,3.4,2.6,1.8,.05,.9,2},.8,0,0,1.5},
+    {"NG",{.8,1.5,2.5,3.2,2.7,.05,1.6,2.5,3,2.5},.8,0,0,1.5},
+    {"Z",{.8,1.4,2.5,3.4,3.3,2.5,1.8,.12,.3,1.8},.55,.15,8},
+    {"ZH",{.8,1.8,3,4,3,2,.2,.4,2.2,2.8},.55,.14,7},
+    {"V",{.8,1.2,2.1,2.8,3,3.2,3.5,3.8,1,.2},.55,.12,9},
+    {"TH",{.8,1.4,2.5,3.5,3.6,3,2.6,1.5,.2,1},0,.15,9},
+    {"DH",{.8,1.4,2.5,3.5,3.6,3,2.6,1.5,.2,1},.55,.10,9},
+    {"P",{.8,1.2,2,3,3.5,3.5,3,2,1,.05},0,.30,9,0,true},
+    {"B",{.8,1.2,2,3,3.5,3.5,3,2,1,.05},.22,.24,9,0,true},
+    {"T",{.8,1.5,2.5,3.5,3.4,2.6,1.8,.05,.9,2},0,.30,8,0,true},
+    {"D",{.8,1.5,2.5,3.5,3.4,2.6,1.8,.05,.9,2},.22,.24,8,0,true},
+    {"K",{.8,1.5,2.5,3.2,2.7,.05,1.6,2.5,3,2.5},0,.30,6,0,true},
+    {"G",{.8,1.5,2.5,3.2,2.7,.05,1.6,2.5,3,2.5},.22,.24,6,0,true},
     {"SIL",{1,1,1,1,1,1,1,1,1,1},0,0,0}
 };
 struct Segment {const Phone* phone;unsigned ms,hz;};
@@ -88,18 +133,31 @@ bool render_tract_score(std::string_view score,std::vector<int16_t>& out){
     VocalTract tract;
     std::array<double,10> area=segments.front().phone->area;
     tract.set_areas(area);
-    double phase=0,previous=0,voice=0,noise_level=0,hz=segments.front().hz;
+    double phase=0,previous=0,voice=0,noise_level=0,velum=0,hz=segments.front().hz;
     uint32_t rng=0x418793ab;
     std::vector<double> samples; samples.reserve(tract_rate*9);
-    for(const auto& seg:segments){
+    for(size_t index=0;index<segments.size();++index){
+        const auto& seg=segments[index];
         const unsigned count=seg.ms*(tract_rate/1000);
         const auto start_area=area;
-        const double start_voice=voice,start_noise=noise_level,start_hz=hz;
+        const double start_voice=voice,start_noise=noise_level,start_hz=hz,start_velum=velum;
         const unsigned transition=std::min(count/2,tract_rate*30/1000);
         for(unsigned i=0;i<count;++i){
             const double t=std::min(1.,double(i+1)/transition);
             for(unsigned j=0;j<10;++j)area[j]=std::lerp(start_area[j],seg.phone->area[j],t);
+            // Stop release occupies the final <=20 ms; interpolate toward
+            // the following phone so the constriction actually opens.
+            double burst=1;
+            if(seg.phone->stop){
+                const unsigned release=std::min(count/3,tract_rate/50);
+                const double q=i<count-release?0.:double(i-(count-release))/release;
+                const auto& target=index+1<segments.size()?segments[index+1].phone->area:phones[1].area;
+                for(unsigned j=0;j<10;++j)area[j]=std::lerp(area[j],target[j],q);
+                burst=q>0?std::sin(std::numbers::pi*q):0;
+            }
             tract.set_areas(area);
+            velum=std::lerp(start_velum,seg.phone->velum,t);
+            tract.set_velum(velum);
             voice=std::lerp(start_voice,seg.phone->voice,t);
             noise_level=std::lerp(start_noise,seg.phone->noise,t);
             hz=std::lerp(start_hz,double(seg.hz),t);
@@ -107,8 +165,9 @@ bool render_tract_score(std::string_view score,std::vector<int16_t>& out){
             const double pulse=phase<.6?.5-.5*std::cos(2*std::numbers::pi*phase/.6):0;
             phase+=hz/tract_rate;phase-=std::floor(phase);
             rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;
-            const double noise=(double(rng>>8)/8388608.-1)*noise_level;
-            const double wave=tract.step(.4*voice*pulse,seg.phone->noise_at,noise);
+            const double noise=(double(rng>>8)/8388608.-1)*noise_level*burst;
+            const double oral=tract.step(.4*voice*pulse,seg.phone->noise_at,noise);
+            const double wave=oral+.8*tract.nasal_output();
             // Simple lip-radiation derivative of the outgoing wave.
             samples.push_back(wave-previous);previous=wave;
         }

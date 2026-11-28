@@ -97,7 +97,13 @@ HH:100:125 EH:180:125 L:80:125 OW:250:125
 ```
 
 Each token is PHONE:duration_ms:pitch_Hz, with whitespace separators.
-Supported phones: AA AH AE EH IY IH OW UW UH L W Y HH S SH F SIL.
+Supported phones (31):
+- Vowels: AA AH AE EH IY IH OW UW UH.
+- Approximants: L W Y.
+- Nasals: M N NG.
+- Fricatives: HH S SH F Z ZH V TH DH.
+- Stops: P B T D K G.
+- Silence: SIL.
 Durations 20–2000 ms, pitch 50–500 Hz, up to 64 segments and nine
 seconds. The example is an approximate "hello" score, not a verified
 recording of that utterance. Individual tokens set timing and pitch
@@ -105,6 +111,19 @@ independently for speaking or singing. Adjacent oral shapes, pitch,
 and source amplitudes interpolate over up to 30 ms; voiced phones
 use a phase-continuous raised-cosine glottal pulse and unvoiced
 constrictions use deterministic noise at a selected tube section.
+A seven-section nasal cavity (nominal 12 cm) is coupled to the oral
+tract after section four through a three-port scattering junction.
+The effective velum area is interpolated alongside the oral areas.
+The junction scatters incoming power-normalized waves using
+S_ij = 2 sqrt(A_i A_j) / sum(A) - delta_ij; the closed-velum oral
+path is unchanged. Nasal radiation contributes separately to the
+mouth output. M, N and NG constrict different oral sections while
+opening the velum. Voiced fricatives combine glottal excitation and
+localized noise. Stops have a near-closed constriction and a final
+release of up to 20 ms, opening toward the next phone (or AH at
+the end) and emitting a shaped noise burst rather than continuous
+noise. The effective aperture, simplified nasal cavity, near-closure
+and release envelope are approximations, not a measured airflow model.
 SIL reduces excitation to zero. The score is rendered and validated
 before replacing the cache; playback stays at its native 20 kHz.
 The common repeat, replay, DAC and volume controls apply. Set DAC
@@ -113,7 +132,7 @@ Other text modes and SAM-specific switches are separate.
 
 The coarse area targets are original illustrative geometry, not
 recovered historical data. Fixed oral length, simplified glottal
-source, loss and lip radiation, and no nasal or lateral branch limit
+source, simplified nasal geometry, loss and lip radiation, and no lateral branch limit
 the phoneme set. There is no arbitrary text-to-phoneme conversion,
 complete consonant inventory, original IBM parameter score or Dandy
 704 preset reproduction yet. Do not conflate the actual physical
@@ -128,7 +147,12 @@ The implementation is new; no proprietary waveform or voice bank used.
 The uniform-tube regression verifies quarter-wave resonance peaks at
 500, 1500, and 2500 Hz relative to inter-resonance points. Actual
 OBS playback, deterministic scores, invalid-score rejection and
-cache replay are verified. Historical listening comparison remains open.
+cache replay are verified. Nasal regression checks exact oral-only
+response with the branch closed, independent nasal radiation and changed
+oral response when opened, and nasal dominance with an oral constriction.
+Stop regression verifies closure then release, all fourteen new phonemes
+render distinct sample sequences, and actual OBS nasal score playback
+passes. Historical listening comparison remains open.
 
 ## TI TMS5220: typed speech (new analysis front end)
 
