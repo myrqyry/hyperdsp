@@ -30,7 +30,7 @@ public:
     void configure(unsigned i,unsigned rate,RouteConfig c,bool reset=false){
         if(i>=slots_.size())return;
         auto& s=slots_[i];
-        if(c.source<1||c.source>10||c.destination<0)c.source=0;
+        if(c.source<1||c.source>11||c.destination<0)c.source=0;
         if(reset)s=Slot{};
         const bool changed=s.source!=c.source||s.destination!=c.destination;
         s.source=c.source;s.destination=c.destination;

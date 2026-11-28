@@ -15,6 +15,7 @@ public:
     std::array<float,modulation_slots> snapshot()const;
 };
 // Properties-only discovery; keeps saved UUID even if absent.
+void audio_source_choices(obs_property_t* p,const char* saved);
 void sound_channel_choices(obs_property_t* p,const char* saved);
 void sight_channel_choices(obs_property_t* p,const char* saved,int source);
 }

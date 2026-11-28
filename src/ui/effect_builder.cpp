@@ -1770,9 +1770,9 @@ void EffectBuilder::removeBinding(){
 }
 namespace {
 constexpr const char* routeSources[]={"","LFO","Input envelope","Bass energy","Mid energy","Treble energy",
-    "Sound category confidence","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness"};
-QString routeSourceName(int id){return id>=1&&id<=10?QString::fromUtf8(routeSources[id]):QString("Unknown source (%1)").arg(id);}
-int channelDomain(int source){return source==6?6:source==7?7:source>=8&&source<=10?8:0;}
+    "Sound category confidence","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak"};
+QString routeSourceName(int id){return id>=1&&id<=11?QString::fromUtf8(routeSources[id]):QString("Unknown source (%1)").arg(id);}
+int channelDomain(int source){return source==6?6:source==7?7:source>=8&&source<=10?8:source==11?11:0;}
 }
 QWidget* EffectBuilder::makeRoutePanel(){
     auto* panel=new QWidget;auto* layout=new QVBoxLayout(panel);layout->setContentsMargins(3,3,3,3);layout->setSpacing(4);
@@ -1796,7 +1796,7 @@ QWidget* EffectBuilder::makeRoutePanel(){
         field(label,s);return s;
     };
     routeSource_=combo("routeSource","Source");
-    for(int i=1;i<=10;++i)routeSource_->addItem(routeSourceName(i),i);
+    for(int i=1;i<=11;++i)routeSource_->addItem(routeSourceName(i),i);
     routeTarget_=combo("routeTarget","Control");
     routeAmount_=spin("routeAmount","Amount",-1,1,.05,3);
     routeAmount_->setToolTip("Signed contribution to the normalized macro. Added to its manual base, then clamped to 0–1.");
@@ -1885,7 +1885,7 @@ void EffectBuilder::refreshRouteChannels(){
     if(!channelDomain(source))return;
     auto saved=r.value("channel").toString();auto bytes=saved.toUtf8();
     auto* props=obs_properties_create();auto* prop=obs_properties_add_list(props,"channel","Channel",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
-    if(source==6)sound_channel_choices(prop,bytes.constData());else sight_channel_choices(prop,bytes.constData(),source);
+    if(source==11)audio_source_choices(prop,bytes.constData());else if(source==6)sound_channel_choices(prop,bytes.constData());else sight_channel_choices(prop,bytes.constData(),source);
     for(size_t n=0;n<obs_property_list_item_count(prop);++n){
         routeChannel_->addItem(QString::fromUtf8(obs_property_list_item_name(prop,n)),QString::fromUtf8(obs_property_list_item_string(prop,n)));
         if(obs_property_list_item_disabled(prop,n))if(auto* m=qobject_cast<QStandardItemModel*>(routeChannel_->model()))m->item(int(n))->setEnabled(false);

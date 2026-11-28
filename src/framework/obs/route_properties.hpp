@@ -18,10 +18,10 @@ inline void defaults(obs_data_t* s){
 inline RouteConfig read(obs_data_t* s,unsigned i,int max_target){
     auto integer=[&](const char* f,int max){auto v=obs_data_get_int(s,key(i,f).c_str());return v>=0&&v<=max?int(v):0;};
     auto number=[&](const char* f){return obs_data_get_double(s,key(i,f).c_str());};
-    return {integer("source",10),integer("target",max_target),integer("shape",3),number("rate"),number("amount"),number("attack"),number("release"),number("sensitivity")};
+    return {integer("source",11),integer("target",max_target),integer("shape",3),number("rate"),number("amount"),number("attack"),number("release"),number("sensitivity")};
 }
 inline void connect(ExternalInputs& external,obs_data_t* s,unsigned i,int source){
-    external.configure(i,source,obs_data_get_string(s,key(i,source>=7?"sight_channel":"sound_channel").c_str()),
+    external.configure(i,source,obs_data_get_string(s,key(i,source==11?"audio_source":source>=7?"sight_channel":"sound_channel").c_str()),
         obs_data_get_string(s,key(i,"sound_category").c_str()));
 }
 inline bool visibility(obs_properties_t* p,obs_property_t*,obs_data_t* s){
@@ -32,9 +32,10 @@ inline bool visibility(obs_properties_t* p,obs_property_t*,obs_data_t* s){
         show("target",src!=0);show("amount",src!=0);
         show("shape",src==1);show("rate",src==1);
         show("attack",src>=2&&src<=5);show("release",src>=2&&src<=5);show("sensitivity",src>=3&&src<=5);
-        show("sound_channel",src==6);show("sound_category",src==6);show("sight_channel",src>=7);
+        show("sound_channel",src==6);show("sound_category",src==6);show("sight_channel",src>=7&&src<=10);show("audio_source",src==11);
         if(src==6)sound_channel_choices(obs_properties_get(p,k("sound_channel").c_str()),obs_data_get_string(s,k("sound_channel").c_str()));
-        if(src>=7)sight_channel_choices(obs_properties_get(p,k("sight_channel").c_str()),obs_data_get_string(s,k("sight_channel").c_str()),int(src));
+        if(src==11)audio_source_choices(obs_properties_get(p,k("audio_source").c_str()),obs_data_get_string(s,k("audio_source").c_str()));
+        if(src>=7&&src<=10)sight_channel_choices(obs_properties_get(p,k("sight_channel").c_str()),obs_data_get_string(s,k("sight_channel").c_str()),int(src));
     }
     return true;
 }
@@ -50,7 +51,7 @@ inline void add(obs_properties_t* p,std::initializer_list<const char*> targets,c
             return obs_properties_add_float_slider(p,k(f).c_str(),(prefix+title).c_str(),lo,hi,step);
         };
         auto* source=list("source","Source",{"Off","LFO","Input envelope","Bass energy","Mid energy","Treble energy",
-            "Sound category confidence","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness"});
+            "Sound category confidence","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak"});
         list("target","Destination",targets);
         auto* amount=obs_properties_add_float(p,k("amount").c_str(),(prefix+"Amount").c_str(),-10000,10000,.01);
         obs_property_set_long_description(amount,amount_description);
@@ -64,6 +65,9 @@ inline void add(obs_properties_t* p,std::initializer_list<const char*> targets,c
         obs_properties_add_text(p,k("sound_category").c_str(),(prefix+"Sound category (exact label)").c_str(),OBS_TEXT_DEFAULT);
         auto* sight=obs_properties_add_list(p,k("sight_channel").c_str(),(prefix+"Sight input").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
         obs_property_list_add_string(sight,"Choose Sight input","");
+        auto* audio=obs_properties_add_list(p,k("audio_source").c_str(),(prefix+"Sidechain source").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+        obs_property_list_add_string(audio,"Choose audio source","");
+        obs_property_set_long_description(audio,"Post-filter audio peak, before source volume. Muted or stale audio contributes zero.");
         obs_property_set_modified_callback(source,visibility);
     }
 }

@@ -144,7 +144,7 @@ public:
         for(unsigned i=0;i<s.routes.size();++i){
             const auto& route=s.routes[i];auto c=route.config;
             auto it=std::find_if(s.controls.begin(),s.controls.end(),[&](auto& control){return control.id==route.control;});
-            if(it==s.controls.end()||c.source<1||c.source>10||c.shape<0||c.shape>3||
+            if(it==s.controls.end()||c.source<1||c.source>11||c.shape<0||c.shape>3||
                !in_range(c.amount,-1,1)||!in_range(c.hz,.05,20)||!in_range(c.attack,1,200)||
                !in_range(c.release,10,2000)||!in_range(c.sensitivity,-24,24)||
                route.channel.size()>160||route.category.size()>256||

@@ -396,6 +396,20 @@ int main(int argc,char** argv){
                 std::printf("ROUTE_VIS rate=%d shape=%d category=%d channel=%d\n",rate->isVisible(),shape->isVisible(),category->isVisible(),routeChannel->isVisible());
                 routeList->setCurrentIndex(1);QApplication::processEvents();
                 routes=routes&&!rate->isVisible()&&!shape->isVisible()&&category->isVisible()&&routeChannel->isVisible();
+                auto* side=obs_source_create("builder_test_audio","Sidechain test source",nullptr,nullptr);
+                const auto sideId=side?QString::fromUtf8(obs_source_get_uuid(side)):QString();
+                routeList->setCurrentIndex(3);routeSource->setCurrentIndex(routeSource->findData(11));
+                idx=routeChannel->findData(sideId);routes=routes&&side&&idx>=0&&routeSource->currentData().toInt()==11;
+                if(idx>=0)routeChannel->setCurrentIndex(idx);
+                routes=routes&&builder.draft().value("routes").toArray()[3].toObject().value("channel").toString()==sideId&&!category->isVisible();
+                widget_events.mouseClick(apply,Qt::LeftButton);
+                data=obs_source_get_settings(filter);
+                routes=routes&&QJsonDocument::fromJson(obs_data_get_string(data,"graph_json")).object()==builder.draft();
+                obs_data_release(data);
+                if(side){obs_source_remove(side);obs_source_release(side);}
+                auto sideDraft=builder.draft();builder.setDraft(sideDraft);routeList->setCurrentIndex(3);
+                routes=routes&&routeChannel->currentData().toString()==sideId&&builder.draft()==sideDraft;
+                builder.setDraft(saved);widget_events.mouseClick(apply,Qt::LeftButton);
                 routeList->setCurrentIndex(0);
                 widget_events.qWait(50);
                 auto previousSize=builder.size();builder.resize(420,640);widget_events.qWait(50);

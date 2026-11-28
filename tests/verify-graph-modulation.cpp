@@ -21,7 +21,7 @@ int main(){
     bool ok=err<1e-6&&low<.027&&high>.38&&high<=.40001;
     auto invalid=s;invalid.routes[0].control="missing";ok=ok&&!PreparedGraph::prepare(invalid,48000,2,error);
     invalid=s;invalid.routes[0].config.amount=2;ok=ok&&!PreparedGraph::prepare(invalid,48000,2,error);
-    invalid=s;invalid.routes[0].config.source=11;ok=ok&&!PreparedGraph::prepare(invalid,48000,2,error);
+    invalid=s;invalid.routes[0].config.source=12;ok=ok&&!PreparedGraph::prepare(invalid,48000,2,error);
     s.controls[0].initial=0;s.routes={{"level",{6,-1,0,1,1,10,100,0},"fixture","Speech"}};
     auto external=PreparedGraph::prepare(s,48000,2,error);
     if(!external)return 2;
@@ -32,6 +32,14 @@ int main(){
     external->external_values({0,0,0,0});
     for(unsigned i=0;i<2400;++i){l=.4;r=-.16;external->process(q,2,1);}
     ok=ok&&std::abs(active-.1004755)<1e-5&&std::abs(l-.0252383)<1e-5;
+    s.routes={{"level",{11,-1,0,1,1,10,100,0},"",""}};
+    ok=ok&&!PreparedGraph::prepare(s,48000,2,error);
+    s.routes[0].channel="fixture-audio-uuid";
+    auto side=PreparedGraph::prepare(s,48000,2,error);
+    if(!side)return 4;
+    side->external_values({.5,0,0,0});
+    for(unsigned i=0;i<2400;++i){l=.4;r=-.16;side->process(q,2,1);}
+    ok=ok&&std::abs(l-active)<1e-5;
     s.routes={{"level",{2,-1,0,1,1,1,10,0},"",""}};
     auto env=PreparedGraph::prepare(s,48000,2,error);
     if(!env)return 3;

@@ -91,7 +91,11 @@ Standalone conventional audio effects and hosting for OBS, with optional inputs 
 - Stage-contiguous FFT optimization, all-adapter Linux allocation/timing audit, cold and structural transitions, multi-rate/channel and simultaneous-source tests; isolated actual OBS three-track mixer verification. See [profiling evidence](realtime-profiling.md).
 - Full shared CI qualification across Linux, Windows and both macOS architectures for OBS 32.2.0/33.0.3: 59 required tests and verified packages on each of eight legs at the final PR #2 head. Post-merge Apple Silicon repeatability failures have locally verified fixture corrections; native rerun remains open. Native Windows/macOS audition playback is not included.
 
+- Cross-source sidechain peak modulation (source ID 11) in the six shared-route adapters and graph macros, native and Qt source selection, weak producer lifetime and stale/mute/remove fallback. See [sidechain guide](sidechain.md).
+
 ## Next layers
+
+- Extend sidechain support to legacy Native Filter and LADSPA route adapters, deduplicate source taps, add adjustable attack/release and detector bands, then qualify independent sample-aligned dynamics sidechain audio. Profile capture and multi-consumer overhead.
 
 - Finish live qualification: installed desktop/theme interactions, physical audio and actual Sound/Sight producers; measure realistic staggered high-load audio scheduling and native-platform performance. Native Windows/macOS audible audition playback remains a separate implementation task.
 

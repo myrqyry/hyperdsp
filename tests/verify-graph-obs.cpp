@@ -145,6 +145,31 @@ int main(int argc,char**argv){
         std::abs(sight_active[0]-.142014)<.003&&std::abs(sight_fallback[0]-.0178462)<.002&&
         sound_fixture::calls>0&&sight_fixture::calls>0;
     std::printf("GRAPH_REACTIVE_OBS sound=%g fallback=%g sight=%g fallback=%g pass=%d\n",sound_active[0],sound_fallback[0],sight_active[0],sight_fallback[0],reactive_ok);
+    auto* side=obs_source_create("test_mic_audio_generator","Graph sidechain",nullptr,nullptr);
+    if(!side)return 7;
+    const std::string side_id=obs_source_get_uuid(side);
+    const std::string side_graph=base+R"({"control":"reactive","source":11,"amount":1,"channel":")"+side_id+R"("}]})";
+    obs_data_set_string(settings,"graph_json",side_graph.c_str());obs_source_update(filter,settings);
+    auto* weak=obs_source_get_weak_source(side);
+    std::thread side_writer([&]{stream(side,100,1000);});
+    auto side_active=measure();
+    side_writer.join();
+    // Destruction without an explicit remove: no retained strong reference
+    // from the receiver, and no dangling capture callback.
+    obs_source_release(side);
+    const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(2);
+    while(!obs_weak_source_expired(weak)&&std::chrono::steady_clock::now()<deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    obs_wait_for_destroy_queue();
+    const bool expired=obs_weak_source_expired(weak);
+    obs_weak_source_release(weak);
+    auto side_fallback=measure();
+    const double expected=.4/std::sqrt(2.)*std::pow(10.,-24.*(1.-.4)/20.);
+    bool side_ok=expired&&std::abs(side_active[0]-expected)<.002&&
+        std::abs(side_active[1]/side_active[0]-.4)<.002&&std::abs(side_fallback[0]-.0178462)<.002;
+    std::printf("GRAPH_SIDECHAIN_OBS active=%g expected=%g fallback=%g expired=%d pass=%d\n",
+        side_active[0],expected,side_fallback[0],expired,side_ok);
+    reactive_ok=reactive_ok&&side_ok;
     bool external_ok=true;
     if(argc==4){
         const std::string id=std::string("ladspa:")+argv[3]+"\tamp_mono";

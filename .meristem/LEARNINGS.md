@@ -119,3 +119,27 @@ the delayed/throttled regression conditions; targeted tests pass with
 fallback .282843 and 25 structural edits, 1 metadata read, no errors.
 Full 59/59 CTest in 39.16 s, exact inventory. No production changes or
 test reductions; native qualification pending.
+
+## 2026-11-27 — First cross-source sidechain slice
+
+Appended route source ID 11 (Sidechain audio peak) without renumbering
+existing sources. Shared route properties in six adapters and the graph
+Builder select public OBS audio input UUIDs. ExternalInputs worker
+attaches weak-source capture taps; capture publishes linked finite peak
+and monotonic arrival as one atomic (150 ms expiry), no PCM buffering or
+producer calls from receiving DSP. Source removal invalidates the tap,
+and state survives until synchronized detach or deferred destruction.
+No permanent source refs or new processing mutexes.
+
+Red actual libobs Dynamics: old build ignored source 11 and had no
+picker. Green RMS .141419 active versus .282843 base, mute/stall/remove/
+destroy fallback and recovery. Graph and Qt tests red before integration;
+green graph RMS .0538946 as independently calculated, fallback .0178462,
+weak producer expired without explicit remove, Builder picker/Apply/
+missing ID retention. Core missing channel and unknown ID rejection
+retained. Four focused cases and complete 59/59 Linux CTest in 48.91s,
+exact inventory verified. New [guide](../docs/sidechain.md) states
+remaining boundaries: legacy Native/LADSPA properties, deduplicated taps,
+independent attack/release and actual sample-aligned sidechain detector,
+physical output/native platforms and capture-specific timing/alloc audit.
+No install or push of this feature checkpoint.

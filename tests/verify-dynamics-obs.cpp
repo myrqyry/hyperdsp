@@ -135,6 +135,62 @@ int main(int argc,char**argv){
         limit[0]>.04&&limit[0]<.101&&std::abs(dry[0]-.282843)<.002&&
         std::abs(reactive[0]-.169706)<.004&&std::abs(fallback[0]-dry[0])<.004&&
         std::abs(comp[1]/comp[0]-.4)<.001&&std::abs(limit[1]/limit[0]-.4)<.001;
+    // Cross-source peak modulation: actual OBS producer, not a fake signal.
+    auto* side=obs_source_create("test_mic_audio_generator","sidechain voice",nullptr,nullptr);
+    if(!side)return 7;
+    const std::string side_id=obs_source_get_uuid(side);
+    obs_data_set_int(settings,"route1_source",11);
+    obs_data_set_string(settings,"route1_audio_source",side_id.c_str());
+    obs_data_set_double(settings,"route1_amount",-1);
+    obs_source_update(filter,settings);
+    auto* side_props=obs_source_properties(filter);
+    auto* source_choice=side_props?obs_properties_get(side_props,"route1_source"):nullptr;
+    auto* channel_choice=side_props?obs_properties_get(side_props,"route1_audio_source"):nullptr;
+    if(source_choice)obs_property_modified(source_choice,settings);
+    bool side_picker=false;
+    if(channel_choice)for(size_t i=0;i<obs_property_list_item_count(channel_choice);++i)
+        if(side_id==obs_property_list_item_string(channel_choice,i))side_picker=true;
+    if(side_props)obs_properties_destroy(side_props);
+    // Alternate producer and receiver packets on the same clock, with the
+    // opposite-phase right channel larger than the left to catch downmixing.
+    auto side_measure=[&](bool submit,float peak){
+        Stats stats;
+        std::array<float,480> l{},r{},sl{},sr{};
+        const auto start=os_gettime_ns();const auto release=std::chrono::steady_clock::now();
+        for(unsigned k=0;k<100;++k){
+            for(unsigned i=0;i<480;++i){
+                const float wave=std::sin(float(i)*6.283185307179586f/48.f);
+                l[i]=.4f*wave;r[i]=.16f*wave;sl[i]=-.5f*peak*wave;sr[i]=peak*wave;
+            }
+            obs_source_audio a{};a.frames=480;a.speakers=SPEAKERS_STEREO;
+            a.format=AUDIO_FORMAT_FLOAT_PLANAR;a.samples_per_sec=48000;a.timestamp=start+uint64_t(k)*10000000;
+            if(submit){
+                a.data[0]=reinterpret_cast<uint8_t*>(sl.data());a.data[1]=reinterpret_cast<uint8_t*>(sr.data());
+                obs_source_output_audio(side,&a);
+            }
+            if(k==60)obs_source_add_audio_capture_callback(source,capture,&stats);
+            a.data[0]=reinterpret_cast<uint8_t*>(l.data());a.data[1]=reinterpret_cast<uint8_t*>(r.data());
+            obs_source_output_audio(source,&a);
+            std::this_thread::sleep_until(release+std::chrono::milliseconds(10*(k+1)));
+        }
+        obs_source_remove_audio_capture_callback(source,capture,&stats);
+        return std::sqrt(stats.sum_l.load()/std::max<uint64_t>(1,stats.samples.load()));
+    };
+    auto side_active=side_measure(true,.5f);
+    obs_source_set_muted(side,true);auto side_muted=side_measure(true,.5f);
+    obs_source_set_muted(side,false);auto side_recovered=side_measure(true,.5f);
+    auto side_stale=side_measure(false,0);
+    auto side_active_again=side_measure(true,.5f);
+    obs_source_remove(side);auto side_removed=side_measure(true,.5f);
+    obs_source_release(side);side=nullptr;
+    auto side_destroyed=side_measure(false,0);
+    bool side_ok=side_picker&&std::abs(side_active-.141421)<.004&&
+        std::abs(side_muted-.282843)<.004&&std::abs(side_recovered-.141421)<.004&&
+        std::abs(side_stale-.282843)<.004&&std::abs(side_active_again-.141421)<.004&&
+        std::abs(side_removed-.282843)<.004&&std::abs(side_destroyed-.282843)<.004;
+    std::printf("SIDECHAIN_OBS active=%g muted=%g recovered=%g stale=%g again=%g removed=%g destroyed=%g picker=%d pass=%d\n",
+        side_active,side_muted,side_recovered,side_stale,side_active_again,side_removed,side_destroyed,side_picker,side_ok);
+    ok=ok&&side_ok;
     // Constant full-wet limiter ceiling while the control writer floods
     // unrelated controls. Every output sample must remain limited.
     obs_data_set_int(settings,"mode",4);obs_data_set_double(settings,"threshold",-20);

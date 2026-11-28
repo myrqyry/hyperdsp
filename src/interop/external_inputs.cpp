@@ -1,5 +1,6 @@
 #include "external_inputs.hpp"
 #include <callback/proc.h>
+#include <callback/signal.h>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -12,13 +13,88 @@
 namespace hyperdsp {
 using Clock=std::chrono::steady_clock;
 static uint64_t now_ms(){return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();}
+// Worker owns the tap while OBS has callbacks registered. A subscription
+// shares only its lifetime, never a strong reference to the OBS source.
+// The source-destroy notification follows OBS's audio callback quiescence.
+struct SidechainTap {
+    std::atomic<uint64_t> snapshot{0};
+    std::atomic<bool> destroyed{false},removed{false};
+    obs_weak_source_t* source=nullptr; // accessed exclusively by poll worker
+    bool tracked=false;
+    static void capture(void* data,obs_source_t*,const audio_data* audio,bool muted){
+        auto& tap=*static_cast<SidechainTap*>(data);
+        float peak=0;
+        if(!muted&&!tap.removed.load(std::memory_order_acquire)&&audio&&audio->frames<=8192){
+            for(unsigned c=0;c<MAX_AUDIO_CHANNELS;++c){
+                const auto* samples=reinterpret_cast<const float*>(audio->data[c]);
+                if(samples)for(unsigned i=0;i<audio->frames;++i){
+                    const float v=samples[i];
+                    if(std::isfinite(v))peak=std::max(peak,std::abs(v));
+                }
+            }
+        }
+        tap.snapshot.store((now_ms()<<16)|uint64_t(std::lround(std::min(peak,1.f)*65535.f)),std::memory_order_release);
+    }
+    static void on_remove(void* data,calldata_t*){
+        auto& tap=*static_cast<SidechainTap*>(data);
+        tap.removed.store(true,std::memory_order_release);
+        tap.snapshot.store(0,std::memory_order_release);
+    }
+    static void on_destroy(void* data,calldata_t*){
+        auto& tap=*static_cast<SidechainTap*>(data);
+        tap.snapshot.store(0,std::memory_order_release);
+        tap.destroyed.store(true,std::memory_order_release);
+    }
+    static bool eligible(obs_source_t* s){
+        return s&&!obs_source_removed(s)&&obs_source_get_type(s)==OBS_SOURCE_TYPE_INPUT&&
+            (obs_source_get_output_flags(s)&OBS_SOURCE_AUDIO);
+    }
+    // Acquire only a temporary strong ref. OBS serializes capture callback
+    // removal against in-flight audio; a dying source instead signals after
+    // clearing its capture list. Retain this tap until either path completes.
+    bool detach(){
+        if(!source)return true;
+        auto* ref=obs_weak_source_get_source(source);
+        if(ref){
+            obs_source_remove_audio_capture_callback(ref,capture,this);
+            signal_handler_disconnect(obs_source_get_signal_handler(ref),"destroy",on_destroy,this);
+            signal_handler_disconnect(obs_source_get_signal_handler(ref),"remove",on_remove,this);
+            obs_source_release(ref);
+        }else if(!destroyed.load(std::memory_order_acquire))return false;
+        obs_weak_source_release(source);source=nullptr;
+        snapshot.store(0,std::memory_order_release);
+        return true;
+    }
+    void update(const std::string& id){
+        if(source){
+            auto* ref=obs_weak_source_get_source(source);
+            const bool keep=eligible(ref);
+            if(ref)obs_source_release(ref);
+            if(keep)return;
+            if(!detach())return;
+        }
+        auto* ref=obs_get_source_by_uuid(id.c_str());
+        if(eligible(ref)){
+            destroyed.store(false,std::memory_order_relaxed);
+            removed.store(false,std::memory_order_relaxed);
+            source=obs_source_get_weak_source(ref);
+            signal_handler_connect(obs_source_get_signal_handler(ref),"destroy",on_destroy,this);
+            signal_handler_connect(obs_source_get_signal_handler(ref),"remove",on_remove,this);
+            if(obs_source_removed(ref))removed.store(true,std::memory_order_release);
+            obs_source_add_audio_capture_callback(ref,capture,this);
+        }
+        if(ref)obs_source_release(ref);
+    }
+};
 struct ExternalSubscription {
     const int source;
     const std::string channel,category;
     std::atomic<uint64_t> snapshot{0};
-    ExternalSubscription(int s,std::string c,std::string k):source(s),channel(std::move(c)),category(std::move(k)){}
+    std::shared_ptr<SidechainTap> sidechain;
+    ExternalSubscription(int s,std::string c,std::string k):source(s),channel(std::move(c)),category(std::move(k)),
+        sidechain(s==11?std::make_shared<SidechainTap>():nullptr){}
 };
-static_assert(std::atomic<uint64_t>::is_always_lock_free);
+static_assert(std::atomic<uint64_t>::is_always_lock_free&&std::atomic<bool>::is_always_lock_free);
 namespace {
 std::mutex guard;
 std::condition_variable wake;
@@ -127,6 +203,7 @@ float motion_value(const ExternalSubscription& sub){
         std::isfinite(snap.energy)&&snap.energy>=0&&snap.energy<=1?snap.energy:0.f;
 }
 void poll(){
+    std::vector<std::shared_ptr<SidechainTap>> taps;
     std::unique_lock lock(guard);
     while(!stopping){
         std::vector<std::shared_ptr<ExternalSubscription>> work;
@@ -134,9 +211,15 @@ void poll(){
             if(auto job=it->lock()){work.push_back(std::move(job));++it;}
             else it=jobs.erase(it);
         }
-        if(work.empty()){wake.wait(lock,[&]{return stopping||!jobs.empty();});continue;}
+        if(work.empty()&&taps.empty()){wake.wait(lock,[&]{return stopping||!jobs.empty();});continue;}
         lock.unlock();
         for(auto& job:work){
+            if(job->sidechain){
+                auto& tap=job->sidechain;
+                if(!tap->tracked){taps.push_back(tap);tap->tracked=true;}
+                tap->update(job->channel);
+                continue;
+            }
             auto start=now_ms();
             auto score=job->source==6?read_score(*job):job->source==7?motion_value(*job):tracking_value(*job);
             // A stalled producer cannot refresh an old read.
@@ -144,9 +227,18 @@ void poll(){
             job->snapshot.store(packed,std::memory_order_release);
         }
         work.clear();
+        for(auto it=taps.begin();it!=taps.end();){
+            if(it->use_count()==1&&(*it)->detach())it=taps.erase(it);
+            else ++it;
+        }
         lock.lock();
         wake.wait_for(lock,std::chrono::milliseconds(100));
     }
+    lock.unlock();
+    // Module unload must remove every live callback, or wait for the
+    // host's deferred destroy signal if a source is already dying.
+    for(auto& tap:taps)
+        while(!tap->detach())std::this_thread::sleep_for(std::chrono::milliseconds(1));
 }
 struct Choices {obs_property_t* prop;std::string saved;bool found=false;int source=6;};
 void list_filter(obs_source_t* parent,obs_source_t* filter,void* p){
@@ -179,7 +271,7 @@ void ExternalInputs::configure(unsigned slot,int source,const char* channel,cons
     if(slot>=slots_.size())return;
     auto& s=slots_[slot];
     std::string c=channel?channel:"",k=category?category:"";
-    if(source<6||source>10||c.empty()||c.size()>(source>=8?96u:160u)||(source==6&&(k.empty()||k.size()>256))){s.reset();return;}
+    if(source<6||source>11||c.empty()||c.size()>(source>=8?96u:160u)||(source==6&&(k.empty()||k.size()>256))){s.reset();return;}
     if(s&&s->source==source&&s->channel==c&&s->category==k)return;
     s=std::make_shared<ExternalSubscription>(source,std::move(c),std::move(k));
     {std::lock_guard lock(guard);jobs.emplace_back(s);}
@@ -190,10 +282,30 @@ std::array<float,modulation_slots> ExternalInputs::snapshot()const{
     if(std::none_of(slots_.begin(),slots_.end(),[](const auto& s){return bool(s);}))return result;
     const auto now=now_ms();
     for(unsigned i=0;i<slots_.size();++i)if(slots_[i]){
-        const auto v=slots_[i]->snapshot.load(std::memory_order_acquire),stamp=v>>16;
-        if(stamp&&now>=stamp&&now-stamp<=500)result[i]=float(v&65535)/65535.f;
+        const auto& sub=*slots_[i];
+        const auto v=(sub.sidechain?sub.sidechain->snapshot:sub.snapshot).load(std::memory_order_acquire),stamp=v>>16;
+        if(stamp&&now>=stamp&&now-stamp<=(sub.sidechain?150u:500u)&&
+            (!sub.sidechain||!sub.sidechain->removed.load(std::memory_order_acquire)))result[i]=float(v&65535)/65535.f;
     }
     return result;
+}
+void audio_source_choices(obs_property_t* p,const char* saved){
+    if(!p)return;
+    obs_property_list_clear(p);obs_property_list_add_string(p,"Choose audio source","");
+    Choices c{p,saved?saved:""};
+    obs_enum_sources([](void* data,obs_source_t* source){
+        auto& c=*static_cast<Choices*>(data);
+        if(SidechainTap::eligible(source)){
+            const char* id=obs_source_get_uuid(source);
+            const char* name=obs_source_get_name(source);
+            if(id&&name){
+                obs_property_list_add_string(c.prop,name,id);
+                c.found=c.found||c.saved==id;
+            }
+        }
+        return true;
+    },&c);
+    if(!c.saved.empty()&&!c.found)obs_property_list_add_string(p,"Unavailable saved audio source",c.saved.c_str());
 }
 void sound_channel_choices(obs_property_t* p,const char* saved){
     if(!p)return;
