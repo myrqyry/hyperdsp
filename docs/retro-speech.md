@@ -124,6 +124,29 @@ already executing native render still must return. This is phrase-level
 scripting, not arbitrary code execution, per-phoneme timing, or a
 historical voice-bank recreation.
 
+### Rhythmic sequences
+
+Three additional directives support tempo-relative rests and retriggers:
+
+```text
+@tempo 120
+@repeat 2
+SYSTEM
+@rest 2
+READY
+@rest 4
+```
+
+Tempo is 40–300 BPM (default 120). Each rest tick is one sixteenth
+note, with 1–32 ticks per directive; at 120 BPM four ticks is 500 ms.
+Repeat applies only to the next phrase, repeats its native PCM without
+a second synthesis call, and counts toward the existing eight-phrase
+budget. No extra gap is inserted between retriggers. A dangling or
+duplicate repeat directive rejects the sequence. Rests are rounded to
+the nearest native sample, and all cues still share the 20-second
+total render limit. Tempo controls rest duration, not automatic
+time-stretching or placement of speech on a musical beat grid.
+
 ## Remaining integration milestones
 
 1. Extend the private backend parser and lifetime audit, particularly

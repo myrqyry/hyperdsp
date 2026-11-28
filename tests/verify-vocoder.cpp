@@ -153,6 +153,18 @@ int main(){
     const auto cmajor=third_render(0),amajor=third_render(9);
     scale_harmony=scale_harmony&&cmajor[0]>5*cmajor[1]&&amajor[1]>5*amajor[0];
     std::printf("VOCODER_SCALE_HARMONY C=%g/%g A=%g/%g pass=%d\n",cmajor[0],cmajor[1],amajor[0],amajor[1],scale_harmony);
+    // Custom note mask uses absolute pitch classes. Only C and G are
+    // available, regardless of the selected key. Empty masks are bounded.
+    bool custom=close(nearest_note(224,9,5,440,0x81),195.9977f)&&
+        close(nearest_note(224,9,5,440,0),220)&&
+        close(scale_step_note(195.9977f,9,5,440,1,0x81),261.6256f);
+    auto customSettings=s;customSettings.scale=5;customSettings.note_mask=0x200; // A only
+    Vocoder customVoice;customVoice.apply(VocoderConfig::prepare(rate,customSettings));
+    for(unsigned i=0;i<n;++i)x[i]=.4f*std::sin(2*std::numbers::pi*235*i/rate);
+    customVoice.process(p,1,n);
+    custom=custom&&amplitude(220)>5*amplitude(233.0819)&&amplitude(220)>10;
+    std::printf("VOCODER_CUSTOM_NOTES pass=%d\n",custom);
+    ok=ok&&custom;
     ok=ok&&scale_harmony;
     ok=ok&&harmonies;
     ok=ok&&tuning;

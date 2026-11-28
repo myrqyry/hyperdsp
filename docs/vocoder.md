@@ -56,6 +56,27 @@ an automatic consonant detector. This is a monophonic estimator, not
 polyphonic note recognition; real vocals, octave errors and jitter
 near note boundaries still require listening qualification.
 
+### Custom notes and pitch feedback
+
+Select **Custom notes (absolute)** in Allowed notes and enable any
+combination of the twelve pitch classes in the Custom notes group.
+This selection is absolute (the root selector does not transpose it).
+It applies to nearest-note correction and scale-step harmonies. An
+empty selection falls back to all twelve chromatic notes, as indicated
+in the group label. Existing scale presets and fixed/free-following
+modes remain available.
+
+**Refresh current pitch** in the native properties reads the latest
+audio-thread measurement: detected note, target note and actual carrier
+frequency before vibrato. Fixed mode explicitly reports no tracking;
+noise-only carriers are unpitched. The underlying bounded, nonblocking
+snapshot is also available via the versioned OBS procedure
+hyperdsp_vocoder_pitch_v1 (available, voiced, pitched, detected_hz,
+target_hz, carrier_hz). Measurements expire after 250 ms without new
+processed audio. The native label updates on refresh or property
+reopening, not continuously. This API is the foundation for a later
+live piano/meter view.
+
 ## Musical harmonies and vibrato
 
 Two additional oscillator voices can each be set to -24 to +24

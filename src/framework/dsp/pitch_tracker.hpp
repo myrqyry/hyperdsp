@@ -4,10 +4,14 @@
 #include <cmath>
 namespace hyperdsp {
 inline constexpr std::array<unsigned,5> scale_masks{0xfff,0xab5,0x5ad,0x295,0x4a9};
-inline float nearest_note(float hz,unsigned root,unsigned scale,float tuning){
+inline unsigned allowed_mask(unsigned& root,unsigned scale,unsigned custom){
+    if(scale==5){root=0;custom&=0xfff;return custom?custom:0xfff;}
+    return scale_masks[std::min(scale,4u)];
+}
+inline float nearest_note(float hz,unsigned root,unsigned scale,float tuning,unsigned custom=0xfff){
     if(!std::isfinite(hz)||hz<=0)return 0;
     if(!std::isfinite(tuning)||tuning<=0)tuning=440;
-    const unsigned mask=scale_masks[std::min(scale,4u)];
+    const unsigned mask=allowed_mask(root,scale,custom);
     const double midi=69+12*std::log2(double(hz)/tuning);
     const int center=int(std::floor(std::clamp(midi,-200.,200.)));
     double distance=1e9;int note=center;
@@ -19,12 +23,12 @@ inline float nearest_note(float hz,unsigned root,unsigned scale,float tuning){
 }
 // Count allowed scale notes from the closest scale anchor. Positive
 // and negative offsets work across octave boundaries.
-inline float scale_step_note(float hz,unsigned root,unsigned scale,float tuning,int steps){
+inline float scale_step_note(float hz,unsigned root,unsigned scale,float tuning,int steps,unsigned custom=0xfff){
     if(!std::isfinite(tuning)||tuning<=0)tuning=440;
-    const float anchor=nearest_note(hz,root,scale,tuning);
+    const float anchor=nearest_note(hz,root,scale,tuning,custom);
     if(anchor<=0||!std::isfinite(anchor))return 0;
     int note=int(std::round(69+12*std::log2(double(anchor)/tuning)));
-    const unsigned mask=scale_masks[std::min(scale,4u)];
+    const unsigned mask=allowed_mask(root,scale,custom);
     steps=std::clamp(steps,-14,14);
     const int direction=steps<0?-1:1;
     for(int remaining=std::abs(steps);remaining>0;){

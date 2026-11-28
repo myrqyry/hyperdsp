@@ -174,6 +174,19 @@ int main(int argc,char** argv){
         before=c.frames.load();
         CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Speech sequence render rejected or too long";}));
         CHECK(c.frames==before);
+        // Tempo-based rests and rhythmic retriggers share the same
+        // bounded sequence cache. 4 sixteenth notes at 240 BPM = 250 ms.
+        obs_data_set_string(d,"sequence","@tempo 240\n@repeat 2\nHELLO THERE\n@rest 4");
+        obs_source_update(s,d);
+        before=c.frames.load();
+        CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+        const auto rhythmic=c.frames.load()-before;
+        CHECK(std::abs(double(rhythmic)-2*first_voice-12000)<250&&c.invalid==0);
+        obs_data_set_string(d,"sequence","HELLO THERE\n@repeat 2\n@rest 4");obs_source_update(s,d);
+        before=c.frames.load();
+        CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Invalid speech sequence";}));
+        CHECK(c.frames==before);
+        std::printf("RETRO_RHYTHM frames=%u pass=1\n",rhythmic);
         std::printf("RETRO_SEQUENCE first=%u second=%u sequence=%u pass=1\n",first_voice,second_voice,sequence_frames);
     }
     std::printf("RETRO_SPEECH_OBS backend=%d frames=%u nonzero=%u invalid=%u pass=1\n",backend,c.frames.load(),c.nonzero.load(),c.invalid.load());

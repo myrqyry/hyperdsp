@@ -5,6 +5,11 @@
 #include <cmath>
 #include <cstdio>
 #include <numbers>
+#include <callback/proc.h>
+#include <callback/calldata.h>
+#include <thread>
+#include <chrono>
+#include <string>
 static const char* name(void*){return "Vocoder test input";}
 static void* create(obs_data_t*,obs_source_t*){return reinterpret_cast<void*>(1);}
 static void destroy(void*){}
@@ -65,6 +70,34 @@ int main(int argc,char** argv){
     auto tuned=measure(true,224);
     const double snapped=std::hypot(tuned.a220,tuned.b220),fixed=std::hypot(tuned.a200,tuned.b200);
     ok=ok&&tuned.frames==48000&&tuned.invalid==0&&snapped>5*fixed&&snapped>10;
+    auto pitch_status=[&](bool available,float expected){
+        calldata_t d;calldata_init(&d);
+        bool called=proc_handler_call(obs_source_get_proc_handler(filter),"hyperdsp_vocoder_pitch_v1",&d);
+        bool valid=called&&calldata_bool(&d,"available")==available;
+        if(available)valid=valid&&calldata_bool(&d,"voiced")&&std::abs(calldata_float(&d,"target_hz")-expected)<.2;
+        calldata_free(&d);return valid;
+    };
+    bool diagnostic=pitch_status(true,220);
+    obs_data_set_int(data,"scale",5);
+    const char* keys[]={"note_c","note_cs","note_d","note_ds","note_e","note_f","note_fs","note_g","note_gs","note_a","note_as","note_b"};
+    props=obs_source_properties(filter);
+    for(unsigned j=0;j<12;++j){
+        diagnostic=diagnostic&&obs_properties_get(props,keys[j]);
+        obs_data_set_bool(data,keys[j],j==9);
+    }
+    diagnostic=diagnostic&&obs_properties_get(props,"refresh_pitch");obs_properties_destroy(props);
+    obs_source_update(filter,data);measure(true,235);
+    diagnostic=diagnostic&&pitch_status(true,220);
+    props=obs_source_properties(filter);
+    if(auto* b=obs_properties_get(props,"refresh_pitch")){
+        obs_property_button_clicked(b,filter);
+        diagnostic=diagnostic&&std::string(obs_property_description(obs_properties_get(props,"pitch_status"))).find("A3")!=std::string::npos;
+    }else diagnostic=false;
+    obs_properties_destroy(props);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    diagnostic=diagnostic&&pitch_status(false,0);
+    ok=ok&&diagnostic;
+    std::printf("VOCODER_PITCH_DIAGNOSTIC pass=%d\n",diagnostic);
     std::printf("VOCODER_OBS_TUNING snapped=%g fixed=%g\n",snapped,fixed);
     std::printf("VOCODER_OBS wet_energy=%g difference=%g right=%g dry_diff=%g frames=%u pass=%d\n",wet.energy,wet.difference,wet.right,dry.difference,wet.frames,ok);
     obs_source_dec_active(source);obs_set_output_source(1,nullptr);obs_source_filter_remove(source,filter);

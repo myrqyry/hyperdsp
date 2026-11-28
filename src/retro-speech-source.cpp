@@ -69,8 +69,9 @@ bool valid(const std::string& text){
 struct Cue {
     std::string text;
     std::array<unsigned,4> voice{};
-    unsigned pause=0;
+    size_t pause_samples=0;
     bool silence=false;
+    unsigned repeats=1;
 };
 std::string_view trim(std::string_view s){
     const auto first=s.find_first_not_of(" \t\r");
@@ -95,7 +96,8 @@ bool parse_sequence(const Request& r,std::vector<Cue>& cues){
     }
     if(r.sequence.empty()||r.sequence.size()>2048)return false;
     std::string_view rest=r.sequence;
-    unsigned lines=0,phrases=0;
+    unsigned lines=0,phrases=0,tempo=120,repeats=1;
+    bool pending_repeat=false;
     while(!rest.empty()){
         if(++lines>32)return false;
         const auto end=rest.find('\n');
@@ -110,13 +112,26 @@ bool parse_sequence(const Request& r,std::vector<Cue>& cues){
             line.remove_prefix(7);
             unsigned ms=0;
             if(!number(line,ms,0,5000)||!line.empty())return false;
-            cues.push_back({{},voice,ms,true});
+            cues.push_back({{},voice,size_t(ms)*sam_rate/1000,true});
+        }else if(line.starts_with("@tempo ")){
+            line.remove_prefix(7);
+            if(!number(line,tempo,40,300)||!line.empty())return false;
+        }else if(line.starts_with("@rest ")){
+            line.remove_prefix(6);
+            unsigned ticks=0;
+            if(!number(line,ticks,1,32)||!line.empty())return false;
+            cues.push_back({{},voice,(size_t(ticks)*sam_rate*15+tempo/2)/tempo,true});
+        }else if(line.starts_with("@repeat ")){
+            line.remove_prefix(8);
+            if(pending_repeat||!number(line,repeats,1,8)||!line.empty())return false;
+            pending_repeat=true;
         }else{
-            if(++phrases>8||!valid(std::string(line)))return false;
-            cues.push_back({std::string(line),voice,0,false});
+            if(phrases+repeats>8||!valid(std::string(line)))return false;
+            phrases+=repeats;
+            cues.push_back({std::string(line),voice,0,false,repeats});repeats=1;pending_repeat=false;
         }
     }
-    return phrases>0;
+    return phrases>0&&!pending_repeat;
 }
 struct State {
     explicit State(obs_source_t* s):source(s){}
@@ -201,7 +216,7 @@ void run(State* s){
                 for(const auto& cue:cues){
                     if(!s->current(g)){failed=true;break;}
                     if(cue.silence){
-                        const size_t n=size_t(cue.pause)*sam_rate/1000;
+                        const size_t n=cue.pause_samples;
                         if(n>capacity-candidate.size()){failed=true;break;}
                         candidate.insert(candidate.end(),n,uint8_t(128));continue;
                     }
@@ -212,8 +227,8 @@ void run(State* s){
                         rc=s->backend.render(cue.text.c_str(),cue.voice[0],cue.voice[1],cue.voice[2],cue.voice[3],
                             r.sing,r.phonetic,raw.data(),raw.size(),&n);
                     }
-                    if(rc||!n||n>raw.size()||n>capacity-candidate.size()){failed=true;break;}
-                    candidate.insert(candidate.end(),raw.begin(),raw.begin()+n);
+                    if(rc||!n||n>raw.size()||n>(capacity-candidate.size())/cue.repeats){failed=true;break;}
+                    for(unsigned repeat=0;repeat<cue.repeats;++repeat)candidate.insert(candidate.end(),raw.begin(),raw.begin()+n);
                 }
                 if(!s->current(g))continue;
                 if(failed||candidate.empty()){
@@ -305,7 +320,7 @@ obs_properties_t* properties(void* p){
     obs_properties_add_text(props,"text","Text / phonemes",OBS_TEXT_MULTILINE);
     obs_properties_add_bool(props,"sequence_mode","Use speech sequence");
     auto* sequence=obs_properties_add_text(props,"sequence","Speech sequence",OBS_TEXT_MULTILINE);
-    obs_property_set_long_description(sequence,"One phrase per line (up to 8). @voice PITCH SPEED MOUTH THROAT changes voice settings for following phrases. @pause MILLISECONDS inserts silence. The whole sequence must render within 20 seconds.");
+    obs_property_set_long_description(sequence,"One phrase per line (up to 8). @voice PITCH SPEED MOUTH THROAT changes voice settings for following phrases. @pause MILLISECONDS inserts silence. @tempo BPM sets 40–300 BPM; @rest TICKS inserts sixteenth-note rests; @repeat N retriggers the next phrase (1–8). The whole sequence must render within 20 seconds.");
 
     obs_properties_add_int_slider(props,"pitch","Pitch",1,255,1);
     obs_properties_add_int_slider(props,"speed","Speed (higher = slower)",1,255,1);

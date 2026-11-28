@@ -1,13 +1,23 @@
 #include <obs-module.h>
+#include <callback/proc.h>
+#include <callback/calldata.h>
+#include <util/platform.h>
+#include <cstdio>
+#include <string>
+#include "framework/dsp/realtime_snapshot.hpp"
 #include "framework/dsp/vocoder.hpp"
 #include "framework/dsp/realtime_handoff.hpp"
 #include <mutex>
 namespace {
 using namespace hyperdsp;
+struct PitchFrame {Vocoder::PitchStatus pitch{};uint64_t stamp=0;};
+constexpr const char* note_keys[]={"note_c","note_cs","note_d","note_ds","note_e","note_f","note_fs","note_g","note_gs","note_a","note_as","note_b"};
+constexpr const char* note_names[]={"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
 struct Source {
     std::mutex control;
     RealtimeHandoff<VocoderConfig> config;
     Vocoder engine;
+    RealtimeSnapshot<PitchFrame> telemetry;
     uint64_t published=0,applied=0;
 };
 struct Parameter {const char* key;const char* label;float VocoderSettings::*member;double min,max,step;const char* suffix;};
@@ -38,6 +48,7 @@ void defaults(obs_data_t* d){
     obs_data_set_default_int(d,"pitch_mode",s.pitch_mode);obs_data_set_default_int(d,"root",s.root);obs_data_set_default_int(d,"scale",s.scale);
     obs_data_set_default_int(d,"harmony_mode",s.harmony_mode);
     obs_data_set_default_int(d,"harmony1_steps",s.harmony1_steps);obs_data_set_default_int(d,"harmony2_steps",s.harmony2_steps);
+    for(auto key:note_keys)obs_data_set_default_bool(d,key,true);
     for(auto& p:params)obs_data_set_default_double(d,p.key,s.*p.member);
 }
 void update(void* ptr,obs_data_t* d){
@@ -48,10 +59,11 @@ void update(void* ptr,obs_data_t* d){
     s.carrier=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"carrier"),0,3));
     s.pitch_mode=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"pitch_mode"),0,2));
     s.root=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"root"),0,11));
-    s.scale=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"scale"),0,4));
+    s.scale=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"scale"),0,5));
     s.harmony_mode=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"harmony_mode"),0,1));
     s.harmony1_steps=int(std::clamp<int64_t>(obs_data_get_int(d,"harmony1_steps"),-14,14));
     s.harmony2_steps=int(std::clamp<int64_t>(obs_data_get_int(d,"harmony2_steps"),-14,14));
+    s.note_mask=0;for(unsigned i=0;i<12;++i)if(obs_data_get_bool(d,note_keys[i]))s.note_mask|=1u<<i;
     for(auto& p:params)s.*p.member=float(obs_data_get_double(d,p.key));
     try{
         std::lock_guard lock(f.control);
@@ -59,12 +71,51 @@ void update(void* ptr,obs_data_t* d){
         c->revision=++f.published;f.config.publish(std::move(c));
     }catch(...){blog(LOG_WARNING,"[HyperDSP Vocoder] Configuration preparation failed");}
 }
-void* create(obs_data_t* d,obs_source_t*){
-    try{auto f=std::make_unique<Source>();update(f.get(),d);return f.release();}catch(...){return nullptr;}
+bool read_pitch(Source* f,Vocoder::PitchStatus& out){
+    if(!f)return false;
+    return f->telemetry.visit([&](const PitchFrame& frame){
+        const auto now=os_gettime_ns();
+        if(now<frame.stamp||now-frame.stamp>250000000ULL)return false;
+        out=frame.pitch;return true;
+    });
+}
+void pitch_proc(void* p,calldata_t* d){
+    Vocoder::PitchStatus pitch;
+    const bool available=read_pitch(static_cast<Source*>(p),pitch);
+    calldata_set_bool(d,"available",available);
+    calldata_set_bool(d,"voiced",available&&pitch.detected>0);
+    calldata_set_bool(d,"pitched",available&&pitch.pitched);
+    calldata_set_float(d,"detected_hz",available?pitch.detected:0);
+    calldata_set_float(d,"target_hz",available?pitch.target:0);
+    calldata_set_float(d,"carrier_hz",available?pitch.carrier:0);
+}
+std::string note_label(float hz,float tuning){
+    if(hz<=0)return "unvoiced";
+    const int n=int(std::round(69+12*std::log2(double(hz)/tuning)));
+    char buf[64];std::snprintf(buf,sizeof(buf),"%s%d (%.1f Hz)",note_names[(n%12+12)%12],int(std::floor(n/12.))-1,double(hz));
+    return buf;
+}
+std::string pitch_description(Source* f){
+    Vocoder::PitchStatus pitch;
+    if(!read_pitch(f,pitch))return "Pitch unavailable or stale — play audio and refresh.";
+    if(!pitch.pitched)return "Noise carrier (unpitched).";
+    return std::string(pitch.mode?"Detected: ":"Fixed mode: ")+(pitch.mode?note_label(pitch.detected,pitch.tuning):"no tracking")+
+        " | Target: "+note_label(pitch.target,pitch.tuning)+" | Carrier before vibrato: "+note_label(pitch.carrier,pitch.tuning);
+}
+bool refresh_pitch(obs_properties_t* props,obs_property_t*,void* p){
+    auto text=pitch_description(static_cast<Source*>(p));
+    obs_property_set_description(obs_properties_get(props,"pitch_status"),text.c_str());return true;
+}
+void* create(obs_data_t* d,obs_source_t* source){
+    try{
+        auto f=std::make_unique<Source>();update(f.get(),d);
+        proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_vocoder_pitch_v1(out bool available, out bool voiced, out bool pitched, out float detected_hz, out float target_hz, out float carrier_hz)",pitch_proc,f.get());
+        return f.release();
+    }catch(...){return nullptr;}
 }
 void destroy(void* p){delete static_cast<Source*>(p);}
 const char* name(void*){return "HyperDSP Vocoder";}
-obs_properties_t* properties(void*){
+obs_properties_t* properties(void* ptr){
     auto* p=obs_properties_create();
     auto* note=obs_properties_add_text(p,"flow","Voice (this source) → Analysis bands → Internal carrier → Vocoded voice",OBS_TEXT_INFO);
     obs_property_text_set_info_word_wrap(note,true);
@@ -77,10 +128,17 @@ obs_properties_t* properties(void*){
     };
     const char* modes[]={"Fixed carrier note","Follow voice pitch","Snap voice pitch to scale"};
     const char* roots[]={"C","C# / Db","D","D# / Eb","E","F","F# / Gb","G","G# / Ab","A","A# / Bb","B"};
-    const char* scales[]={"Chromatic (all notes)","Major","Natural minor","Major pentatonic","Minor pentatonic"};
+    const char* scales[]={"Chromatic (all notes)","Major","Natural minor","Major pentatonic","Minor pentatonic","Custom notes (absolute)"};
     list("pitch_mode","Carrier pitch mode",modes,3);
     list("root","Key / root note",roots,12);
-    list("scale","Allowed notes",scales,5);
+    list("scale","Allowed notes",scales,6);
+    auto* custom=obs_properties_create();
+    for(unsigned i=0;i<12;++i)obs_properties_add_bool(custom,note_keys[i],note_names[i]);
+    obs_properties_add_group(p,"custom_notes","Custom notes (all off = chromatic)",OBS_GROUP_NORMAL,custom);
+    auto description=pitch_description(static_cast<Source*>(ptr));
+    auto* status=obs_properties_add_text(p,"pitch_status",description.c_str(),OBS_TEXT_INFO);
+    obs_property_text_set_info_word_wrap(status,true);
+    obs_properties_add_button2(p,"refresh_pitch","Refresh current pitch",refresh_pitch,nullptr);
     const char* harmony_modes[]={"Fixed semitone intervals","Follow selected scale (steps)"};
     list("harmony_mode","Harmony tuning",harmony_modes,2);
     obs_properties_add_int_slider(p,"harmony1_steps","Harmony 1 scale steps",-14,14,1);
@@ -100,7 +158,9 @@ obs_audio_data* process(void* ptr,obs_audio_data* audio){
     if(c->revision!=f.applied){f.engine.apply(*c);f.applied=c->revision;}
     std::array<float*,8> buffers{};
     for(unsigned j=0;j<channels;++j)buffers[j]=reinterpret_cast<float*>(audio->data[j]);
-    f.engine.process(buffers.data(),channels,audio->frames);return audio;
+    f.engine.process(buffers.data(),channels,audio->frames);
+    if(audio->frames)f.telemetry.publish({f.engine.pitch_status(),os_gettime_ns()});
+    return audio;
 }
 }
 extern "C" {

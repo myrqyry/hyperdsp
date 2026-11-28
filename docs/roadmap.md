@@ -105,6 +105,8 @@ Standalone conventional audio effects and hosting for OBS, with optional inputs 
 
 - Vocoder scale-step harmonies with independent signed scale degrees; Retro Speech phrase sequences with per-cue voice settings and pauses, validated and cached atomically before playback.
 
+- Vocoder absolute custom note selection and fresh/stale pitch snapshots via native refresh and versioned OBS procedure; Retro Speech tempo-relative rests and bounded phrase retriggers.
+
 ## Next layers
 
 - Extend the vocoder with an external PCM carrier, explicit voice/carrier routing, band visualization and graph integration; qualify intelligibility, pitch jitter/octave handling, timing and allocation behavior.

@@ -8,7 +8,7 @@ namespace hyperdsp {
 // Classic channel vocoder: a speech analysis filter bank controls an
 // independent excitation's synthesis filter bank, rather than pitch shifting.
 struct VocoderSettings {
-    unsigned pitch_mode=0,root=0,scale=0;
+    unsigned pitch_mode=0,root=0,scale=0,note_mask=0xfff;
     float tuning=440,glide=20,correction=1;
     unsigned harmony_mode=0; // chromatic intervals or scale steps
     int harmony1_steps=-7,harmony2_steps=2;
@@ -31,7 +31,7 @@ struct VocoderConfig {
         auto bound=MixSettings::bounded;
         s.bands=std::clamp(s.bands,4u,max_bands);
         s.carrier=std::min(s.carrier,3u);
-        s.pitch_mode=std::min(s.pitch_mode,2u);s.root=std::min(s.root,11u);s.scale=std::min(s.scale,4u);
+        s.pitch_mode=std::min(s.pitch_mode,2u);s.root=std::min(s.root,11u);s.scale=std::min(s.scale,5u);s.note_mask&=0xfff;
         s.tuning=bound(s.tuning,415,466,440);s.glide=bound(s.glide,0,200,20);s.correction=bound(s.correction,0,1,1);
         s.low=bound(s.low,60,1000,120);s.high=bound(s.high,1500,12000,7500);
         s.high=std::min(s.high,.40f*c.rate);
@@ -77,10 +77,10 @@ class Vocoder {
         float r1=config_.harmony1_ratio,r2=config_.harmony2_ratio;
         const auto& s=config_.s;
         if(s.harmony_mode){
-            const float anchor=nearest_note(base,s.root,s.scale,s.tuning);
+            const float anchor=nearest_note(base,s.root,s.scale,s.tuning,s.note_mask);
             if(anchor>0){
-                r1=scale_step_note(anchor,s.root,s.scale,s.tuning,s.harmony1_steps)/anchor;
-                r2=scale_step_note(anchor,s.root,s.scale,s.tuning,s.harmony2_steps)/anchor;
+                r1=scale_step_note(anchor,s.root,s.scale,s.tuning,s.harmony1_steps,s.note_mask)/anchor;
+                r2=scale_step_note(anchor,s.root,s.scale,s.tuning,s.harmony2_steps,s.note_mask)/anchor;
             }
         }
         if(initial){harmony1_ratio_.reset(r1);harmony2_ratio_.reset(r2);}
@@ -121,6 +121,10 @@ class Vocoder {
         return config_.s.carrier==3?white:std::lerp(wave,white,noise);
     }
 public:
+    struct PitchStatus {float detected=0,target=0,carrier=0,tuning=440;unsigned mode=0;bool pitched=true;};
+    PitchStatus pitch_status()const{
+        return {config_.s.pitch_mode?tracker_.hz():0.f,pitch_target_,pitch_.current(),config_.s.tuning,config_.s.pitch_mode,config_.s.carrier!=3};
+    }
     void apply(const VocoderConfig& c){
         const auto& a=config_.s;const auto& b=c.s;
         const bool reset=!ready_||config_.rate!=c.rate||a.bands!=b.bands||a.low!=b.low||a.high!=b.high||a.width!=b.width||a.shift!=b.shift;
@@ -146,7 +150,7 @@ public:
                 if(detected>0){
                     float target=detected;
                     if(s.pitch_mode==2){
-                        const float snapped=nearest_note(detected,s.root,s.scale,s.tuning);
+                        const float snapped=nearest_note(detected,s.root,s.scale,s.tuning,s.note_mask);
                         target=detected*std::pow(snapped/detected,s.correction);
                     }
                     pitch_target_=target;

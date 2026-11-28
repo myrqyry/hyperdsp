@@ -320,3 +320,16 @@ excess duration rejected; previous cache replay passed. Full Linux
 Separate existing Builder edits preserved. No install or push.
 Per-phoneme timing, live note display, external carrier and additional
 qualified historical engines remain open.
+
+## 2026-11-28 — Custom note masks, pitch diagnostics and rhythmic speech
+
+Added absolute custom pitch-class mask with explicit chromatic fallback
+when all notes are disabled; both snap and scale-step harmonies use it.
+Versioned pitch snapshot proc reports detected, target and carrier
+before vibrato; native refresh label and 250 ms stale timeout. Focused
+actual OBS test passed. Retro Speech adds @tempo, @rest and @repeat,
+with bounded phrase expansion, exact native-sample rests and no repeated
+engine calls. Actual capture 82475 frames, dangling repeat rejected.
+Full Linux 63/63 in 48.91s and backend-disabled 3/3 verified. Native
+label refreshes on demand; continuous visual monitor remains open.
+No installation/push. Existing Builder changes preserved.
