@@ -15,6 +15,7 @@ dynamics-obs
 effect-builder
 effect-library
 effect-mix
+external-sharing
 filter-analysis
 fft
 formant

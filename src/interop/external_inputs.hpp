@@ -9,6 +9,7 @@ struct ExternalSubscription;
 void start_external_polling();
 void stop_external_polling();
 class ExternalInputs {
+    friend struct ExternalInputsTestAccess;
     std::array<std::shared_ptr<ExternalSubscription>,modulation_slots> slots_;
 public:
     void configure(unsigned slot,int source,const char* channel,const char* category);

@@ -272,9 +272,24 @@ void ExternalInputs::configure(unsigned slot,int source,const char* channel,cons
     auto& s=slots_[slot];
     std::string c=channel?channel:"",k=category?category:"";
     if(source<6||source>11||c.empty()||c.size()>(source>=8?96u:160u)||(source==6&&(k.empty()||k.size()>256))){s.reset();return;}
+    // Only the classifier consumes a category. Sharing subscriptions
+    // prevents repeated capture callbacks and polling for identical inputs.
+    if(source!=6)k.clear();
     if(s&&s->source==source&&s->channel==c&&s->category==k)return;
-    s=std::make_shared<ExternalSubscription>(source,std::move(c),std::move(k));
-    {std::lock_guard lock(guard);jobs.emplace_back(s);}
+    {
+        std::lock_guard lock(guard);
+        for(auto it=jobs.begin();it!=jobs.end();){
+            auto existing=it->lock();
+            if(!existing){it=jobs.erase(it);continue;}
+            if(existing->source==source&&existing->channel==c&&existing->category==k){
+                s=std::move(existing);
+                return;
+            }
+            ++it;
+        }
+        s=std::make_shared<ExternalSubscription>(source,std::move(c),std::move(k));
+        jobs.emplace_back(s);
+    }
     wake.notify_one();
 }
 std::array<float,modulation_slots> ExternalInputs::snapshot()const{

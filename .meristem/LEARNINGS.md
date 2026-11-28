@@ -203,3 +203,21 @@ graph/plot theme and new sidechain theme regressions pass. Test-only
 checkpoint; real OBS desktop theme switching (including Colorway) and
 native-platform coverage remain unverified. No production changes,
 installation or push.
+
+## 2026-11-27 share external modulation subscriptions
+User clarified that existing third-party duplication plugins should be
+supported through compatibility adapters, rather than recreated as a
+requirement. Adopt useful implementation techniques in our own plugins.
+HyperDSP external inputs now coalesce identical (kind, channel, category)
+subscriptions under the existing control-thread registry lock. Only the
+Sound classifier consumes category; other kinds normalize it away.
+Consequently same-source sidechain routes share one audio callback and
+peak snapshot across effects, and identical external queries share polls.
+Independent route smoothing and settings remain unchanged. Last subscriber
+release still uses the existing worker detach protocol. RED identity test
+failed before change; GREEN real libobs test passed three shared routes,
+independent removal, rename, source removal and expiration. Build passed;
+native-obs and ladspa-graph-obs passed. Full suite launched, qualification
+not yet complete at this checkpoint. No measured CPU/physical-device
+claim. Existing unrelated effect-builder edits retained; no installation
+of mixed working-tree build and no push.

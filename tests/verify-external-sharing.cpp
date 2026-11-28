@@ -1,0 +1,68 @@
+#include "interop/external_inputs.hpp"
+#include <util/platform.h>
+#include <chrono>
+#include <thread>
+#include <cstdio>
+#include <cmath>
+using namespace std::chrono_literals;
+namespace hyperdsp {
+struct ExternalInputsTestAccess {
+    static auto slot(const ExternalInputs& x,unsigned i){return x.slots_[i];}
+};
+}
+#define CHECK(x) do{if(!(x)){std::fprintf(stderr,"failed: %s\n",#x);return 1;}}while(0)
+int main(){
+    using namespace hyperdsp;
+    // The same producer, stream and category must use one subscription,
+    // including across independently configured effects.
+    ExternalInputs a,b;
+    auto slot=[](const ExternalInputs& x,unsigned i){return ExternalInputsTestAccess::slot(x,i);};
+    a.configure(0,11,"microphone","");
+    a.configure(1,11,"microphone","irrelevant");
+    b.configure(0,11,"microphone","");
+    b.configure(1,11,"other microphone","");
+    CHECK(slot(a,0)&&slot(a,0)==slot(a,1)&&slot(a,0)==slot(b,0));
+    CHECK(slot(a,0)!=slot(b,1));
+    a.configure(2,6,"source/filter","Speech");
+    b.configure(2,6,"source/filter","Speech");
+    b.configure(3,6,"source/filter","Music");
+    CHECK(slot(a,2)==slot(b,2)&&slot(a,2)!=slot(b,3));
+    a.configure(0,0,"","");CHECK(!slot(a,0)&&slot(a,1)==slot(b,0));
+    a=ExternalInputs{};b=ExternalInputs{};
+    CHECK(obs_startup("en-US",nullptr,nullptr));
+    obs_audio_info ai{};ai.samples_per_sec=48000;ai.speakers=SPEAKERS_STEREO;
+    CHECK(obs_reset_audio(&ai));
+    obs_source_info info{};info.id="hyperdsp_external_sharing_fixture";info.type=OBS_SOURCE_TYPE_INPUT;info.output_flags=OBS_SOURCE_AUDIO;
+    info.get_name=[](void*){return "Fixture";};info.create=[](obs_data_t*,obs_source_t* s)->void*{return s;};info.destroy=[](void*){};
+    obs_register_source(&info);
+    auto *mic=obs_source_create(info.id,"Test microphone",nullptr,nullptr);CHECK(mic);
+    std::string uuid=obs_source_get_uuid(mic);
+    start_external_polling();
+    a.configure(0,11,uuid.c_str(),"");
+    b.configure(0,11,uuid.c_str(),"");b.configure(1,11,uuid.c_str(),"");
+    CHECK(slot(a,0)==slot(b,0)&&slot(b,0)==slot(b,1));
+    std::this_thread::sleep_for(250ms);
+    auto send=[&]{
+      std::array<float,480> left{},right{};left.fill(.625f);right.fill(.125f);
+      obs_source_audio audio{};audio.data[0]=reinterpret_cast<uint8_t*>(left.data());audio.data[1]=reinterpret_cast<uint8_t*>(right.data());
+      audio.frames=480;audio.speakers=SPEAKERS_STEREO;audio.format=AUDIO_FORMAT_FLOAT_PLANAR;audio.samples_per_sec=48000;
+      for(int i=0;i<30;++i){audio.timestamp=os_gettime_ns();obs_source_output_audio(mic,&audio);std::this_thread::sleep_for(10ms);}
+    };
+    send();
+    auto p=a.snapshot(),q=b.snapshot();
+    bool live=std::abs(p[0]-.625f)<.002f&&p[0]==q[0]&&q[0]==q[1];
+    a.configure(0,0,"","");send();q=b.snapshot();
+    bool retained=a.snapshot()[0]==0&&std::abs(q[0]-.625f)<.002f&&q[0]==q[1];
+    obs_source_set_name(mic,"Renamed microphone");send();
+    bool renamed=std::abs(b.snapshot()[0]-.625f)<.002f;
+    obs_source_remove(mic);std::this_thread::sleep_for(200ms);
+    bool removed=b.snapshot()[0]==0&&b.snapshot()[1]==0;
+    std::weak_ptr<ExternalSubscription> weak=slot(b,0);
+    b=ExternalInputs{};
+    for(int i=0;i<10&&!weak.expired();++i)std::this_thread::sleep_for(100ms);
+    bool expired=weak.expired();
+    stop_external_polling();obs_source_release(mic);obs_wait_for_destroy_queue();obs_shutdown();
+    std::printf("EXTERNAL_SHARING live=%d retained=%d renamed=%d removed=%d expired=%d\n",live,retained,renamed,removed,expired);
+    CHECK(live&&retained&&renamed&&removed&&expired);
+    return 0;
+}

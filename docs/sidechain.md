@@ -121,9 +121,7 @@ through the worker. There is no sample-aligned buffering, lookahead,
 threshold/sensitivity mapping, frequency-selective detection, multichannel
 sidechain routing, scene-mix capture or feedback-cycle prevention. Avoid
 mutual/self-modulation unless deliberately experimenting with bounded
-control feedback. Each separate subscription currently has its own tap;
-deduplication and sidechain-specific allocation/timing audits remain
-follow-up work.
+control feedback. Routes targeting the same source UUID share one capture subscription and peak snapshot, including routes in different HyperDSP filters. Removing one route does not disconnect the remaining subscribers; the worker detaches the capture callback after the final subscriber is released. Different source UUIDs retain separate taps. Identical external Sound/Sight queries also share a subscription; different classifier categories remain independent. Sidechain-specific allocation/timing benchmarks remain follow-up work.
 
 ## Verification
 
@@ -143,3 +141,5 @@ mapping. Qt Builder test verifies the new source picker, draft binding,
 real graph Apply and missing saved UUID preservation. The pre-change
 widget regression failed. These tests use synthetic audio routed through
 real libobs, not physical devices or proof of native-platform performance.
+
+The external-sharing regression exercises the actual libobs capture path with three routes on one synthetic microphone, verifies subscription identity, identical peak values, releasing one route, renaming/removing the original, and final subscription expiration. This establishes shared processing, not a measured CPU improvement or physical-device qualification.
