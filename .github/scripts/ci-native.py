@@ -109,6 +109,8 @@ def stage(root, installed, stage_root, target, version):
             assets['data/retro-runtime/'+path.relative_to(runtime).as_posix()] = path
     if not (runtime/('espeak-ng'+suffix)).is_file():
         raise ValueError('Missing bundled Retro Speech renderer')
+    for name in ('LICENSE', 'THIRD_PARTY_LICENSES.md', 'PROVENANCE.md'):
+        assets['data/licenses/tms5220/'+name] = root/'third_party/tms5220'/name
     expected = {module, *(installed / name for name in assets), *(installed/'tools'/tool for tool in tools)}
     entries = list(installed.rglob('*'))
     if any(p.is_symlink() for p in entries) or {p for p in entries if p.is_file()} != expected:

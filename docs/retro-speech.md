@@ -1,6 +1,6 @@
 # Retro Speech — native OBS audio source
 
-Status: first experimental native SAM source implemented; optional local backend.
+Status: native TMS5220 LPC playback, optional experimental native SAM, and seven bundled eSpeak voices.
 Builds on Voice Synth Lab rather than starting another speech engine.
 
 ## User experience
@@ -76,6 +76,46 @@ The cache stores PCM16: SAM samples are widened exactly from
 unsigned PCM8, while eSpeak retains all 16 bits. Select 16-bit DAC
 resolution for full eSpeak playback precision; the existing 8-bit
 default and 3 dB playback headroom remain unchanged.
+
+## TI TMS5220: native speech chip synthesis
+
+Select **TI TMS5220 — native LPC frames** and supply hexadecimal
+SPEAK EXTERNAL frame bytes (LSB-first within bytes; fields encoded
+most-significant bit first). Whitespace between bytes is allowed.
+The native MAME-derived standalone C core from EchoTalk is compiled
+into HyperDSP, including the TMS5220 coefficient and chirp tables,
+FIFO and lattice-filter synthesis. The output is rendered at the
+chip's nominal 8 kHz (640 kHz clock), then sent to OBS at that rate.
+The wrapper validates frames, limits duration to under ten seconds,
+requires an explicit stop frame and retains the last successful render
+on rejection. No text conversion, external executable, vocabulary ROM
+or Textalker binary is involved. Sequence mode and SAM-specific
+phonetic/singing settings are rejected in this mode. Pitch/speed and
+mouth/throat text controls do not rewrite LPC parameters. Playback
+volume, repeat, sample hold and DAC resolution remain available.
+Set DAC resolution to 16, sample hold to 1 and volume to 1 to avoid
+extra coloration; playback retains the normal 3 dB headroom.
+
+Original synthetic regression fixture (not a historical phrase):
+
+```text
+c328263cdc1c4f631ad398c634a6318d694c631ad398c634a6118062c223108108442002f0
+```
+
+The independently compiled upstream core rendered 4801 samples,
+FNV-1a of little-endian PCM16 f34a0e686d649aef; the integrated
+renderer exactly matched it. Actual OBS captured 28710 frames at
+48 kHz. This establishes reference-core parity for that fixture,
+not full hardware or Echo II/Textalker voice parity. The pinned
+upstream C core is unchanged, including its MAME-compatible fast-start
+behavior and omitted external VSM interface. See
+third_party/tms5220/PROVENANCE.md and its original license notices.
+
+The Echo II Textalker TTS software supplies its own original rules
+and voice data; emulating the chip does not recreate those tables.
+A faithful text front end and independent hardware recordings remain
+separate research milestones. No Textalker or proprietary voice ROM
+is bundled.
 
 ## Using the first implementation
 

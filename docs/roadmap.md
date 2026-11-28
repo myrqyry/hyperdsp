@@ -113,6 +113,8 @@ Standalone conventional audio effects and hosting for OBS, with optional inputs 
 
 - Retro Speech Klatt 1–5, Classic and Anika Robot via the automatically bundled eSpeak NG renderer; native SAM preserved, lossless common PCM16 cache and shared playback controls. No proprietary voice bank bundled; corresponding eSpeak source, build recipe and licenses included.
 
+- Native TI TMS5220 raw LPC mode, MAME-derived reference core, exact synthetic PCM fixture and OBS playback. Original Textalker text front end and voice data remain separate targets.
+
 ## Next layers
 
 - Extend the vocoder with an external PCM carrier, explicit voice/carrier routing, band visualization and graph integration; qualify intelligibility, pitch jitter/octave handling, timing and allocation behavior.

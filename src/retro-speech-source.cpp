@@ -1,4 +1,5 @@
 #include <obs-module.h>
+#include "retro-lpc.hpp"
 #include <util/platform.h>
 #include <callback/proc.h>
 #include <callback/calldata.h>
@@ -56,9 +57,9 @@ struct Backend {
 };
 std::mutex render_gate; // historical reference has global state; workers only.
 struct Request {
-    std::string text,sequence;
+    std::string text,sequence,lpc_frames;
     bool sequence_mode=false;
-    int engine=0; // 0 SAM, 1–5 Klatt, 6 classic eSpeak, 7 Anika Robot, -1 unknown
+    int engine=0; // 0 SAM, 1–5 Klatt, 6 classic eSpeak, 7 Anika Robot, 8 TMS5220 LPC, -1 unknown
     unsigned pitch=64,speed=72,mouth=128,throat=128;
     bool sing=false,phonetic=false;
     unsigned repeat_count=1,repeat_gap=0,dac_bits=8,sample_hold=1;
@@ -236,12 +237,12 @@ bool render_espeak(State& s,uint64_t g,const std::string& program,int engine,con
     (void)s;(void)g;(void)program;(void)engine;(void)cue;(void)out;return false;
 #endif
 }
-bool play(State& s,const std::vector<float>& samples,uint64_t g){
-    constexpr size_t block=441; // 20 ms at native rate
+bool play(State& s,const std::vector<float>& samples,uint64_t g,unsigned rate){
+    const size_t block=rate/50; // 20 ms at native rate
     const auto start=std::chrono::steady_clock::now();
     const auto stamp=os_gettime_ns();
     for(size_t pos=0;pos<samples.size();pos+=block){
-        const auto elapsed=std::chrono::nanoseconds(uint64_t(pos)*1000000000ULL/sam_rate);
+        const auto elapsed=std::chrono::nanoseconds(uint64_t(pos)*1000000000ULL/rate);
         {
             std::unique_lock lock(s.mutex);
             s.cv.wait_until(lock,start+elapsed,[&]{return !s.current(g);});
@@ -254,17 +255,18 @@ bool play(State& s,const std::vector<float>& samples,uint64_t g){
         audio.frames=uint32_t(std::min(block,samples.size()-pos));
         audio.speakers=SPEAKERS_MONO;
         audio.format=AUDIO_FORMAT_FLOAT_PLANAR;
-        audio.samples_per_sec=sam_rate;
+        audio.samples_per_sec=rate;
         audio.timestamp=stamp+uint64_t(elapsed.count());
         obs_source_output_audio(s.source,&audio);
     }
     std::unique_lock lock(s.mutex);
-    s.cv.wait_until(lock,start+std::chrono::nanoseconds(uint64_t(samples.size())*1000000000ULL/sam_rate),
+    s.cv.wait_until(lock,start+std::chrono::nanoseconds(uint64_t(samples.size())*1000000000ULL/rate),
                     [&]{return !s.current(g);});
     return s.current(g);
 }
 void run(State* s){
     std::vector<int16_t> last;
+    unsigned last_rate=sam_rate;
     for(;;){
         Request r;uint64_t g;bool replay;
         {
@@ -281,49 +283,62 @@ void run(State* s){
             if(!replay){
                 if(r.engine<0){s->report(g,"Unknown speech engine");continue;}
                 if(r.engine==0&&!s->backend.render){s->report(g,unavailable);continue;}
-                const auto program=r.engine?klatt_program():std::string{};
-                if(r.engine&&program.empty()){s->report(g,"eSpeak NG backend unavailable");continue;}
-                if(r.engine&&(r.sing||r.phonetic)){
-                    s->report(g,"eSpeak voices do not support SAM singing or phonetic input");continue;
-                }
-                std::vector<Cue> cues;
-                if(!parse_sequence(r,cues)){
-                    s->report(g,r.sequence_mode?"Invalid speech sequence":invalid_text);continue;
-                }
-                s->report(g,"Rendering");
-                std::vector<int16_t> candidate,phrase;
-                std::vector<uint8_t> raw(r.engine==0?sam_capacity:0);
-                bool failed=false;
-                const size_t capacity=r.sequence_mode?sequence_capacity:sam_capacity;
-                for(const auto& cue:cues){
-                    if(!s->current(g)){failed=true;break;}
-                    if(cue.silence){
-                        const size_t n=cue.pause_samples;
-                        if(n>capacity-candidate.size()){failed=true;break;}
-                        candidate.insert(candidate.end(),n,int16_t(0));continue;
+                if(r.engine==8){
+                    if(r.sequence_mode||r.sing||r.phonetic){
+                        s->report(g,"TMS5220 accepts LPC frames only");continue;
                     }
-                    if(r.engine){
-                        if(!render_espeak(*s,g,program,r.engine,cue,phrase)){failed=true;break;}
-                    }else{
-                        size_t n=0;int rc;
-                        {
-                            std::lock_guard gate(render_gate);
-                            if(!s->current(g)){failed=true;break;}
-                            rc=s->backend.render(cue.text.c_str(),cue.voice[0],cue.voice[1],cue.voice[2],cue.voice[3],
-                                r.sing,r.phonetic,raw.data(),raw.size(),&n);
+                    s->report(g,"Rendering");
+                    std::vector<int16_t> candidate;
+                    if(!hyperdsp::render_tms5220(r.lpc_frames,candidate)){
+                        s->report(g,"Invalid TMS5220 LPC frame stream");continue;
+                    }
+                    if(!s->current(g))continue;
+                    last=std::move(candidate);last_rate=hyperdsp::lpc_rate;
+                }else{
+                    const auto program=r.engine?klatt_program():std::string{};
+                    if(r.engine&&program.empty()){s->report(g,"eSpeak NG backend unavailable");continue;}
+                    if(r.engine&&(r.sing||r.phonetic)){
+                        s->report(g,"eSpeak voices do not support SAM singing or phonetic input");continue;
+                    }
+                    std::vector<Cue> cues;
+                    if(!parse_sequence(r,cues)){
+                        s->report(g,r.sequence_mode?"Invalid speech sequence":invalid_text);continue;
+                    }
+                    s->report(g,"Rendering");
+                    std::vector<int16_t> candidate,phrase;
+                    std::vector<uint8_t> raw(r.engine==0?sam_capacity:0);
+                    bool failed=false;
+                    const size_t capacity=r.sequence_mode?sequence_capacity:sam_capacity;
+                    for(const auto& cue:cues){
+                        if(!s->current(g)){failed=true;break;}
+                        if(cue.silence){
+                            const size_t n=cue.pause_samples;
+                            if(n>capacity-candidate.size()){failed=true;break;}
+                            candidate.insert(candidate.end(),n,int16_t(0));continue;
                         }
-                        if(rc||!n||n>raw.size()){failed=true;break;}
-                        phrase.resize(n);
-                        for(size_t i=0;i<n;++i)phrase[i]=int16_t((int(raw[i])-128)*256);
+                        if(r.engine){
+                            if(!render_espeak(*s,g,program,r.engine,cue,phrase)){failed=true;break;}
+                        }else{
+                            size_t n=0;int rc;
+                            {
+                                std::lock_guard gate(render_gate);
+                                if(!s->current(g)){failed=true;break;}
+                                rc=s->backend.render(cue.text.c_str(),cue.voice[0],cue.voice[1],cue.voice[2],cue.voice[3],
+                                    r.sing,r.phonetic,raw.data(),raw.size(),&n);
+                            }
+                            if(rc||!n||n>raw.size()){failed=true;break;}
+                            phrase.resize(n);
+                            for(size_t i=0;i<n;++i)phrase[i]=int16_t((int(raw[i])-128)*256);
+                        }
+                        if(phrase.empty()||phrase.size()>(capacity-candidate.size())/cue.repeats){failed=true;break;}
+                        for(unsigned repeat=0;repeat<cue.repeats;++repeat)candidate.insert(candidate.end(),phrase.begin(),phrase.end());
                     }
-                    if(phrase.empty()||phrase.size()>(capacity-candidate.size())/cue.repeats){failed=true;break;}
-                    for(unsigned repeat=0;repeat<cue.repeats;++repeat)candidate.insert(candidate.end(),phrase.begin(),phrase.end());
+                    if(!s->current(g))continue;
+                    if(failed||candidate.empty()){
+                        s->report(g,r.sequence_mode?"Speech sequence render rejected or too long":r.engine?"eSpeak render rejected or failed":"SAM render rejected or failed");continue;
+                    }
+                    last=std::move(candidate);last_rate=sam_rate;
                 }
-                if(!s->current(g))continue;
-                if(failed||candidate.empty()){
-                    s->report(g,r.sequence_mode?"Speech sequence render rejected or too long":r.engine?"eSpeak render rejected or failed":"SAM render rejected or failed");continue;
-                }
-                last=std::move(candidate);
             }
             if(last.empty()){s->report(g,"Nothing to replay");continue;}
             if(!s->current(g))continue;
@@ -339,7 +354,7 @@ void run(State* s){
             for(unsigned i=0;i<r.repeat_count;++i){
                 if(!s->current(g)){completed=false;break;}
                 s->report(g,"Speaking");
-                if(!play(*s,pcm,g)){completed=false;break;}
+                if(!play(*s,pcm,g,last_rate)){completed=false;break;}
                 if(i+1<r.repeat_count&&r.repeat_gap){
                     s->report(g,"Repeat gap");
                     std::unique_lock lock(s->mutex);
@@ -359,6 +374,7 @@ void defaults(obs_data_t* d){
     obs_data_set_default_string(d,"engine","sam");
 #endif
     obs_data_set_default_string(d,"text","");
+    obs_data_set_default_string(d,"lpc_frames","");
     obs_data_set_default_bool(d,"sequence_mode",false);obs_data_set_default_string(d,"sequence","");
     obs_data_set_default_int(d,"pitch",64);obs_data_set_default_int(d,"speed",72);
     obs_data_set_default_int(d,"mouth",128);obs_data_set_default_int(d,"throat",128);
@@ -368,10 +384,10 @@ void defaults(obs_data_t* d){
     obs_data_set_default_double(d,"volume",1);
 }
 Request read_request(obs_data_t* d){
-    Request r;r.text=obs_data_get_string(d,"text");
+    Request r;r.text=obs_data_get_string(d,"text");r.lpc_frames=obs_data_get_string(d,"lpc_frames");
     r.sequence_mode=obs_data_get_bool(d,"sequence_mode");r.sequence=obs_data_get_string(d,"sequence");
     const std::string_view engine=obs_data_get_string(d,"engine");
-    r.engine=engine=="sam"?0:engine.size()==6&&engine.starts_with("klatt")&&engine[5]>='1'&&engine[5]<='5'?engine[5]-'0':engine=="espeak"?6:engine=="espeak_robot"?7:-1;
+    r.engine=engine=="sam"?0:engine.size()==6&&engine.starts_with("klatt")&&engine[5]>='1'&&engine[5]<='5'?engine[5]-'0':engine=="espeak"?6:engine=="espeak_robot"?7:engine=="tms5220_lpc"?8:-1;
     auto value=[&](const char* key){return unsigned(std::clamp<int64_t>(obs_data_get_int(d,key),1,255));};
     r.pitch=value("pitch");r.speed=value("speed");r.mouth=value("mouth");r.throat=value("throat");
     r.sing=obs_data_get_bool(d,"sing");r.phonetic=obs_data_get_bool(d,"phonetic");
@@ -414,8 +430,11 @@ obs_properties_t* properties(void* p){
     const char* labels[]={"Klatt 1 — eSpeak NG","Klatt 2 — eSpeak NG","Klatt 3 — eSpeak NG","Klatt 4 — eSpeak NG","Klatt 5 — eSpeak NG","Classic — eSpeak NG","Anika Robot — eSpeak NG"};
     const char* ids[]={"klatt1","klatt2","klatt3","klatt4","klatt5","espeak","espeak_robot"};
     for(unsigned i=0;i<7;++i)obs_property_list_add_string(engine,labels[i],ids[i]);
+    obs_property_list_add_string(engine,"TI TMS5220 — native LPC frames","tms5220_lpc");
     obs_property_set_long_description(engine,"eSpeak voices use the renderer and voice data included in the HyperDSP package (Qt-enabled builds). They use pitch and speed; mouth, throat, singing and SAM phonetic input are SAM-specific. No historical commercial preset is implied.");
     obs_properties_add_text(props,"text","Text / phonemes",OBS_TEXT_MULTILINE);
+    auto* lpc=obs_properties_add_text(props,"lpc_frames","TMS5220 LPC bytes (hex)",OBS_TEXT_MULTILINE);
+    obs_property_set_long_description(lpc,"Native 8 kHz chip synthesis from LSB-first SPEAK EXTERNAL frames, including a stop frame; not text-to-speech. Use 16-bit DAC to retain the native output.");
     obs_properties_add_bool(props,"sequence_mode","Use speech sequence");
     auto* sequence=obs_properties_add_text(props,"sequence","Speech sequence",OBS_TEXT_MULTILINE);
     obs_property_set_long_description(sequence,"One phrase per line (up to 8). @voice PITCH SPEED MOUTH THROAT changes voice settings for following phrases. @pause MILLISECONDS inserts silence. @tempo BPM sets 40–300 BPM; @rest TICKS inserts sixteenth-note rests; @repeat N retriggers the next phrase (1–8). The whole sequence must render within 20 seconds.");
@@ -450,7 +469,7 @@ void status(void* p,calldata_t* d){
 void* create(obs_data_t*,obs_source_t* source){
     try{
         auto s=std::make_unique<State>(source);
-        if(!s->backend.render&&klatt_program().empty())s->status=unavailable;
+        // Native LPC is available even without either optional text backend.
         proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_retro_speech_status_v1(out string status)",status,s.get());
         s->worker=std::thread(run,s.get());
         return s.release();

@@ -393,3 +393,24 @@ building in a short temporary directory. Historical authenticity is
 the user's priority, not generic robot effects. Distinguish actual
 chip emulation, reference engine, voice ROM, and creative extensions;
 preserve private research separately from release distribution.
+
+## 2026-11-28 — Native TI TMS5220 LPC synthesis
+
+User explicitly prioritizes actual chip and voice mechanisms, with no
+user-installed programs. Vendored four unmodified BSD-3-Clause
+MAME-derived standalone C core files from EchoTalk at
+fcfa72813902c0b0f77e9339f649c2bfd3b312b3, with provenance and notices.
+No Textalker software or proprietary vocabulary ROM included.
+Bounded native SPEAK EXTERNAL hex frame validation and 8 kHz PCM
+renderer; cached sample rate retained across replay; real OBS audio.
+Original fixture independent upstream run 4801 PCM16 samples,
+FNV-1a f34a0e686d649aef; integrated result exact, libobs 28710 frames
+at 48 kHz. Invalid/truncated frame rejection and cache replay passed.
+Full Linux 63/63 in 59.05s; DSP-only actual LPC playback passed with
+neither SAM nor eSpeak. This is reference-core parity for one synthetic
+fixture, not hardware parity or original Textalker TTS. Windows/macOS
+and independently recorded hardware comparison remain unqualified.
+Next: historically grounded text/LPC front end, Votrax ROM-specific
+emulation, IBM 704/Dandy distinction, original VOSIM/Klatt mechanisms.
+Voice Synth Lab authenticity contract also updated (20afa5f).
+Prior bundled TTS checkpoint 0a497d6. No installation/push.

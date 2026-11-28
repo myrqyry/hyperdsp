@@ -1,4 +1,5 @@
 #include <obs.h>
+#include "retro-lpc.hpp"
 #include <obs-module.h>
 #include <callback/proc.h>
 #include <callback/calldata.h>
@@ -243,6 +244,33 @@ int main(int argc,char** argv){
         CHECK(wait_for([&]{return status(s)=="eSpeak NG backend unavailable";}));
         CHECK(c.frames==voiceBefore);
     }
+    // Original synthetic LPC frames (no historical vocabulary ROM).
+    const char* fixture="c328263cdc1c4f631ad398c634a6318d694c631ad398c634a6118062c223108108442002f0";
+    std::vector<int16_t> native;
+    CHECK(hyperdsp::render_tms5220(fixture,native)&&native.size()==4801);
+    uint64_t referenceHash=14695981039346656037ULL;
+    for(uint16_t x:native){referenceHash=(referenceHash^(x&255))*1099511628211ULL;referenceHash=(referenceHash^(x>>8))*1099511628211ULL;}
+    CHECK(referenceHash==0xf34a0e686d649aefULL);
+    CHECK(!hyperdsp::render_tms5220("c328",native)&&native.size()==4801);
+    CHECK(!hyperdsp::render_tms5220("xyz",native)&&native.size()==4801);
+    CHECK(!hyperdsp::render_tms5220(std::string(fixture)+"00",native));
+    obs_data_set_string(d,"engine","tms5220_lpc");obs_data_set_string(d,"lpc_frames",fixture);
+    obs_data_set_bool(d,"sing",false);obs_data_set_bool(d,"phonetic",false);
+    obs_data_set_bool(d,"sequence_mode",false);obs_data_set_int(d,"dac_bits",16);
+    obs_data_set_int(d,"repeat_count",1);obs_data_set_int(d,"sample_hold",1);
+    obs_source_update(s,d);
+    auto lpcBefore=c.frames.load(),lpcNonzero=c.nonzero.load();
+    CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+    auto lpcFrames=c.frames.load()-lpcBefore;
+    CHECK(lpcFrames>28500&&lpcFrames<29100&&c.nonzero>lpcNonzero+10000&&c.invalid==0);
+    // Malformed/truncated input must not replace the valid LPC cache.
+    obs_data_set_string(d,"lpc_frames","c328");obs_source_update(s,d);
+    auto lpcPrior=c.frames.load();
+    CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Invalid TMS5220 LPC frame stream";}));
+    CHECK(c.frames==lpcPrior);
+    CHECK(click(s,"replay"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+    CHECK(std::abs(double(c.frames.load()-lpcPrior)-lpcFrames)<250);
+    std::printf("RETRO_TMS5220 frames=%u pass=1\n",lpcFrames);
     std::printf("RETRO_SPEECH_OBS backend=%d frames=%u nonzero=%u invalid=%u pass=1\n",backend,c.frames.load(),c.nonzero.load(),c.invalid.load());
     obs_source_remove_audio_capture_callback(s,capture,&c);
     obs_source_dec_active(s);obs_set_output_source(1,nullptr);obs_source_release(s);obs_data_release(d);
