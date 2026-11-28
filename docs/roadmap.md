@@ -103,6 +103,8 @@ Standalone conventional audio effects and hosting for OBS, with optional inputs 
 
 - Vocoder two independent chromatic harmony intervals/levels and carrier vibrato; Retro Speech cached-PCM playback coloration (DAC resolution, sample hold, volume), bounded repeats and cancellable repeat gaps.
 
+- Vocoder scale-step harmonies with independent signed scale degrees; Retro Speech phrase sequences with per-cue voice settings and pauses, validated and cached atomically before playback.
+
 ## Next layers
 
 - Extend the vocoder with an external PCM carrier, explicit voice/carrier routing, band visualization and graph integration; qualify intelligibility, pitch jitter/octave handling, timing and allocation behavior.

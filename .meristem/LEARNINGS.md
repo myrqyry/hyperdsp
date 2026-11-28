@@ -300,3 +300,23 @@ install/push, unrelated Builder edits preserved. Harmony intervals
 are chromatic relative to corrected carrier, not diatonic harmony.
 Additional engines, external carrier, phoneme scripting, live note
 display and measured listening/performance remain open.
+
+## 2026-11-28 — Scale-aware harmonies and programmable speech sequences
+
+Added optional scale-step harmony mode alongside existing fixed semitone
+intervals; two independent signed steps (-14 to +14) from the nearest
+scale anchor, preserving intentional base detuning. Core verification
+measured C versus C-sharp harmony when changing the key for the same
+carrier A; signed steps and octave crossing verified. Native OBS
+controls expose both modes and both harmony settings. Retro Speech now
+supports bounded phrase sequences: @voice pitch speed mouth throat and
+@pause milliseconds directives, 8 phrases / 32 lines / 2048 characters,
+20 seconds of cached PCM total. All cues validate before rendering;
+the complete render replaces cache only on success. Actual OBS
+sequence capture: 74608 frames, matching separately rendered phrases
+35237 + 29771 frames and 9600 pause frames. Malformed directives and
+excess duration rejected; previous cache replay passed. Full Linux
+63/63 in 49.60 s, exact inventory; backend-disabled build 3/3.
+Separate existing Builder edits preserved. No install or push.
+Per-phoneme timing, live note display, external carrier and additional
+qualified historical engines remain open.

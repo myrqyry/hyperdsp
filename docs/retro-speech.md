@@ -89,11 +89,46 @@ unbounded loop. Stop cancels pending repeats and wakes the timed pause;
 deactivation also cancels. The output is delivered in normal OBS audio
 packets; the pause does not itself emit additional silence packets.
 
+## Programmable speech sequences
+
+Enable **Use speech sequence** and enter one phrase per line.
+The ordinary text field and native voice controls remain available.
+Each phrase begins with the current voice settings; a directive
+can change subsequent phrases:
+
+```text
+SYSTEM READY.
+@pause 250
+@voice 100 60 128 128
+PLEASE ENTER YOUR COMMAND.
+@pause 150
+@voice 64 72 128 128
+THANK YOU.
+```
+
+The four voice values are pitch, speed, mouth and throat (1–255).
+The pause is milliseconds (0–5000) and emits silence in the rendered
+sequence. Blank lines and surrounding whitespace are ignored.
+Global singing/phonetic mode, DAC resolution, sample hold, volume
+and bounded repeat controls also apply. The per-phrase 80-character
+limit remains; a sequence supports up to eight phrases, 32 lines,
+2048 characters, and 20 seconds total cached native PCM including
+pauses. Each phrase is rendered through the same bounded native backend.
+
+The complete sequence is validated and rendered before playback.
+Malformed directives and excessive duration reject the whole request,
+without playing partial speech or replacing the successful cache.
+Replay uses the previous complete render with current playback
+controls. Stop cancels future cue rendering and audio delivery; an
+already executing native render still must return. This is phrase-level
+scripting, not arbitrary code execution, per-phoneme timing, or a
+historical voice-bank recreation.
+
 ## Remaining integration milestones
 
 1. Extend the private backend parser and lifetime audit, particularly
    malformed phonemes, extreme parameters, and bounded render cancellation.
-2. Add direct Timeline/text-input integration and longer scripted utterances.
+2. Add direct Timeline/text-input integration and finer phoneme timing/prosody.
 3. Qualify real desktop audio, existing filter routing and native platforms.
    Verify the native UI under host themes, including Colorway geometry.
 4. Extend independently qualified engines, editable phoneme timing and

@@ -7,6 +7,8 @@
 #include <chrono>
 #include <condition_variable>
 #include <cmath>
+#include <charconv>
+#include <array>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -19,6 +21,7 @@ namespace {
 using namespace std::chrono_literals;
 constexpr unsigned sam_rate=22050;
 constexpr size_t sam_capacity=10*sam_rate;
+constexpr size_t sequence_capacity=20*sam_rate;
 constexpr const char* unavailable="SAM backend unavailable";
 constexpr const char* invalid_text="Invalid text (1-80 supported ASCII characters required)";
 using Render=int(*)(const char*,unsigned,unsigned,unsigned,unsigned,int,int,uint8_t*,size_t,size_t*);
@@ -45,7 +48,8 @@ struct Backend {
 };
 std::mutex render_gate; // historical reference has global state; workers only.
 struct Request {
-    std::string text;
+    std::string text,sequence;
+    bool sequence_mode=false;
     bool sam=true;
     unsigned pitch=64,speed=72,mouth=128,throat=128;
     bool sing=false,phonetic=false;
@@ -61,6 +65,58 @@ bool valid(const std::string& text){
         if(!alnum&&std::string_view(" .,!?'-/").find(char(c))==std::string_view::npos)return false;
     }
     return meaningful;
+}
+struct Cue {
+    std::string text;
+    std::array<unsigned,4> voice{};
+    unsigned pause=0;
+    bool silence=false;
+};
+std::string_view trim(std::string_view s){
+    const auto first=s.find_first_not_of(" \t\r");
+    if(first==std::string_view::npos)return {};
+    return s.substr(first,s.find_last_not_of(" \t\r")-first+1);
+}
+bool number(std::string_view& rest,unsigned& value,unsigned lo,unsigned hi){
+    rest=trim(rest);
+    const auto end=rest.find_first_of(" \t\r");
+    const auto token=rest.substr(0,end);
+    if(token.empty())return false;
+    const auto parsed=std::from_chars(token.data(),token.data()+token.size(),value);
+    if(parsed.ec!=std::errc{}||parsed.ptr!=token.data()+token.size()||value<lo||value>hi)return false;
+    rest=end==std::string_view::npos?std::string_view{}:trim(rest.substr(end));
+    return true;
+}
+bool parse_sequence(const Request& r,std::vector<Cue>& cues){
+    std::array<unsigned,4> voice{r.pitch,r.speed,r.mouth,r.throat};
+    if(!r.sequence_mode){
+        if(!valid(r.text))return false;
+        cues.push_back({r.text,voice,0,false});return true;
+    }
+    if(r.sequence.empty()||r.sequence.size()>2048)return false;
+    std::string_view rest=r.sequence;
+    unsigned lines=0,phrases=0;
+    while(!rest.empty()){
+        if(++lines>32)return false;
+        const auto end=rest.find('\n');
+        auto line=trim(rest.substr(0,end));
+        rest=end==std::string_view::npos?std::string_view{}:rest.substr(end+1);
+        if(line.empty())continue;
+        if(line.starts_with("@voice ")){
+            line.remove_prefix(7);
+            for(auto& n:voice)if(!number(line,n,1,255))return false;
+            if(!line.empty())return false;
+        }else if(line.starts_with("@pause ")){
+            line.remove_prefix(7);
+            unsigned ms=0;
+            if(!number(line,ms,0,5000)||!line.empty())return false;
+            cues.push_back({{},voice,ms,true});
+        }else{
+            if(++phrases>8||!valid(std::string(line)))return false;
+            cues.push_back({std::string(line),voice,0,false});
+        }
+    }
+    return phrases>0;
 }
 struct State {
     explicit State(obs_source_t* s):source(s){}
@@ -134,19 +190,36 @@ void run(State* s){
             }
             if(!replay){
                 if(!r.sam){s->report(g,"Unknown speech engine");continue;}
-                if(!valid(r.text)){s->report(g,invalid_text);continue;}
+                std::vector<Cue> cues;
+                if(!parse_sequence(r,cues)){
+                    s->report(g,r.sequence_mode?"Invalid speech sequence":invalid_text);continue;
+                }
                 s->report(g,"Rendering");
-                std::vector<uint8_t> raw(sam_capacity);size_t n=0;int rc;
-                {
-                    std::lock_guard gate(render_gate);
-                    if(!s->current(g))continue;
-                    rc=s->backend.render(r.text.c_str(),r.pitch,r.speed,r.mouth,r.throat,r.sing,r.phonetic,raw.data(),raw.size(),&n);
+                std::vector<uint8_t> candidate,raw(sam_capacity);
+                bool failed=false;
+                const size_t capacity=r.sequence_mode?sequence_capacity:sam_capacity;
+                for(const auto& cue:cues){
+                    if(!s->current(g)){failed=true;break;}
+                    if(cue.silence){
+                        const size_t n=size_t(cue.pause)*sam_rate/1000;
+                        if(n>capacity-candidate.size()){failed=true;break;}
+                        candidate.insert(candidate.end(),n,uint8_t(128));continue;
+                    }
+                    size_t n=0;int rc;
+                    {
+                        std::lock_guard gate(render_gate);
+                        if(!s->current(g)){failed=true;break;}
+                        rc=s->backend.render(cue.text.c_str(),cue.voice[0],cue.voice[1],cue.voice[2],cue.voice[3],
+                            r.sing,r.phonetic,raw.data(),raw.size(),&n);
+                    }
+                    if(rc||!n||n>raw.size()||n>capacity-candidate.size()){failed=true;break;}
+                    candidate.insert(candidate.end(),raw.begin(),raw.begin()+n);
                 }
                 if(!s->current(g))continue;
-                if(rc||!n||n>raw.size()){
-                    s->report(g,"SAM render rejected or failed");continue;
+                if(failed||candidate.empty()){
+                    s->report(g,r.sequence_mode?"Speech sequence render rejected or too long":"SAM render rejected or failed");continue;
                 }
-                raw.resize(n);last=std::move(raw);
+                last=std::move(candidate);
             }
             if(last.empty()){s->report(g,"Nothing to replay");continue;}
             if(!s->current(g))continue;
@@ -178,6 +251,7 @@ void run(State* s){
 void defaults(obs_data_t* d){
     obs_data_set_default_string(d,"engine","sam");
     obs_data_set_default_string(d,"text","");
+    obs_data_set_default_bool(d,"sequence_mode",false);obs_data_set_default_string(d,"sequence","");
     obs_data_set_default_int(d,"pitch",64);obs_data_set_default_int(d,"speed",72);
     obs_data_set_default_int(d,"mouth",128);obs_data_set_default_int(d,"throat",128);
     obs_data_set_default_bool(d,"sing",false);obs_data_set_default_bool(d,"phonetic",false);
@@ -187,6 +261,7 @@ void defaults(obs_data_t* d){
 }
 Request read_request(obs_data_t* d){
     Request r;r.text=obs_data_get_string(d,"text");
+    r.sequence_mode=obs_data_get_bool(d,"sequence_mode");r.sequence=obs_data_get_string(d,"sequence");
     r.sam=std::string_view(obs_data_get_string(d,"engine"))=="sam";
     auto value=[&](const char* key){return unsigned(std::clamp<int64_t>(obs_data_get_int(d,key),1,255));};
     r.pitch=value("pitch");r.speed=value("speed");r.mouth=value("mouth");r.throat=value("throat");
@@ -228,6 +303,10 @@ obs_properties_t* properties(void* p){
     auto* engine=obs_properties_add_list(props,"engine","Voice engine",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
     obs_property_list_add_string(engine,"SAM — C64 C-port reference (experimental)","sam");
     obs_properties_add_text(props,"text","Text / phonemes",OBS_TEXT_MULTILINE);
+    obs_properties_add_bool(props,"sequence_mode","Use speech sequence");
+    auto* sequence=obs_properties_add_text(props,"sequence","Speech sequence",OBS_TEXT_MULTILINE);
+    obs_property_set_long_description(sequence,"One phrase per line (up to 8). @voice PITCH SPEED MOUTH THROAT changes voice settings for following phrases. @pause MILLISECONDS inserts silence. The whole sequence must render within 20 seconds.");
+
     obs_properties_add_int_slider(props,"pitch","Pitch",1,255,1);
     obs_properties_add_int_slider(props,"speed","Speed (higher = slower)",1,255,1);
     obs_properties_add_int_slider(props,"mouth","Mouth",1,255,1);

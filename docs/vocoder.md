@@ -62,9 +62,14 @@ Two additional oscillator voices can each be set to -24 to +24
 semitones relative to the main carrier, with independent levels 0–1.
 Levels default to zero, preserving the earlier sound. Try an octave
 below (-12) and a fifth above (+7) for a layered computer choir.
-The carrier sum is normalized by the total voice weight. These are
-fixed chromatic intervals, not automatically scale-corrected harmony
-notes; the base carrier still obeys its selected pitch mode. Vibrato
+The carrier sum is normalized by the total voice weight. Select **Harmony tuning** to switch between fixed semitone intervals
+and scale-aware steps. In scale mode each voice counts allowed notes
+above or below the closest scale anchor, then applies that interval
+to the main carrier (preserving any intentional base detuning).
+For example, +2 steps above A in C major gives C, while +2 in A
+major gives C-sharp. Both voices have independently adjustable
+-14 to +14 steps. The base carrier still obeys its selected pitch mode.
+The existing semitone settings remain available and unchanged. Vibrato
 rate (0.1–12 Hz) and depth (0–200 cents) affect all pitched carrier
 voices, after pitch correction. Depth defaults to zero. The noise-only
 carrier remains unpitched. Interval ratios, levels and vibrato controls
@@ -72,6 +77,8 @@ ramp over 10 ms; oscillator phases are independent.
 
 Core tests measure additional octave/fifth components, a vibrato
 sideband and packet-partition invariance with harmonies enabled.
+Scale harmony tests verify signed steps, octave crossing, and measured
+C versus C-sharp output for two keys using the same carrier note.
 No claim of independent vocal pitch shifting, MIDI-controlled chords
 or listening qualification.
 

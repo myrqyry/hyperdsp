@@ -53,7 +53,7 @@ int main(int argc,char** argv){
     auto* d=obs_data_create();obs_data_set_string(d,"text","HELLO THERE");
     auto* s=obs_source_create("hyperdsp_retro_speech","Retro speech test",d,nullptr);CHECK(s);
     auto* p=obs_source_properties(s);
-    for(auto key:{"engine","text","pitch","speed","mouth","throat","sing","phonetic","speak","stop","replay","status","repeat_count","repeat_gap","dac_bits","sample_hold","volume"})CHECK(obs_properties_get(p,key));
+    for(auto key:{"engine","text","pitch","speed","mouth","throat","sing","phonetic","speak","stop","replay","status","repeat_count","repeat_gap","dac_bits","sample_hold","volume","sequence_mode","sequence"})CHECK(obs_properties_get(p,key));
     obs_properties_destroy(p);
     Capture c;
     obs_set_output_source(1,s);obs_source_set_audio_mixers(s,1);
@@ -144,6 +144,37 @@ int main(int argc,char** argv){
         obs_source_dec_active(other);obs_set_output_source(2,nullptr);
         obs_source_release(other);obs_wait_for_destroy_queue();
         CHECK(c.invalid==0);
+        // Compare an actual two-phrase sequence against separately
+        // rendered phrases, with a 200 ms silence between them.
+        auto before=c.frames.load();
+        obs_data_set_int(d,"pitch",100);obs_data_set_int(d,"speed",60);obs_source_update(s,d);
+        CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+        const auto second_voice=c.frames.load()-before;
+        obs_data_set_int(d,"pitch",64);obs_data_set_int(d,"speed",72);obs_source_update(s,d);
+        before=c.frames.load();
+        CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+        const auto first_voice=c.frames.load()-before;
+        obs_data_set_bool(d,"sequence_mode",true);
+        obs_data_set_string(d,"sequence","HELLO THERE\n@pause 200\n@voice 100 60 128 128\nHELLO THERE");
+        obs_source_update(s,d);
+        before=c.frames.load();
+        CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+        const auto sequence_frames=c.frames.load()-before;
+        CHECK(std::abs(double(sequence_frames)-first_voice-second_voice-9600)<250&&c.invalid==0);
+        // Reject the whole malformed score before emitting any phrase;
+        // the previous successful render remains available for replay.
+        obs_data_set_string(d,"sequence","HELLO THERE\n@voice 999 72 128 128\nHELLO THERE");obs_source_update(s,d);
+        before=c.frames.load();
+        CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Invalid speech sequence";}));
+        CHECK(c.frames==before);
+        CHECK(click(s,"replay"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+        CHECK(std::abs(double(c.frames.load()-before)-sequence_frames)<250);
+        // Reject excessive aggregate duration without losing the cache.
+        obs_data_set_string(d,"sequence","HELLO THERE\n@pause 5000\n@pause 5000\n@pause 5000\n@pause 5000");obs_source_update(s,d);
+        before=c.frames.load();
+        CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Speech sequence render rejected or too long";}));
+        CHECK(c.frames==before);
+        std::printf("RETRO_SEQUENCE first=%u second=%u sequence=%u pass=1\n",first_voice,second_voice,sequence_frames);
     }
     std::printf("RETRO_SPEECH_OBS backend=%d frames=%u nonzero=%u invalid=%u pass=1\n",backend,c.frames.load(),c.nonzero.load(),c.invalid.load());
     obs_source_remove_audio_capture_callback(s,capture,&c);

@@ -134,6 +134,26 @@ int main(){
     std::printf("VIBRATO_BASELINE=%g\n",amplitude(224));
     harmonies=harmonies&&vibrato>5*amplitude(224)&&vibrato>5;
     std::printf("VOCODER_HARMONY octave=%g fifth=%g vibrato=%g pass=%d\n",octave,fifth,vibrato,harmonies);
+    // A third above A in C major is C, but in A major it is C#.
+    const float c5=523.2511f,csharp5=554.3653f;
+    bool scale_harmony=close(scale_step_note(440,0,1,440,2),c5)&&
+        close(scale_step_note(440,9,1,440,2),csharp5)&&
+        close(scale_step_note(440,0,1,440,-2),349.2282f)&&
+        close(scale_step_note(440,0,1,440,7),880);
+    VocoderSettings diatonic;diatonic.pitch=220;diatonic.bands=24;diatonic.low=80;diatonic.noise=0;
+    diatonic.harmony_mode=1;diatonic.harmony1_steps=2;diatonic.harmony1_level=1;diatonic.scale=1;
+    auto third_render=[&](unsigned root){
+        diatonic.root=root;
+        Vocoder v;v.apply(VocoderConfig::prepare(rate,diatonic));
+        for(unsigned i=0;i<n;++i){double t=2*std::numbers::pi*i/rate;
+            x[i]=.15f*(std::sin(220*t)+std::sin(c5*.5*t)+std::sin(csharp5*.5*t));}
+        v.process(p,1,n);
+        return std::array<double,2>{amplitude(c5*.5),amplitude(csharp5*.5)};
+    };
+    const auto cmajor=third_render(0),amajor=third_render(9);
+    scale_harmony=scale_harmony&&cmajor[0]>5*cmajor[1]&&amajor[1]>5*amajor[0];
+    std::printf("VOCODER_SCALE_HARMONY C=%g/%g A=%g/%g pass=%d\n",cmajor[0],cmajor[1],amajor[0],amajor[1],scale_harmony);
+    ok=ok&&scale_harmony;
     ok=ok&&harmonies;
     ok=ok&&tuning;
     std::printf("VOCODER low=%g/%g high=%g/%g energy=%g/%g tail=%g partition=%d pass=%d\n",low[0],low[1],high[0],high[1],low[2],high[2],tail,int(fixed_partition&&tuned_partition),ok);

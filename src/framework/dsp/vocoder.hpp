@@ -10,6 +10,8 @@ namespace hyperdsp {
 struct VocoderSettings {
     unsigned pitch_mode=0,root=0,scale=0;
     float tuning=440,glide=20,correction=1;
+    unsigned harmony_mode=0; // chromatic intervals or scale steps
+    int harmony1_steps=-7,harmony2_steps=2;
     float harmony1_interval=-12,harmony2_interval=7;
     float harmony1_level=0,harmony2_level=0;
     float vibrato_rate=5,vibrato_depth=0;
@@ -38,6 +40,8 @@ struct VocoderConfig {
         s.pitch=bound(s.pitch,40,400,110);s.noise=bound(s.noise,0,1,.2);
         s.sensitivity=bound(s.sensitivity,.1,16,4);s.wet=bound(s.wet,0,1,1);
         s.output_db=bound(s.output_db,-24,12,0);
+        s.harmony_mode=std::min(s.harmony_mode,1u);
+        s.harmony1_steps=std::clamp(s.harmony1_steps,-14,14);s.harmony2_steps=std::clamp(s.harmony2_steps,-14,14);
         s.harmony1_interval=bound(s.harmony1_interval,-24,24,-12);
         s.harmony2_interval=bound(s.harmony2_interval,-24,24,7);
         s.harmony1_level=bound(s.harmony1_level,0,1,0);s.harmony2_level=bound(s.harmony2_level,0,1,0);
@@ -68,6 +72,20 @@ class Vocoder {
     LinearRamp pitch_,noise_,sensitivity_,wet_,gain_;
     LinearRamp harmony1_ratio_,harmony2_ratio_,harmony1_level_,harmony2_level_,vibrato_rate_,vibrato_depth_;
     PitchTracker tracker_;
+    float pitch_target_=110;
+    void harmony_targets(float base,unsigned ramp,bool initial=false){
+        float r1=config_.harmony1_ratio,r2=config_.harmony2_ratio;
+        const auto& s=config_.s;
+        if(s.harmony_mode){
+            const float anchor=nearest_note(base,s.root,s.scale,s.tuning);
+            if(anchor>0){
+                r1=scale_step_note(anchor,s.root,s.scale,s.tuning,s.harmony1_steps)/anchor;
+                r2=scale_step_note(anchor,s.root,s.scale,s.tuning,s.harmony2_steps)/anchor;
+            }
+        }
+        if(initial){harmony1_ratio_.reset(r1);harmony2_ratio_.reset(r2);}
+        else {harmony1_ratio_.set(r1,ramp);harmony2_ratio_.set(r2,ramp);}
+    }
     static float blep(float p,float dt){
         if(p<dt){float t=p/dt;return t+t-t*t-1;}
         if(p>1-dt){float t=(p-1)/dt;return t*t+t+t+1;}
@@ -110,13 +128,13 @@ public:
         if(!ready_||config_.rate!=c.rate||a.pitch_mode!=b.pitch_mode)tracker_.reset(c.rate);
         const unsigned ramp=c.rate/100;
         auto update=[&](LinearRamp& r,float v){if(!ready_)r.reset(v);else r.set(v,ramp);};
-        if(!ready_||!b.pitch_mode||a.pitch_mode!=b.pitch_mode)update(pitch_,b.pitch);
+        if(!ready_||!b.pitch_mode||a.pitch_mode!=b.pitch_mode){update(pitch_,b.pitch);pitch_target_=b.pitch;}
         update(noise_,b.noise);update(sensitivity_,b.sensitivity);
         update(wet_,b.wet);update(gain_,c.output_gain);
-        update(harmony1_ratio_,c.harmony1_ratio);update(harmony2_ratio_,c.harmony2_ratio);
+
         update(harmony1_level_,b.harmony1_level);update(harmony2_level_,b.harmony2_level);
         update(vibrato_rate_,b.vibrato_rate);update(vibrato_depth_,b.vibrato_depth);
-        config_=c;ready_=true;
+        config_=c;harmony_targets(pitch_target_,ramp,!ready_);ready_=true;
     }
     void process(float* const* buffers,unsigned channels,unsigned frames){
         if(!ready_||!buffers||!channels||channels>channel_.size())return;
@@ -131,7 +149,10 @@ public:
                         const float snapped=nearest_note(detected,s.root,s.scale,s.tuning);
                         target=detected*std::pow(snapped/detected,s.correction);
                     }
-                    pitch_.set(target,unsigned(s.glide*config_.rate/1000));
+                    pitch_target_=target;
+                    const unsigned glide=unsigned(s.glide*config_.rate/1000);
+                    pitch_.set(target,glide);
+                    if(s.harmony_mode)harmony_targets(target,glide);
                 }
             }
             const float carrier=excitation(pitch_.next(),noise_.next());

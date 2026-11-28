@@ -36,6 +36,8 @@ constexpr Parameter params[]={
 void defaults(obs_data_t* d){
     VocoderSettings s;obs_data_set_default_int(d,"bands",s.bands);obs_data_set_default_int(d,"carrier",s.carrier);
     obs_data_set_default_int(d,"pitch_mode",s.pitch_mode);obs_data_set_default_int(d,"root",s.root);obs_data_set_default_int(d,"scale",s.scale);
+    obs_data_set_default_int(d,"harmony_mode",s.harmony_mode);
+    obs_data_set_default_int(d,"harmony1_steps",s.harmony1_steps);obs_data_set_default_int(d,"harmony2_steps",s.harmony2_steps);
     for(auto& p:params)obs_data_set_default_double(d,p.key,s.*p.member);
 }
 void update(void* ptr,obs_data_t* d){
@@ -47,6 +49,9 @@ void update(void* ptr,obs_data_t* d){
     s.pitch_mode=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"pitch_mode"),0,2));
     s.root=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"root"),0,11));
     s.scale=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"scale"),0,4));
+    s.harmony_mode=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"harmony_mode"),0,1));
+    s.harmony1_steps=int(std::clamp<int64_t>(obs_data_get_int(d,"harmony1_steps"),-14,14));
+    s.harmony2_steps=int(std::clamp<int64_t>(obs_data_get_int(d,"harmony2_steps"),-14,14));
     for(auto& p:params)s.*p.member=float(obs_data_get_double(d,p.key));
     try{
         std::lock_guard lock(f.control);
@@ -76,6 +81,10 @@ obs_properties_t* properties(void*){
     list("pitch_mode","Carrier pitch mode",modes,3);
     list("root","Key / root note",roots,12);
     list("scale","Allowed notes",scales,5);
+    const char* harmony_modes[]={"Fixed semitone intervals","Follow selected scale (steps)"};
+    list("harmony_mode","Harmony tuning",harmony_modes,2);
+    obs_properties_add_int_slider(p,"harmony1_steps","Harmony 1 scale steps",-14,14,1);
+    obs_properties_add_int_slider(p,"harmony2_steps","Harmony 2 scale steps",-14,14,1);
     obs_properties_add_int_slider(p,"bands","Number of bands",4,32,1);
     for(auto& spec:params){
         auto* prop=obs_properties_add_float_slider(p,spec.key,spec.label,spec.min,spec.max,spec.step);
