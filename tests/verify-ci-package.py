@@ -14,6 +14,14 @@ if version not in ("32.2.0", "33.0.3"):
 graphs = {p.relative_to(ROOT / "examples/graphs").as_posix(): p for p in (ROOT / "examples/graphs").rglob("*.json")}
 expected = {module, "LICENSE", "data/LICENSE", "tools/hyperdsp-ladspa-probe",
             "tools/hyperdsp-effects", "tools/scan-ladspa.py"} | {f"data/graphs/{n}" for n in graphs}
+runtime_line = next(line for line in (build / "CMakeCache.txt").read_text().splitlines()
+                    if line.startswith("HYPERDSP_RETRO_RUNTIME_DIR:INTERNAL="))
+runtime = Path(runtime_line.split("=", 1)[1])
+runtime_assets = {"data/retro-runtime/" + p.relative_to(runtime).as_posix(): p
+                  for p in runtime.rglob("*") if p.is_file()}
+if not runtime_assets or not (runtime / "espeak-ng").is_file():
+    raise SystemExit("Missing bundled voice runtime")
+expected.update(runtime_assets)
 expected = {f"hyperdsp/{name}" for name in expected}
 with tarfile.open(archive, "r:gz") as tar:
     members = tar.getmembers()
@@ -22,6 +30,15 @@ with tarfile.open(archive, "r:gz") as tar:
     output.mkdir()
     tar.extractall(output, filter="data")
 plugin = output / "hyperdsp"
+for name, source in runtime_assets.items():
+    if (plugin / name).read_bytes() != source.read_bytes():
+        raise SystemExit(f"Voice runtime asset mismatch: {name}")
+if not os.access(plugin / "data/retro-runtime/espeak-ng", os.X_OK):
+    raise SystemExit("Voice renderer executable mode lost")
+voice_env = dict(os.environ, PATH="/nonexistent", ESPEAK_DATA_PATH="/nonexistent")
+subprocess.run([str(build / "verify-retro-speech-obs"), str(plugin / module),
+                str(plugin / "data"), "OFF", "ON"], check=True, env=voice_env)
+
 for name in ("LICENSE", "data/LICENSE"):
     if (plugin / name).read_bytes() != (ROOT / "LICENSE").read_bytes():
         raise SystemExit("License mismatch")

@@ -36,6 +36,47 @@ sanitizer cases passed (50 rendered, six rejected). This is not exhaustive
 parser, concurrency or production safety qualification. The experiment
 and historical references remain separately held, not bundled here.
 
+## Computer voice families
+
+**SAM** retains the optional native C-port reference path. **Klatt 1–5**, **Classic**, and **Anika Robot**
+are actual eSpeak NG voices, not imitations of proprietary
+Chipspeech presets or the original 1980 Klatt parameter-frame engine.
+The latter and Csound VOSIM references remain separate in Voice Synth Lab;
+the former takes numerical parameter frames, and VOSIM currently
+renders vocal tones rather than text. Dandy 704 remains a specific
+research target and is not represented by any of these names.
+
+Qt-enabled desktop builds automatically build eSpeak NG 1.52.0 from
+a SHA-256-pinned source archive and package the statically linked
+speech renderer, voice data, corresponding source archive, build
+recipe and license notices under data/retro-runtime. The renderer
+is a separate GPLv3-or-later executable, not linked into HyperDSP.
+No user installation, PATH discovery, service, or runtime download.
+New sources in bundled builds default to Klatt 1; existing explicit
+engine selections remain unchanged. SAM is still an optional private
+research backend and is not included in release packages.
+The module resolves the renderer only from its own OBS data path and
+passes that directory explicitly for voice data. Missing files fail
+clearly without falling back to the host installation. The worker
+bounds rendering time and output and validates mono PCM16 WAV.
+Build-time optional HYPERDSP_RETRO_RUNTIME_ARCHIVE permits a cached
+copy of the pinned source. Developers can disable the runtime using
+HYPERDSP_BUILD_RETRO_RUNTIME=OFF; DSP-only builds do not include it.
+
+In the installed 1.51 reference and bundled 1.52.0 OBS tests, output for HELLO was distinct across
+these seven voices; Klatt 6 matched Klatt 1 byte for byte and is not
+listed as a separate voice (1.51 reference observation).
+
+The common pitch/speed values map to eSpeak pitch 0–99
+(64 maps to 50) and 80–300 words/minute (72 maps to 175).
+Mouth/throat are SAM-specific, and SAM singing or phonetic input
+is rejected for eSpeak rather than silently substituted. Speech
+sequences, repeat, volume and DAC coloration apply to both families.
+The cache stores PCM16: SAM samples are widened exactly from
+unsigned PCM8, while eSpeak retains all 16 bits. Select 16-bit DAC
+resolution for full eSpeak playback precision; the existing 8-bit
+default and 3 dB playback headroom remain unchanged.
+
 ## Using the first implementation
 
 Add **HyperDSP Retro Speech** as an audio input, activate/enable it,
@@ -61,7 +102,7 @@ int voice_sam_render(const char* text, unsigned pitch, unsigned speed,
 
 A successful render returns 0 and 1–220500 unsigned mono 8-bit samples
 at 22050 Hz. Text is limited to 1–80 supported ASCII characters (at least
-one letter or digit); the four controls are 1–255. Backend rendering is
+one letter or digit); the four controls are 1–255. SAM backend rendering is
 serialized on source workers, with one latest request per source. Playback
 uses 20 ms timestamped packets at the original sample rate and a fixed
 3 dB headroom before OBS resampling. The reference PCM remains unchanged
@@ -74,12 +115,12 @@ is bundled here.
 
 ## Retro playback and repeats
 
-The original unsigned 8-bit render is cached without modification.
-DAC resolution (2–8 bits), sample hold (1–16 native samples), and
+The original render is cached losslessly as signed PCM16. SAM unsigned 8-bit samples are widened exactly.
+DAC resolution (2–16 bits), sample hold (1–16 native samples), and
 playback volume (0–1) apply only to playback. Lower DAC resolution
 truncates low bits; holding samples produces a stepped, lower-rate
 texture without changing phrase duration. Defaults retain the original
-8-bit texture, no sample hold, and existing 3 dB headroom.
+SAM 8-bit texture, no sample hold, and existing 3 dB headroom.
 
 Play count (1–16) and repeat pause (0–5000 ms) reuse the cached render,
 not additional engine calls. Speak renders the edited text; Replay

@@ -72,6 +72,39 @@ if(HYPERDSP_BUILD_BUILDER)
     endif()
 endif()
 
+# Build an isolated, package-owned speech renderer for desktop builds.
+# eSpeak NG remains a separate executable with its own license and
+# corresponding source; it is not linked to the GPLv2 OBS module.
+option(HYPERDSP_BUILD_RETRO_RUNTIME "Build bundled offline Retro Speech runtime" ON)
+set(HYPERDSP_RETRO_RUNTIME_ARCHIVE "" CACHE FILEPATH "Optional cached pinned eSpeak NG source archive")
+set(_klatt_test OFF)
+set(_retro_test_data "${CMAKE_CURRENT_SOURCE_DIR}")
+if(HYPERDSP_BUILDER_AVAILABLE AND HYPERDSP_BUILD_RETRO_RUNTIME)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(_retro_recipe "${CMAKE_CURRENT_SOURCE_DIR}/tools/build-retro-runtime.py")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_retro_recipe}")
+    file(SHA256 "${_retro_recipe}" _retro_recipe_hash)
+    string(SUBSTRING "${_retro_recipe_hash}" 0 16 _retro_recipe_short)
+    set(_retro_test_data "${CMAKE_CURRENT_BINARY_DIR}/retro-package-${_retro_recipe_short}")
+    set(HYPERDSP_RETRO_RUNTIME_DIR "${_retro_test_data}/retro-runtime" CACHE INTERNAL "Generated speech runtime")
+    set(_retro_archive_arg)
+    if(HYPERDSP_RETRO_RUNTIME_ARCHIVE)
+        list(APPEND _retro_archive_arg --archive "${HYPERDSP_RETRO_RUNTIME_ARCHIVE}")
+    endif()
+    add_custom_command(OUTPUT "${HYPERDSP_RETRO_RUNTIME_DIR}/SOURCE.txt"
+        COMMAND "${Python3_EXECUTABLE}" "${_retro_recipe}" "${HYPERDSP_RETRO_RUNTIME_DIR}" ${_retro_archive_arg}
+        DEPENDS "${_retro_recipe}" ${HYPERDSP_RETRO_RUNTIME_ARCHIVE}
+        COMMENT "Building self-contained Retro Speech runtime"
+        VERBATIM)
+    add_custom_target(hyperdsp-retro-runtime ALL DEPENDS "${HYPERDSP_RETRO_RUNTIME_DIR}/SOURCE.txt")
+    add_dependencies(hyperdsp hyperdsp-retro-runtime)
+    target_compile_definitions(hyperdsp PRIVATE HYPERDSP_WITH_RETRO_RUNTIME)
+    install(DIRECTORY "${HYPERDSP_RETRO_RUNTIME_DIR}/" DESTINATION data/retro-runtime USE_SOURCE_PERMISSIONS)
+    set(_klatt_test ON)
+else()
+    unset(HYPERDSP_RETRO_RUNTIME_DIR CACHE)
+endif()
+
 set(HYPERDSP_PACKAGE_LAYOUT "legacy" CACHE STRING "OBS package layout: legacy or modern")
 set_property(CACHE HYPERDSP_PACKAGE_LAYOUT PROPERTY STRINGS legacy modern)
 if(HYPERDSP_PACKAGE_LAYOUT STREQUAL "legacy")
@@ -149,8 +182,16 @@ if(BUILD_TESTING)
     add_executable(verify-retro-speech-obs tests/verify-retro-speech-obs.cpp)
     target_include_directories(verify-retro-speech-obs PRIVATE "${OBS_INCLUDE_DIR}")
     target_link_libraries(verify-retro-speech-obs PRIVATE "${OBS_LIBRARY}" Threads::Threads)
-    add_test(NAME retro-speech-obs COMMAND verify-retro-speech-obs "$<TARGET_FILE:hyperdsp>" "${CMAKE_CURRENT_SOURCE_DIR}" "${_sam_enabled}")
-    set_tests_properties(retro-speech-obs PROPERTIES TIMEOUT 30)
+    add_test(NAME retro-speech-obs COMMAND verify-retro-speech-obs "$<TARGET_FILE:hyperdsp>" "${_retro_test_data}" "${_sam_enabled}" "${_klatt_test}")
+    if(_klatt_test)
+        add_dependencies(verify-retro-speech-obs hyperdsp-retro-runtime)
+    endif()
+    if(NOT WIN32)
+        # Empty PATH and deliberately wrong host voice-data location prove
+        # that the actual OBS source uses the package, not system eSpeak.
+        set_tests_properties(retro-speech-obs PROPERTIES ENVIRONMENT "PATH=/nonexistent;ESPEAK_DATA_PATH=/nonexistent")
+    endif()
+    set_tests_properties(retro-speech-obs PROPERTIES TIMEOUT 45)
     add_executable(verify-external-sharing tests/verify-external-sharing.cpp src/interop/external_inputs.cpp)
     target_include_directories(verify-external-sharing PRIVATE src "${OBS_INCLUDE_DIR}")
     target_link_libraries(verify-external-sharing PRIVATE "${OBS_LIBRARY}" Threads::Threads)

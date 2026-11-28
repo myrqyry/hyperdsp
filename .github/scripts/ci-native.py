@@ -101,6 +101,14 @@ def stage(root, installed, stage_root, target, version):
               'tools/scan-ladspa.py': root/'tools/scan-ladspa.py'}
     for path in (root/'examples/graphs').rglob('*.json'):
         assets['data/graphs/'+path.relative_to(root/'examples/graphs').as_posix()] = path
+    runtime_line = next(line for line in (build/'CMakeCache.txt').read_text().splitlines()
+                        if line.startswith('HYPERDSP_RETRO_RUNTIME_DIR:INTERNAL='))
+    runtime = Path(runtime_line.split('=', 1)[1])
+    for path in runtime.rglob('*'):
+        if path.is_file():
+            assets['data/retro-runtime/'+path.relative_to(runtime).as_posix()] = path
+    if not (runtime/('espeak-ng'+suffix)).is_file():
+        raise ValueError('Missing bundled Retro Speech renderer')
     expected = {module, *(installed / name for name in assets), *(installed/'tools'/tool for tool in tools)}
     entries = list(installed.rglob('*'))
     if any(p.is_symlink() for p in entries) or {p for p in entries if p.is_file()} != expected:
@@ -118,6 +126,10 @@ def stage(root, installed, stage_root, target, version):
         shutil.copy2(installed/'LICENSE', notice)
     if target.startswith('macos-'):
         (binary.parent.parent/'Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable': MODULE, 'CFBundleIdentifier': 'io.github.myrqyry.hyperdsp', 'CFBundleName': MODULE, 'CFBundlePackageType': 'BNDL', 'CFBundleVersion': '0.1.0'}))
+        renderer = data/'retro-runtime'/'espeak-ng'
+        sdk.run(*sdk.mac_arch_command(renderer, target))
+        sdk.run('codesign', '--force', '--sign', '-', renderer)
+        sdk.run('codesign', '--verify', '--strict', renderer)
         for tool in tools[:2]:
             sdk.run(*sdk.mac_arch_command(tool_dir/tool, target))
             sdk.run('codesign', '--force', '--sign', '-', tool_dir/tool)
@@ -130,6 +142,10 @@ def stage(root, installed, stage_root, target, version):
         return matches[0]
     amp = find_one('amp.dll' if suffix else 'amp.so')
     sdk.run(find_one('verify-catalog-obs'+suffix), binary, data, amp, env=env)
+    voice_env = dict(env, ESPEAK_DATA_PATH='/nonexistent')
+    if not suffix:
+        voice_env['PATH'] = '/nonexistent'
+    sdk.run(find_one('verify-retro-speech-obs'+suffix), binary, data, 'OFF', 'ON', env=voice_env)
     catalog = work/'stage-catalog.json'
     sdk.run(sys.executable, tool_dir/'scan-ladspa.py', '--probe', tool_dir/tools[0], '--output', catalog, amp, env=env)
     sdk.run(sys.executable, root/'tests/verify-library-cli.py', tool_dir/tools[1], catalog, env=env)

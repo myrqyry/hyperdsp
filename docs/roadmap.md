@@ -111,6 +111,8 @@ Standalone conventional audio effects and hosting for OBS, with optional inputs 
 
 - Optional vocoder adaptive high-frequency noise excitation with independent channel detectors, attack/release/threshold controls and live diagnostic feedback.
 
+- Retro Speech Klatt 1–5, Classic and Anika Robot via the automatically bundled eSpeak NG renderer; native SAM preserved, lossless common PCM16 cache and shared playback controls. No proprietary voice bank bundled; corresponding eSpeak source, build recipe and licenses included.
+
 ## Next layers
 
 - Extend the vocoder with an external PCM carrier, explicit voice/carrier routing, band visualization and graph integration; qualify intelligibility, pitch jitter/octave handling, timing and allocation behavior.

@@ -16,6 +16,14 @@
 #include <thread>
 #include <vector>
 #include <memory>
+#ifdef HYPERDSP_WITH_BUILDER
+#include <QProcess>
+#include <QFileInfo>
+#include <QDir>
+#include <QProcessEnvironment>
+#include <util/bmem.h>
+#include <QElapsedTimer>
+#endif
 
 namespace {
 using namespace std::chrono_literals;
@@ -50,7 +58,7 @@ std::mutex render_gate; // historical reference has global state; workers only.
 struct Request {
     std::string text,sequence;
     bool sequence_mode=false;
-    bool sam=true;
+    int engine=0; // 0 SAM, 1–5 Klatt, 6 classic eSpeak, 7 Anika Robot, -1 unknown
     unsigned pitch=64,speed=72,mouth=128,throat=128;
     bool sing=false,phonetic=false;
     unsigned repeat_count=1,repeat_gap=0,dac_bits=8,sample_hold=1;
@@ -161,6 +169,73 @@ struct State {
         status="Queued";cv.notify_all();return true;
     }
 };
+// The separately licensed renderer is a private package asset, never
+// a program discovered on PATH or selected by an OBS scene.
+std::string klatt_program(){
+#ifdef HYPERDSP_WITH_BUILDER
+#ifdef _WIN32
+    const char* asset="retro-runtime/espeak-ng.exe";
+#else
+    const char* asset="retro-runtime/espeak-ng";
+#endif
+    char* path=obs_module_file(asset);
+    if(!path)return {};
+    QFileInfo executable(QString::fromUtf8(path));bfree(path);
+    if(!executable.isFile()||!executable.isExecutable())return {};
+    const QDir data(executable.absolutePath()+"/espeak-ng-data");
+    for(const char* required:{"phondata","phonindex","phontab","intonations","en_dict","lang/gmw/en-US","voices/!v/klatt","voices/!v/klatt2","voices/!v/klatt3","voices/!v/klatt4","voices/!v/klatt5","voices/!v/anikaRobot"})
+        if(!QFileInfo(data.filePath(QString::fromUtf8(required))).isFile())return {};
+    return executable.absoluteFilePath().toUtf8().toStdString();
+#else
+    return {};
+#endif
+}
+bool render_espeak(State& s,uint64_t g,const std::string& program,int engine,const Cue& cue,std::vector<int16_t>& out){
+#ifdef HYPERDSP_WITH_BUILDER
+    QProcess process;
+    process.setStandardErrorFile(QProcess::nullDevice());
+    const int pitch=std::clamp(int(std::lround(50+(64-int(cue.voice[0]))*.8)),0,99);
+    const int speed=std::clamp(int(175*72/cue.voice[1]),80,300);
+    const QString variant=engine==6?"en-us":engine==7?"en-us+anikaRobot":engine==1?"en-us+klatt":QString("en-us+klatt%1").arg(engine);
+    const QString executable=QString::fromUtf8(program.data(),qsizetype(program.size()));
+    const QString dataRoot=QFileInfo(executable).absolutePath();
+    auto environment=QProcessEnvironment::systemEnvironment();
+    environment.insert("ESPEAK_DATA_PATH",dataRoot);
+    process.setProcessEnvironment(environment);
+    process.setWorkingDirectory(dataRoot);
+    process.start(executable,{"--path="+dataRoot,"--stdin","--stdout","-v",variant,"-p",QString::number(pitch),"-s",QString::number(speed)});
+    if(!process.waitForStarted(1000))return false;
+    auto abort=[&]{process.kill();process.waitForFinished(1000);return false;};
+    if(process.write(cue.text.data(),qint64(cue.text.size()))!=qint64(cue.text.size()))return abort();
+    process.closeWriteChannel();
+    QByteArray bytes;QElapsedTimer clock;clock.start();
+    do{
+        if(!s.current(g)||clock.elapsed()>4000)return abort();
+        process.waitForReadyRead(25);
+        auto chunk=process.readAllStandardOutput();
+        if(chunk.size()>qint64(44+sam_capacity*2)-bytes.size())return abort();
+        bytes.append(chunk);
+    }while(process.state()!=QProcess::NotRunning);
+    if(process.exitStatus()!=QProcess::NormalExit||process.exitCode()!=0)return false;
+    // eSpeak stdout uses a canonical PCM WAV header with streaming length
+    // sentinels. Bound the real payload, not the advertised sentinel.
+    if(bytes.size()<44||(bytes.size()-44)%2)return false;
+    const auto* b=reinterpret_cast<const unsigned char*>(bytes.constData());
+    auto u16=[&](size_t i){return unsigned(b[i])|(unsigned(b[i+1])<<8);};
+    auto u32=[&](size_t i){return uint32_t(u16(i))|(uint32_t(u16(i+2))<<16);};
+    if(bytes.mid(0,4)!="RIFF"||bytes.mid(8,8)!="WAVEfmt "||u32(16)!=16||
+       u16(20)!=1||u16(22)!=1||u32(24)!=sam_rate||u32(28)!=sam_rate*2||
+       u16(32)!=2||u16(34)!=16||bytes.mid(36,4)!="data")return false;
+    const size_t count=size_t(bytes.size()-44)/2;
+    if(!count||count>sam_capacity)return false;
+    if(u32(40)!=0x7ffff000u&&u32(40)!=count*2)return false;
+    out.resize(count);
+    for(size_t i=0;i<count;++i){const int x=int(u16(44+i*2));out[i]=int16_t(x>=32768?x-65536:x);}
+    return true;
+#else
+    (void)s;(void)g;(void)program;(void)engine;(void)cue;(void)out;return false;
+#endif
+}
 bool play(State& s,const std::vector<float>& samples,uint64_t g){
     constexpr size_t block=441; // 20 ms at native rate
     const auto start=std::chrono::steady_clock::now();
@@ -189,7 +264,7 @@ bool play(State& s,const std::vector<float>& samples,uint64_t g){
     return s.current(g);
 }
 void run(State* s){
-    std::vector<uint8_t> last;
+    std::vector<int16_t> last;
     for(;;){
         Request r;uint64_t g;bool replay;
         {
@@ -199,18 +274,25 @@ void run(State* s){
             g=s->generation.load();r=std::move(s->request);replay=s->replay;s->pending=false;
         }
         try{
-            if(!s->backend.render){s->report(g,unavailable);continue;}
+
             if(!obs_source_enabled(s->source)||!obs_source_active(s->source)){
                 s->report(g,"Activate and enable this source first");continue;
             }
             if(!replay){
-                if(!r.sam){s->report(g,"Unknown speech engine");continue;}
+                if(r.engine<0){s->report(g,"Unknown speech engine");continue;}
+                if(r.engine==0&&!s->backend.render){s->report(g,unavailable);continue;}
+                const auto program=r.engine?klatt_program():std::string{};
+                if(r.engine&&program.empty()){s->report(g,"eSpeak NG backend unavailable");continue;}
+                if(r.engine&&(r.sing||r.phonetic)){
+                    s->report(g,"eSpeak voices do not support SAM singing or phonetic input");continue;
+                }
                 std::vector<Cue> cues;
                 if(!parse_sequence(r,cues)){
                     s->report(g,r.sequence_mode?"Invalid speech sequence":invalid_text);continue;
                 }
                 s->report(g,"Rendering");
-                std::vector<uint8_t> candidate,raw(sam_capacity);
+                std::vector<int16_t> candidate,phrase;
+                std::vector<uint8_t> raw(r.engine==0?sam_capacity:0);
                 bool failed=false;
                 const size_t capacity=r.sequence_mode?sequence_capacity:sam_capacity;
                 for(const auto& cue:cues){
@@ -218,33 +300,40 @@ void run(State* s){
                     if(cue.silence){
                         const size_t n=cue.pause_samples;
                         if(n>capacity-candidate.size()){failed=true;break;}
-                        candidate.insert(candidate.end(),n,uint8_t(128));continue;
+                        candidate.insert(candidate.end(),n,int16_t(0));continue;
                     }
-                    size_t n=0;int rc;
-                    {
-                        std::lock_guard gate(render_gate);
-                        if(!s->current(g)){failed=true;break;}
-                        rc=s->backend.render(cue.text.c_str(),cue.voice[0],cue.voice[1],cue.voice[2],cue.voice[3],
-                            r.sing,r.phonetic,raw.data(),raw.size(),&n);
+                    if(r.engine){
+                        if(!render_espeak(*s,g,program,r.engine,cue,phrase)){failed=true;break;}
+                    }else{
+                        size_t n=0;int rc;
+                        {
+                            std::lock_guard gate(render_gate);
+                            if(!s->current(g)){failed=true;break;}
+                            rc=s->backend.render(cue.text.c_str(),cue.voice[0],cue.voice[1],cue.voice[2],cue.voice[3],
+                                r.sing,r.phonetic,raw.data(),raw.size(),&n);
+                        }
+                        if(rc||!n||n>raw.size()){failed=true;break;}
+                        phrase.resize(n);
+                        for(size_t i=0;i<n;++i)phrase[i]=int16_t((int(raw[i])-128)*256);
                     }
-                    if(rc||!n||n>raw.size()||n>(capacity-candidate.size())/cue.repeats){failed=true;break;}
-                    for(unsigned repeat=0;repeat<cue.repeats;++repeat)candidate.insert(candidate.end(),raw.begin(),raw.begin()+n);
+                    if(phrase.empty()||phrase.size()>(capacity-candidate.size())/cue.repeats){failed=true;break;}
+                    for(unsigned repeat=0;repeat<cue.repeats;++repeat)candidate.insert(candidate.end(),phrase.begin(),phrase.end());
                 }
                 if(!s->current(g))continue;
                 if(failed||candidate.empty()){
-                    s->report(g,r.sequence_mode?"Speech sequence render rejected or too long":"SAM render rejected or failed");continue;
+                    s->report(g,r.sequence_mode?"Speech sequence render rejected or too long":r.engine?"eSpeak render rejected or failed":"SAM render rejected or failed");continue;
                 }
                 last=std::move(candidate);
             }
             if(last.empty()){s->report(g,"Nothing to replay");continue;}
             if(!s->current(g))continue;
-            // Keep the successful native DAC render unchanged. Playback
+            // Keep the successful native PCM (SAM exactly widened) unchanged. Playback
             // coloration can be adjusted even when replaying cached speech.
             std::vector<float> pcm(last.size());
-            const unsigned mask=0xffu<<(8-r.dac_bits);
+            const unsigned mask=0xffffu<<(16-r.dac_bits);
             for(size_t i=0;i<last.size();++i){
-                const unsigned value=last[i-i%r.sample_hold]&mask;
-                pcm[i]=(int(value)-128)*(0.70710678f/128.f)*r.volume;
+                const unsigned value=unsigned(int(last[i-i%r.sample_hold])+32768)&mask;
+                pcm[i]=(int(value)-32768)*(0.70710678f/32768.f)*r.volume;
             }
             bool completed=true;
             for(unsigned i=0;i<r.repeat_count;++i){
@@ -264,7 +353,11 @@ void run(State* s){
     }
 }
 void defaults(obs_data_t* d){
+#ifdef HYPERDSP_WITH_RETRO_RUNTIME
+    obs_data_set_default_string(d,"engine","klatt1");
+#else
     obs_data_set_default_string(d,"engine","sam");
+#endif
     obs_data_set_default_string(d,"text","");
     obs_data_set_default_bool(d,"sequence_mode",false);obs_data_set_default_string(d,"sequence","");
     obs_data_set_default_int(d,"pitch",64);obs_data_set_default_int(d,"speed",72);
@@ -277,13 +370,14 @@ void defaults(obs_data_t* d){
 Request read_request(obs_data_t* d){
     Request r;r.text=obs_data_get_string(d,"text");
     r.sequence_mode=obs_data_get_bool(d,"sequence_mode");r.sequence=obs_data_get_string(d,"sequence");
-    r.sam=std::string_view(obs_data_get_string(d,"engine"))=="sam";
+    const std::string_view engine=obs_data_get_string(d,"engine");
+    r.engine=engine=="sam"?0:engine.size()==6&&engine.starts_with("klatt")&&engine[5]>='1'&&engine[5]<='5'?engine[5]-'0':engine=="espeak"?6:engine=="espeak_robot"?7:-1;
     auto value=[&](const char* key){return unsigned(std::clamp<int64_t>(obs_data_get_int(d,key),1,255));};
     r.pitch=value("pitch");r.speed=value("speed");r.mouth=value("mouth");r.throat=value("throat");
     r.sing=obs_data_get_bool(d,"sing");r.phonetic=obs_data_get_bool(d,"phonetic");
     r.repeat_count=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"repeat_count"),1,16));
     r.repeat_gap=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"repeat_gap"),0,5000));
-    r.dac_bits=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"dac_bits"),2,8));
+    r.dac_bits=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"dac_bits"),2,16));
     r.sample_hold=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"sample_hold"),1,16));
     const double volume=obs_data_get_double(d,"volume");
     r.volume=std::isfinite(volume)?float(std::clamp(volume,0.,1.)):1.f;
@@ -316,7 +410,11 @@ bool refresh(obs_properties_t* props,obs_property_t*,void* p){
 obs_properties_t* properties(void* p){
     auto* props=obs_properties_create();
     auto* engine=obs_properties_add_list(props,"engine","Voice engine",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
-    obs_property_list_add_string(engine,"SAM — C64 C-port reference (experimental)","sam");
+    obs_property_list_add_string(engine,"SAM — optional experimental C64 reference","sam");
+    const char* labels[]={"Klatt 1 — eSpeak NG","Klatt 2 — eSpeak NG","Klatt 3 — eSpeak NG","Klatt 4 — eSpeak NG","Klatt 5 — eSpeak NG","Classic — eSpeak NG","Anika Robot — eSpeak NG"};
+    const char* ids[]={"klatt1","klatt2","klatt3","klatt4","klatt5","espeak","espeak_robot"};
+    for(unsigned i=0;i<7;++i)obs_property_list_add_string(engine,labels[i],ids[i]);
+    obs_property_set_long_description(engine,"eSpeak voices use the renderer and voice data included in the HyperDSP package (Qt-enabled builds). They use pitch and speed; mouth, throat, singing and SAM phonetic input are SAM-specific. No historical commercial preset is implied.");
     obs_properties_add_text(props,"text","Text / phonemes",OBS_TEXT_MULTILINE);
     obs_properties_add_bool(props,"sequence_mode","Use speech sequence");
     auto* sequence=obs_properties_add_text(props,"sequence","Speech sequence",OBS_TEXT_MULTILINE);
@@ -328,7 +426,7 @@ obs_properties_t* properties(void* p){
     obs_properties_add_int_slider(props,"throat","Throat",1,255,1);
     obs_properties_add_bool(props,"sing","Singing mode");
     obs_properties_add_bool(props,"phonetic","Phonetic input");
-    obs_properties_add_int_slider(props,"dac_bits","DAC resolution",2,8,1);
+    obs_properties_add_int_slider(props,"dac_bits","DAC resolution",2,16,1);
     obs_properties_add_int_slider(props,"sample_hold","Sample hold",1,16,1);
     obs_properties_add_float_slider(props,"volume","Playback volume",0,1,.01);
     obs_properties_add_int_slider(props,"repeat_count","Play count",1,16,1);
@@ -352,7 +450,7 @@ void status(void* p,calldata_t* d){
 void* create(obs_data_t*,obs_source_t* source){
     try{
         auto s=std::make_unique<State>(source);
-        if(!s->backend.render)s->status=unavailable;
+        if(!s->backend.render&&klatt_program().empty())s->status=unavailable;
         proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_retro_speech_status_v1(out string status)",status,s.get());
         s->worker=std::thread(run,s.get());
         return s.release();

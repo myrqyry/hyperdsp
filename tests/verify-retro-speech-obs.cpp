@@ -3,6 +3,8 @@
 #include <callback/proc.h>
 #include <callback/calldata.h>
 #include <atomic>
+#include <array>
+#include <cstdint>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -13,17 +15,22 @@ using namespace std::chrono_literals;
 #define CHECK(x) do{if(!(x)){std::fprintf(stderr,"RETRO_FAIL line=%d: %s\n",__LINE__,#x);return 1;}}while(0)
 struct Capture{
     std::atomic<unsigned> frames{0},nonzero{0},invalid{0};
+    std::atomic<uint64_t> fingerprint{14695981039346656037ULL};
 };
 void capture(void* p,obs_source_t*,const audio_data* a,bool){
     auto& c=*static_cast<Capture*>(p);
     auto* samples=reinterpret_cast<const float*>(a->data[0]);
     if(!samples)return;
     unsigned nonzero=0,invalid=0;
+    auto hash=c.fingerprint.load();
     for(unsigned i=0;i<a->frames;++i){
         if(!std::isfinite(samples[i])||std::abs(samples[i])>1.01f)++invalid;
         else if(std::abs(samples[i])>.01f)++nonzero;
+        // Capture quantized waveform fingerprint, not just duration.
+        uint32_t bits=0;std::memcpy(&bits,samples+i,sizeof(bits));
+        hash=(hash^bits)*1099511628211ULL;
     }
-    c.nonzero+=nonzero;c.invalid+=invalid;c.frames+=a->frames;
+    c.fingerprint=hash;c.nonzero+=nonzero;c.invalid+=invalid;c.frames+=a->frames;
 }
 std::string status(obs_source_t* s){
     calldata_t d;calldata_init(&d);
@@ -44,7 +51,7 @@ template<class F> bool wait_for(F f){
     return false;
 }
 int main(int argc,char** argv){
-    CHECK(argc==4);bool backend=std::string(argv[3])=="ON";
+    CHECK(argc==5);bool backend=std::string(argv[3])=="ON";
     CHECK(obs_startup("en-US",nullptr,nullptr));
     obs_audio_info ai{};ai.samples_per_sec=48000;ai.speakers=SPEAKERS_STEREO;
     CHECK(obs_reset_audio(&ai));
@@ -52,6 +59,12 @@ int main(int argc,char** argv){
     CHECK(obs_get_source_output_flags("hyperdsp_retro_speech")==OBS_SOURCE_AUDIO);
     auto* d=obs_data_create();obs_data_set_string(d,"text","HELLO THERE");
     auto* s=obs_source_create("hyperdsp_retro_speech","Retro speech test",d,nullptr);CHECK(s);
+    if(std::string(argv[4])=="ON"){
+        auto* actual=obs_source_get_settings(s);
+        const bool defaultVoice=std::string(obs_data_get_string(actual,"engine"))=="klatt1";
+        obs_data_release(actual);CHECK(defaultVoice);
+    }
+    obs_data_set_string(d,"engine","sam");obs_source_update(s,d);
     auto* p=obs_source_properties(s);
     for(auto key:{"engine","text","pitch","speed","mouth","throat","sing","phonetic","speak","stop","replay","status","repeat_count","repeat_gap","dac_bits","sample_hold","volume","sequence_mode","sequence"})CHECK(obs_properties_get(p,key));
     obs_properties_destroy(p);
@@ -188,6 +201,47 @@ int main(int argc,char** argv){
         CHECK(c.frames==before);
         std::printf("RETRO_RHYTHM frames=%u pass=1\n",rhythmic);
         std::printf("RETRO_SEQUENCE first=%u second=%u sequence=%u pass=1\n",first_voice,second_voice,sequence_frames);
+    }
+    // A separate actual text-to-speech backend, never a SAM fallback.
+    obs_data_set_bool(d,"sequence_mode",false);
+    obs_data_set_string(d,"text","HELLO THERE");
+    obs_data_set_string(d,"engine","klatt1");
+    obs_data_set_int(d,"dac_bits",16);
+    obs_source_update(s,d);
+    auto voiceBefore=c.frames.load(),voiceNonzero=c.nonzero.load();
+    CHECK(click(s,"speak"));
+    const bool klatt=std::string(argv[4])=="ON";
+    if(klatt){
+        CHECK(wait_for([&]{return status(s)=="Finished";}));
+        auto firstKlatt=c.frames.load()-voiceBefore;
+        CHECK(firstKlatt>10000&&firstKlatt<150000&&c.nonzero>voiceNonzero+1000&&c.invalid==0);
+        obs_data_set_string(d,"engine","espeak_robot");obs_data_set_string(d,"text","SYSTEM READY");
+        obs_source_update(s,d);voiceBefore=c.frames.load();
+        CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+        CHECK(c.frames>voiceBefore+10000&&c.invalid==0);
+        const char* voices[]={"klatt1","klatt2","klatt3","klatt4","klatt5","espeak","espeak_robot"};
+        std::array<uint64_t,7> hashes{};
+        for(unsigned v=0;v<7;++v){
+            obs_data_set_string(d,"engine",voices[v]);
+            obs_data_set_string(d,"text","HELLO");obs_source_update(s,d);
+            const auto before=c.frames.load(),nz=c.nonzero.load();
+            c.fingerprint=14695981039346656037ULL;
+            CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+            CHECK(c.frames>before+5000&&c.nonzero>nz+500&&c.invalid==0);
+            hashes[v]=c.fingerprint.load();
+            for(unsigned i=0;i<v;++i)CHECK(hashes[i]!=hashes[v]);
+        }
+        std::printf("RETRO_ESPEAK_VARIANTS distinct=7 pass=1\n");
+        auto prior=c.frames.load();
+        obs_data_set_bool(d,"sing",true);obs_source_update(s,d);
+        CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="eSpeak voices do not support SAM singing or phonetic input";}));
+        CHECK(c.frames==prior);
+        CHECK(click(s,"replay"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+        CHECK(c.frames>prior+10000);
+        std::printf("RETRO_KLATT first=%u total=%u pass=1\n",firstKlatt,c.frames.load()-voiceBefore);
+    }else{
+        CHECK(wait_for([&]{return status(s)=="eSpeak NG backend unavailable";}));
+        CHECK(c.frames==voiceBefore);
     }
     std::printf("RETRO_SPEECH_OBS backend=%d frames=%u nonzero=%u invalid=%u pass=1\n",backend,c.frames.load(),c.nonzero.load(),c.invalid.load());
     obs_source_remove_audio_capture_callback(s,capture,&c);

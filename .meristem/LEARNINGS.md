@@ -374,3 +374,22 @@ Linux 63/63 in 52.05s, exact inventory; backend-disabled 3/3. Real
 speech intelligibility and dedicated performance profiling remain
 unqualified. No installation/push; unrelated Builder edits preserved.
 External PCM carrier and finer speech synthesis controls remain open.
+
+## 2026-11-28 — Self-contained computer speech runtime
+
+User requires no external programs that users have to set up. Seven
+actual eSpeak voices (Klatt 1–5, Classic, Anika Robot) now use a
+package-owned source-built eSpeak NG 1.52.0 executable, compiled voice
+data, source archive, licenses and build recipe. No PATH lookup or
+host data fallback; Qt worker launches it privately. Native SAM ABI
+retained as a separate optional experimental reference; no historical
+SAM redistribution claim. Default bundled-build voice Klatt 1, not
+SAM. Linux full 63/63 and staged install speech verified with PATH and
+ESPEAK_DATA_PATH invalid; explicit missing runtime test with host
+eSpeak present passes; default selection focused rerun passes.
+Actual Windows/macOS build/package qualification remains open.
+Upstream phoneme compiler has short path assumptions, addressed by
+building in a short temporary directory. Historical authenticity is
+the user's priority, not generic robot effects. Distinguish actual
+chip emulation, reference engine, voice ROM, and creative extensions;
+preserve private research separately from release distribution.
