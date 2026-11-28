@@ -26,6 +26,36 @@ blend to add broadband excitation for consonants. The carrier is shared,
 but analysis envelopes and both filter-bank histories are independent for
 each channel. Silence decays according to release and filter ringing.
 
+## Musical pitch control
+
+Choose **Carrier pitch mode**:
+- Fixed carrier note: use the manually set frequency (40–400 Hz).
+- Follow voice pitch: track the fundamental of a monophonic voice.
+- Snap voice pitch to scale: choose the nearest allowed equal-tempered
+  note in logarithmic pitch (cents), not linear frequency.
+
+Select any of the twelve root notes and chromatic, major, natural minor,
+major pentatonic or minor pentatonic scales. Reference A4 is adjustable
+from 415–466 Hz. Correction strength interpolates in semitones from
+detected pitch (0) to fully snapped pitch (1). Transition time (0–200 ms)
+controls the linear carrier-frequency ramp; zero changes the frequency
+immediately at each new estimate while preserving oscillator phase.
+Noise carrier is unpitched. These controls tune the internal carrier,
+not the dry voice, and are not a standalone pitch-correction effect.
+
+A bounded YIN-style estimator uses a low-pass filtered, decimated input
+at approximately 8 kHz, 256-sample comparison window, search lags for
+roughly 60–500 Hz and a 10 ms estimation hop. Initial estimates require
+roughly 50–60 ms of history (depending on sample rate). No lookahead
+audio buffer is added; pitch tracking itself has response lag. The
+first audio channel supplies the shared pitch; other channels retain
+independent analysis envelopes. Unvoiced/low-confidence estimates hold
+the previous carrier pitch, or the fixed-note setting before the first
+valid estimate. Noise blend remains manually adjustable, rather than
+an automatic consonant detector. This is a monophonic estimator, not
+polyphonic note recognition; real vocals, octave errors and jitter
+near note boundaries still require listening qualification.
+
 ## Implementation and scope
 
 Double cascaded state-variable bandpass filters for analysis and synthesis,
@@ -38,7 +68,7 @@ source lookup or processing mutex in the filter's sample loop; dedicated
 timing/allocator qualification remains open. This is not a phase vocoder
 or an exact reproduction of a specific hardware instrument.
 
-An independently routed external PCM carrier, voiced/unvoiced detection,
+An independently routed external PCM carrier, automatic voiced/unvoiced excitation mixing,
 per-band controls/meters, MIDI/polyphony, and graph-node integration are
 future work. The existing scalar sidechain receiver is not a substitute
 for a sample-rate carrier. Native UI inherits the host; desktop appearance
@@ -57,3 +87,12 @@ and channel isolation. The local optional SAM-enabled build additionally
 passes Retro Speech replay through the actual vocoder filter, capturing
 35237 frames, 21593 nonzero and zero invalid. This is measured signal
 behavior, not a subjective intelligibility assessment.
+
+Pitch regression independently enumerates all twelve keys and five
+scales across four octaves on both sides of semitone boundaries (5760
+cases). Harmonic-rich inputs at 224, 110 and 350 Hz yielded estimates
+224.046, 110.003 and 350.227 Hz. Silence and deterministic broadband
+noise were rejected; 8, 44.1, 48, 96 and 192 kHz test inputs passed.
+Core output tests verify fixed, follow, partial and full correction,
+partition invariance, and actual libobs output at 220 Hz from a 224 Hz
+input. No claim of subjective voice quality or hard real-time profiling.

@@ -26,3 +26,5 @@ Use entries like:
 ## Vocoder
 
 User clarified they want **both** Retro Speech and a true live channel vocoder, not one replacing the other. First native vocoder uses 4–32 banks and internal carrier; optional SAM input remains separate. External PCM carrier and per-band controls/monitoring remain follow-ups. See [Vocoder](../docs/vocoder.md).
+
+User wants Auto-Tune-like closest-note selection for the vocoder carrier, with natural pitch following and editable musical constraints. Implemented three pitch modes, root/scale/reference/strength/glide; separate original-vocal correction is not part of this slice. Preserve both Retro Speech and Vocoder.

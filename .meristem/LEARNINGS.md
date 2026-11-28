@@ -260,3 +260,22 @@ SAM backend. Neither installed nor pushed. External PCM carrier,
 voiced/unvoiced detection, per-band controls, graph integration,
 subjective listening and dedicated profiling remain open. Unrelated
 Builder edits preserved. See docs/vocoder.md.
+
+## 2026-11-27 — Musical vocoder carrier tracking
+
+User wants Auto-Tune-like closest musical note selection, retaining both
+Retro Speech and the vocoder. Added bounded YIN-style pitch tracker,
+fixed/free-follow/scale-snap carrier modes, 12 keys, 5 scales, reference
+A4 415–466 Hz, correction strength and glide. No dry vocal correction.
+First channel supplies shared carrier pitch, unvoiced holds last note;
+roughly 60–500 Hz search with ~10 ms hop and 50–60 ms startup history.
+All controls exposed through native OBS properties. Core red before
+implementation; green 5760 independent scale cases, harmonic-rich
+224/110/350 Hz inputs estimated 224.046/110.003/350.227 Hz, silence and
+noise rejection, tested 8/44.1/48/96/192 kHz, free/partial/full correction
+and packet partition invariance. Actual OBS 224 Hz input yields strong
+220 Hz output instead of fixed 200 Hz harmonic. Full 63/63 in 44.75 s,
+exact inventory; diagnostic-only test refinement passed focused rerun.
+No install/push; unrelated Builder edits retained. Listening quality,
+pitch stability, stereo analysis selection, dedicated timing/allocation
+qualification and external PCM carrier remain open. See docs/vocoder.md.

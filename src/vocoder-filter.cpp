@@ -19,6 +19,9 @@ constexpr Parameter params[]={
     {"attack","Envelope attack",&VocoderSettings::attack,1,100,1," ms"},
     {"release","Envelope release",&VocoderSettings::release,5,1000,5," ms"},
     {"pitch","Carrier note frequency",&VocoderSettings::pitch,40,400,1," Hz"},
+    {"tuning","Reference A4",&VocoderSettings::tuning,415,466,.1," Hz"},
+    {"glide","Pitch transition time",&VocoderSettings::glide,0,200,1," ms"},
+    {"correction","Note correction strength",&VocoderSettings::correction,0,1,.01,""},
     {"noise","Carrier noise blend",&VocoderSettings::noise,0,1,.01,""},
     {"sensitivity","Envelope sensitivity",&VocoderSettings::sensitivity,.1,16,.1," ×"},
     {"wet","Vocoder mix",&VocoderSettings::wet,0,1,.01,""},
@@ -26,6 +29,7 @@ constexpr Parameter params[]={
 };
 void defaults(obs_data_t* d){
     VocoderSettings s;obs_data_set_default_int(d,"bands",s.bands);obs_data_set_default_int(d,"carrier",s.carrier);
+    obs_data_set_default_int(d,"pitch_mode",s.pitch_mode);obs_data_set_default_int(d,"root",s.root);obs_data_set_default_int(d,"scale",s.scale);
     for(auto& p:params)obs_data_set_default_double(d,p.key,s.*p.member);
 }
 void update(void* ptr,obs_data_t* d){
@@ -34,6 +38,9 @@ void update(void* ptr,obs_data_t* d){
     VocoderSettings s;
     s.bands=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"bands"),4,32));
     s.carrier=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"carrier"),0,3));
+    s.pitch_mode=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"pitch_mode"),0,2));
+    s.root=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"root"),0,11));
+    s.scale=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"scale"),0,4));
     for(auto& p:params)s.*p.member=float(obs_data_get_double(d,p.key));
     try{
         std::lock_guard lock(f.control);
@@ -53,6 +60,16 @@ obs_properties_t* properties(void*){
     auto* carrier=obs_properties_add_list(p,"carrier","Carrier sound",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
     const char* names[]={"Saw — classic robot","Pulse — hollow","Triangle — soft","Noise — whisper"};
     for(unsigned j=0;j<4;++j)obs_property_list_add_int(carrier,names[j],j);
+    auto list=[&](const char* key,const char* label,const char* const* names,unsigned count){
+        auto* prop=obs_properties_add_list(p,key,label,OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+        for(unsigned i=0;i<count;++i)obs_property_list_add_int(prop,names[i],i);
+    };
+    const char* modes[]={"Fixed carrier note","Follow voice pitch","Snap voice pitch to scale"};
+    const char* roots[]={"C","C# / Db","D","D# / Eb","E","F","F# / Gb","G","G# / Ab","A","A# / Bb","B"};
+    const char* scales[]={"Chromatic (all notes)","Major","Natural minor","Major pentatonic","Minor pentatonic"};
+    list("pitch_mode","Carrier pitch mode",modes,3);
+    list("root","Key / root note",roots,12);
+    list("scale","Allowed notes",scales,5);
     obs_properties_add_int_slider(p,"bands","Number of bands",4,32,1);
     for(auto& spec:params){
         auto* prop=obs_properties_add_float_slider(p,spec.key,spec.label,spec.min,spec.max,spec.step);

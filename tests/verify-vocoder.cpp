@@ -30,11 +30,84 @@ int main(){
     for(unsigned i=0;i<n;++i)x[i]=y[i]=.3f*std::sin(2*std::numbers::pi*780*i/rate);
     float* p[]={x.data()};a.process(p,1,n);
     for(unsigned i=0;i<n;i+=137){float* q[]={y.data()+i};b.process(q,1,std::min(137u,n-i));}
-    ok=ok&&x==y;
+    const bool fixed_partition=x==y;
+    ok=ok&&fixed_partition;
     std::fill(x.begin(),x.end(),0);a.process(p,1,n);
     double tail=0;for(unsigned i=n/2;i<n;++i)tail+=x[i]*x[i];
     ok=ok&&tail<1e-6;
     s.wet=0;Vocoder dry;dry.apply(VocoderConfig::prepare(rate,s));x=y;dry.process(p,1,n);ok=ok&&x==y;
-    std::printf("VOCODER low=%g/%g high=%g/%g energy=%g/%g tail=%g partition=%d pass=%d\n",low[0],low[1],high[0],high[1],low[2],high[2],tail,x==y,ok);
+    // Verify musical snapping in cents, not linear-Hz distance.
+    auto close=[](float a,float b){return std::abs(a-b)<.8f;};
+    bool tuning=close(nearest_note(224,0,0,440),220)&&
+        close(nearest_note(235,0,0,440),233.0819f)&&
+        close(nearest_note(235,0,1,440),246.9417f)&&
+        close(nearest_note(219,0,0,432),216);
+    // Independently enumerate scale degrees and check all keys over
+    // four octaves, including both sides of every semitone boundary.
+    const std::array<std::vector<int>,5> degrees={{{0,1,2,3,4,5,6,7,8,9,10,11},
+        {0,2,4,5,7,9,11},{0,2,3,5,7,8,10},{0,2,4,7,9},{0,3,5,7,10}}};
+    unsigned scale_cases=0;
+    for(unsigned key=0;key<12;++key)for(unsigned scale=0;scale<degrees.size();++scale)
+        for(int note=36;note<84;++note)for(double fraction:{-.49,.49}){
+            double midi=note+fraction,best=1e9;int expected=0;
+            for(int octave=1;octave<9;++octave)for(int degree:degrees[scale]){
+                const int candidate=12*octave+int(key)+degree;
+                if(std::abs(candidate-midi)<best){best=std::abs(candidate-midi);expected=candidate;}
+            }
+            const float hz=float(440*std::exp2((midi-69)/12));
+            const float actual=nearest_note(hz,key,scale,440);
+            tuning=tuning&&std::abs(12*std::log2(actual/440.)+69-expected)<.001;
+            ++scale_cases;
+        }
+    PitchTracker tracker;tracker.reset(rate);
+    auto track=[&](float hz){
+        for(unsigned i=0;i<rate/2;++i){
+            const double p=2*std::numbers::pi*hz*i/rate;
+            tracker.push(float(.13*std::sin(p)+.35*std::sin(2*p)+.1*std::sin(3*p)));
+        }
+        return tracker.hz();
+    };
+    const float f1=track(224),f2=track(110),f3=track(350);
+    tuning=tuning&&close(f1,224)&&close(f2,110)&&close(f3,350);
+    for(unsigned i=0;i<rate/2;++i)tracker.push(0);
+    tuning=tuning&&tracker.hz()==0;
+    s.wet=1;s.pitch_mode=2;s.pitch=100;s.noise=0;s.glide=0;s.scale=0;s.root=0;
+    Vocoder tuned;tuned.apply(VocoderConfig::prepare(rate,s));
+    for(unsigned i=0;i<n;++i)x[i]=.4f*std::sin(2*std::numbers::pi*224*i/rate);
+    tuned.process(p,1,n);
+    auto amplitude=[&](double hz){
+        double a=0,b=0;
+        for(unsigned i=n/2;i<n;++i){double phase=2*std::numbers::pi*hz*i/rate;a+=x[i]*std::cos(phase);b+=x[i]*std::sin(phase);}
+        return std::hypot(a,b);
+    };
+    auto snapped=amplitude(220),fixed=amplitude(200);
+    tuning=tuning&&snapped>5*fixed&&snapped>10;
+    Vocoder partitioned;partitioned.apply(VocoderConfig::prepare(rate,s));
+    for(unsigned i=0;i<n;++i)y[i]=.4f*std::sin(2*std::numbers::pi*224*i/rate);
+    for(unsigned i=0;i<n;i+=137){float* q[]={y.data()+i};partitioned.process(q,1,std::min(137u,n-i));}
+    const bool tuned_partition=x==y;
+    tuning=tuning&&tuned_partition;
+    auto mode_amplitude=[&](unsigned mode,float correction,double target){
+        auto settings=s;settings.pitch_mode=mode;settings.correction=correction;
+        Vocoder v;v.apply(VocoderConfig::prepare(rate,settings));
+        for(unsigned i=0;i<n;++i)x[i]=.4f*std::sin(2*std::numbers::pi*224*i/rate);
+        v.process(p,1,n);
+        return amplitude(target);
+    };
+    const auto follow=mode_amplitude(1,1,224),uncorrected=mode_amplitude(2,0,224);
+    const auto partial=mode_amplitude(2,.5f,std::sqrt(220.*224));
+    tuning=tuning&&follow>10&&uncorrected>10&&partial>10;
+    std::printf("VOCODER_SCALE_CASES=%u follow=%g correction_zero=%g partial=%g\n",scale_cases,follow,uncorrected,partial);
+    uint32_t random=12345;
+    for(unsigned i=0;i<rate/2;++i){random^=random<<13;random^=random>>17;random^=random<<5;tracker.push(float(random>>8)/16777216.f-.5f);}
+    tuning=tuning&&tracker.hz()==0;
+    for(unsigned sr:{8000u,44100u,96000u,192000u}){
+        tracker.reset(sr);
+        for(unsigned i=0;i<sr/2;++i)tracker.push(.3f*std::sin(2*std::numbers::pi*110*i/sr));
+        tuning=tuning&&close(tracker.hz(),110);
+    }
+    std::printf("VOCODER_TUNING detected=%g/%g/%g snapped=%g fixed=%g pass=%d\n",f1,f2,f3,snapped,fixed,tuning);
+    ok=ok&&tuning;
+    std::printf("VOCODER low=%g/%g high=%g/%g energy=%g/%g tail=%g partition=%d pass=%d\n",low[0],low[1],high[0],high[1],low[2],high[2],tail,int(fixed_partition&&tuned_partition),ok);
     return ok?0:1;
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include "native_filter.hpp"
+#include "pitch_tracker.hpp"
 #include <array>
 #include <cstdint>
 
@@ -7,6 +8,8 @@ namespace hyperdsp {
 // Classic channel vocoder: a speech analysis filter bank controls an
 // independent excitation's synthesis filter bank, rather than pitch shifting.
 struct VocoderSettings {
+    unsigned pitch_mode=0,root=0,scale=0;
+    float tuning=440,glide=20,correction=1;
     unsigned bands=16,carrier=0; // saw, pulse, triangle, noise
     float low=120,high=7500,width=1,shift=0,attack=5,release=80;
     float pitch=110,noise=.2f,sensitivity=4,wet=1,output_db=0;
@@ -23,6 +26,8 @@ struct VocoderConfig {
         auto bound=MixSettings::bounded;
         s.bands=std::clamp(s.bands,4u,max_bands);
         s.carrier=std::min(s.carrier,3u);
+        s.pitch_mode=std::min(s.pitch_mode,2u);s.root=std::min(s.root,11u);s.scale=std::min(s.scale,4u);
+        s.tuning=bound(s.tuning,415,466,440);s.glide=bound(s.glide,0,200,20);s.correction=bound(s.correction,0,1,1);
         s.low=bound(s.low,60,1000,120);s.high=bound(s.high,1500,12000,7500);
         s.high=std::min(s.high,.40f*c.rate);
         s.width=bound(s.width,.5,2,1);s.shift=bound(s.shift,-12,12,0);
@@ -53,6 +58,7 @@ class Vocoder {
     double phase_=0;
     uint32_t random_=0x12345678u;
     LinearRamp pitch_,noise_,sensitivity_,wet_,gain_;
+    PitchTracker tracker_;
     static float blep(float p,float dt){
         if(p<dt){float t=p/dt;return t+t-t*t-1;}
         if(p>1-dt){float t=(p-1)/dt;return t*t+t+t+1;}
@@ -78,14 +84,29 @@ public:
         const auto& a=config_.s;const auto& b=c.s;
         const bool reset=!ready_||config_.rate!=c.rate||a.bands!=b.bands||a.low!=b.low||a.high!=b.high||a.width!=b.width||a.shift!=b.shift;
         if(reset)channel_={};
+        if(!ready_||config_.rate!=c.rate||a.pitch_mode!=b.pitch_mode)tracker_.reset(c.rate);
         const unsigned ramp=c.rate/100;
         auto update=[&](LinearRamp& r,float v){if(!ready_)r.reset(v);else r.set(v,ramp);};
-        update(pitch_,b.pitch);update(noise_,b.noise);update(sensitivity_,b.sensitivity);
+        if(!ready_||!b.pitch_mode||a.pitch_mode!=b.pitch_mode)update(pitch_,b.pitch);
+        update(noise_,b.noise);update(sensitivity_,b.sensitivity);
         update(wet_,b.wet);update(gain_,c.output_gain);config_=c;ready_=true;
     }
     void process(float* const* buffers,unsigned channels,unsigned frames){
-        if(!ready_||!buffers||channels>channel_.size())return;
+        if(!ready_||!buffers||!channels||channels>channel_.size())return;
         for(unsigned i=0;i<frames;++i){
+            if(config_.s.pitch_mode&&tracker_.push(buffers[0]?buffers[0][i]:0)){
+                const auto& s=config_.s;
+                const float detected=tracker_.hz();
+                // Unvoiced frames hold the last note; no random note jumps.
+                if(detected>0){
+                    float target=detected;
+                    if(s.pitch_mode==2){
+                        const float snapped=nearest_note(detected,s.root,s.scale,s.tuning);
+                        target=detected*std::pow(snapped/detected,s.correction);
+                    }
+                    pitch_.set(target,unsigned(s.glide*config_.rate/1000));
+                }
+            }
             const float carrier=excitation(pitch_.next(),noise_.next());
             const float sensitivity=sensitivity_.next(),wet=wet_.next(),gain=gain_.next();
             for(unsigned ch=0;ch<channels;++ch)if(buffers[ch]){
