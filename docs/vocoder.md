@@ -73,9 +73,19 @@ noise-only carriers are unpitched. The underlying bounded, nonblocking
 snapshot is also available via the versioned OBS procedure
 hyperdsp_vocoder_pitch_v1 (available, voiced, pitched, detected_hz,
 target_hz, carrier_hz). Measurements expire after 250 ms without new
-processed audio. The native label updates on refresh or property
-reopening, not continuously. This API is the foundation for a later
-live piano/meter view.
+processed audio. The native label updates on refresh or property reopening.
+In Qt-enabled builds, **Open live pitch keyboard** opens a separate
+native, nonmodal note editor and monitor. It polls the same measured
+snapshot every 50 ms while visible. Detected, target and current
+carrier values appear in Hz and musical note names, with Input/Target
+markers on the corresponding note keys. Checkable native buttons inherit
+the host's theme, spacing and control sizes; the check mark explicitly
+indicates enabled notes. Editing a preset's keys switches to Custom,
+starting from that preset's effective pitch classes. A single window
+per filter uses a weak reference, closes on source removal, stops
+polling while hidden, and clears readings when audio stops or the
+filter is disabled. This is a monitor of applied DSP, not a piano
+instrument or a simulated signal display.
 
 ## Musical harmonies and vibrato
 

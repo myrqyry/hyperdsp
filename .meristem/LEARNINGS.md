@@ -333,3 +333,25 @@ engine calls. Actual capture 82475 frames, dangling repeat rejected.
 Full Linux 63/63 in 48.91s and backend-disabled 3/3 verified. Native
 label refreshes on demand; continuous visual monitor remains open.
 No installation/push. Existing Builder changes preserved.
+
+## 2026-11-28 — Native live vocoder pitch keyboard
+
+Previous custom-note and rhythm slice verified 63/63 and committed
+23d3092. Added separate Qt-enabled nonmodal pitch keyboard with native
+checkable buttons arranged by pitch class, explicit allowed marks,
+detected/target/current carrier readouts and Input/Target markers.
+Polls the real versioned DSP snapshot at 50 ms intervals only while
+visible. Clicking a preset key seeds a custom absolute mask from the
+preset, edits settings and refreshes native properties. Single window
+per filter, weak lifetime, disabled/stale clearing and source removal.
+Red Qt test had no open_pitch button; green actual OBS/Qt test drives
+230 Hz audio, excludes A-sharp, observes 220 Hz A target, tests theme
+palette inheritance, hide/reopen, disabled and source removal. Initial
+235 Hz fixture correctly selected B when A-sharp disabled; corrected
+fixture rather than changing nearest-note algorithm. Screenshot inspected
+with explicit checked/unchecked text. Full Linux 63/63 in 51.71s,
+exact inventory; DSP-only backend-disabled focused tests 3/3.
+Native widget palette tested; actual desktop Colorway switching not
+qualified for this window. No installation/push. Existing unrelated
+Builder files preserved. External carrier, finer phoneme timing and
+additional qualified historical engines remain open.

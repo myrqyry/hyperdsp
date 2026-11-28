@@ -10,6 +10,7 @@
 #include <QDoubleSpinBox>
 #include <QLineEdit>
 #include <QComboBox>
+#include <QPushButton>
 #include <QWheelEvent>
 #include <array>
 #include <atomic>
@@ -249,6 +250,64 @@ int main(int argc,char** argv){
         obs_properties_destroy(props);obs_source_filter_remove(source,f);obs_source_release(f);obs_data_release(s);
         widget_events.qWait(150);ok=ok&&!dialog;
         std::printf("FILTER_ANALYSIS %s gain=%g/%g pass=%d\n",id,n.gain_db[0],n.gain_db[1],ok);ok=ok&&prior;
+    }
+    {
+        bool pitchOk=true;
+        auto* settings=obs_data_create();
+        obs_data_set_int(settings,"pitch_mode",2);obs_data_set_int(settings,"scale",5);
+        obs_data_set_double(settings,"glide",0);obs_data_set_double(settings,"noise",0);
+        auto* f=obs_source_create_private("hyperdsp_vocoder_filter","Pitch test",settings);
+        obs_source_filter_add(source,f);
+        auto* props=obs_source_properties(f);auto* open=obs_properties_get(props,"open_pitch");
+        pitchOk=pitchOk&&open;
+        if(open){obs_property_button_clicked(open,nullptr);obs_property_button_clicked(open,nullptr);}
+        widget_events.qWait(70);
+        QPointer<QDialog> dialog;int count=0;
+        for(auto* w:QApplication::topLevelWidgets())if(w->objectName()=="hyperdspVocoderPitch"){dialog=qobject_cast<QDialog*>(w);++count;}
+        pitchOk=pitchOk&&count==1&&dialog&&dialog->isVisible();
+        if(dialog){
+            auto* status=dialog->findChild<QLabel*>("vocoderPitchStatus");
+            auto* target=dialog->findChild<QLabel*>("vocoderPitchTarget");
+            auto* a=dialog->findChild<QPushButton*>("note_a");
+            auto* as=dialog->findChild<QPushButton*>("note_as");
+            pitchOk=pitchOk&&status&&target&&a&&as&&a->isChecked()&&as->isChecked();
+            auto stream=[&](double hz){
+                std::array<float,480> l{},r{};
+                for(unsigned k=0;k<100;++k){
+                    for(unsigned j=0;j<480;++j)l[j]=.4*std::sin(2*std::numbers::pi*hz*(samples+j)/48000.);
+                    obs_source_audio data{};data.data[0]=(uint8_t*)l.data();data.data[1]=(uint8_t*)r.data();
+                    data.frames=480;data.speakers=SPEAKERS_STEREO;data.format=AUDIO_FORMAT_FLOAT_PLANAR;
+                    data.samples_per_sec=48000;data.timestamp=start+uint64_t(samples)*1000000000ULL/48000;
+                    obs_source_output_audio(source,&data);samples+=480;
+                }
+                widget_events.qWait(80);
+            };
+            if(status&&target&&a&&as){
+                stream(230);
+                pitchOk=pitchOk&&status->text().startsWith("Live")&&target->text().contains("A#3")&&as->text().contains("Target");
+                widget_events.mouseClick(as,Qt::LeftButton,Qt::NoModifier,as->rect().center());
+                auto* current=obs_source_get_settings(f);
+                pitchOk=pitchOk&&!obs_data_get_bool(current,"note_as")&&obs_data_get_int(current,"scale")==5;
+                obs_data_release(current);stream(230);
+                pitchOk=pitchOk&&target->text().contains("A3")&&a->text().contains("Target");
+                // Host-native buttons must inherit application palette and geometry.
+                auto original=app.palette();auto palette=original;
+                palette.setColor(QPalette::Button,QColor("#344b53"));palette.setColor(QPalette::ButtonText,QColor("#e7f0ee"));
+                app.setPalette(palette);widget_events.qWait(60);
+                pitchOk=pitchOk&&a->palette().color(QPalette::Button)==QColor("#344b53")&&a->styleSheet().isEmpty();
+                app.setPalette(original);
+                if(qEnvironmentVariableIsSet("HYPERDSP_FILTER_SCREENSHOT"))dialog->grab().save(qEnvironmentVariable("HYPERDSP_FILTER_SCREENSHOT")+".vocoder.png");
+                widget_events.qWait(350);
+                pitchOk=pitchOk&&status->text().contains("Waiting")&&!a->text().contains("Target");
+                dialog->hide();widget_events.qWait(70);dialog->show();stream(224);
+                pitchOk=pitchOk&&status->text().startsWith("Live")&&target->text().contains("A3");
+                obs_source_set_enabled(f,false);widget_events.qWait(80);
+                pitchOk=pitchOk&&status->text().contains("Waiting");
+            }
+        }
+        obs_properties_destroy(props);obs_source_filter_remove(source,f);obs_source_release(f);obs_data_release(settings);
+        widget_events.qWait(150);pitchOk=pitchOk&&!dialog;
+        std::printf("VOCODER_PITCH_UI pass=%d\n",pitchOk);ok=ok&&pitchOk;
     }
     obs_source_release(source);obs_shutdown();return ok?0:1;
 }

@@ -8,12 +8,16 @@
 #include "framework/dsp/vocoder.hpp"
 #include "framework/dsp/realtime_handoff.hpp"
 #include <mutex>
+#ifdef HYPERDSP_WITH_BUILDER
+#include "ui/vocoder_pitch.hpp"
+#endif
 namespace {
 using namespace hyperdsp;
 struct PitchFrame {Vocoder::PitchStatus pitch{};uint64_t stamp=0;};
 constexpr const char* note_keys[]={"note_c","note_cs","note_d","note_ds","note_e","note_f","note_fs","note_g","note_gs","note_a","note_as","note_b"};
 constexpr const char* note_names[]={"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
 struct Source {
+    obs_source_t* source=nullptr;
     std::mutex control;
     RealtimeHandoff<VocoderConfig> config;
     Vocoder engine;
@@ -72,7 +76,7 @@ void update(void* ptr,obs_data_t* d){
     }catch(...){blog(LOG_WARNING,"[HyperDSP Vocoder] Configuration preparation failed");}
 }
 bool read_pitch(Source* f,Vocoder::PitchStatus& out){
-    if(!f)return false;
+    if(!f||!obs_source_enabled(f->source))return false;
     return f->telemetry.visit([&](const PitchFrame& frame){
         const auto now=os_gettime_ns();
         if(now<frame.stamp||now-frame.stamp>250000000ULL)return false;
@@ -108,13 +112,19 @@ bool refresh_pitch(obs_properties_t* props,obs_property_t*,void* p){
 }
 void* create(obs_data_t* d,obs_source_t* source){
     try{
-        auto f=std::make_unique<Source>();update(f.get(),d);
+        auto f=std::make_unique<Source>();f->source=source;update(f.get(),d);
         proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_vocoder_pitch_v1(out bool available, out bool voiced, out bool pitched, out float detected_hz, out float target_hz, out float carrier_hz)",pitch_proc,f.get());
         return f.release();
     }catch(...){return nullptr;}
 }
 void destroy(void* p){delete static_cast<Source*>(p);}
 const char* name(void*){return "HyperDSP Vocoder";}
+#ifdef HYPERDSP_WITH_BUILDER
+bool open_pitch(obs_properties_t*,obs_property_t*,void* ptr){
+    if(auto* f=static_cast<Source*>(ptr))show_vocoder_pitch(f->source);
+    return false;
+}
+#endif
 obs_properties_t* properties(void* ptr){
     auto* p=obs_properties_create();
     auto* note=obs_properties_add_text(p,"flow","Voice (this source) → Analysis bands → Internal carrier → Vocoded voice",OBS_TEXT_INFO);
@@ -139,6 +149,9 @@ obs_properties_t* properties(void* ptr){
     auto* status=obs_properties_add_text(p,"pitch_status",description.c_str(),OBS_TEXT_INFO);
     obs_property_text_set_info_word_wrap(status,true);
     obs_properties_add_button2(p,"refresh_pitch","Refresh current pitch",refresh_pitch,nullptr);
+#ifdef HYPERDSP_WITH_BUILDER
+    if(ptr)obs_properties_add_button2(p,"open_pitch","Open live pitch keyboard",open_pitch,ptr);
+#endif
     const char* harmony_modes[]={"Fixed semitone intervals","Follow selected scale (steps)"};
     list("harmony_mode","Harmony tuning",harmony_modes,2);
     obs_properties_add_int_slider(p,"harmony1_steps","Harmony 1 scale steps",-14,14,1);

@@ -107,6 +107,8 @@ Standalone conventional audio effects and hosting for OBS, with optional inputs 
 
 - Vocoder absolute custom note selection and fresh/stale pitch snapshots via native refresh and versioned OBS procedure; Retro Speech tempo-relative rests and bounded phrase retriggers.
 
+- Native live vocoder pitch keyboard and custom note editing, applied DSP snapshots with stale/disabled clearing, host theme inheritance.
+
 ## Next layers
 
 - Extend the vocoder with an external PCM carrier, explicit voice/carrier routing, band visualization and graph integration; qualify intelligibility, pitch jitter/octave handling, timing and allocation behavior.
