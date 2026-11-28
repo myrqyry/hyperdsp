@@ -3,6 +3,7 @@
 #include "interop/external_inputs.hpp"
 #include <obs-module.h>
 #include <string>
+#include <string_view>
 #include <initializer_list>
 namespace hyperdsp::obs_routes {
 inline std::string key(unsigned i,const char* field){return "route"+std::to_string(i+1)+"_"+field;}
@@ -24,6 +25,36 @@ inline void connect(ExternalInputs& external,obs_data_t* s,unsigned i,int source
     external.configure(i,source,obs_data_get_string(s,key(i,source==11?"audio_source":source>=7?"sight_channel":"sound_channel").c_str()),
         obs_data_get_string(s,key(i,"sound_category").c_str()));
 }
+// The native OBS properties view renders an empty OBS_TEXT_INFO setting
+// using its description. Keep this derived from current route settings.
+inline std::string selected_name(obs_property_t* p,long long value){
+    if(p)for(size_t n=0;n<obs_property_list_item_count(p);++n)
+        if(obs_property_list_item_int(p,n)==value)return obs_property_list_item_name(p,n);
+    return "Unavailable destination";
+}
+inline std::string selected_name(obs_property_t* p,const char* value){
+    if(!value||!*value)return "Choose controlling audio";
+    if(p)for(size_t n=0;n<obs_property_list_item_count(p);++n){
+        auto* id=obs_property_list_item_string(p,n);
+        if(id&&std::string_view(id)==value)return obs_property_list_item_name(p,n);
+    }
+    return "Unavailable saved audio source";
+}
+inline void add_flow(obs_properties_t* p,const std::string& key){
+    auto* flow=obs_properties_add_text(p,key.c_str(),"Choose controlling audio → effect parameter",OBS_TEXT_INFO);
+    obs_property_text_set_info_word_wrap(flow,true);
+}
+inline void update_flow(obs_property_t* flow,bool active,const std::string& from,const std::string& to,double amount){
+    if(!flow)return;
+    obs_property_set_visible(flow,active);
+    if(!active)return;
+    auto text=from+" → "+to+"\n";
+    if(!std::isfinite(amount)||amount==0)text+="No change (amount is zero).";
+    else text+=amount<0?"Louder controlling audio decreases this parameter.":"Louder controlling audio increases this parameter.";
+    // OBS QLabel auto-detects HTML. Names are user data, not markup.
+    for(char& c:text)if(c=='<'||c=='>')c=' ';
+    obs_property_set_description(flow,text.c_str());
+}
 inline bool visibility(obs_properties_t* p,obs_property_t*,obs_data_t* s){
     for(unsigned i=0;i<modulation_slots;++i){
         auto k=[&](const char* f){return key(i,f);};
@@ -36,6 +67,10 @@ inline bool visibility(obs_properties_t* p,obs_property_t*,obs_data_t* s){
         if(src==6)sound_channel_choices(obs_properties_get(p,k("sound_channel").c_str()),obs_data_get_string(s,k("sound_channel").c_str()));
         if(src==11)audio_source_choices(obs_properties_get(p,k("audio_source").c_str()),obs_data_get_string(s,k("audio_source").c_str()));
         if(src>=7&&src<=10)sight_channel_choices(obs_properties_get(p,k("sight_channel").c_str()),obs_data_get_string(s,k("sight_channel").c_str()),int(src));
+        update_flow(obs_properties_get(p,k("flow").c_str()),src==11,
+            selected_name(obs_properties_get(p,k("audio_source").c_str()),obs_data_get_string(s,k("audio_source").c_str())),
+            selected_name(obs_properties_get(p,k("target").c_str()),obs_data_get_int(s,k("target").c_str())),
+            obs_data_get_double(s,k("amount").c_str()));
     }
     return true;
 }
@@ -52,7 +87,7 @@ inline void add(obs_properties_t* p,std::initializer_list<const char*> targets,c
         };
         auto* source=list("source","Source",{"Off","LFO","Input envelope","Bass energy","Mid energy","Treble energy",
             "Sound category confidence","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak"});
-        list("target","Destination",targets);
+        auto* target=list("target","Destination",targets);
         auto* amount=obs_properties_add_float(p,k("amount").c_str(),(prefix+"Amount").c_str(),-10000,10000,.01);
         obs_property_set_long_description(amount,amount_description);
         list("shape","Waveform",{"Sine","Triangle","Square","Saw"});
@@ -68,7 +103,8 @@ inline void add(obs_properties_t* p,std::initializer_list<const char*> targets,c
         auto* audio=obs_properties_add_list(p,k("audio_source").c_str(),(prefix+"Sidechain source").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
         obs_property_list_add_string(audio,"Choose audio source","");
         obs_property_set_long_description(audio,"Post-filter audio peak, before source volume. Muted or stale audio contributes zero.");
-        obs_property_set_modified_callback(source,visibility);
+        add_flow(p,k("flow"));
+        for(auto* prop:{source,target,amount,audio})obs_property_set_modified_callback(prop,visibility);
     }
 }
 }

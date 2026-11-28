@@ -402,6 +402,23 @@ int main(int argc,char** argv){
                 idx=routeChannel->findData(sideId);routes=routes&&side&&idx>=0&&routeSource->currentData().toInt()==11;
                 if(idx>=0)routeChannel->setCurrentIndex(idx);
                 routes=routes&&builder.draft().value("routes").toArray()[3].toObject().value("channel").toString()==sideId&&!category->isVisible();
+                auto* flow=builder.findChild<QLabel*>("routeFlow");
+                auto* direction=builder.findChild<QLabel*>("routeDirection");
+                auto* quick=builder.findChild<QPushButton*>("addSidechainRoute");
+                amount->setValue(-.5);
+                routes=routes&&flow&&direction&&quick&&flow->text().contains("Sidechain test source")&&flow->text().contains("Intensity")&&
+                    direction->text().contains("Drive: 6 dB → 0 dB (decreases)")&&
+                    direction->text().contains("-1.5 dB → 0 dB (increases)")&&
+                    routeList->currentText().contains("Sidechain test source");
+                amount->setValue(.5);
+                routes=routes&&direction&&direction->text().contains("Drive: 6 dB → 18 dB (increases)")&&
+                    direction->text().contains("-1.5 dB → -4.5 dB (decreases)");
+                obs_source_set_name(side,"Renamed sidechain");
+                auto* refreshInputs=builder.findChild<QPushButton*>("refreshRouteChannels");
+                if(refreshInputs)widget_events.mouseClick(refreshInputs,Qt::LeftButton);
+                routes=routes&&flow&&flow->text().contains("Renamed sidechain")&&routeChannel->currentData().toString()==sideId;
+                if(qEnvironmentVariableIsSet("HYPERDSP_BUILDER_SCREENSHOT"))
+                    builder.grab().save(qEnvironmentVariable("HYPERDSP_BUILDER_SCREENSHOT")+".sidechain.png");
                 widget_events.mouseClick(apply,Qt::LeftButton);
                 data=obs_source_get_settings(filter);
                 routes=routes&&QJsonDocument::fromJson(obs_data_get_string(data,"graph_json")).object()==builder.draft();
@@ -409,6 +426,11 @@ int main(int argc,char** argv){
                 if(side){obs_source_remove(side);obs_source_release(side);}
                 auto sideDraft=builder.draft();builder.setDraft(sideDraft);routeList->setCurrentIndex(3);
                 routes=routes&&routeChannel->currentData().toString()==sideId&&builder.draft()==sideDraft;
+                routes=routes&&flow&&flow->text().contains("Unavailable");
+                builder.setDraft(saved);routeList->setCurrentIndex(3);widget_events.mouseClick(removeRoute,Qt::LeftButton);
+                if(quick)widget_events.mouseClick(quick,Qt::LeftButton);
+                auto newRoute=builder.draft().value("routes").toArray().last().toObject();
+                routes=routes&&newRoute.value("source").toInt()==11&&newRoute.value("channel").toString().isEmpty()&&newRoute.value("amount").toDouble()==-.5;
                 builder.setDraft(saved);widget_events.mouseClick(apply,Qt::LeftButton);
                 routeList->setCurrentIndex(0);
                 widget_events.qWait(50);

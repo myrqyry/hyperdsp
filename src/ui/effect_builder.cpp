@@ -1688,6 +1688,7 @@ void EffectBuilder::changeMacro(const QString& key,const QJsonValue& value){
     auto controls=draft_.value("controls").toArray();int index=macros_->currentIndex();
     if(index<0||index>=controls.size())return;
     auto c=controls[index].toObject();c[key]=value;controls[index]=c;draft_["controls"]=controls;
+    updateRouteFlow();
 }
 void EffectBuilder::inspectMacro(){
     const QSignalBlocker blockName(macroName_),blockDefault(macroDefault_),blockTargets(macroTarget_);
@@ -1780,6 +1781,9 @@ QWidget* EffectBuilder::makeRoutePanel(){
     routeList_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);routeList_->setMinimumContentsLength(12);
     addRoute_=button("+ Route","addRoute",panel);removeRoute_=button("Remove","removeRoute",panel);
     row->addWidget(routeList_,1);row->addWidget(addRoute_);row->addWidget(removeRoute_);layout->addLayout(row);
+    addSidechainRoute_=button("+ Sidechain","addSidechainRoute",panel);
+    addSidechainRoute_->setToolTip("Choose which audio controls an existing exposed control. No changes to live audio until Apply.");
+    layout->addWidget(addSidechainRoute_);
     auto* scroll=new QScrollArea;scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);
     auto* content=new QWidget;routeForm_=new QVBoxLayout(content);routeForm_->setContentsMargins(4,3,4,3);routeForm_->setSpacing(4);
     auto field=[&](const char* label,QWidget* widget){
@@ -1795,9 +1799,16 @@ QWidget* EffectBuilder::makeRoutePanel(){
         auto* s=new QDoubleSpinBox;s->setObjectName(id);s->setDecimals(decimals);s->setRange(lo,hi);s->setSingleStep(step);s->setSuffix(suffix);
         field(label,s);return s;
     };
-    routeSource_=combo("routeSource","Source");
+    routeFlow_=new QLabel;routeFlow_->setObjectName("routeFlow");
+    routeFlow_->setTextFormat(Qt::PlainText);routeFlow_->setWordWrap(true);
+    routeFlow_->setFrameShape(QFrame::StyledPanel);routeFlow_->setMargin(6);
+    auto flowFont=routeFlow_->font();flowFont.setBold(true);routeFlow_->setFont(flowFont);
+    routeForm_->addWidget(routeFlow_);
+    routeDirection_=new QLabel;routeDirection_->setObjectName("routeDirection");
+    routeDirection_->setTextFormat(Qt::PlainText);routeDirection_->setWordWrap(true);
+    routeSource_=combo("routeSource","Driven by");
     for(int i=1;i<=11;++i)routeSource_->addItem(routeSourceName(i),i);
-    routeTarget_=combo("routeTarget","Control");
+    routeTarget_=combo("routeTarget","Changes control");
     routeAmount_=spin("routeAmount","Amount",-1,1,.05,3);
     routeAmount_->setToolTip("Signed contribution to the normalized macro. Added to its manual base, then clamped to 0–1.");
     routeShape_=combo("routeShape","Waveform");
@@ -1809,12 +1820,14 @@ QWidget* EffectBuilder::makeRoutePanel(){
     routeChannel_=combo("routeChannel","Input channel");
     refreshChannels_=button("Refresh inputs","refreshRouteChannels",panel);routeForm_->addWidget(refreshChannels_);routeRows_[refreshChannels_]=refreshChannels_;
     routeCategory_=new QLineEdit;routeCategory_->setObjectName("routeCategory");routeCategory_->setPlaceholderText("Exact label, e.g. Speech");routeCategory_->setMaxLength(256);
-    field("Sound category",routeCategory_);routeForm_->addStretch(1);
+    field("Sound category",routeCategory_);routeForm_->addWidget(routeDirection_);routeForm_->addStretch(1);
     scroll->setWidget(content);layout->addWidget(scroll,1);
     auto* hint=new QLabel("Routes add to exposed controls. Missing external signals fall back to the manual value. Apply to activate.");
     hint->setWordWrap(true);layout->addWidget(hint);
     connect(routeList_,&QComboBox::currentIndexChanged,this,[this]{inspectRoute();});
     connect(addRoute_,&QPushButton::clicked,this,[this]{addRoute();});
+    connect(addSidechainRoute_,&QPushButton::clicked,this,[this]{addRoute(11);});
+    connect(target_,&QComboBox::currentIndexChanged,this,[this]{updateRouteFlow();});
     connect(removeRoute_,&QPushButton::clicked,this,[this]{removeRoute();});
     connect(refreshChannels_,&QPushButton::clicked,this,[this]{refreshRouteChannels();});
     connect(routeSource_,&QComboBox::currentIndexChanged,this,[this]{
@@ -1841,13 +1854,12 @@ void EffectBuilder::refreshRoutes(){
     int old=routeList_->currentIndex();
     {QSignalBlocker block(routeList_);routeList_->clear();
         for(int i=0;i<routes.size();++i){
-            auto r=routes[i].toObject();auto id=r.value("control");QString name="Missing control";
-            for(auto c:controls)if(c.toObject().value("id")==id){name=c.toObject().value("name").toString();break;}
-            routeList_->addItem(QString::number(i+1)+" · "+routeSourceName(r.value("source").toInt())+" → "+name);
+            routeList_->addItem(QString::number(i+1)+" · "+routeLabel(routes[i].toObject()));
         }
         if(!routes.isEmpty())routeList_->setCurrentIndex(std::clamp(old,0,int(routes.size())-1));
     }
     addRoute_->setEnabled(routes.size()<modulation_slots&&!controls.isEmpty());
+    addSidechainRoute_->setEnabled(addRoute_->isEnabled());
     addRoute_->setToolTip(controls.isEmpty()?"Create an exposed control first.":routes.size()>=modulation_slots?"All four modulation slots are in use.":"Add a modulation route to an exposed control.");
     inspectRoute();
 }
@@ -1877,6 +1889,7 @@ void EffectBuilder::inspectRoute(){
     show(routeCategory_,active&&source==6);
     routeForm_->invalidate();routeForm_->activate();
     if(routeList_->isVisible())refreshRouteChannels();
+    updateRouteFlow();
 }
 void EffectBuilder::refreshRouteChannels(){
     const QSignalBlocker block(routeChannel_);routeChannel_->clear();
@@ -1891,17 +1904,78 @@ void EffectBuilder::refreshRouteChannels(){
         if(obs_property_list_item_disabled(prop,n))if(auto* m=qobject_cast<QStandardItemModel*>(routeChannel_->model()))m->item(int(n))->setEnabled(false);
     }
     obs_properties_destroy(props);routeChannel_->setCurrentIndex(routeChannel_->findData(saved));
+    updateRouteFlow();
 }
 void EffectBuilder::changeRoute(const QString& key,const QJsonValue& value){
     int i=routeList_->currentIndex();auto routes=draft_.value("routes").toArray();if(i<0||i>=routes.size())return;
     auto r=routes[i].toObject();r[key]=value;routes[i]=r;draft_["routes"]=routes;
+    updateRouteFlow();
 }
-void EffectBuilder::addRoute(){
+QString EffectBuilder::routeLabel(const QJsonObject& r)const{
+    const int source=r.value("source").toInt();
+    QString from=routeSourceName(source),name="Missing control";
+    if(source==11){
+        const auto channel=r.value("channel").toString();
+        from="Choose controlling audio";
+        if(!channel.isEmpty()){
+            auto bytes=channel.toUtf8();
+            auto* ref=obs_get_source_by_uuid(bytes.constData());
+            from=ref&&!obs_source_removed(ref)&&obs_source_get_type(ref)==OBS_SOURCE_TYPE_INPUT&&
+                (obs_source_get_output_flags(ref)&OBS_SOURCE_AUDIO)?QString::fromUtf8(obs_source_get_name(ref)):QString("Unavailable audio source");
+            if(ref)obs_source_release(ref);
+        }
+    }
+    for(const auto& c:draft_.value("controls").toArray())
+        if(c.toObject().value("id")==r.value("control")){name=c.toObject().value("name").toString();break;}
+    return from+" → "+name;
+}
+void EffectBuilder::updateRouteFlow(){
+    if(!routeFlow_||!routeDirection_)return;
+    auto routes=draft_.value("routes").toArray();const int i=routeList_->currentIndex();
+    const bool valid=i>=0&&i<routes.size();
+    routeFlow_->setVisible(valid);routeDirection_->setVisible(valid);
+    if(!valid)return;
+    const auto r=routes[i].toObject();
+    const auto label=routeLabel(r);
+    {QSignalBlocker block(routeList_);routeList_->setItemText(i,QString::number(i+1)+" · "+label);}
+    const bool side=r.value("source").toInt()==11;
+    routeFlow_->setText(label+(target_->currentIndex()>=0?"\nOn "+target_->currentText():"\nNo effect target selected"));
+    const double amount=r.value("amount").toDouble();
+    QString detail;
+    if(side){
+        detail=amount==0?"No modulation (amount is zero).":amount<0?"Louder controlling audio decreases the macro.":"Louder controlling audio increases the macro.";
+        for(const auto& c:draft_.value("controls").toArray()){
+            auto control=c.toObject();if(control.value("id")!=r.value("control"))continue;
+            const double base=std::clamp(control.value("default").toDouble(),0.,1.);
+            const double loud=std::clamp(base+amount,0.,1.);
+            const auto nodes=draft_.value("nodes").toArray();
+            detail+="\nQuiet → loud, this route alone at draft default:";
+            for(const auto& item:control.value("bindings").toArray()){
+                auto binding=item.toObject();const int node=binding.value("node").toInt(-1);
+                const auto key=binding.value("parameter").toString();
+                const auto meta=bindingMetadata(node,key);
+                const auto parameter=meta.value("name").toString(key);
+                const auto unit=meta.value("unit").toString();
+                const double low=binding.value("low").toDouble(),high=binding.value("high").toDouble();
+                const double quietValue=low+(high-low)*base,loudValue=low+(high-low)*loud;
+                const double delta=loudValue-quietValue;
+                const auto nodeName=node>=0&&node<nodes.size()?metadata(nodes[node].toObject().value("effect").toString()).value("name").toString():QString("Missing node");
+                detail+="\n"+QString::number(node+1)+" · "+nodeName+" / "+parameter+
+                    ": "+QString::number(quietValue,'g',4)+unit+" → "+QString::number(loudValue,'g',4)+unit+
+                    " ("+(delta>0?"increases":delta<0?"decreases":"unchanged")+")";
+            }
+            break;
+        }
+        detail+="\nIllustration, not a live meter. Other routes, manual values and smoothing affect the result. Apply to activate.";
+    }else detail="Signed amount changes the control before its parameter bindings. Apply to activate.";
+    routeDirection_->setText(detail);
+}
+void EffectBuilder::addRoute(int source){
     auto routes=draft_.value("routes").toArray(),controls=draft_.value("controls").toArray();
     if(routes.size()>=modulation_slots||controls.isEmpty())return;
     auto id=macros_->currentData().toString();if(id.isEmpty())id=controls[0].toObject().value("id").toString();
-    routes.append(QJsonObject{{"control",id},{"source",1},{"amount",.25},{"rate",1},{"shape",0}});
-    draft_["routes"]=routes;refreshRoutes();routeList_->setCurrentIndex(routes.size()-1);message("Modulation route added to draft.");
+    routes.append(QJsonObject{{"control",id},{"source",source},{"amount",source==11?-.5:.25},{"rate",1},{"shape",0}});
+    draft_["routes"]=routes;refreshRoutes();routeList_->setCurrentIndex(routes.size()-1);message(source==11?"Choose controlling audio and the affected control. Apply when ready.":"Modulation route added to draft.");
 }
 void EffectBuilder::removeRoute(){
     int i=routeList_->currentIndex();auto routes=draft_.value("routes").toArray();if(i<0||i>=routes.size())return;

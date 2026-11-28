@@ -7,6 +7,32 @@ Modulation tab. The standalone legacy Native Filter and LADSPA property
 adapters have separate route schemas and do not yet expose this source.
 Other effects can be controlled through graph macros.
 
+## Understand the connection before applying it
+
+The six shared-route standalone filters display a sidechain connection
+summary in their native OBS properties: controlling source name → affected
+parameter, followed by whether louder audio increases or decreases that
+parameter. The summary follows the selected UUID, destination and signed
+amount; zero amount is explicitly marked as no change.
+
+In the Effect Builder, use **+ Sidechain** to create a draft route to an
+existing exposed control (one of four route slots, initial amount -0.5).
+Select the controlling audio source and the macro to change. The route
+list and connection panel show the actual source and macro names, plus
+the selected destination graph. The parameter list below the settings
+shows each bound effect and parameter, its quiet-to-loud values at the
+draft macro default, and the actual direction after endpoint reversal
+and range clamping. The illustration considers only that route: it is
+not a live reading, and other routes, manual values and smoothing can
+affect the actual result. Apply remains explicit. Renaming a source and
+refreshing inputs updates the displayed name while retaining its UUID;
+a removed source is marked unavailable, not silently substituted.
+
+The quick route still requires an existing macro. Automatic ducking
+graph creation, a live input meter and per-route measured contribution,
+and visual modulation cables to individual graph nodes are follow-up
+opportunities, not features already implemented.
+
 ## Example: voice-controlled ducking
 
 1. Add HyperDSP Dynamics to the music source. Select Compressor; set its

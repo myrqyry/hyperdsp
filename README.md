@@ -194,7 +194,7 @@ Port bindings include the library path, effect label and port index, so changing
 
 ### Cross-source sidechain modulation
 
-Select **Sidechain audio peak** in Dynamics, Color, Time, Space, Spectral or Formant routes, or the Effect Builder Modulation tab. Choose another OBS audio input by its persistent source UUID and map its linked peak to an effect parameter or graph macro. For voice-controlled ducking, select Output amplitude with a negative amount. Muted, removed or stale producers contribute zero. This is block-rate peak modulation, not a separate sample-aligned compressor detector. See [sidechain guide](docs/sidechain.md) for setup, supported adapters and timing.
+Select **Sidechain audio peak** in Dynamics, Color, Time, Space, Spectral or Formant routes, or the Effect Builder Modulation tab. Choose another OBS audio input by its persistent source UUID and map its linked peak to an effect parameter or graph macro. For voice-controlled ducking, select Output amplitude with a negative amount. Muted, removed or stale producers contribute zero. This is block-rate peak modulation, not a separate sample-aligned compressor detector. Native properties show the named controlling source → destination and direction. In the Builder, **+ Sidechain** creates a draft route for an existing macro, and its quiet-to-loud illustration explains the effect on each bound parameter. See [sidechain guide](docs/sidechain.md) for setup, supported adapters and timing.
 
 ### Optional Sound classification input
 

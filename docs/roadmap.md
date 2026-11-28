@@ -93,7 +93,11 @@ Standalone conventional audio effects and hosting for OBS, with optional inputs 
 
 - Cross-source sidechain peak modulation (source ID 11) in the six shared-route adapters and graph macros, native and Qt source selection, weak producer lifetime and stale/mute/remove fallback. See [sidechain guide](sidechain.md).
 
+- Sidechain connection summaries in shared native properties; direct + Sidechain action, named source → macro → selected graph, and per-binding quiet/loud illustrations with reversed endpoint direction and clamping in the Builder. Actual Qt widget regression and native property callback verification.
+
 ## Next layers
+
+- Make sidechain setup understandable without prior routing knowledge: direct ducking setup from a controlling source and affected source, explicit control-vs-audio cable visualization, live peak/activity and resulting modulation meters, missing/inactive signal states. Preserve the existing draft/Apply boundary and avoid installing a second routing system.
 
 - Extend sidechain support to legacy Native Filter and LADSPA route adapters, deduplicate source taps, add adjustable attack/release and detector bands, then qualify independent sample-aligned dynamics sidechain audio. Profile capture and multi-consumer overhead.
 

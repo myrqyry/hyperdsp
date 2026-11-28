@@ -64,7 +64,8 @@ private:
     QComboBox *routeList_=nullptr,*routeSource_=nullptr,*routeTarget_=nullptr,*routeChannel_=nullptr,*routeShape_=nullptr;
     QLineEdit* routeCategory_=nullptr;
     QDoubleSpinBox *routeAmount_=nullptr,*routeRate_=nullptr,*routeAttack_=nullptr,*routeRelease_=nullptr,*routeSensitivity_=nullptr;
-    QPushButton *addRoute_=nullptr,*removeRoute_=nullptr,*refreshChannels_=nullptr;
+    QPushButton *addRoute_=nullptr,*removeRoute_=nullptr,*refreshChannels_=nullptr,*addSidechainRoute_=nullptr;
+    QLabel *routeFlow_=nullptr,*routeDirection_=nullptr;
     QVBoxLayout* routeForm_=nullptr;
     std::map<QWidget*,QWidget*> routeRows_;
     QWidget* makeRoutePanel();
@@ -72,7 +73,9 @@ private:
     void inspectRoute();
     void refreshRouteChannels();
     void changeRoute(const QString&,const QJsonValue&);
-    void addRoute();
+    QString routeLabel(const QJsonObject&)const;
+    void updateRouteFlow();
+    void addRoute(int source=1);
     void removeRoute();
     QLabel* status_=nullptr;
     bool statusError_=false,themeRefreshPending_=false;

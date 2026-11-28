@@ -143,3 +143,23 @@ remaining boundaries: legacy Native/LADSPA properties, deduplicated taps,
 independent attack/release and actual sample-aligned sidechain detector,
 physical output/native platforms and capture-specific timing/alloc audit.
 No install or push of this feature checkpoint.
+
+## 2026-11-27 — Sidechain connection clarity
+
+User emphasized that even with wiring experience sidechain setup is
+confusing; prioritize explicit source → control → affected effect,
+quiet/loud results and measured activity, not opaque route terminology.
+Shared native properties now derive a visible sidechain flow summary
+from the selected source UUID, destination and signed amount. Builder
+adds + Sidechain for existing macros (initial -0.5), named route list,
+selected graph and a per-binding quiet→loud illustration using actual
+metadata, default macro value, range clamping and reversed endpoints.
+Draft illustration is explicitly not a live meter. Route identity
+survives source rename; missing source shown unavailable. Red native
+property and Qt widget tests failed before implementation; green
+actual OBS route and Qt tests, including both directions of a reversed
+binding, source rename and explicit Apply. Rendered Qt panel inspected
+at normal width (parameter detail scrolls below controls). Full Linux
+59/59, 44.26s, exact inventory. No DSP changes, no install/push.
+Direct no-macro ducking setup, live peak and contribution indicators,
+visual cables, legacy adapters and native-platform qualification remain.

@@ -150,6 +150,10 @@ int main(int argc,char**argv){
     bool side_picker=false;
     if(channel_choice)for(size_t i=0;i<obs_property_list_item_count(channel_choice);++i)
         if(side_id==obs_property_list_item_string(channel_choice,i))side_picker=true;
+    auto* summary=side_props?obs_properties_get(side_props,"route1_flow"):nullptr;
+    bool side_summary=summary&&std::string(obs_property_description(summary)).find("sidechain voice")!=std::string::npos&&
+        std::string(obs_property_description(summary)).find("Output amplitude")!=std::string::npos&&
+        std::string(obs_property_description(summary)).find("decreases")!=std::string::npos;
     if(side_props)obs_properties_destroy(side_props);
     // Alternate producer and receiver packets on the same clock, with the
     // opposite-phase right channel larger than the left to catch downmixing.
@@ -184,7 +188,7 @@ int main(int argc,char**argv){
     obs_source_remove(side);auto side_removed=side_measure(true,.5f);
     obs_source_release(side);side=nullptr;
     auto side_destroyed=side_measure(false,0);
-    bool side_ok=side_picker&&std::abs(side_active-.141421)<.004&&
+    bool side_ok=side_picker&&side_summary&&std::abs(side_active-.141421)<.004&&
         std::abs(side_muted-.282843)<.004&&std::abs(side_recovered-.141421)<.004&&
         std::abs(side_stale-.282843)<.004&&std::abs(side_active_again-.141421)<.004&&
         std::abs(side_removed-.282843)<.004&&std::abs(side_destroyed-.282843)<.004;
