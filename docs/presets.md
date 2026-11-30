@@ -22,7 +22,7 @@ For live performance within an applied graph, use its native filter properties:
 set Control transition (ms), capture the exposed control settings as A
 and B, and recall either endpoint without replacing the graph. See
 [Live A/B control transitions](effect-graph.md#live-ab-control-transitions).
-These temporary snapshots are separate from the saved graph definitions.
+These per-filter snapshots persist in the OBS scene, can contain different graph definitions, and are separate from the Builder preset library. For structural recall, configure graph crossfade and fixed latency before performance.
 
 ## Verification
 

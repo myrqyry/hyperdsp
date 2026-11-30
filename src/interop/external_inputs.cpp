@@ -99,6 +99,7 @@ namespace {
 std::mutex guard;
 std::condition_variable wake;
 std::vector<std::weak_ptr<ExternalSubscription>> jobs;
+std::vector<std::weak_ptr<DeferredGraphRelease>> retire_jobs;
 std::thread worker;
 bool stopping=false;
 bool producer(obs_source_t* s,int source){
@@ -204,6 +205,7 @@ float motion_value(const ExternalSubscription& sub){
 }
 void poll(){
     std::vector<std::shared_ptr<SidechainTap>> taps;
+    std::vector<std::weak_ptr<DeferredGraphRelease>> retiring;
     std::unique_lock lock(guard);
     while(!stopping){
         std::vector<std::shared_ptr<ExternalSubscription>> work;
@@ -211,8 +213,16 @@ void poll(){
             if(auto job=it->lock()){work.push_back(std::move(job));++it;}
             else it=jobs.erase(it);
         }
-        if(work.empty()&&taps.empty()){wake.wait(lock,[&]{return stopping||!jobs.empty();});continue;}
+        if(!retire_jobs.empty()){
+            retiring.insert(retiring.end(),retire_jobs.begin(),retire_jobs.end());retire_jobs.clear();
+        }
+        if(work.empty()&&taps.empty()&&retiring.empty()){
+            wake.wait(lock,[&]{return stopping||!jobs.empty()||!retire_jobs.empty();});continue;
+        }
         lock.unlock();
+        std::erase_if(retiring,[](auto& weak){
+            auto job=weak.lock();return !job||job->reclaim_if_ready();
+        });
         for(auto& job:work){
             if(job->sidechain){
                 auto& tap=job->sidechain;
@@ -265,7 +275,11 @@ void stop_external_polling(){
     {std::lock_guard lock(guard);stopping=true;}
     wake.notify_all();
     if(worker.joinable())worker.join();
-    std::lock_guard lock(guard);jobs.clear();
+    std::lock_guard lock(guard);jobs.clear();retire_jobs.clear();
+}
+void watch_graph_release(const std::shared_ptr<DeferredGraphRelease>& job){
+    {std::lock_guard lock(guard);retire_jobs.emplace_back(job);}
+    wake.notify_one();
 }
 void ExternalInputs::configure(unsigned slot,int source,const char* channel,const char* category){
     if(slot>=slots_.size())return;

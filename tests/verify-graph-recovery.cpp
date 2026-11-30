@@ -106,6 +106,24 @@ int main(int argc,char**argv){
         obs_source_filter_add(source,filter);obs_data_release(data);obs_data_release(roundtrip);
     };
     edit(graph,.75);auto good=measure();
+    auto click=[&](const char* key){
+        auto* props=obs_source_properties(filter);
+        auto* button=props?obs_properties_get(props,key):nullptr;
+        bool ok=button&&obs_property_enabled(button)&&obs_property_button_clicked(button,nullptr);
+        if(props)obs_properties_destroy(props);
+        return ok;
+    };
+    bool preset_ok=click("graph_capture_a");
+    edit(empty,0);measure();
+    preset_ok=click("graph_capture_b")&&preset_ok;
+    recreate();measure();
+    preset_ok=click("graph_recall_a")&&preset_ok;
+    auto saved_a=measure();
+    preset_ok=click("graph_recall_b")&&preset_ok;
+    auto saved_b=measure();
+    preset_ok=preset_ok&&std::abs(saved_a-good)<.002&&std::abs(saved_b-.282843)<.002;
+    std::printf("GRAPH_PERSISTENT_AB a=%g b=%g pass=%d\n",saved_a,saved_b,preset_ok);
+    edit(graph,.75);measure();
     edit(invalid,.1);auto live=measure();
     recreate();auto recovered=measure();
     auto* saved=obs_source_get_settings(filter);
@@ -145,7 +163,7 @@ int main(int argc,char**argv){
     if(kept_values)obs_data_release(kept_values);
     if(kept)obs_data_release(kept);
     obs_data_release(corrupt_settings);obs_data_release(saved_corrupt);obs_data_release(corrupt);
-    bool ok=restore_clicked&&restored_draft&&std::abs(restored_button-good)<.002&&
+    bool ok=preset_ok&&restore_clicked&&restored_draft&&std::abs(restored_button-good)<.002&&
         no_restore&&kept_record&&std::abs(corrupt_audio-.282843)<.002&&draft&&slider&&std::abs(good-.141757)<.002&&std::abs(live-good)<.002&&
         std::abs(recovered-good)<.002&&std::abs(changed-.0356078)<.002&&
         std::abs(macro-changed)<.002&&std::abs(bypass-.282843)<.002;

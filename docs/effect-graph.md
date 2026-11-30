@@ -31,17 +31,51 @@ retargets from the last applied vector. The latest-wins handoff and
 audio-owned engine/history remain intact. No new audio buffers or graph
 preparation are required in the callback.
 
-**Capture A/B** stores the accepted target vector of this filter instance;
-**Recall A/B** updates all exposed controls together via the normal
-validated source update. A slot is unavailable until captured. These
-are session-local snapshots of the same graph, not replacements for
-the bundled/local Builder graph presets. Graph replacement (including
-format reprepare) clears both slots; a rejected graph draft cannot recall
-into a different graph. Saving/reopening the scene preserves the accepted
-target controls and transition duration, not the A/B slots, elapsed
-transition, or engine history. Changing duration alone affects the next
-target change. Structural edits still replace graph state without
-crossfade; do not claim latency-aligned arbitrary preset morphing.
+**Capture A/B** stores the accepted graph JSON and complete target vector
+with the individual OBS filter. **Recall A/B** validates the stored
+definition and values before publishing anything; same-graph recall
+uses the control transition, structural recall uses graph crossfade.
+Slots persist through OBS source save/recreation and graph replacement.
+**Clear A/B** removes the corresponding saved slot. Slots are separate
+from the Builder's portable graph presets and cannot bypass the local
+LADSPA admission rules. They store neither in-flight transition progress
+nor audio history. Capture records accepted targets, not partially
+ramped values; invalid drafts cannot be captured.
+
+### Structural graph crossfade and fixed output latency
+
+Set **Graph crossfade (ms)** to 0–10000 (default 0) to overlap a prepared
+replacement graph and the previous active graph. Both process the same
+input; a bounded preallocated scratch buffer holds the previous output.
+A linear amplitude crossfade preserves unity for identical aligned
+outputs. The previous graph remains audible while the new graph fills
+its known output latency, then the fade advances on the sample clock.
+When complete, old graph processing stops and the existing non-audio
+polling worker reclaims its leased engine state. Native controls may
+still change on the new graph during a fade. A second structural fade
+while one is pending is rejected, not silently truncated; wait for it
+to finish or explicitly set crossfade to zero for immediate replacement.
+A source that has not processed audio yet adopts its first graph directly.
+
+The two paths must have equal **known** output latency. To transition
+between graphs with different known native latencies, set **Fixed output
+latency (samples, 0 = native)** before performing (0–16384). Every
+admitted graph receives output padding so its declared fixed sample
+delay equals this budget, including an empty graph. E.g. 1024 samples
+at 48 kHz is about 21.3 ms; zero-latency gain and 1024-sample Spectral
+can transition without inserting or removing delay during the fade.
+A graph exceeding the budget, or containing unknown-latency LADSPA,
+is rejected. Without a budget, a crossfade between unequal or unknown
+latencies is rejected. Changes to the configured budget or audio
+format explicitly reset the graph and change its delay, without
+crossfade. No OBS-wide timestamp compensation, creative delay or
+frequency-dependent phase compensation is implied.
+
+Crossfade can temporarily cost up to the processing of both admitted
+graphs. Known latency warmup is not complete reverb, dynamics or
+spectral history warmup. No hard CPU/deadline guarantee, arbitrary
+third-party latency inference, or click-free guarantee for all content.
+The default zero durations and zero budget preserve existing behavior.
 
 The [bundled presets](presets.md), including Parallel Color and Vowel Space, are installed under `data/graphs/`. Load them in the Effect Builder's Presets tab or use their plain graph JSON directly. They do not resolve portable external-package identities.
 
@@ -67,7 +101,7 @@ Verified using actual obs_save_source, JSON serialization/deserialization, destr
 
 ## Latency and lifetime
 
-A node's input latency is the maximum cumulative fixed processing latency of its predecessors. Each faster input edge receives a prepared integer sample delay using the shared fractional-delay storage. The node then adds its own declared algorithmic latency: Color 0 or 24 samples depending on mode/oversampling, Spectral 1024 samples, gain 0. This aligns known fixed native latency, not creative delay, filter phase/group delay or OBS-wide timestamps. LADSPA has no universal latency reporting contract; any graph containing LADSPA reports additional latency as unknown and does not compensate it. Graph processing does not guarantee block partition invariance for arbitrary external plugins. Buffers are prepared once, scratch chunk size 256, processing handles arbitrary host block size by chunking; no allocation or host calls in the core processing loop. The OBS wrapper publishes validated graphs and fixed-size macro snapshots through the bounded real-time handoff. Audio owns mutable graph state, adopts pending changes at packet boundaries, and does not take a processing mutex; same-graph macro edits preserve node and delay history. Properties, recovery saves and builder transactions use accepted control-side metadata without locking audio. Valid structural replacement starts new state, with no crossfade and no CPU-budget or glitch-free guarantee. No global delay reporting or compensation. Invalid edits preserve the last accepted graph in memory and OBS source saves persist an independent versioned recovery record (including accepted changes pending the next audio block). If the draft fails to prepare on creation, the record is revalidated and restored when possible; otherwise audio bypasses. A mismatched audio format bypasses until reconfigured. Native OBS properties expose a JSON editor and status. The optional [Effect Builder dock](effect-builder.md) provides visual draft editing and isolated preview.
+A node's input latency is the maximum cumulative fixed processing latency of its predecessors. Each faster input edge receives a prepared integer sample delay using the shared fractional-delay storage. The node then adds its own declared algorithmic latency: Color 0 or 24 samples depending on mode/oversampling, Spectral 1024 samples, gain 0. This aligns known fixed native latency, not creative delay, filter phase/group delay or OBS-wide timestamps. LADSPA has no universal latency reporting contract; any graph containing LADSPA reports additional latency as unknown and does not compensate it. Graph processing does not guarantee block partition invariance for arbitrary external plugins. Buffers are prepared once, scratch chunk size 256, processing handles arbitrary host block size by chunking; no allocation or host calls in the core processing loop. The OBS wrapper publishes validated graphs and fixed-size macro snapshots through the bounded real-time handoff. Audio owns mutable graph state, adopts pending changes at packet boundaries, and does not take a processing mutex; same-graph macro edits preserve node and delay history. Properties, recovery saves and builder transactions use accepted control-side metadata without locking audio. Valid structural replacement starts new state; the optional latency-aligned crossfade described above retains the previous path until completion. There is no CPU-budget or glitch-free guarantee. No global delay reporting or compensation. Invalid edits preserve the last accepted graph in memory and OBS source saves persist an independent versioned recovery record (including accepted changes pending the next audio block). If the draft fails to prepare on creation, the record is revalidated and restored when possible; otherwise audio bypasses. A mismatched audio format bypasses until reconfigured. Native OBS properties expose a JSON editor and status. The optional [Effect Builder dock](effect-builder.md) provides visual draft editing and isolated preview.
 
 ## Verification
 

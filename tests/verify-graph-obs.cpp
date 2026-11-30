@@ -191,7 +191,7 @@ int main(int argc,char**argv){
     const std::string base=R"({"schema":1,"nodes":[{"effect":"gain","inputs":[{"source":-1,"weight":1}]},{"effect":"gain","inputs":[{"source":0,"weight":1}]}],"output":1,"controls":[{"id":"reactive","name":"Reactive level","default":0,"bindings":[{"node":0,"parameter":"gain_db","low":-12,"high":0},{"node":1,"parameter":"gain_db","low":-12,"high":0}]}],"routes":[)";
     const std::string sound=base+R"({"control":"reactive","source":6,"amount":1,"channel":")"+channel+R"(","category":"Speech"}]})";
     obs_data_set_string(settings,"graph_json",sound.c_str());obs_source_update(filter,settings);
-    macro_ok=macro_ok&&!enabled("graph_recall_a")&&!enabled("graph_recall_b");
+    macro_ok=macro_ok&&enabled("graph_recall_a")&&enabled("graph_recall_b");
     auto sound_active=measure();
     sound_fixture::available=false;auto sound_fallback=measure();
     const std::string sight=base+R"({"control":"reactive","source":8,"amount":1,"channel":"test-hand"}]})";
@@ -259,6 +259,25 @@ int main(int argc,char**argv){
     }
     bool ok=reactive_ok&&presets_ok&&macro_ok&&external_ok&&mixed_ok&&controls&&std::abs(a[0]-.071046)<.002&&std::abs(a[1]/a[0]-.4)<.001&&b[0]<1e-5&&c[0]<1e-5&&d[0]<1e-5&&duplicate[0]<1e-5&&malformed[0]<1e-5&&std::abs(bypass[0]-.282843)<.002;
     std::printf("GRAPH_OBS serial=%g parallel=%g invalid=%g invalid_param=%g bypass=%g pass=%d\n",a[0],b[0],c[0],d[0],bypass[0],ok);
+    // Aligned structural transition: old gain graph and new spectral
+    // dry path have different declared latency. Both use a fixed budget.
+    const char* cross_old=R"({"schema":1,"nodes":[{"effect":"gain","params":{"gain_db":-12},"inputs":[{"source":-1,"weight":1}]}],"output":0})";
+    const char* cross_new=R"({"schema":1,"nodes":[{"effect":"native:hyperdsp_spectral_filter:1","params":{"mix":0},"inputs":[{"source":-1,"weight":1}]}],"output":0})";
+    obs_data_set_int(settings,"graph_latency_samples",1024);
+    obs_data_set_int(settings,"graph_crossfade_ms",500);
+    obs_data_set_string(settings,"graph_json",cross_old);obs_source_update(filter,settings);
+    auto cross_a=measure();
+    obs_data_set_string(settings,"graph_json",cross_new);obs_source_update(filter,settings);
+    Stats cross_early;obs_source_add_audio_capture_callback(source,capture,&cross_early);
+    stream(source,10,1500);obs_source_remove_audio_capture_callback(source,capture,&cross_early);
+    const double cross_rms=std::sqrt(cross_early.sum_l.load()/std::max<uint64_t>(1,cross_early.samples.load()));
+    stream(source,60,1500);auto cross_b=measure();
+    bool cross_ok=std::abs(cross_a[0]-.0710469)<.002&&cross_early.samples>0&&
+        cross_rms>.070&&cross_rms<.13&&std::abs(cross_b[0]-.282843)<.002;
+    std::printf("GRAPH_STRUCTURAL_XFADE old=%g early=%g new=%g pass=%d\n",cross_a[0],cross_rms,cross_b[0],cross_ok);
+    ok=ok&&cross_ok;
+    obs_data_set_int(settings,"graph_latency_samples",0);
+    obs_data_set_int(settings,"graph_crossfade_ms",0);
     const char* latency_graph=R"({"schema":1,"nodes":[{"effect":"native:hyperdsp_spectral_filter:1","params":{"mix":0},"inputs":[{"source":-1,"weight":1}]}],"output":0,"controls":[{"id":"threshold","name":"Threshold","default":0.5,"bindings":[{"node":0,"parameter":"threshold","low":-50,"high":-30}]}]})";
     obs_data_set_string(settings,"graph_json",latency_graph);obs_source_update(filter,settings);
     bool continuous=latency_contention::verify(source,filter,settings,1024,"graph_control_threshold",0,1,true);

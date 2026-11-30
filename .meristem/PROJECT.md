@@ -166,3 +166,23 @@ native graph-obs passed. Isolated DSP-only build (concurrent unrelated
 Builder edits excluded); no full-suite/physical listening/cross-platform
 qualification or live install/push. Arbitrary structural preset
 crossfade remains separate pending work.
+
+## Persistent A/B and latency-aligned structural transitions (2026-11-30)
+
+Supersedes session-only A/B scope: each slot now stores complete graph
+definition and accepted macro targets with the OBS filter, survives save
+and recreation, supports explicit clear and revalidates through normal
+admission on recall. Separate same-graph control and structural graph
+durations. Optional 0–16384 sample fixed output budget aligns known
+native latencies before performance; budget/format change resets state.
+Different/unknown latency without compatible budget rejects fade.
+Previous and replacement graphs process the same input, warm up known
+latency then linear sample-clocked crossfade. A pending structural fade
+rejects another; zero duration explicitly replaces. Existing polling
+worker releases old state after audio lease ends or cancellation.
+RED save/recreate and structural RMS regression failed; GREEN real
+libobs persistent A/B .141757/.282843 RMS, structural old .0710469,
+early .0848672, final .282843; exact non-periodic waveform alignment
+max error 2.98023e-8 at 1/777-sample partitions. Focused 3/3 native/core
+tests passed. No arbitrary LADSPA latency inference, deadline bound,
+global timestamp compensation, or physical listening guarantee.

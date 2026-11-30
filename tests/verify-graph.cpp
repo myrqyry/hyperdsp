@@ -1,4 +1,5 @@
 #include "framework/dsp/effect_graph.hpp"
+#include "framework/dsp/graph_transition.hpp"
 #include <cstdio>
 #include <cmath>
 #include <limits>
@@ -92,6 +93,38 @@ int main(){
     ok=ok&&!g.replace(wrong,48000,2,error);
     wrong.nodes[0]={"native:hyperdsp_native_filter:1",{{"alignment",2}},{{-1,1}}};
     ok=ok&&!g.replace(wrong,48000,2,error);
+    // The lower-latency path has already been padded before the transition.
+    // Validate every output sample against a non-periodic reference, not
+    // a tone whose period could conceal a 1024-sample alignment error.
+    auto aligned=[&](unsigned block){
+        GraphSpec a{{{"gain",{{"gain_db",-6}},{{-1,1}}}},0};
+        GraphSpec b{{{"native:hyperdsp_spectral_filter:1",{{"mix",0}},{{-1,1}}}},0};
+        auto old=PreparedGraph::prepare(a,48000,2,error),next=PreparedGraph::prepare(b,48000,2,error);
+        GraphOutputDelay pad;pad.prepare(1024,2);
+        GraphCrossfade fade(1024,1800);
+        std::array<float,5000> x{},y{},original{};
+        for(unsigned i=0;i<x.size();++i){
+            original[i]=x[i]=.2f*std::sin(.173*i)+.1f*std::cos(.0713*i);
+            y[i]=-.37f*x[i];
+        }
+        auto prior=[&](float*const* p,unsigned c,unsigned n){old->process(p,c,n);pad.process(p,c,n);};
+        auto after=[&](float*const* p,unsigned c,unsigned n){next->process(p,c,n);};
+        float* warm[]={x.data(),y.data()};prior(warm,2,1024);
+        for(unsigned i=1024;i<x.size();){
+            unsigned n=std::min<unsigned>(block,x.size()-i);
+            float* p[]={x.data()+i,y.data()+i};fade.process(p,2,n,prior,after);i+=n;
+        }
+        double err=0;
+        for(unsigned i=1024;i<x.size();++i){
+            const float t=std::clamp(float(int(i)-2048+1)/1800.f,0.f,1.f);
+            const float expect=original[i-1024]*std::lerp(std::pow(10.f,-6.f/20),1.f,t);
+            err=std::max({err,double(std::abs(x[i]-expect)),double(std::abs(y[i]+.37f*expect))});
+        }
+        return err;
+    };
+    const double aligned_error=std::max(aligned(1),aligned(777));
+    ok=ok&&aligned_error<2e-6;
+    std::printf("GRAPH_XFADE_ALIGNED error=%g pass=%d\n",aligned_error,int(aligned_error<2e-6));
     std::printf("GRAPH_CORE cancellation=%g latency=%u pass=%d\n",max_error,g.latency(),ok);
     return ok?0:1;
 }

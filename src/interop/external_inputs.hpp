@@ -8,6 +8,12 @@ namespace hyperdsp {
 struct ExternalSubscription;
 void start_external_polling();
 void stop_external_polling();
+// Existing non-audio polling worker also reclaims completed graph leases.
+struct DeferredGraphRelease {
+    virtual ~DeferredGraphRelease()=default;
+    virtual bool reclaim_if_ready() noexcept=0;
+};
+void watch_graph_release(const std::shared_ptr<DeferredGraphRelease>& job);
 class ExternalInputs {
     friend struct ExternalInputsTestAccess;
     std::array<std::shared_ptr<ExternalSubscription>,modulation_slots> slots_;
