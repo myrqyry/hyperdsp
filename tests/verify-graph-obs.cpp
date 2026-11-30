@@ -126,6 +126,63 @@ int main(int argc,char**argv){
     macro_ok=macro_ok&&std::abs(macro_default[0]-.0710469)<.002&&std::abs(macro_high[0]-.282843)<.002&&
         std::abs(macro_low[0]-.0178462)<.002&&std::abs(macro_bad[0]-macro_low[0])<.002;
     std::printf("GRAPH_MACRO_OBS default=%g high=%g low=%g invalid_retained=%g pass=%d\n",macro_default[0],macro_high[0],macro_low[0],macro_bad[0],macro_ok);
+    // Native source properties must route the transition through the real
+    // OBS adapter, not only the PreparedGraph unit test.
+    props=obs_source_properties(filter);
+    auto* transition=props?obs_properties_get(props,"graph_transition_ms"):nullptr;
+    bool morph_ok=transition&&obs_property_get_type(transition)==OBS_PROPERTY_INT&&
+        obs_property_int_min(transition)==0&&obs_property_int_max(transition)==10000;
+    if(props)obs_properties_destroy(props);
+    obs_data_set_double(settings,"graph_control_level",0);
+    obs_data_set_int(settings,"graph_transition_ms",500);
+    obs_source_update(filter,settings);
+    stream(source,10,1500);
+    auto click=[&](const char* key){
+        auto* pr=obs_source_properties(filter);
+        auto* button=pr?obs_properties_get(pr,key):nullptr;
+        bool result=button&&obs_property_enabled(button)&&obs_property_button_clicked(button,nullptr);
+        if(pr)obs_properties_destroy(pr);
+        return result;
+    };
+    auto enabled=[&](const char* key){
+        auto* pr=obs_source_properties(filter);
+        auto* button=pr?obs_properties_get(pr,key):nullptr;
+        bool result=button&&obs_property_enabled(button);
+        if(pr)obs_properties_destroy(pr);
+        return result;
+    };
+    morph_ok=morph_ok&&!enabled("graph_recall_a")&&!enabled("graph_recall_b");
+    morph_ok=click("graph_capture_a")&&morph_ok&&enabled("graph_recall_a");
+    obs_data_set_double(settings,"graph_control_level",1);
+    obs_source_update(filter,settings);
+    Stats early;obs_source_add_audio_capture_callback(source,capture,&early);
+    stream(source,10,1500);obs_source_remove_audio_capture_callback(source,capture,&early);
+    const double early_rms=std::sqrt(early.sum_l.load()/std::max<uint64_t>(1,early.samples.load()));
+    stream(source,50,1500);
+    auto morph_end=measure();
+    morph_ok=morph_ok&&early.samples>0&&early_rms>.017&&early_rms<.06&&
+        std::abs(morph_end[0]-.282843)<.002&&std::abs(morph_end[1]/morph_end[0]-.4)<.003;
+    std::printf("GRAPH_MORPH_OBS early=%g settled=%g pass=%d\n",early_rms,morph_end[0],morph_ok);
+    morph_ok=click("graph_capture_b")&&morph_ok&&enabled("graph_recall_b");
+    morph_ok=click("graph_recall_a")&&morph_ok;
+    // Read the normal source settings, not an alternate test-only path.
+    auto* recalled=obs_source_get_settings(filter);
+    morph_ok=morph_ok&&obs_data_get_double(recalled,"graph_control_level")==0;
+    obs_data_release(recalled);
+    Stats recall_early;obs_source_add_audio_capture_callback(source,capture,&recall_early);
+    stream(source,10,1500);obs_source_remove_audio_capture_callback(source,capture,&recall_early);
+    const double recall_rms=std::sqrt(recall_early.sum_l.load()/std::max<uint64_t>(1,recall_early.samples.load()));
+    stream(source,50,1500);auto recall_a=measure();
+    morph_ok=click("graph_recall_b")&&morph_ok;
+    stream(source,50,1500);auto recall_b=measure();
+    morph_ok=morph_ok&&recall_early.samples>0&&recall_rms>.12&&recall_rms<.283&&
+        std::abs(recall_a[0]-.0178462)<.002&&std::abs(recall_b[0]-.282843)<.002;
+    std::printf("GRAPH_AB_OBS early=%g a=%g b=%g pass=%d\n",recall_rms,recall_a[0],recall_b[0],morph_ok);
+    macro_ok=macro_ok&&morph_ok;
+    // Keep our separately owned test settings in sync with the recalled target.
+    obs_data_set_double(settings,"graph_control_level",1);
+    obs_data_set_int(settings,"graph_transition_ms",0);
+    obs_source_update(filter,settings);
     obs_register_source(&sound_fixture::info);
     obs_register_source(&sight_fixture::info);
     auto* producer=obs_source_create_private("yamnet_classifier_source","classifier",nullptr);
@@ -134,6 +191,7 @@ int main(int argc,char**argv){
     const std::string base=R"({"schema":1,"nodes":[{"effect":"gain","inputs":[{"source":-1,"weight":1}]},{"effect":"gain","inputs":[{"source":0,"weight":1}]}],"output":1,"controls":[{"id":"reactive","name":"Reactive level","default":0,"bindings":[{"node":0,"parameter":"gain_db","low":-12,"high":0},{"node":1,"parameter":"gain_db","low":-12,"high":0}]}],"routes":[)";
     const std::string sound=base+R"({"control":"reactive","source":6,"amount":1,"channel":")"+channel+R"(","category":"Speech"}]})";
     obs_data_set_string(settings,"graph_json",sound.c_str());obs_source_update(filter,settings);
+    macro_ok=macro_ok&&!enabled("graph_recall_a")&&!enabled("graph_recall_b");
     auto sound_active=measure();
     sound_fixture::available=false;auto sound_fallback=measure();
     const std::string sight=base+R"({"control":"reactive","source":8,"amount":1,"channel":"test-hand"}]})";

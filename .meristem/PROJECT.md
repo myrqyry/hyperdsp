@@ -148,3 +148,21 @@ Keyboard regression also caught Qt Close auto-default on Enter; disabled auto-de
 Multiband editor: standalone analysis adds palette-aware log-frequency region map and draggable crossover boundaries, release-only commits to avoid repeated resets, cancel on hide, region/combo band selection and schema-driven threshold/ratio/makeup. Native changed-field updates, active numeric entry committed to previous band before selection, external sync. Real OBS/Qt test measured 250 Hz unchanged during drag then 402 Hz, ratio1 neutral and ratio4 -15.7453 dB, verifies isolation and cancelled drag. Narrow geometry tests caught Qt word-wrap minimum-size overlap; resolved with short single-line hint and explicit two-line footer; inspected 360 px render. Graph read-only and three-band transient editor remain outstanding. No install/push.
 
 Transient analysis/editor: retained last processed sample contrast/gain, new appended TelemetryKind values for broadband and band transient without snapshot layout change. Native proc/button shares FilterTelemetry; graph node selector and plot support both. Template BandEditor shares existing compressor crossover/selection/commit behavior with transient, mode guards prevent inactive writes; broadband attack/sustain and shared timing controls in both modes. OBS/Qt verified mid decay -10.4456dB with -12 setting then +5.19645dB with +6, high crossover 2500 until release then 3962, mode/setting isolation, bypass, lifecycle, narrow 360px render. Real graph monitor onset +3.62636/+3.77487dB broad/mid, decay -10.4667/-10.4456dB; duplicate unchanged-graph test setup fixed. Last-sample state, not peak hold/RMS, short transients may be missed. No install/push, desktop property sync/listening/CPU remain outstanding.
+
+## Live graph A/B control transitions (2026-11-30)
+
+Same-graph macro targets can be transitioned over 0–10000 processed
+audio milliseconds via the native properties; 64-sample control updates,
+existing engine smoothing, no graph replacement. Session-local Capture/
+Recall A/B snapshots store accepted targets, invalidate on graph
+replacement and do not persist across source recreation. Existing
+reactive offsets and latest-wins control handoff preserved. See
+docs/effect-graph.md. RED native A/B regression lacked buttons; GREEN
+real libobs 500 ms recall A/B, measured RMS endpoints .0178462/.282843
+and intermediate .230863. Unit 100 ms ramp exact across 1/317-sample
+partitions, retarget and concurrent modulation; delayed impulse
+preserved .501187 at 4800 samples. Seven surrounding graph CTests and
+native graph-obs passed. Isolated DSP-only build (concurrent unrelated
+Builder edits excluded); no full-suite/physical listening/cross-platform
+qualification or live install/push. Arbitrary structural preset
+crossfade remains separate pending work.

@@ -14,7 +14,34 @@ LADSPA nodes use the exact local catalog ID (ladspa:<absolute path><tab><descrip
 
 The optional controls array adds up to eight normalized author-defined macros with at most 32 bindings total (16 per control). Each object has id (1–32 ASCII letters, digits or underscores, unique), name (1–80 bytes), default (finite number in [0,1]), and bindings (nonempty array). Each binding has node (node index), parameter (exact parameter key), low and high (finite endpoints; either direction). Every target is unique across the entire graph. Endpoints must both validate against the actual node parameter schema at preparation time; choice parameters such as oversampling, filter alignment/stages and vowel selections are excluded. LADSPA integer/toggle ports are excluded, and continuous port bounds are checked against the live descriptor at the actual sample rate. Some native numeric controls, e.g. bit depth and freeze hold, are interpreted discretely by their engines. A mapping overrides its target's base value with lerp(low, high, macro value). Hidden or mode-irrelevant parameters may not change audio.
 
-PreparedGraph resolves initial defaults and optional overrides before engine reset, then stores bounded mappings to the existing prepared engines. set_controls validates every incoming value before applying any; unknown IDs, non-finite or out-of-range values reject the update. It accepts partial updates. The OBS adapter uses graph_control_<id> settings with defaults from the graph, and regenerates native properties after a valid graph replacement. With unchanged graph JSON and audio format it publishes a validated fixed-size control snapshot; audio applies it to the existing graph at the next block boundary, preserving DSP state and delay buffers without locking or recreating engines. Native continuous settings use existing smoothing, gain ramps 10 ms, microphone parameter updates and LADSPA control ports use their existing behavior (block-boundary updates); not a glitch-free real-time guarantee. Graph routes use a fixed 64-sample control quantum, not per-sample parameter writes. OBS control changes while the draft JSON is invalid may be rejected; last accepted graph remains active and is recoverable after an OBS source save. Stable control IDs preserve OBS values across graph replacement, including if a previously removed ID is reused; authors should not reuse an ID for unrelated semantics. Fresh graph definitions use their own defaults when no user value exists.
+PreparedGraph resolves initial defaults and optional overrides before engine reset, then stores bounded mappings to the existing prepared engines. set_controls validates every incoming value before applying any; unknown IDs, non-finite or out-of-range values reject the update. It accepts partial updates. The OBS adapter uses graph_control_<id> settings with defaults from the graph, and regenerates native properties after a valid graph replacement. With unchanged graph JSON and audio format it publishes a validated fixed-size control snapshot; audio adopts it at the next block boundary, optionally transitioning as described below, preserving DSP state and delay buffers without locking or recreating engines. Native continuous settings use existing smoothing, gain ramps 10 ms, microphone parameter updates and LADSPA control ports use their existing behavior (block-boundary updates); not a glitch-free real-time guarantee. Graph routes use a fixed 64-sample control quantum, not per-sample parameter writes. OBS control changes while the draft JSON is invalid may be rejected; last accepted graph remains active and is recoverable after an OBS source save. Stable control IDs preserve OBS values across graph replacement, including if a previously removed ID is reused; authors should not reuse an ID for unrelated semantics. Fresh graph definitions use their own defaults when no user value exists.
+
+### Live A/B control transitions
+
+In HyperDSP Graph's native filter properties, set **Control transition
+(ms)** to 0–10000 (default 0). Changes to the exposed macro targets on the
+same accepted graph interpolate together over that many processed audio
+milliseconds. The prepared graph updates its normalized base vector on a
+bounded 64-sample control quantum (or the exact final sample boundary).
+Reactive offsets are added and clamped independently using the existing
+modulation quantum. Existing per-engine smoothing still applies, so
+audible settling may take longer than the macro duration. Repeated
+identical snapshots do not restart the transition; a different target
+retargets from the last applied vector. The latest-wins handoff and
+audio-owned engine/history remain intact. No new audio buffers or graph
+preparation are required in the callback.
+
+**Capture A/B** stores the accepted target vector of this filter instance;
+**Recall A/B** updates all exposed controls together via the normal
+validated source update. A slot is unavailable until captured. These
+are session-local snapshots of the same graph, not replacements for
+the bundled/local Builder graph presets. Graph replacement (including
+format reprepare) clears both slots; a rejected graph draft cannot recall
+into a different graph. Saving/reopening the scene preserves the accepted
+target controls and transition duration, not the A/B slots, elapsed
+transition, or engine history. Changing duration alone affects the next
+target change. Structural edits still replace graph state without
+crossfade; do not claim latency-aligned arbitrary preset morphing.
 
 The [bundled presets](presets.md), including Parallel Color and Vowel Space, are installed under `data/graphs/`. Load them in the Effect Builder's Presets tab or use their plain graph JSON directly. They do not resolve portable external-package identities.
 

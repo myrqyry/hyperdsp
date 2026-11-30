@@ -63,13 +63,14 @@ class PreparedGraph {
     int output_=-1;
     bool unknown_latency_=false;
     std::vector<GraphControl> controls_;
-    Values values_{},effective_{},offsets_{},sums_{};
+    Values values_{},current_{},morph_start_{},effective_{},offsets_{},sums_{};
+    unsigned morph_total_=0,morph_elapsed_=0,morph_tick_=0;
     ModulationMatrix modulation_;
     static constexpr unsigned control_quantum=64;
     unsigned quantum_position_=0;
     bool reactive_=false;
     void apply_effective(){
-        auto next=values_;
+        auto next=current_;
         for(unsigned i=0;i<controls_.size();++i)next[i]=std::clamp(next[i]+offsets_[i],0.,1.);
         if(next!=effective_){for(auto& n:nodes_)if(n.apply)n.apply(next);effective_=next;}
     }
@@ -104,8 +105,16 @@ public:
     using ControlValues=Values;
     // Only the audio owner applies a validated snapshot to mutable DSP.
     ControlValues control_snapshot()const{return values_;}
-    void apply_validated_controls(const ControlValues& next){
-        if(next!=values_){values_=next;apply_effective();}
+    void apply_validated_controls(const ControlValues& next,unsigned transition_samples=0){
+        if(next==values_)return; // same packet never restarts a transition
+        values_=next;
+        if(!transition_samples){
+            current_=values_;morph_total_=morph_elapsed_=morph_tick_=0;
+            apply_effective();return;
+        }
+        // Retarget from the last applied control value, not the old endpoint.
+        morph_start_=current_;morph_total_=transition_samples;
+        morph_elapsed_=morph_tick_=0;
     }
     unsigned latency()const{return latency_;}
     bool latency_known()const{return !unknown_latency_;}
@@ -138,7 +147,7 @@ public:
         }
         g->controls_=s.controls;
         if(!g->resolve_values(overrides,g->values_,error))return nullptr;
-        g->effective_=g->values_;
+        g->current_=g->effective_=g->values_;
         if(s.routes.size()>modulation_slots)return fail("At most 4 graph modulation routes");
         auto in_range=[](double v,double lo,double hi){return std::isfinite(v)&&v>=lo&&v<=hi;};
         for(unsigned i=0;i<s.routes.size();++i){
@@ -401,6 +410,7 @@ public:
         for(unsigned offset=0;offset<frames;){
             unsigned size=std::min(chunk,frames-offset);
             if(reactive_)size=std::min(size,control_quantum-quantum_position_);
+            if(morph_total_)size=std::min({size,control_quantum-morph_tick_,morph_total_-morph_elapsed_});
             if(reactive_){
                 for(unsigned j=0;j<size;++j){
                     std::array<float,8> samples{};
@@ -438,13 +448,26 @@ public:
             for(unsigned c=0;c<channels;++c)if(p[c])
                 std::copy_n(nodes_[output_].audio.data()+c*chunk,size,p[c]+offset);
             offset+=size;
+            bool changed=false;
             if(reactive_){
                 quantum_position_+=size;
                 if(quantum_position_==control_quantum){
                     for(unsigned i=0;i<controls_.size();++i)offsets_[i]=sums_[i]/control_quantum;
-                    sums_={};quantum_position_=0;apply_effective();
+                    sums_={};quantum_position_=0;changed=true;
                 }
             }
+            if(morph_total_){
+                morph_elapsed_+=size;morph_tick_+=size;
+                if(morph_tick_==control_quantum||morph_elapsed_==morph_total_){
+                    const double t=double(morph_elapsed_)/morph_total_;
+                    for(unsigned i=0;i<controls_.size();++i)current_[i]=std::lerp(morph_start_[i],values_[i],t);
+                    morph_tick_=0;changed=true;
+                    if(morph_elapsed_==morph_total_){
+                        current_=values_;morph_total_=morph_elapsed_=0;
+                    }
+                }
+            }
+            if(changed)apply_effective();
         }
     }
 };

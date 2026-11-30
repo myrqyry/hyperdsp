@@ -20,11 +20,14 @@ struct GraphState {
 struct GraphPacket {
     std::shared_ptr<GraphState> state;
     PreparedGraph::ControlValues values;
+    unsigned transition_samples=0;
 };
 struct Source {
     std::mutex control; // all accepted metadata and transactions; never audio
     std::shared_ptr<GraphState> accepted_state;
     PreparedGraph::ControlValues values{};
+    std::array<PreparedGraph::ControlValues,2> preset_values{};
+    std::array<bool,2> preset_valid{};
     RealtimeHandoff<GraphPacket> handoff;
     std::atomic<uint64_t> revision{0};
     uint64_t applied_revision=0; // audio-only
@@ -42,17 +45,17 @@ struct Source {
                 unsigned rate,unsigned channels,std::string raw,std::string status){
         auto next=std::make_shared<GraphState>(GraphState{std::move(graph),std::move(external),rate,channels,revision.load()+1});
         auto packet=std::make_unique<GraphPacket>(GraphPacket{next,next->graph->control_snapshot()});
-        values=packet->values;accepted_state=std::move(next);
+        values=packet->values;accepted_state=std::move(next);preset_valid={};
         accepted=std::move(raw);error=std::move(status);
         revision.store(accepted_state->revision);monitor.invalidate();
         handoff.publish(std::move(packet));
     }
-    bool update_controls(const Parameters& updates){
+    bool update_controls(const Parameters& updates,unsigned transition_samples){
         auto next=values;
         error.clear();
         if(!accepted_state->graph->resolve_values(updates,next,error))return false;
         if(next!=values){
-            auto packet=std::make_unique<GraphPacket>(GraphPacket{accepted_state,next});
+            auto packet=std::make_unique<GraphPacket>(GraphPacket{accepted_state,next,transition_samples});
             values=next;handoff.publish(std::move(packet));
         }
         return true;
@@ -145,7 +148,8 @@ void update(void* ptr,obs_data_t* settings){
     if(has_active&&f->accepted==raw&&f->accepted_state->rate==rate&&f->accepted_state->channels==channels){
         auto values=control_values(settings,f->accepted_state->graph->controls());
         try{
-            if(!f->update_controls(values))blog(LOG_WARNING,"[HyperDSP Graph] Rejected control values: %s",f->error.c_str());
+            const auto ms=std::clamp<int64_t>(obs_data_get_int(settings,"graph_transition_ms"),0,10000);
+            if(!f->update_controls(values,unsigned(uint64_t(rate)*ms/1000)))blog(LOG_WARNING,"[HyperDSP Graph] Rejected control values: %s",f->error.c_str());
         }catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP Graph] Control preparation failed: %s",e.what());}
         return;
     }
@@ -206,7 +210,7 @@ void builder_apply(void* ptr,calldata_t* data){
     }
     calldata_set_bool(data,"ok",true);calldata_set_string(data,"status",status.c_str());
 }
-void defaults(obs_data_t* s){obs_data_set_default_string(s,"graph_json",empty_graph);}
+void defaults(obs_data_t* s){obs_data_set_default_string(s,"graph_json",empty_graph);obs_data_set_default_int(s,"graph_transition_ms",0);}
 void monitor_read(void* ptr,calldata_t* data){
     auto* f=static_cast<Source*>(ptr);calldata_set_bool(data,"available",false);
     void* raw=nullptr;
@@ -252,14 +256,47 @@ bool restore_working_graph(obs_properties_t*,obs_property_t*,void* ptr){
     obs_source_update(f->source,settings);obs_data_release(settings);
     return true;
 }
+// Session-local snapshots belong to this exact accepted graph revision.
+// Capture stores accepted targets (not a partially transitioned audio value).
+bool graph_preset_action(obs_properties_t* props,obs_property_t* property,void* ptr){
+    auto* f=static_cast<Source*>(ptr);if(!f||!f->source)return false;
+    std::string_view key=obs_property_name(property);
+    const bool capture=key=="graph_capture_a"||key=="graph_capture_b";
+    const unsigned slot=(key=="graph_capture_b"||key=="graph_recall_b")?1:0;
+    auto* settings=obs_source_get_settings(f->source);
+    if(!settings)return false;
+    std::unique_ptr<obs_data_t,decltype(&obs_data_release)> hold(settings,obs_data_release);
+    {
+        std::lock_guard lock(f->control);
+        if(!f->accepted_state||f->accepted_state->graph->controls().empty()||
+           f->accepted!=obs_data_get_string(settings,"graph_json"))return false;
+        if(capture){
+            f->preset_values[slot]=f->values;f->preset_valid[slot]=true;
+            if(auto* recall=obs_properties_get(props,slot?"graph_recall_b":"graph_recall_a"))
+                obs_property_set_enabled(recall,true);
+            return true;
+        }
+        if(!f->preset_valid[slot])return false;
+        const auto& controls=f->accepted_state->graph->controls();
+        for(unsigned i=0;i<controls.size();++i)
+            obs_data_set_double(settings,control_key(controls[i]).c_str(),f->preset_values[slot][i]);
+    }
+    // Normal validated source update publishes the complete vector once.
+    // Do not rebuild the graph or hold the control lock across OBS update.
+    obs_source_update(f->source,settings);
+    return true;
+}
 obs_properties_t* properties(void* p){
     auto* props=obs_properties_create();
     auto* json=obs_properties_add_text(props,"graph_json","Effect graph (schema 1)",OBS_TEXT_MULTILINE);
+    auto* transition=obs_properties_add_int_slider(props,"graph_transition_ms","Control transition (ms)",0,10000,10);
+    obs_property_set_long_description(transition,"Fade exposed controls in the current graph over this many audio milliseconds. Zero retains the existing engine smoothing. Changes to graph topology still replace its state.");
     std::string status="All native effects, gain and explicitly scanned trusted LADSPA nodes. External latency is unknown. Invalid edits retain the active graph. Scene saves preserve its last accepted definition and base controls for recovery.";
     if(p){
         auto* f=static_cast<Source*>(p);
         std::vector<GraphControl> controls;
         bool has_graph=false,latency_known=false;
+        std::array<bool,2> preset_valid{};
         unsigned latency=0;
         std::string error;
         {
@@ -268,11 +305,23 @@ obs_properties_t* properties(void* p){
             if(has_graph){
                 const auto& graph=*f->accepted_state->graph;
                 controls=graph.controls();latency=graph.latency();latency_known=graph.latency_known();
+                preset_valid=f->preset_valid;
             }
         }
         if(has_graph){
             auto* restore=obs_properties_add_button2(props,"restore_working_graph","Restore working graph",restore_working_graph,f);
             obs_property_set_long_description(restore,"Replace the draft and its exposed control values with the currently accepted graph. Does not rebuild an unchanged graph.");
+        }
+        if(!controls.empty()){
+            for(unsigned i=0;i<2;++i){
+                auto* capture=obs_properties_add_button2(props,i?"graph_capture_b":"graph_capture_a",
+                    i?"Capture B":"Capture A",graph_preset_action,f);
+                auto* recall=obs_properties_add_button2(props,i?"graph_recall_b":"graph_recall_a",
+                    i?"Recall B":"Recall A",graph_preset_action,f);
+                obs_property_set_enabled(recall,preset_valid[i]);
+                obs_property_set_long_description(capture,"Store the current accepted exposed-control targets in this session. Replacing the graph clears both snapshots.");
+                obs_property_set_long_description(recall,"Recall all captured controls together using Control transition (ms), without resetting the graph.");
+            }
         }
         for(auto& c:controls){
             auto key=control_key(c);
@@ -294,7 +343,7 @@ obs_audio_data* process(void* ptr,obs_audio_data* audio){
     if(f->applied_revision!=state.revision){
         f->applied_revision=state.revision;f->monitor.invalidate();
     }
-    graph.apply_validated_controls(packet->values);
+    graph.apply_validated_controls(packet->values,packet->transition_samples);
     std::array<float*,8> p{};for(unsigned c=0;c<state.channels;++c)p[c]=reinterpret_cast<float*>(audio->data[c]);
     const float* right=state.channels==2?p[1]:nullptr;
     bool capture=state.revision==f->revision.load()&&f->monitor.begin(p[0],audio->frames,state.rate,os_gettime_ns(),right);

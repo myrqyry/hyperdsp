@@ -18,6 +18,12 @@ Load from the Effect Builder's Presets tab, or import the plain graph JSON in ex
 
 Vocal De Esser is a threshold-based dynamic band cut, not speech recognition. Tune its 4–9 kHz frequency control and threshold to the voice and input level; it can also react to other loud sounds in that band. Voice Foundation's expander requires appropriately set thresholds and release time; sustained background sound may not be attenuated. Spectral Dream is an artistic effect with 1024 samples of known algorithmic latency, not a voice-restoration tool. Tape Echo's time changes can move pitch during adjustment. The three reactive presets use local envelope, LFO or treble-band analysis, with no dependency on Sight/Sound or LADSPA.
 
+For live performance within an applied graph, use its native filter properties:
+set Control transition (ms), capture the exposed control settings as A
+and B, and recall either endpoint without replacing the graph. See
+[Live A/B control transitions](effect-graph.md#live-ab-control-transitions).
+These temporary snapshots are separate from the saved graph definitions.
+
 ## Verification
 
 The graph-presets test enumerates every bundled JSON, checks the expected inventory, parses and prepares the production graph, renders deterministic pink noise through the isolated audition path, exercises default and all-min/all-max macro settings at 44.1, 48 and 96 kHz in mono and stereo, checks finite non-silent output and the new chains' sample-peak ceilings, and verifies reactive values move. Independent fresh renders of each macro endpoint at 48 kHz stereo verify an actual output difference. The production OBS graph apply transaction, generated float properties, and monitor readback from synthetic audio are checked for every preset. The widget test loads Envelope Wah from the bundled list, checks that the applied filter is untouched, and restores the previous draft. Synthetic qualification is not a listening or real-world CPU benchmark. These are starting points, not calibrated presets for a particular microphone or room.
