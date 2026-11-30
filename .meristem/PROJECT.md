@@ -196,3 +196,18 @@ recreation unexpectedly yielded dry .282843 RMS; GREEN retains and
 recovers .141757 RMS, explicit Restore reinstates accepted 512 samples.
 Persistent clear survives save/recreate. Builder validation now also
 checks structural transition compatibility without publishing.
+
+## Native live preset actions (2026-11-30)
+
+Stable recall_a/recall_b procedures reuse the same validated A/B recall
+transaction as property buttons; no capture/clear action, no implicit
+completion acknowledgement. Reject absent slot, disabled/removed filter,
+incompatible or pending structural fade. Control/UI path only. Timeline
+and Aftermarket now enumerate private filters through public parent
+scope. Actual cross-repo integration using production consumer code and
+real HyperDSP/libobs audio: Timeline A RMS .0710469, Aftermarket B
+.282843, serialized source/filter recreation restored Timeline A
+.0710469; detachment invalidated both old bindings. Optional local
+tests/verify-source-action-interop.sh records this regression without
+adding sibling repo build dependencies. Native graph/ladspa/recovery
+focused CTests 4/4. Existing Builder working tree excluded from commit.

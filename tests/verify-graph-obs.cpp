@@ -151,6 +151,17 @@ int main(int argc,char**argv){
         if(pr)obs_properties_destroy(pr);
         return result;
     };
+    auto action=[&](const char* id){
+        calldata_t call{};calldata_set_string(&call,"id",id);
+        bool ok=proc_handler_call(obs_source_get_proc_handler(filter),"mqr_source_action_v1",&call)&&calldata_bool(&call,"accepted");
+        calldata_free(&call);return ok;
+    };
+    calldata_t manifest{};bool manifest_ok=proc_handler_call(obs_source_get_proc_handler(filter),"mqr_source_actions_v1",&manifest);
+    const char* raw=calldata_string(&manifest,"json");
+    manifest_ok=manifest_ok&&raw&&std::string_view(raw).find("recall_a")!=std::string_view::npos&&
+        std::string_view(raw).find("recall_b")!=std::string_view::npos;
+    calldata_free(&manifest);
+    morph_ok=morph_ok&&manifest_ok&&!action("recall_a")&&!action("clear_a")&&!action("unknown");
     morph_ok=morph_ok&&!enabled("graph_recall_a")&&!enabled("graph_recall_b");
     morph_ok=click("graph_capture_a")&&morph_ok&&enabled("graph_recall_a");
     obs_data_set_double(settings,"graph_control_level",1);
@@ -164,7 +175,10 @@ int main(int argc,char**argv){
         std::abs(morph_end[0]-.282843)<.002&&std::abs(morph_end[1]/morph_end[0]-.4)<.003;
     std::printf("GRAPH_MORPH_OBS early=%g settled=%g pass=%d\n",early_rms,morph_end[0],morph_ok);
     morph_ok=click("graph_capture_b")&&morph_ok&&enabled("graph_recall_b");
-    morph_ok=click("graph_recall_a")&&morph_ok;
+    obs_source_set_enabled(filter,false);
+    morph_ok=!action("recall_a")&&morph_ok;
+    obs_source_set_enabled(filter,true);
+    morph_ok=action("recall_a")&&morph_ok;
     // Read the normal source settings, not an alternate test-only path.
     auto* recalled=obs_source_get_settings(filter);
     morph_ok=morph_ok&&obs_data_get_double(recalled,"graph_control_level")==0;
@@ -173,7 +187,7 @@ int main(int argc,char**argv){
     stream(source,10,1500);obs_source_remove_audio_capture_callback(source,capture,&recall_early);
     const double recall_rms=std::sqrt(recall_early.sum_l.load()/std::max<uint64_t>(1,recall_early.samples.load()));
     stream(source,50,1500);auto recall_a=measure();
-    morph_ok=click("graph_recall_b")&&morph_ok;
+    morph_ok=action("recall_b")&&morph_ok;
     stream(source,50,1500);auto recall_b=measure();
     morph_ok=morph_ok&&recall_early.samples>0&&recall_rms>.12&&recall_rms<.283&&
         std::abs(recall_a[0]-.0178462)<.002&&std::abs(recall_b[0]-.282843)<.002;

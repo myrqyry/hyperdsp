@@ -340,7 +340,9 @@ void monitor_read_v3(void* ptr,calldata_t* data){
     if(!obs_source_enabled(f->source)){f->monitor.invalidate();return;}
     calldata_set_bool(data,"available",f->monitor.read(frame,os_gettime_ns()));
 }
-void* create(obs_data_t* s,obs_source_t* source){auto p=std::make_unique<Source>();p->source=source;proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_apply_v1(in string graph, in bool validate_only, out bool ok, out string status)",builder_apply,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v1(in ptr frame, out bool available)",monitor_read,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v2(in ptr frame, out bool available)",monitor_read_v2,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v3(in ptr frame, out bool available)",monitor_read_v3,p.get());update(p.get(),s);return p.release();}
+void discover_actions(void*,calldata_t*);
+void invoke_action(void*,calldata_t*);
+void* create(obs_data_t* s,obs_source_t* source){auto p=std::make_unique<Source>();p->source=source;proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_apply_v1(in string graph, in bool validate_only, out bool ok, out string status)",builder_apply,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v1(in ptr frame, out bool available)",monitor_read,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v2(in ptr frame, out bool available)",monitor_read_v2,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v3(in ptr frame, out bool available)",monitor_read_v3,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void mqr_source_actions_v1(out string json)",discover_actions,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void mqr_source_action_v1(string id, out bool accepted)",invoke_action,p.get());update(p.get(),s);return p.release();}
 void destroy(void* p){delete static_cast<Source*>(p);}
 const char* name(void*){return "HyperDSP Graph";}
 bool restore_working_graph(obs_properties_t*,obs_property_t*,void* ptr){
@@ -362,9 +364,8 @@ bool restore_working_graph(obs_properties_t*,obs_property_t*,void* ptr){
 // A/B snapshots are versioned complete graph definitions plus accepted
 // target controls, stored with the filter. Revalidate every recall.
 constexpr const char* preset_keys[]={"graph_preset_a","graph_preset_b"};
-bool graph_preset_action(obs_properties_t* props,obs_property_t* property,void* ptr){
-    auto* f=static_cast<Source*>(ptr);if(!f||!f->source)return false;
-    std::string_view key=obs_property_name(property);
+bool graph_preset_action(Source* f,std::string_view key,obs_properties_t* props=nullptr){
+    if(!f||!f->source)return false;
     const bool capture=key=="graph_capture_a"||key=="graph_capture_b";
     const unsigned slot=(key=="graph_capture_b"||key=="graph_recall_b"||key=="graph_clear_b")?1:0;
     auto* settings=obs_source_get_settings(f->source);
@@ -372,7 +373,7 @@ bool graph_preset_action(obs_properties_t* props,obs_property_t* property,void* 
     std::unique_ptr<obs_data_t,decltype(&obs_data_release)> hold(settings,obs_data_release);
     if(key=="graph_clear_a"||key=="graph_clear_b"){
         obs_data_unset_user_value(settings,preset_keys[slot]);
-        if(auto* recall=obs_properties_get(props,slot?"graph_recall_b":"graph_recall_a"))
+        if(auto* recall=props?obs_properties_get(props,slot?"graph_recall_b":"graph_recall_a"):nullptr)
             obs_property_set_enabled(recall,false);
         return true;
     }
@@ -381,7 +382,7 @@ bool graph_preset_action(obs_properties_t* props,obs_property_t* property,void* 
     if(capture){
         if(f->accepted!=obs_data_get_string(settings,"graph_json")||f->accepted_state->budget!=latency_budget(settings))return false;
         write_record(settings,preset_keys[slot],f->accepted,f->base_values());
-        if(auto* recall=obs_properties_get(props,slot?"graph_recall_b":"graph_recall_a"))
+        if(auto* recall=props?obs_properties_get(props,slot?"graph_recall_b":"graph_recall_a"):nullptr)
             obs_property_set_enabled(recall,true);
         return true;
     }
@@ -412,6 +413,25 @@ bool graph_preset_action(obs_properties_t* props,obs_property_t* property,void* 
     obs_source_update(f->source,settings);
     if(!same)obs_source_update_properties(f->source);
     return true;
+}
+bool graph_preset_button(obs_properties_t* props,obs_property_t* property,void* ptr){
+    try{return graph_preset_action(static_cast<Source*>(ptr),obs_property_name(property),props);}
+    catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP Graph] Preset action failed: %s",e.what());return false;}
+}
+void discover_actions(void*,calldata_t* data){
+    // Stable labels make saved bindings usable even before slots are captured.
+    calldata_set_string(data,"json",R"([{"id":"recall_a","label":"Recall preset A"},{"id":"recall_b","label":"Recall preset B"}])");
+}
+void invoke_action(void* ptr,calldata_t* data){
+    auto* f=static_cast<Source*>(ptr);
+    calldata_set_bool(data,"accepted",false);
+    const char* id=calldata_string(data,"id");
+    if(!f||!f->source||!id||obs_source_removed(f->source)||!obs_source_enabled(f->source))return;
+    try{
+        const std::string_view key(id);
+        if(key=="recall_a"||key=="recall_b")
+            calldata_set_bool(data,"accepted",graph_preset_action(f,key=="recall_a"?"graph_recall_a":"graph_recall_b"));
+    }catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP Graph] Native action failed: %s",e.what());}
 }
 obs_properties_t* properties(void* p){
     auto* props=obs_properties_create();
@@ -450,11 +470,11 @@ obs_properties_t* properties(void* p){
         if(has_graph){
             for(unsigned i=0;i<2;++i){
                 auto* capture=obs_properties_add_button2(props,i?"graph_capture_b":"graph_capture_a",
-                    i?"Capture B":"Capture A",graph_preset_action,f);
+                    i?"Capture B":"Capture A",graph_preset_button,f);
                 auto* recall=obs_properties_add_button2(props,i?"graph_recall_b":"graph_recall_a",
-                    i?"Recall B":"Recall A",graph_preset_action,f);
+                    i?"Recall B":"Recall A",graph_preset_button,f);
                 obs_property_set_enabled(recall,preset_valid[i]);
-                obs_properties_add_button2(props,i?"graph_clear_b":"graph_clear_a",i?"Clear B":"Clear A",graph_preset_action,f);
+                obs_properties_add_button2(props,i?"graph_clear_b":"graph_clear_a",i?"Clear B":"Clear A",graph_preset_button,f);
                 obs_property_set_long_description(capture,"Store the accepted graph and all exposed-control targets with this filter.");
                 obs_property_set_long_description(recall,"Recall the captured graph and controls. Same graph uses control transition; different graph uses graph crossfade when enabled.");
             }

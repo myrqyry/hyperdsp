@@ -42,6 +42,34 @@ LADSPA admission rules. They store neither in-flight transition progress
 nor audio history. Capture records accepted targets, not partially
 ramped values; invalid drafts cannot be captured.
 
+### Native action integration
+
+The Graph filter advertises stable `recall_a` and `recall_b` actions via
+`mqr_source_actions_v1` / `mqr_source_action_v1` (the same local OBS
+procedure contract used by Retro Speech). Capture and Clear remain
+explicit property buttons. Recall uses the same validated transaction
+and transition settings as the buttons; a missing/corrupt slot,
+disabled/removed filter, incompatible latency or busy structural fade
+rejects the request. The procedure is for control/UI threads, never
+the audio callback. Acceptance means the target was accepted for
+processing, not that the fade has completed.
+
+With compatible Timeline and Aftermarket builds, attached filters are
+discovered through their public parent source. Timeline Native Source
+Action cues and Macro Strip bindings persist parent UUID + filter UUID
+and current action identity; Aftermarket Command Center uses a transient
+parent/filter reference. Both reject detached or moved filters. In
+Command Center, search for the parent/filter path and Recall preset A
+or Recall preset B. In Timeline, choose the corresponding Native
+Source Action. No plugin dependency is required to use the native
+HyperDSP buttons independently.
+
+The optional Linux `tests/verify-source-action-interop.sh MODULE DATA`
+compiles the actual sibling Timeline and Aftermarket action consumers
+against libobs and Qt, loads the specified HyperDSP module, and checks
+real captured audio, source rename, detachment, and serialized source
+recreation. Ordinary HyperDSP builds do not require those repositories.
+
 ### Structural graph crossfade and fixed output latency
 
 Set **Graph crossfade (ms)** to 0–10000 (default 0) to overlap a prepared
