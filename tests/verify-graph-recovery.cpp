@@ -124,6 +124,32 @@ int main(int argc,char**argv){
     preset_ok=preset_ok&&std::abs(saved_a-good)<.002&&std::abs(saved_b-.282843)<.002;
     std::printf("GRAPH_PERSISTENT_AB a=%g b=%g pass=%d\n",saved_a,saved_b,preset_ok);
     edit(graph,.75);measure();
+    auto* latency_settings=obs_source_get_settings(filter);
+    obs_data_set_int(latency_settings,"graph_latency_samples",512);
+    obs_source_update(filter,latency_settings);
+    obs_data_release(latency_settings);
+    auto padded=measure();
+    const char* too_large=R"({"schema":1,"nodes":[{"effect":"native:hyperdsp_spectral_filter:1","params":{"mix":0},"inputs":[{"source":-1,"weight":1}]}],"output":0})";
+    latency_settings=obs_source_get_settings(filter);
+    obs_data_set_int(latency_settings,"graph_latency_samples",256);
+    obs_data_set_string(latency_settings,"graph_json",too_large);
+    obs_source_update(filter,latency_settings);
+    obs_data_release(latency_settings);
+    auto budget_retained=measure();
+    recreate();auto budget_recovered=measure();
+    bool budget_ok=click("restore_working_graph");
+    latency_settings=obs_source_get_settings(filter);
+    budget_ok=budget_ok&&obs_data_get_int(latency_settings,"graph_latency_samples")==512;
+    obs_data_set_int(latency_settings,"graph_latency_samples",0);
+    obs_source_update(filter,latency_settings);obs_data_release(latency_settings);
+    budget_ok=budget_ok&&std::abs(padded-good)<.002&&std::abs(budget_retained-good)<.002&&std::abs(budget_recovered-good)<.002;
+    std::printf("GRAPH_BUDGET_RECOVERY accepted=%g retained=%g recovered=%g pass=%d\n",padded,budget_retained,budget_recovered,budget_ok);
+    preset_ok=preset_ok&&budget_ok;
+    // Clearing a saved preset must survive a subsequent OBS save/reload.
+    preset_ok=click("graph_clear_b")&&preset_ok;
+    recreate();measure();
+    preset_ok=!click("graph_recall_b")&&preset_ok;
+
     edit(invalid,.1);auto live=measure();
     recreate();auto recovered=measure();
     auto* saved=obs_source_get_settings(filter);

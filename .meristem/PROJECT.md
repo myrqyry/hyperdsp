@@ -186,3 +186,13 @@ early .0848672, final .282843; exact non-periodic waveform alignment
 max error 2.98023e-8 at 1/777-sample partitions. Focused 3/3 native/core
 tests passed. No arbitrary LADSPA latency inference, deadline bound,
 global timestamp compensation, or physical listening guarantee.
+
+### Recovery budget follow-through
+
+Save accepted fixed output latency separately alongside schema-1 recovery
+record, validate before graph preparation admission, restore accepted
+budget with accepted graph, preserve rejected draft. RED rejected budget
+recreation unexpectedly yielded dry .282843 RMS; GREEN retains and
+recovers .141757 RMS, explicit Restore reinstates accepted 512 samples.
+Persistent clear survives save/recreate. Builder validation now also
+checks structural transition compatibility without publishing.

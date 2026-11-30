@@ -85,10 +85,22 @@ struct Source {
         for(unsigned i=0;i<controls.size();++i)result.emplace(controls[i].id,values[i]);
         return result;
     }
+    bool needs_crossfade(unsigned rate,unsigned channels,unsigned budget,unsigned samples)const{
+        return samples&&accepted_state&&accepted_state->rate==rate&&accepted_state->channels==channels&&
+            accepted_state->budget==budget&&audio_revision.load(std::memory_order_acquire);
+    }
+    const char* crossfade_error(const PreparedGraph& graph,unsigned budget)const{
+        if((crossfade&&!crossfade->complete())||audio_revision.load()!=accepted_state->revision)
+            return "Graph transition still pending; retry after it finishes or set crossfade to zero";
+        if(!accepted_state->graph->latency_known()||!graph.latency_known()||
+           accepted_state->latency()!=(budget?budget:graph.latency()))
+            return "Crossfade requires equal known output latency; select a fixed latency budget first";
+        return nullptr;
+    }
     void accept(std::unique_ptr<PreparedGraph> graph,ExternalInputs external,
-                unsigned rate,unsigned channels,std::string raw,std::string status,obs_data_t* settings){
+                unsigned rate,unsigned channels,std::string raw,std::string status,obs_data_t* settings,int saved_budget=-1){
         auto next=std::make_shared<GraphState>(GraphState{std::move(graph),std::move(external),rate,channels,revision.load()+1});
-        next->budget=latency_budget(settings);
+        next->budget=saved_budget>=0?unsigned(saved_budget):latency_budget(settings);
         if(next->budget){
             if(!next->graph->latency_known()||next->graph->latency()>next->budget)
                 throw std::runtime_error("Fixed latency budget requires known graph latency within the selected samples");
@@ -96,14 +108,8 @@ struct Source {
         }
         std::shared_ptr<Transition> fade;
         const unsigned samples=fade_samples(settings,"graph_crossfade_ms",rate);
-        if(samples&&accepted_state&&accepted_state->rate==rate&&accepted_state->channels==channels&&
-           accepted_state->budget==next->budget&&audio_revision.load()){
-            if((crossfade&&!crossfade->complete())||
-               audio_revision.load()!=accepted_state->revision)
-                throw std::runtime_error("Graph transition still pending; retry after it finishes or set crossfade to zero");
-            if(!accepted_state->graph->latency_known()||!next->graph->latency_known()||
-               accepted_state->latency()!=next->latency())
-                throw std::runtime_error("Crossfade requires equal known output latency; select a fixed latency budget first");
+        if(needs_crossfade(rate,channels,next->budget,samples)){
+            if(auto why=crossfade_error(*next->graph,next->budget))throw std::runtime_error(why);
             fade=std::make_shared<Transition>(accepted_state,next->latency(),samples);
         }
         auto packet=std::make_unique<GraphPacket>(GraphPacket{next,next->graph->control_snapshot(),0,fade});
@@ -139,12 +145,13 @@ Parameters control_values(obs_data_t* settings,const std::vector<GraphControl>& 
     return values;
 }
 constexpr const char* recovery_key="graph_last_good";
+constexpr const char* recovery_budget_key="graph_last_good_latency_samples";
 struct Candidate {
     std::unique_ptr<PreparedGraph> graph;
     ExternalInputs external;
 };
 Candidate prepare(const std::string& raw,unsigned rate,unsigned channels,obs_data_t* settings,
-                  std::string& error,const Parameters* recovered=nullptr){
+                  std::string& error,const Parameters* recovered=nullptr,int saved_budget=-1){
     Candidate candidate;
     GraphSpec spec;
     try{
@@ -157,6 +164,10 @@ Candidate prepare(const std::string& raw,unsigned rate,unsigned channels,obs_dat
         }
         auto values=recovered?*recovered:control_values(settings,spec.controls);
         candidate.graph=PreparedGraph::prepare(spec,rate,channels,error,allowed,values);
+        const unsigned budget=saved_budget>=0?unsigned(saved_budget):latency_budget(settings);
+        if(candidate.graph&&budget&&(!candidate.graph->latency_known()||candidate.graph->latency()>budget)){
+            candidate.graph.reset();error="Fixed latency budget requires known graph latency within the selected samples";
+        }
         if(candidate.graph)for(unsigned i=0;i<spec.routes.size();++i){
             const auto& r=spec.routes[i];
             candidate.external.configure(i,r.config.source,r.channel.c_str(),r.category.c_str());
@@ -198,13 +209,14 @@ void write_record(obs_data_t* settings,const char* record,const std::string& gra
 }
 void save(void* ptr,obs_data_t* settings){
     auto* f=static_cast<Source*>(ptr);if(!f||!settings)return;
-    std::string graph;Parameters values;
+    std::string graph;Parameters values;unsigned budget=0;
     {
         std::lock_guard lock(f->control);
         if(!f->accepted_state)return; // preserve an existing recovery record if neither graph could load
-        graph=f->accepted;values=f->base_values();
+        graph=f->accepted;values=f->base_values();budget=f->accepted_state->budget;
     }
     write_record(settings,recovery_key,graph,values);
+    obs_data_set_int(settings,recovery_budget_key,budget);
 }
 void update(void* ptr,obs_data_t* settings){
     auto* f=static_cast<Source*>(ptr);if(!f)return;
@@ -222,12 +234,18 @@ void update(void* ptr,obs_data_t* settings){
     }
     std::string accepted=raw,error;
     auto next=prepare(raw,rate,channels,settings,error);
-    bool recovered=false;
+    bool recovered=false;int saved_budget=-1;
     if(!next.graph&&!has_active){
         std::string recovery_error,recovery_graph;
         Parameters values;
         if(read_recovery(settings,recovery_graph,values,recovery_error)){
-            next=prepare(recovery_graph,rate,channels,settings,recovery_error,&values);
+            bool budget_valid=true;
+            if(obs_data_has_user_value(settings,recovery_budget_key)){
+                const auto saved=obs_data_get_int(settings,recovery_budget_key);
+                if(saved<0||saved>16384){budget_valid=false;recovery_error="Invalid saved latency budget";}
+                else saved_budget=int(saved);
+            }
+            if(budget_valid)next=prepare(recovery_graph,rate,channels,settings,recovery_error,&values,saved_budget);
             if(next.graph){accepted=std::move(recovery_graph);recovered=true;}
         }
         if(recovered)error="Recovered last saved accepted graph. Rejected draft: "+error;
@@ -239,7 +257,7 @@ void update(void* ptr,obs_data_t* settings){
     }
     for(auto& c:next.graph->controls())obs_data_set_default_double(settings,control_key(c).c_str(),c.initial);
     bool refresh=has_active&&f->accepted!=accepted;
-    try{f->accept(std::move(next.graph),std::move(next.external),rate,channels,std::move(accepted),std::move(error),settings);}
+    try{f->accept(std::move(next.graph),std::move(next.external),rate,channels,std::move(accepted),std::move(error),settings,recovered?saved_budget:-1);}
     catch(const std::exception& e){f->error=e.what();blog(LOG_WARNING,"[HyperDSP Graph] Publication failed: %s",e.what());return;}
     if(recovered)blog(LOG_WARNING,"[HyperDSP Graph] Recovered last saved accepted graph; draft left unchanged");
     control.unlock();
@@ -269,6 +287,10 @@ void builder_apply(void* ptr,calldata_t* data){
     }
     const bool same=f->accepted_state&&f->accepted==raw&&f->accepted_state->rate==ai.samples_per_sec&&
         f->accepted_state->channels==get_audio_channels(ai.speakers)&&f->accepted_state->budget==budget;
+    if(!same&&f->needs_crossfade(ai.samples_per_sec,get_audio_channels(ai.speakers),budget,
+                                fade_samples(settings,"graph_crossfade_ms",ai.samples_per_sec))){
+        if(auto why=f->crossfade_error(*next.graph,budget)){calldata_set_string(data,"status",why);return;}
+    }
     std::string status="Validated · "+std::to_string(budget?budget:next.graph->latency())+" samples known latency";
     if(!next.graph->latency_known())status+="; external latency unknown";
     if(!validate_only){
@@ -323,15 +345,16 @@ void destroy(void* p){delete static_cast<Source*>(p);}
 const char* name(void*){return "HyperDSP Graph";}
 bool restore_working_graph(obs_properties_t*,obs_property_t*,void* ptr){
     auto* f=static_cast<Source*>(ptr);if(!f||!f->source)return false;
-    std::string graph;Parameters values;
+    std::string graph;Parameters values;unsigned budget=0;
     {
         std::lock_guard lock(f->control);
         if(!f->accepted_state)return false;
-        graph=f->accepted;values=f->base_values();
+        graph=f->accepted;values=f->base_values();budget=f->accepted_state->budget;
     }
     auto* settings=obs_source_get_settings(f->source);
     if(!settings)return false;
     obs_data_set_string(settings,"graph_json",graph.c_str());
+    obs_data_set_int(settings,"graph_latency_samples",budget);
     for(auto& [id,value]:values)obs_data_set_double(settings,("graph_control_"+id).c_str(),value);
     obs_source_update(f->source,settings);obs_data_release(settings);
     return true;
@@ -356,7 +379,7 @@ bool graph_preset_action(obs_properties_t* props,obs_property_t* property,void* 
     std::unique_lock lock(f->control);
     if(!f->accepted_state)return false;
     if(capture){
-        if(f->accepted!=obs_data_get_string(settings,"graph_json"))return false;
+        if(f->accepted!=obs_data_get_string(settings,"graph_json")||f->accepted_state->budget!=latency_budget(settings))return false;
         write_record(settings,preset_keys[slot],f->accepted,f->base_values());
         if(auto* recall=obs_properties_get(props,slot?"graph_recall_b":"graph_recall_a"))
             obs_property_set_enabled(recall,true);
@@ -422,7 +445,7 @@ obs_properties_t* properties(void* p){
         }
         if(has_graph){
             auto* restore=obs_properties_add_button2(props,"restore_working_graph","Restore working graph",restore_working_graph,f);
-            obs_property_set_long_description(restore,"Replace the draft and its exposed control values with the currently accepted graph. Does not rebuild an unchanged graph.");
+            obs_property_set_long_description(restore,"Replace the draft, latency budget and exposed control values with the currently accepted graph. Does not rebuild an unchanged graph.");
         }
         if(has_graph){
             for(unsigned i=0;i<2;++i){

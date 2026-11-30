@@ -271,12 +271,32 @@ int main(int argc,char**argv){
     Stats cross_early;obs_source_add_audio_capture_callback(source,capture,&cross_early);
     stream(source,10,1500);obs_source_remove_audio_capture_callback(source,capture,&cross_early);
     const double cross_rms=std::sqrt(cross_early.sum_l.load()/std::max<uint64_t>(1,cross_early.samples.load()));
+    auto validate=[&](const char* raw){
+        calldata_t call{};
+        calldata_set_string(&call,"graph",raw);calldata_set_bool(&call,"validate_only",true);
+        const bool found=proc_handler_call(obs_source_get_proc_handler(filter),"hyperdsp_graph_apply_v1",&call);
+        const bool accepted=found&&calldata_bool(&call,"ok");
+        calldata_free(&call);return accepted;
+    };
+    // A structural edit during the active fade is not admitted, even in
+    // the Builder's validate-only operation.
+    const bool busy_rejected=!validate(cross_old);
     stream(source,60,1500);auto cross_b=measure();
-    bool cross_ok=std::abs(cross_a[0]-.0710469)<.002&&cross_early.samples>0&&
+    bool cross_ok=busy_rejected&&std::abs(cross_a[0]-.0710469)<.002&&cross_early.samples>0&&
         cross_rms>.070&&cross_rms<.13&&std::abs(cross_b[0]-.282843)<.002;
     std::printf("GRAPH_STRUCTURAL_XFADE old=%g early=%g new=%g pass=%d\n",cross_a[0],cross_rms,cross_b[0],cross_ok);
     ok=ok&&cross_ok;
     obs_data_set_int(settings,"graph_latency_samples",0);
+    obs_data_set_int(settings,"graph_crossfade_ms",0);
+    obs_data_set_string(settings,"graph_json",cross_old);obs_source_update(filter,settings);
+    stream(source,10,1500);
+    obs_data_set_int(settings,"graph_crossfade_ms",500);
+    obs_source_update(filter,settings);
+    const bool incompatible_rejected=!validate(cross_new);
+    obs_data_set_string(settings,"graph_json",cross_new);obs_source_update(filter,settings);
+    auto incompatible_audio=measure();
+    ok=ok&&incompatible_rejected&&std::abs(incompatible_audio[0]-.0710469)<.002;
+    std::printf("GRAPH_XFADE_REJECTION busy=%d incompatible=%d retained=%g\n",busy_rejected,incompatible_rejected,incompatible_audio[0]);
     obs_data_set_int(settings,"graph_crossfade_ms",0);
     const char* latency_graph=R"({"schema":1,"nodes":[{"effect":"native:hyperdsp_spectral_filter:1","params":{"mix":0},"inputs":[{"source":-1,"weight":1}]}],"output":0,"controls":[{"id":"threshold","name":"Threshold","default":0.5,"bindings":[{"node":0,"parameter":"threshold","low":-50,"high":-30}]}]})";
     obs_data_set_string(settings,"graph_json",latency_graph);obs_source_update(filter,settings);
