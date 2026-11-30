@@ -235,3 +235,28 @@ score, decimation cancellation; legacy comparison exact. Further measured
 lengths, lateral geometry, acoustic boundaries, visual editor, dynamic
 text triggers, additional historical engines, SAM safety and listening
 qualification remain open. See docs/retro-speech.md.
+
+## Physical voice shaping (2026-11-30)
+
+Six opt-in native Retro Speech settings apply to all three physical
+profiles in manual/text/sequence requests; no changed defaults or
+other-engine behavior. Global tract length 14–22 cm changes propagation
+clock round(c N/L); cumulative duration rounding and centered fractional
+windowed-sinc resampling maintain 20 kHz PCM and intended pitch.
+Uniform tube measured 610/500/390 Hz at 14/17.15/22 cm. Open quotient
+30–85%, independently seeded gated aspiration, velum scaling 0–200%.
+Optional heuristic one-pole aperture-dependent reflection; fixed-area
+gain bounded, no time-varying passivity proof. Reflection magnitude
+5 cm² at 200 Hz .919028 / 6 kHz .54313; .2 cm² at 6 kHz .893719.
+Optional equivalent parallel lateral tube for L with near-closed tongue
+section and two three-port junctions. Actual occluded-tube mouth
+impulse energy .241397 -> 1.2552, nasal output zero; no measured
+lateral anatomy claim. RED missing APIs, GREEN core and libobs
+manual/text combined-settings playback. Fifteen default scores byte
+exact against preceding compiled source; standalone ASan/UBSan
+all 34 phones x 18 extreme combinations and max nine-second score
+passed, cancellation/rejected output preserved. No demonstrated
+intelligibility or historical fidelity improvement. Future work:
+speaker-specific measured geometry, refined acoustic boundaries and
+articulation, visual phoneme editor, text-input triggers, additional
+historical engines, SAM safety and listening. See docs/retro-speech.md.

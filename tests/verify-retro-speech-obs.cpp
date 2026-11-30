@@ -605,10 +605,11 @@ int main(int argc,char** argv){
     const auto unchanged=extended;
     CHECK(!hyperdsp::tract_phone_areas_high_resolution("UNKNOWN",extended)&&extended==unchanged);
     // 20 ms at 80 kHz polls 7 times in synthesis plus the initial
-    // poll. Cancel at the second decimation check, before PCM commit.
+    // poll, then one kernel preparation poll. Cancel at the second
+    // decimation check, before PCM commit.
     unsigned decimationPolls=0;
-    CHECK(!hyperdsp::render_tract_score("AA:20:125",highRepeat,high,[&]{return ++decimationPolls<10;}));
-    CHECK(decimationPolls==10&&highRepeat==highPcm);
+    CHECK(!hyperdsp::render_tract_score("AA:20:125",highRepeat,high,[&]{return ++decimationPolls<11;}));
+    CHECK(decimationPolls==11&&highRepeat==highPcm);
     // Explicit endpoints control a phase-continuous within-phone pitch
     // glide; the old three-field syntax keeps its short boundary ramp.
     for(const auto profile:{Geometry::Illustrative,Geometry::MeasuredAnchors,high}){
@@ -631,6 +632,111 @@ int main(int argc,char** argv){
         CHECK(!hyperdsp::render_tract_score("AA:200:100:200:300",glide,profile)&&glide.size()==40000);
         std::printf("RETRO_TRACT_GLIDE early=%g late=%g reverse=%g,%g pass=1\n",early,late,reverseEarly,reverseLate);
     }
+    // Independent source and boundary controls. Fixed-area termination
+    // must reflect less high-frequency energy and remain bounded.
+    using hyperdsp::TractVoice;
+    using hyperdsp::TractRadiation;
+    auto reflect=[&](double area,double hz){
+        TractRadiation boundary;
+        boundary.configure(area,80000,.92);
+        double input=0,output=0;
+        for(unsigned i=0;i<8000;++i){
+            const double x=std::sin(2*std::numbers::pi*hz*i/80000);
+            const double y=boundary.step(x);
+            if(i>=4000){input+=x*x;output+=y*y;}
+        }
+        return std::sqrt(output/input);
+    };
+    const double low=reflect(5,200),bright=reflect(5,6000),narrow=reflect(.2,6000);
+    CHECK(low>.85&&low<=.921&&bright<low*.8&&narrow>bright+.15&&narrow<=.921);
+    std::printf("RETRO_RADIATION low=%g high=%g narrow=%g pass=1\n",low,bright,narrow);
+    TractVoice voice;
+    voice.radiation=true;
+    std::vector<int16_t> adjusted;
+    CHECK(hyperdsp::render_tract_score(score,adjusted,high,{},voice)&&adjusted.size()==highPcm.size()&&adjusted!=highPcm);
+    const auto loaded=adjusted;
+    voice.open_quotient=.4;
+    CHECK(hyperdsp::render_tract_score(score,adjusted,high,{},voice)&&adjusted!=loaded);
+    const auto pressed=adjusted;
+    voice.aspiration=.1;
+    CHECK(hyperdsp::render_tract_score(score,adjusted,high,{},voice)&&adjusted!=pressed);
+    const auto breath=adjusted;
+    voice.nasal_scale=0;
+    CHECK(hyperdsp::render_tract_score(score,adjusted,high,{},voice)&&adjusted!=breath);
+    const auto closedNose=adjusted;
+    voice.open_quotient=0;
+    CHECK(!hyperdsp::render_tract_score(score,adjusted,high,{},voice)&&adjusted==closedNose);
+    voice.open_quotient=.6;
+    voice.aspiration=0;
+    voice.radiation=false;
+    // Nasal coupling strength must affect nasal phones without altering oral-only vowels.
+    std::vector<int16_t> dryNose,normalNose,plainVowel,closedVowel;
+    CHECK(hyperdsp::render_tract_score("M:500:125",dryNose,high,{},voice));
+    voice.nasal_scale=1;
+    CHECK(hyperdsp::render_tract_score("M:500:125",normalNose,high,{},voice)&&dryNose!=normalNose);
+    CHECK(hyperdsp::render_tract_score("AA:500:125",plainVowel,high,{},voice));
+    voice.nasal_scale=0;
+    CHECK(hyperdsp::render_tract_score("AA:500:125",closedVowel,high,{},voice)&&closedVowel==plainVowel);
+    // Physical length changes the tube propagation time, not oscillator
+    // pitch, score duration or the source's 20 kHz output clock.
+    auto resonance=[](double length){
+        hyperdsp::HighResolutionVocalTract model;
+        if(!model.set_length(length))return 0.;
+        std::vector<double> impulse(model.simulation_rate()/10);
+        for(size_t i=0;i<impulse.size();++i)impulse[i]=model.step(i==0?1.:0.);
+        double best=0,fundamental=0;
+        for(unsigned hz=300;hz<=750;hz+=5){
+            double re=0,im=0;
+            for(size_t j=0;j<impulse.size();++j){
+                double angle=2*std::numbers::pi*hz*j/model.simulation_rate();
+                re+=impulse[j]*std::cos(angle);im+=impulse[j]*std::sin(angle);
+            }
+            const double strength=std::hypot(re,im);
+            if(strength>best){best=strength;fundamental=hz;}
+        }
+        return fundamental;
+    };
+    const double shortFormant=resonance(14),normalFormant=resonance(17.15),longFormant=resonance(22);
+    CHECK(std::abs(shortFormant-612.5)<15&&std::abs(normalFormant-500)<15&&std::abs(longFormant-389.77)<15);
+    std::printf("RETRO_TRACT_LENGTH short=%g normal=%g long=%g pass=1\n",shortFormant,normalFormant,longFormant);
+    voice=TractVoice{};
+    for(const auto profile:{Geometry::Illustrative,Geometry::MeasuredAnchors,high}){
+        for(double length:{14.,17.15,22.}){
+            voice.length_cm=length;
+            std::vector<int16_t> stretched;
+            CHECK(hyperdsp::render_tract_score("AA:401:125 IY:201:125",stretched,profile,{},voice)&&stretched.size()==12040);
+            double ab=0,aa=0,bb=0;
+            for(unsigned i=2000;i<6000;++i){
+                const double a=stretched[i],b=stretched[i+160];
+                ab+=a*b;aa+=a*a;bb+=b*b;
+            }
+            CHECK(ab/std::sqrt(aa*bb)>.97);
+            voice.length_cm=23;
+            CHECK(!hyperdsp::render_tract_score("AA:401:125",stretched,profile,{},voice)&&stretched.size()==12040);
+        }
+    }
+    // Lateral articulation is an actual parallel acoustic path that
+    // rejoins the mouth, not nasal radiation or an EQ preset.
+    hyperdsp::HighResolutionVocalTract bypass,blockedL;
+    std::array<double,40> occluded{};occluded.fill(1);
+    for(unsigned j=28;j<32;++j)occluded[j]=.05;
+    bypass.set_areas(occluded);blockedL.set_areas(occluded);
+    bypass.set_lateral(.8);
+    double bypassEnergy=0,blockedEnergy=0,bypassDifference=0;
+    for(unsigned i=0;i<8000;++i){
+        const double a=bypass.step(i==0?1.:0.),b=blockedL.step(i==0?1.:0.);
+        bypassEnergy+=a*a;blockedEnergy+=b*b;bypassDifference+=(a-b)*(a-b);
+        CHECK(bypass.nasal_output()==0&&blockedL.nasal_output()==0);
+    }
+    CHECK(std::isfinite(bypassEnergy)&&bypassEnergy>blockedEnergy&&bypassDifference>.01);
+    voice=TractVoice{};
+    std::vector<int16_t> conventionalL,lateralL,lateralRepeat,lateralVowel;
+    CHECK(hyperdsp::render_tract_score("AA:200:125 L:400:125 AA:200:125",conventionalL,high));
+    voice.lateral=true;
+    CHECK(hyperdsp::render_tract_score("AA:200:125 L:400:125 AA:200:125",lateralL,high,{},voice)&&lateralL.size()==conventionalL.size()&&lateralL!=conventionalL);
+    CHECK(hyperdsp::render_tract_score("AA:200:125 L:400:125 AA:200:125",lateralRepeat,high,{},voice)&&lateralRepeat==lateralL);
+    CHECK(hyperdsp::render_tract_score("AA:500:125",lateralVowel,high,{},voice)&&lateralVowel==plainVowel);
+    std::printf("RETRO_LATERAL blocked=%g bypass=%g difference=%g pass=1\n",blockedEnergy,bypassEnergy,bypassDifference);
     const auto coarseHash=c.fingerprint.load();
     obs_data_set_string(d,"tract_geometry","measured_high_resolution");obs_source_update(s,d);
     c.fingerprint=14695981039346656037ULL;
@@ -641,6 +747,25 @@ int main(int argc,char** argv){
     c.fingerprint=14695981039346656037ULL;
     CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
     CHECK(c.fingerprint!=highHash&&c.invalid==0);
+    auto* voiceProps=obs_source_properties(s);
+    auto* voiceGroup=obs_properties_get(voiceProps,"tract_voice");
+    CHECK(voiceGroup&&obs_property_get_type(voiceGroup)==OBS_PROPERTY_GROUP);
+    auto* voiceFields=obs_property_group_content(voiceGroup);
+    CHECK(obs_properties_get(voiceFields,"tract_radiation")&&obs_properties_get(voiceFields,"tract_open_quotient")&&
+          obs_properties_get(voiceFields,"tract_aspiration")&&obs_properties_get(voiceFields,"tract_nasal_scale")&&
+          obs_properties_get(voiceFields,"tract_length")&&obs_properties_get(voiceFields,"tract_lateral"));
+    obs_properties_destroy(voiceProps);
+    obs_data_set_bool(d,"tract_radiation",true);
+    obs_data_set_int(d,"tract_open_quotient",40);
+    obs_data_set_int(d,"tract_aspiration",50);
+    obs_data_set_int(d,"tract_nasal_scale",150);
+    obs_data_set_double(d,"tract_length",19.5);
+    obs_data_set_bool(d,"tract_lateral",true);
+    obs_source_update(s,d);
+    obs_data_set_string(d,"tract_score","IY:200:100:175 L:200:175:250 UW:200:250:100");obs_source_update(s,d);
+    auto customStart=c.frames.load();
+    CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+    CHECK(c.frames>customStart+27000&&c.invalid==0);
     if(klatt){
         obs_data_set_string(d,"engine","kelly_lochbaum_text");
         obs_data_set_string(d,"text","Daisy daisy");obs_source_update(s,d);

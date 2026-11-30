@@ -144,9 +144,10 @@ resolution to 16 and sample hold to 1 for least extra coloration.
 Other text modes and SAM-specific switches are separate.
 
 The coarse area targets are original illustrative geometry, not
-recovered historical data. Fixed oral length, simplified glottal
-source, simplified nasal geometry, loss and lip radiation, and no lateral branch limit
-the phoneme set. The optional text mode below maps English phonemes to this approximate
+recovered historical data. The default fixed oral length, simplified glottal
+source, simplified nasal geometry, loss and lip radiation limit
+the phoneme set. Optional physical controls below add variable length
+and experimental boundary/lateral models. The optional text mode below maps English phonemes to this approximate
 inventory. There is no original IBM parameter score or Dandy
 704 preset reproduction yet. Do not conflate the actual physical
 mechanism with historical voice identity.
@@ -213,8 +214,8 @@ Select **MRI-derived 40-section waveguide (experimental)** in Vocal
 tract geometry, for either manual score or typed speech. This is an
 opt-in profile; the original illustrative and ten-section measured
 profiles are unchanged. A shared power-normalized scattering solver
-runs at 80 kHz internally with 40 oral and 28 nasal sections. The
-nominal oral length remains 17.15 cm and the nasal branch remains
+runs at a nominal 80 kHz internally with 40 oral and 28 nasal sections. The
+default oral length remains 17.15 cm and the nasal branch remains
 at 40% of the oral tract; the measured speaker's original differing
 tract lengths are not reconstructed. The same 42/44-section IY/AA/UW
 measurements are reduced to 40 sections using the existing
@@ -244,9 +245,9 @@ Mean absolute relative error: illustrative 13.01%, ten-section
 MRI 10.46%, 40-section MRI 10.92%. The higher spatial resolution
 improves AA's first two peaks but does not improve every formant.
 It is not a generally more accurate speaker model or a demonstrated
-intelligibility improvement. Remaining work includes measured lengths,
-frequency-dependent acoustic boundaries, lateral articulation and
-listening comparisons. Do not fit unrelated physics to these three
+intelligibility improvement. The following physical controls add
+experimental variable length, boundary damping and lateral articulation;
+speaker-specific measured geometry and listening comparisons remain open. Do not fit unrelated physics to these three
 vowels solely to minimize the aggregate error.
 
 All three native tract profiles now check the source's cancellation
@@ -264,6 +265,85 @@ ASan/UBSan stress probe rendered all 34 phones and a maximum-length
 nine-second score, and cancelled during decimation without modifying
 the cached PCM. Physical listening, exact historical voice fidelity,
 native platform builds and desktop UI qualification remain open.
+
+## Physical voice shaping (all tract profiles)
+
+The **Physical voice controls (Kelly–Lochbaum)** property group applies
+to manual scores, typed phrases, and typed speech sequences. Settings
+are captured at Speak time; changing them does not automatically speak
+or rerender a cached Replay. Other engines are unaffected.
+
+| Control | Default | Range / behavior |
+|---|---|---|
+| Oral tract length | 17.15 cm | 14–22 cm; also scales nasal and lateral path lengths proportionally |
+| Glottal open quotient | 60% | 30–85% of the excitation cycle |
+| Glottal breath noise | 0% | 0–100% of the bounded aspiration control |
+| Nasal coupling strength | 100% | 0–200% of each phone's existing velum target |
+| Frequency-dependent lip and nose reflection | Off | Aperture-dependent low-pass reflection |
+| Lateral /L/ articulation | Off | Parallel equivalent lateral acoustic passage |
+
+Length changes the internal propagation rate to round(c N / L), with
+c=343 m/s and N=10 or 40. The glottal oscillator and all timing use
+that rate. Cumulative phone boundaries are rounded once on the
+internal sample grid. A centered 127-tap, 256-phase windowed-sinc
+resampler (one phase for integer ratios) returns the exact requested
+duration at the existing 20 kHz PCM output clock. The low-pass cutoff
+is min(8 kHz, 0.4 times internal rate). Propagation attenuation is
+normalized per distance; noise and radiation derivative are scaled
+with the internal rate. This models a global length adjustment, not
+independently measured lengths for each vowel, nor a variable-length
+tract during a single utterance. With the constant-reflection uniform
+tube, first resonance measured 610, 500 and 390 Hz at 14, 17.15 and
+22 cm respectively. Rendered 125 Hz tones retain periodicity and
+duration across all three profiles and length endpoints.
+
+The open quotient modifies the raised-cosine excitation, independently
+of the phase-continuous pitch control. A separate deterministic noise
+stream adds glottal aspiration gated by the voiced open pulse.
+Nasal coupling scales the existing phoneme-specific acoustic velum
+aperture (bounded to 3 cm²); it does not nasalize a vowel with a
+closed velum. This is acoustic wave scattering, not fluid simulation.
+
+The optional open-end approximation uses a one-pole reflection with
+pole exp(-c/(r fs)), where r is circular-equivalent aperture radius
+and fs is the internal rate. Negative DC reflection remains -0.92
+at the mouth and -0.90 at the nose; magnitude decreases with
+frequency. The mouth aperture follows the interpolated geometry and
+the nasal aperture is fixed. This is a new simple heuristic inspired
+by frequency-dependent waveguide reflectances (J. O. Smith,
+[Passive Reflectances](https://www.dsprelated.com/freebooks/pasp/Passive_Reflectances.html)),
+not a calibrated radiation impedance or a measured human boundary.
+Fixed-area reflection is passive; no general time-varying
+passivity proof. The outgoing-wave radiation derivative remains
+approximate. At 80 kHz internal rate, measured reflection magnitude
+for a 5 cm² aperture was 0.919 at 200 Hz and 0.543 at 6 kHz,
+versus 0.894 at 6 kHz for a 0.2 cm² aperture.
+
+The optional lateral model creates an extra uniform bidirectional
+tube of four coarse section lengths (16 sections in the 40-section
+model) between the junctions after the sixth and ninth coarse oral
+sections, bypassing the near-closed tongue section for L. Both
+junctions use power-normalized three-port scattering. The side area
+interpolates toward 0.8 cm² on L and toward zero on other phones.
+Isolated branch energy is cleared when fully closed; it is not a
+nasal path. The geometry is illustrative, not measured bilateral
+tongue morphology. In an occluded uniform tube the mouth impulse
+energy changed from 0.2414 to 1.2552 when opening the bypass, with
+zero nasal output. The default L and oral-only vowels are preserved
+when the relevant controls are off.
+
+All six settings default to the prior behavior. Fifteen representative
+default renders (five scores across all three profiles, including
+pitch glides) were byte-identical to the previous compiled source.
+The real libobs test checks reflection, length, pitch and duration,
+lateral/nasal isolation, parameter bounds, and actual manual/text
+playback with combined controls. A standalone ASan/UBSan stress probe
+rendered all 34 phones in 18 combinations of profile, length and
+open-quotient endpoints, with radiation, lateral, aspiration and
+nasal coupling enabled, plus a nine-second maximum-length score.
+Cancellation and invalid settings left output intact. Subjective
+intelligibility, measured speaker-specific articulation and historical
+voice fidelity are still unqualified.
 
 ## Kelly–Lochbaum typed speech (experimental)
 

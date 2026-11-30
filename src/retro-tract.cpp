@@ -8,7 +8,41 @@ namespace {
 
 constexpr std::array<double,7> nasal_area={1.5,2.1,2.8,3.1,2.6,1.9,1.2};
 }
+void TractRadiation::configure(double area_cm2,unsigned sample_rate,double gain){
+    gain_=std::isfinite(gain)?std::clamp(gain,0.,.98):.92;
+    const double area=std::isfinite(area_cm2)?std::clamp(area_cm2,.05,12.):1.;
+    const unsigned rate=std::clamp(sample_rate,8000u,192000u);
+    if(area==area_&&rate==rate_)return;
+    area_=area;rate_=rate;
+    // First-order open-end model with a characteristic aperture transit
+    // time r/c. A circular-equivalent radius follows the current area.
+    const double radius=.01*std::sqrt(area/std::numbers::pi);
+    pole_=std::exp(-343./(radius*rate));
+}
+double TractRadiation::step(double incident){
+    state_=(1-pole_)*incident+pole_*state_;
+    return -gain_*state_;
+}
+template<unsigned O> void VocalTractModel<O>::set_radiation(bool enabled){
+    if(enabled==radiation_)return;
+    radiation_=enabled;mouth_radiation_.reset();nose_radiation_.reset();
+    if(enabled){
+        mouth_radiation_.configure(mouth_area_,simulation_rate_,.92);
+        nose_radiation_.configure(nasal_area.back(),simulation_rate_,.90);
+    }
+}
+template<unsigned O> bool VocalTractModel<O>::set_length(double cm){
+    if(!std::isfinite(cm)||cm<14.||cm>22.)return false;
+    simulation_rate_=unsigned(std::lround(34300.*oral_sections/cm));
+    propagation_loss_=simulation_rate_==tract_rate?.995:std::pow(.995,double(tract_rate)/simulation_rate_);
+    if(radiation_){
+        mouth_radiation_.configure(mouth_area_,simulation_rate_,.92);
+        nose_radiation_.configure(nasal_area.back(),simulation_rate_,.90);
+    }
+    return true;
+}
 template<unsigned O> VocalTractModel<O>::VocalTractModel(){
+    set_length(17.15);
     std::array<double,oral_sections> areas{};areas.fill(1);set_areas(areas);
     for(unsigned i=0;i<nasal_sections-1;++i){
         const double a=nasal_area[i/O],b=nasal_area[(i+1)/O];
@@ -20,6 +54,11 @@ template<unsigned O> void VocalTractModel<O>::set_areas(const std::array<double,
     constexpr unsigned branch=4*O-1;
     auto safe=[](double a){return std::isfinite(a)?std::clamp(a,.05,12.):1.;};
     junction_left_=safe(areas[branch]);junction_right_=safe(areas[branch+1]);
+    constexpr unsigned lateral_entry=6*O-1,lateral_exit=9*O-1;
+    lateral_left_={safe(areas[lateral_entry]),safe(areas[lateral_exit])};
+    lateral_right_={safe(areas[lateral_entry+1]),safe(areas[lateral_exit+1])};
+    mouth_area_=safe(areas.back());
+    if(radiation_)mouth_radiation_.configure(mouth_area_,simulation_rate_,.92);
     for(unsigned i=0;i<oral_sections-1;++i){
         const double a=safe(areas[i]),b=safe(areas[i+1]);
         const double k=(a-b)/(a+b);
@@ -30,11 +69,19 @@ template<unsigned O> void VocalTractModel<O>::set_areas(const std::array<double,
 template<unsigned O> void VocalTractModel<O>::set_velum(double area){
     velum_=std::isfinite(area)?std::clamp(area,0.,3.):0.;
 }
+template<unsigned O> void VocalTractModel<O>::set_lateral(double area){
+    const double next=std::isfinite(area)?std::clamp(area,0.,2.):0.;
+    if(lateral_area_>0&&next==0){
+        // The approximation discards isolated branch energy on closure.
+        lateral_forward_.fill(0);lateral_backward_.fill(0);
+    }
+    lateral_area_=next;
+}
 template<unsigned O> double VocalTractModel<O>::step(double glottal,unsigned noise_section,double noise){
     constexpr unsigned branch=4*O-1;
     // Preserve attenuation per physical propagation distance, not per
     // oversampled step. The legacy one-step model remains unchanged.
-    static const double loss=O==1?.995:std::pow(.995,1./O);
+    const double loss=propagation_loss_;
     constexpr double glottis=.88,lips=-.92;
     std::array<double,oral_sections> f{},b{};
     f[0]=glottal+glottis*backward_[0];
@@ -54,16 +101,38 @@ template<unsigned O> double VocalTractModel<O>::step(double glottal,unsigned noi
         f[branch+1]=b0*incoming-backward_[branch+1];
         nf[0]=c*incoming-nasal_backward_[0];
     }else nf[0]=-nasal_backward_[0];
+    if(lateral_area_>0){
+        constexpr unsigned entry=6*O-1,exit=9*O-1;
+        const double side=std::sqrt(lateral_area_);
+        auto junction=[&](unsigned position,unsigned which,double side_in){
+            const double left=std::sqrt(lateral_left_[which]),right=std::sqrt(lateral_right_[which]);
+            const double sum=2*(left*forward_[position]+right*backward_[position+1]+side*side_in)/
+                (lateral_left_[which]+lateral_right_[which]+lateral_area_);
+            b[position]=left*sum-forward_[position];
+            f[position+1]=right*sum-backward_[position+1];
+            return side*sum-side_in;
+        };
+        const double entry_out=junction(entry,0,lateral_backward_.front());
+        const double exit_out=junction(exit,1,lateral_forward_.back());
+        // Uniform side tube: no internal scattering; shift both directions
+        // without reading state that has already been overwritten.
+        for(size_t i=lateral_forward_.size()-1;i>0;--i)
+            lateral_forward_[i]=loss*lateral_forward_[i-1];
+        for(size_t i=0;i+1<lateral_backward_.size();++i)
+            lateral_backward_[i]=loss*lateral_backward_[i+1];
+        lateral_forward_.front()=loss*entry_out;
+        lateral_backward_.back()=loss*exit_out;
+    }
     for(unsigned i=0;i<nasal_sections-1;++i){
         const double k=nasal_reflection_[i],t=nasal_transmission_[i];
         nb[i]=k*nasal_forward_[i]+t*nasal_backward_[i+1];
         nf[i+1]=t*nasal_forward_[i]-k*nasal_backward_[i+1];
     }
     nasal_output_=nasal_forward_.back();
-    nb.back()=-.90*nasal_output_;
+    nb.back()=radiation_?nose_radiation_.step(nasal_output_):-.90*nasal_output_;
     for(unsigned i=0;i<nasal_sections;++i){nasal_forward_[i]=loss*nf[i];nasal_backward_[i]=loss*nb[i];}
     const double output=forward_.back();
-    b.back()=lips*output;
+    b.back()=radiation_?mouth_radiation_.step(output):lips*output;
     if(noise_section<oral_sections)f[noise_section]+=noise;
     for(unsigned i=0;i<oral_sections;++i){forward_[i]=loss*f[i];backward_[i]=loss*b[i];}
     return output;
@@ -272,29 +341,47 @@ bool tract_phone_areas_high_resolution(std::string_view phone,std::array<double,
 }
 namespace {
 template<unsigned O> bool render_score(std::string_view score,std::vector<int16_t>& out,TractGeometry geometry,
-                                       const std::function<bool()>& keep_going){
+                                       const std::function<bool()>& keep_going,const TractVoice& settings){
+    if(!std::isfinite(settings.open_quotient)||settings.open_quotient<.3||settings.open_quotient>.85||
+       !std::isfinite(settings.aspiration)||settings.aspiration<0||settings.aspiration>.1||
+       !std::isfinite(settings.nasal_scale)||settings.nasal_scale<0||settings.nasal_scale>2)return false;
     auto cancelled=[&]{return keep_going&&!keep_going();};
     if(cancelled())return false;
     std::vector<Segment> segments;
     if(!parse(score,segments))return false;
     VocalTractModel<O> tract;
-    constexpr unsigned rate=VocalTractModel<O>::rate;
+    if(!tract.set_length(settings.length_cm))return false;
+    tract.set_radiation(settings.radiation);
+    const unsigned rate=tract.simulation_rate();
+    const double rate_ratio=double(rate)/tract_rate;
+    const double noise_scale=std::sqrt(rate_ratio);
     auto areas=[&](const Phone& p){
-        if constexpr(O==4)return high_area_for(p);
-        else return area_for(p,geometry);
+        auto result=[&]{
+            if constexpr(O==4)return high_area_for(p);
+            else return area_for(p,geometry);
+        }();
+        if(settings.lateral&&p.name=="L")
+            for(unsigned j=7*O;j<8*O;++j)result[j]=.05;
+        return result;
     };
     auto area=areas(*segments.front().phone);
     tract.set_areas(area);
-    double phase=0,previous=0,voice=0,noise_level=0,velum=0,hz=segments.front().hz;
-    uint32_t rng=0x418793ab;
+    double phase=0,previous=0,voice=0,noise_level=0,velum=0,lateral=0,hz=segments.front().hz;
+    uint32_t rng=0x418793ab,breath_rng=0x5f4ce327;
     std::vector<double> samples; samples.reserve(rate*9);
+    unsigned elapsed_ms=0;
     for(size_t index=0;index<segments.size();++index){
         const auto& seg=segments[index];
-        const unsigned count=seg.ms*(rate/1000);
+        elapsed_ms+=seg.ms;
+        // Round cumulative boundaries, not individual phones, so the
+        // internal duration cannot drift with score segmentation.
+        const unsigned end_sample=unsigned((uint64_t(elapsed_ms)*rate+500)/1000);
+        const unsigned count=end_sample-unsigned(samples.size());
         const auto start_area=area;
         const auto goal_area=areas(*seg.phone);
         const auto release_area=seg.phone->stop?areas(index+1<segments.size()?*segments[index+1].phone:phones[1]):goal_area;
-        const double start_voice=voice,start_noise=noise_level,start_hz=hz,start_velum=velum;
+        const double start_voice=voice,start_noise=noise_level,start_hz=hz,start_velum=velum,start_lateral=lateral;
+        const double goal_lateral=settings.lateral&&seg.phone->name=="L"?.8:0.;
         const unsigned transition=std::min(count/2,rate*30/1000);
         for(unsigned i=0;i<count;++i){
             if((i&255)==0&&cancelled())return false;
@@ -311,7 +398,9 @@ template<unsigned O> bool render_score(std::string_view score,std::vector<int16_
             }
             tract.set_areas(area);
             velum=std::lerp(start_velum,seg.phone->velum,t);
-            tract.set_velum(velum);
+            tract.set_velum(velum*settings.nasal_scale);
+            lateral=std::lerp(start_lateral,goal_lateral,t);
+            tract.set_lateral(lateral);
             voice=std::lerp(start_voice,seg.phone->voice,t);
             noise_level=std::lerp(start_noise,seg.phone->noise,t);
             // Four-field scores specify the entire phoneme pitch curve.
@@ -319,35 +408,52 @@ template<unsigned O> bool render_score(std::string_view score,std::vector<int16_
             hz=seg.end_hz?std::lerp(double(seg.hz),double(seg.end_hz),double(i)/(count-1)):
                           std::lerp(start_hz,double(seg.hz),t);
             // Approximate glottal flow pulse, open for 60% of cycle.
-            const double pulse=phase<.6?.5-.5*std::cos(2*std::numbers::pi*phase/.6):0;
+            const double pulse=phase<settings.open_quotient?.5-.5*std::cos(2*std::numbers::pi*phase/settings.open_quotient):0;
             phase+=hz/rate;phase-=std::floor(phase);
             rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;
-            const double noise=(double(rng>>8)/8388608.-1)*noise_level*burst*(O==4?2.:1.);
-            const double oral=tract.step(.4*voice*pulse,seg.phone->noise_at*O,noise);
+            const double noise=(double(rng>>8)/8388608.-1)*noise_level*burst*noise_scale;
+            double excitation=.4*voice*pulse;
+            if(settings.aspiration>0){
+                // Independent glottal noise, gated by voiced open phase.
+                breath_rng^=breath_rng<<13;breath_rng^=breath_rng>>17;breath_rng^=breath_rng<<5;
+                excitation+=(double(breath_rng>>8)/8388608.-1)*settings.aspiration*voice*pulse*noise_scale;
+            }
+            const double oral=tract.step(excitation,seg.phone->noise_at*O,noise);
             const double wave=oral+.8*tract.nasal_output();
             // Simple lip-radiation derivative of the outgoing wave.
-            samples.push_back((wave-previous)*O);previous=wave;
+            samples.push_back((wave-previous)*rate_ratio);previous=wave;
         }
     }
-    if constexpr(O==4){
-        // Low-pass before returning to the established 20 kHz PCM clock.
-        // Symmetric 127-tap Blackman-windowed sinc, unity DC gain, 8 kHz
-        // cutoff at 80 kHz. Centered offline convolution avoids adding
-        // output delay; zero outside the finite rendered score.
+    if(rate!=tract_rate){
+        // Fixed output clock with a centered, band-limited fractional
+        // resampler. Exact integer ratios retain the previous kernel.
         constexpr int radius=63;
-        std::array<double,2*radius+1> kernel{};
-        double sum=0;
-        for(int j=-radius;j<=radius;++j){
-            constexpr double cutoff=.1;
-            const double sinc=j?std::sin(2*std::numbers::pi*cutoff*j)/(std::numbers::pi*j):2*cutoff;
-            const double window=.42+.5*std::cos(std::numbers::pi*j/radius)+.08*std::cos(2*std::numbers::pi*j/radius);
-            kernel[j+radius]=sinc*window;sum+=kernel[j+radius];
+        constexpr unsigned phases=256;
+        using Kernel=std::array<double,2*radius+1>;
+        const unsigned phase_count=rate%tract_rate?phases:1;
+        std::vector<Kernel> kernels(phase_count);
+        const double cutoff=std::min(8000.,.4*rate)/rate;
+        for(unsigned phase_index=0;phase_index<phase_count;++phase_index){
+            if(cancelled())return false;
+            const double frac=double(phase_index)/phase_count;
+            auto& kernel=kernels[phase_index];
+            double sum=0;
+            for(int j=-radius;j<=radius;++j){
+                const double x=j-frac;
+                const double sinc=x?std::sin(2*std::numbers::pi*cutoff*x)/(std::numbers::pi*x):2*cutoff;
+                const double window=std::abs(x)<=radius?.42+.5*std::cos(std::numbers::pi*x/radius)+.08*std::cos(2*std::numbers::pi*x/radius):0.;
+                kernel[j+radius]=sinc*window;sum+=kernel[j+radius];
+            }
+            for(double& v:kernel)v/=sum;
         }
-        for(double& v:kernel)v/=sum;
-        std::vector<double> down(samples.size()/O);
+        std::vector<double> down(size_t(elapsed_ms)*(tract_rate/1000));
         for(size_t i=0;i<down.size();++i){
             if((i&255)==0&&cancelled())return false;
-            const auto center=static_cast<int64_t>(i*O);
+            const auto pos=uint64_t(i)*rate;
+            auto center=static_cast<int64_t>(pos/tract_rate);
+            unsigned phase_index=unsigned(((pos%tract_rate)*phase_count+tract_rate/2)/tract_rate);
+            if(phase_index==phase_count){++center;phase_index=0;}
+            const auto& kernel=kernels[phase_index];
             for(int j=-radius;j<=radius;++j){
                 const auto n=center+j;
                 if(n>=0&&n<static_cast<int64_t>(samples.size()))down[i]+=samples[static_cast<size_t>(n)]*kernel[j+radius];
@@ -375,8 +481,8 @@ template<unsigned O> bool render_score(std::string_view score,std::vector<int16_
     out=std::move(candidate);return true;
 }
 } // namespace
-bool render_tract_score(std::string_view score,std::vector<int16_t>& out,TractGeometry geometry,const std::function<bool()>& keep_going){
-    if(geometry==TractGeometry::MeasuredHighResolution)return render_score<4>(score,out,geometry,keep_going);
-    return render_score<1>(score,out,geometry,keep_going);
+bool render_tract_score(std::string_view score,std::vector<int16_t>& out,TractGeometry geometry,const std::function<bool()>& keep_going,const TractVoice& voice){
+    if(geometry==TractGeometry::MeasuredHighResolution)return render_score<4>(score,out,geometry,keep_going,voice);
+    return render_score<1>(score,out,geometry,keep_going,voice);
 }
 }

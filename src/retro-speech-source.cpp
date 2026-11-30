@@ -60,6 +60,7 @@ struct Request {
     std::string text,sequence,lpc_frames,tract_score;
     bool sequence_mode=false;
     hyperdsp::TractGeometry tract_geometry=hyperdsp::TractGeometry::Illustrative;
+    hyperdsp::TractVoice tract_voice;
     int engine=0; // 0 SAM, 1–5 Klatt, 6 classic eSpeak, 7 Anika Robot, 8 TMS5220 LPC, 9 TMS5220 text, 10 vocal tract, -1 unknown
     unsigned pitch=64,speed=72,mouth=128,throat=128;
     bool sing=false,phonetic=false;
@@ -240,7 +241,7 @@ bool render_espeak(State& s,uint64_t g,const std::string& program,int engine,con
     (void)s;(void)g;(void)program;(void)engine;(void)cue;(void)out;return false;
 #endif
 }
-bool render_tract_text(State& s,uint64_t g,const std::string& program,const Cue& cue,std::vector<int16_t>& out,hyperdsp::TractGeometry geometry){
+bool render_tract_text(State& s,uint64_t g,const std::string& program,const Cue& cue,std::vector<int16_t>& out,hyperdsp::TractGeometry geometry,const hyperdsp::TractVoice& voice){
 #ifdef HYPERDSP_WITH_BUILDER
     QProcess process;process.setStandardErrorFile(QProcess::nullDevice());
     const QString executable=QString::fromUtf8(program.data(),qsizetype(program.size()));
@@ -265,9 +266,9 @@ bool render_tract_text(State& s,uint64_t g,const std::string& program,const Cue&
     if(process.exitStatus()!=QProcess::NormalExit||process.exitCode()!=0)return false;
     std::string score;
     return hyperdsp::tract_score_from_espeak(std::string_view(bytes.constData(),size_t(bytes.size())),cue.voice[0],cue.voice[1],score)&&
-        hyperdsp::render_tract_score(score,out,geometry,[&]{return s.current(g);});
+        hyperdsp::render_tract_score(score,out,geometry,[&]{return s.current(g);},voice);
 #else
-    (void)s;(void)g;(void)program;(void)cue;(void)out;(void)geometry;return false;
+    (void)s;(void)g;(void)program;(void)cue;(void)out;(void)geometry;(void)voice;return false;
 #endif
 }
 bool play(State& s,const std::vector<float>& samples,uint64_t g,unsigned rate){
@@ -322,7 +323,7 @@ void run(State* s){
                     }
                     s->report(g,"Rendering");
                     std::vector<int16_t> candidate;
-                    if(!hyperdsp::render_tract_score(r.tract_score,candidate,r.tract_geometry,[&]{return s->current(g);})){
+                    if(!hyperdsp::render_tract_score(r.tract_score,candidate,r.tract_geometry,[&]{return s->current(g);},r.tract_voice)){
                         s->report(g,"Invalid vocal tract score");continue;
                     }
                     if(!s->current(g))continue;
@@ -362,7 +363,7 @@ void run(State* s){
                             candidate.insert(candidate.end(),n,int16_t(0));continue;
                         }
                         if(r.engine==11){
-                            if(!render_tract_text(*s,g,program,cue,phrase,r.tract_geometry)){failed=true;break;}
+                            if(!render_tract_text(*s,g,program,cue,phrase,r.tract_geometry,r.tract_voice)){failed=true;break;}
                         }else if(r.engine){
                             if(!render_espeak(*s,g,program,r.engine==9?6:r.engine,cue,phrase)){failed=true;break;}
                             if(r.engine==9){
@@ -429,6 +430,12 @@ void defaults(obs_data_t* d){
     obs_data_set_default_string(d,"text","");
     obs_data_set_default_string(d,"lpc_frames","");
     obs_data_set_default_string(d,"tract_geometry","illustrative");
+    obs_data_set_default_bool(d,"tract_radiation",false);
+    obs_data_set_default_bool(d,"tract_lateral",false);
+    obs_data_set_default_int(d,"tract_open_quotient",60);
+    obs_data_set_default_int(d,"tract_aspiration",0);
+    obs_data_set_default_int(d,"tract_nasal_scale",100);
+    obs_data_set_default_double(d,"tract_length",17.15);
     obs_data_set_default_string(d,"tract_score","HH:100:125 EH:180:125 L:80:125 OW:250:125");
     obs_data_set_default_bool(d,"sequence_mode",false);obs_data_set_default_string(d,"sequence","");
     obs_data_set_default_int(d,"pitch",64);obs_data_set_default_int(d,"speed",72);
@@ -443,6 +450,13 @@ Request read_request(obs_data_t* d){
     const std::string_view geometry=obs_data_get_string(d,"tract_geometry");
     if(geometry=="measured_anchors")r.tract_geometry=hyperdsp::TractGeometry::MeasuredAnchors;
     else if(geometry=="measured_high_resolution")r.tract_geometry=hyperdsp::TractGeometry::MeasuredHighResolution;
+    r.tract_voice.radiation=obs_data_get_bool(d,"tract_radiation");
+    r.tract_voice.lateral=obs_data_get_bool(d,"tract_lateral");
+    r.tract_voice.open_quotient=double(std::clamp<int64_t>(obs_data_get_int(d,"tract_open_quotient"),30,85))/100;
+    r.tract_voice.aspiration=double(std::clamp<int64_t>(obs_data_get_int(d,"tract_aspiration"),0,100))/1000;
+    r.tract_voice.nasal_scale=double(std::clamp<int64_t>(obs_data_get_int(d,"tract_nasal_scale"),0,200))/100;
+    const double length=obs_data_get_double(d,"tract_length");
+    r.tract_voice.length_cm=std::isfinite(length)?std::clamp(length,14.,22.):17.15;
     r.sequence_mode=obs_data_get_bool(d,"sequence_mode");r.sequence=obs_data_get_string(d,"sequence");
     const std::string_view engine=obs_data_get_string(d,"engine");
     r.engine=engine=="sam"?0:engine.size()==6&&engine.starts_with("klatt")&&engine[5]>='1'&&engine[5]<='5'?engine[5]-'0':engine=="espeak"?6:engine=="espeak_robot"?7:engine=="tms5220_lpc"?8:engine=="tms5220_text"?9:engine=="kelly_lochbaum"?10:engine=="kelly_lochbaum_text"?11:-1;
@@ -503,6 +517,23 @@ obs_properties_t* properties(void* p){
     obs_property_list_add_string(geometry,"MRI-derived anchor vowels (experimental)","measured_anchors");
     obs_property_list_add_string(geometry,"MRI-derived 40-section waveguide (experimental)","measured_high_resolution");
     obs_property_set_long_description(geometry,"Kelly–Lochbaum only. Ten-section legacy or 40-section oral / 28-section nasal geometry at 80 kHz internally. MRI-derived IY, AA and UW; other phones retain original shapes. Output remains 20 kHz. Not historical IBM or Dandy voice data.");
+    auto* tractVoice=obs_properties_create();
+    auto* radiation=obs_properties_add_bool(tractVoice,"tract_radiation","Frequency-dependent lip and nose reflection");
+    obs_property_set_long_description(radiation,"Experimental aperture-dependent open-end damping. Off preserves the original constant reflection.");
+    auto* open=obs_properties_add_int_slider(tractVoice,"tract_open_quotient","Glottal open quotient",30,85,1);
+    obs_property_int_set_suffix(open," %");
+    obs_property_set_long_description(open,"Fraction of each voiced cycle during which the glottal pulse is open. Default 60%.");
+    auto* aspiration=obs_properties_add_int_slider(tractVoice,"tract_aspiration","Glottal breath noise",0,100,1);
+    obs_property_int_set_suffix(aspiration," %");
+    auto* nasal=obs_properties_add_int_slider(tractVoice,"tract_nasal_scale","Nasal coupling strength",0,200,1);
+    obs_property_int_set_suffix(nasal," %");
+    obs_property_set_long_description(nasal,"Scales the phoneme's existing velum opening. Does not force oral vowels to become nasal.");
+    auto* length=obs_properties_add_float_slider(tractVoice,"tract_length","Oral tract length",14,22,.05);
+    obs_property_float_set_suffix(length," cm");
+    obs_property_set_long_description(length,"Changes physical wave propagation time and resonance locations, not note pitch or score duration. Also scales nasal path length proportionally. Default 17.15 cm.");
+    auto* lateral=obs_properties_add_bool(tractVoice,"tract_lateral","Lateral /L/ articulation (experimental)");
+    obs_property_set_long_description(lateral,"Adds a parallel acoustic passage around the tongue constriction for L. Illustrative geometry, not measured anatomy.");
+    obs_properties_add_group(props,"tract_voice","Physical voice controls (Kelly–Lochbaum)",OBS_GROUP_NORMAL,tractVoice);
     obs_properties_add_bool(props,"sequence_mode","Use speech sequence");
     auto* sequence=obs_properties_add_text(props,"sequence","Speech sequence",OBS_TEXT_MULTILINE);
     obs_property_set_long_description(sequence,"One phrase per line (up to 8). @voice PITCH SPEED MOUTH THROAT changes voice settings for following phrases. @pause MILLISECONDS inserts silence. @tempo BPM sets 40–300 BPM; @rest TICKS inserts sixteenth-note rests; @repeat N retriggers the next phrase (1–8). The whole sequence must render within 20 seconds.");
