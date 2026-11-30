@@ -270,6 +270,32 @@ int main(int argc,char** argv){
             themed=themed&&localTheme&&qssTheme&&selectedTheme&&contrastTheme&&preserved;
             graph->setPalette(QPalette());
             app.setPalette(originalPalette);widget_events.qWait(30);
+            // Custom graph geometry follows actual host control dimensions,
+            // retains Colorway's medium-radius shape, and keeps live cables
+            // attached without recreating items or moving the user's layout.
+            auto* card=static_cast<QGraphicsPathItem*>(item("node",0));
+            auto* port=item("out",0);
+            auto* wire=static_cast<QGraphicsPathItem*>(item("cable",1,0));
+            const auto savedDraft=builder.draft(); // no graph edits
+            const auto savedPos=card->pos();const auto savedTransform=graph->transform();
+            const auto height=card->path().boundingRect().height();
+            const auto hostStyle=app.styleSheet();
+            auto aligned=[&]{
+                return QLineF(wire->path().pointAtPercent(0),port->sceneBoundingRect().center()).length()<.01&&
+                    QLineF(wire->path().pointAtPercent(1),item("in",1)->sceneBoundingRect().center()).length()<.01;
+            };
+            bool geometry=aligned();
+            app.setStyleSheet(hostStyle+"\nQPushButton#fitCanvas { min-height: 60px; padding: 0px; }");
+            widget_events.qWait(50);
+            const auto tall=card->path().boundingRect().height();
+            QPainterPath expected;expected.addRoundedRect(card->path().boundingRect(),9,9);
+            geometry=geometry&&tall>height&&card->path()==expected&&aligned()&&
+                card==item("node",0)&&port==item("out",0)&&wire==item("cable",1,0)&&
+                card->pos()==savedPos&&graph->transform()==savedTransform&&builder.draft()==savedDraft;
+            app.setStyleSheet(hostStyle);widget_events.qWait(50);
+            geometry=geometry&&card->path().boundingRect().height()==height&&aligned()&&builder.draft()==savedDraft;
+            std::printf("BUILDER_GEOMETRY base=%g tall=%g pass=%d\n",height,tall,geometry);
+            themed=themed&&geometry;
             std::printf("BUILDER_THEME_PASS=%d\n",themed);ok=ok&&themed;
             std::printf("BUILDER_CANVAS_PASS=%d\n",canvas);ok=ok&&canvas;
             auto* gain=builder.findChild<QDoubleSpinBox*>("param_gain_db");ok=ok&&gain;
@@ -484,7 +510,7 @@ int main(int argc,char** argv){
                     auto* detail=builder.findChild<QLabel*>("routeDirection");
                     auto* amount=builder.findChild<QDoubleSpinBox*>("routeAmount");
                     auto* quick=builder.findChild<QPushButton*>("addSidechainRoute");
-                    bool sideTheme=flow&&detail&&amount&&quick;
+                    bool sideTheme=flow&&detail&&amount&&quick&&flow->property("class").toString()=="frame-notice";
                     if(sideTheme){
                         const auto text=flow->text(),description=detail->text();
                         for(bool light:{true,false}){
@@ -521,6 +547,42 @@ int main(int argc,char** argv){
                         sideTheme=sideTheme&&!rendered.isNull()&&readable>10;
                     }
                     app.setStyleSheet(priorStyle);app.setPalette(priorPalette);widget_events.qWait(40);
+                    // Optional integration check with a stylesheet already
+                    // resolved by an isolated native OBS process. Do not
+                    // parse OBS theme variables or require Colorway in CI.
+                    if(qEnvironmentVariableIsSet("HYPERDSP_HOST_QSS")){
+                        const auto qssPath=qEnvironmentVariable("HYPERDSP_HOST_QSS");
+                        QFile qss(qssPath);
+                        const auto priorPaths=QDir::searchPaths("theme");
+                        bool nativeTheme=qss.open(QIODevice::ReadOnly);
+                        if(nativeTheme){
+                            QDir::setSearchPaths("theme",{QFileInfo(qssPath).absolutePath()+"/obs-studio/themes"});
+                            if(qEnvironmentVariableIsSet("HYPERDSP_HOST_PALETTE")){
+                                QFile paletteFile(qEnvironmentVariable("HYPERDSP_HOST_PALETTE"));
+                                if(paletteFile.open(QIODevice::ReadOnly)){
+                                    QPalette hostPalette;QDataStream stream(&paletteFile);stream>>hostPalette;
+                                    nativeTheme=nativeTheme&&stream.status()==QDataStream::Ok;
+                                    app.setPalette(hostPalette);
+                                }else nativeTheme=false;
+                            }
+                            app.setStyleSheet(QString::fromUtf8(qss.readAll()));widget_events.qWait(60);
+                            auto* node=static_cast<QGraphicsPathItem*>(item("node",1));
+                            auto* fit=builder.findChild<QPushButton*>("fitCanvas");
+                            const int expectedHeight=std::clamp(std::max(fit->sizeHint().height(),graph->fontMetrics().height())+12,36,86);
+                            auto flowImage=flow->grab().toImage();
+                            nativeTheme=nativeTheme&&node&&node->path().boundingRect().height()==expectedHeight&&builder.draft()==draft&&
+                                routeChannel->currentData().toString()==voiceId&&duckDepth->value()==18&&
+                                !flowImage.isNull()&&(!qEnvironmentVariableIsSet("HYPERDSP_HOST_NOTICE_COLOR")||
+                                    flow->palette().color(QPalette::Window)==QColor(qEnvironmentVariable("HYPERDSP_HOST_NOTICE_COLOR")));
+                            std::printf("BUILDER_NATIVE_THEME card=%d control=%d notice=%s pass=%d\n",expectedHeight,fit->sizeHint().height(),
+                                flow->palette().color(QPalette::Window).name().toUtf8().constData(),nativeTheme);
+                            if(qEnvironmentVariableIsSet("HYPERDSP_BUILDER_SCREENSHOT"))
+                                builder.grab().save(qEnvironmentVariable("HYPERDSP_BUILDER_SCREENSHOT")+".native.png");
+                        }
+                        app.setStyleSheet(priorStyle);QDir::setSearchPaths("theme",priorPaths);
+                        app.setPalette(priorPalette);widget_events.qWait(40);
+                        sideTheme=sideTheme&&nativeTheme;
+                    }
                     std::printf("BUILDER_SIDECHAIN_THEME_PASS=%d\n",sideTheme);
                     duck_ok=duck_ok&&sideTheme;
                 }

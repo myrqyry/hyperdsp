@@ -114,6 +114,12 @@ struct GraphColors {
         external=blend(base,p.color(QPalette::Link),.12);
     }
 };
+constexpr qreal cardRadius=9; // Colorway shape_md; custom graphics fallback
+void pill(QPainter& p,const QRectF& rect){
+    if(rect.width()<=0||rect.height()<=0)return;
+    const qreal radius=std::min(rect.width(),rect.height())/2;
+    p.drawRoundedRect(rect,radius,radius);
+}
 class MonitorPlot final:public QWidget {
 public:
     GraphMonitorFrame frame{};
@@ -352,36 +358,36 @@ protected:
         bool contour=node_.kind==TelemetryKind::Transient||node_.kind==TelemetryKind::BandTransient;
         unsigned count=node_.kind==TelemetryKind::Multiband||node_.kind==TelemetryKind::BandTransient?3:1;
         const double w=width()-16.,rowHeight=(height()-8.)/count;
-        if(w<60||rowHeight<35)return;
+        const double labelHeight=std::max(18,fontMetrics().height()+2);
+        if(w<60||rowHeight<labelHeight+8)return;
+        const double h=std::min({14.,std::max(8.,fontMetrics().height()*.75),(rowHeight-labelHeight-6)/2});
         for(unsigned b=0;b<count;++b){
             double top=4+b*rowHeight;
             if(contour){
                 double contrast=std::clamp(double(node_.peak[b]),-1.,1.),gain=node_.gain_db[b];
                 QString name=count==1?"Broadband":QStringList{"Low","Mid","High"}[b];
-                p.setPen(c.text);p.drawText(QRectF(8,top,w,18),Qt::AlignLeft,name);
-                p.drawText(QRectF(8,top,w,18),Qt::AlignRight,QString("%1 %2%  |  %3 dB")
+                p.setPen(c.text);p.drawText(QRectF(8,top,w,labelHeight),Qt::AlignLeft,name);
+                p.drawText(QRectF(8,top,w,labelHeight),Qt::AlignRight,QString("%1 %2%  |  %3 dB")
                     .arg(contrast>.005?"Attack":contrast<-.005?"Decay":"Neutral").arg(std::abs(contrast)*100,0,'f',0).arg(gain,0,'f',1));
-                double h=std::min(10.,(rowHeight-20)/2);
                 auto meter=[&](double y,double value){
-                    QRectF track(8,y,w,h);p.setPen(Qt::NoPen);p.setBrush(grid);p.drawRoundedRect(track,3,3);
+                    QRectF track(8,y,w,h);p.setPen(Qt::NoPen);p.setBrush(grid);pill(p,track);
                     double amount=w*.5*std::clamp(value,-1.,1.);
                     p.setBrush(value<0?c.edge:c.accent);
-                    p.drawRoundedRect(QRectF(track.center().x()+std::min(0.,amount),y,std::abs(amount),h),3,3);
+                    pill(p,QRectF(track.center().x()+std::min(0.,amount),y,std::abs(amount),h));
                     p.setPen(c.text);p.drawLine(QPointF(track.center().x(),y),QPointF(track.center().x(),y+h));
                 };
-                meter(top+20,contrast);meter(top+22+h,gain/12);
+                meter(top+labelHeight+2,contrast);meter(top+labelHeight+4+h,gain/12);
                 continue;
             }
             double peak=20*std::log10(std::max(node_.peak[b],1e-6f)),gain=node_.gain_db[b];
             QString name=count==1?"Broadband":QStringList{"Low","Mid","High"}[b];
-            p.setPen(c.text);p.drawText(QRectF(8,top,w,18),Qt::AlignLeft,name);
-            p.drawText(QRectF(8,top,w,18),Qt::AlignRight,QString("%1 dBFS  |  %2 dB").arg(peak,0,'f',1).arg(gain,0,'f',1));
-            double h=std::min(10.,(rowHeight-20)/2);
-            QRectF track(8,top+20,w,h);
-            p.setPen(Qt::NoPen);p.setBrush(grid);p.drawRoundedRect(track,3,3);
-            p.setBrush(c.edge);auto level=track;level.setWidth(w*std::clamp((peak+60)/60,0.,1.));p.drawRoundedRect(level,3,3);
-            track.translate(0,h+2);p.setBrush(grid);p.drawRoundedRect(track,3,3);
-            p.setBrush(c.accent);auto reduction=track;reduction.setWidth(w*std::clamp(-gain/30,0.,1.));reduction.moveRight(track.right());p.drawRoundedRect(reduction,3,3);
+            p.setPen(c.text);p.drawText(QRectF(8,top,w,labelHeight),Qt::AlignLeft,name);
+            p.drawText(QRectF(8,top,w,labelHeight),Qt::AlignRight,QString("%1 dBFS  |  %2 dB").arg(peak,0,'f',1).arg(gain,0,'f',1));
+            QRectF track(8,top+labelHeight+2,w,h);
+            p.setPen(Qt::NoPen);p.setBrush(grid);pill(p,track);
+            p.setBrush(c.edge);auto level=track;level.setWidth(w*std::clamp((peak+60)/60,0.,1.));pill(p,level);
+            track.translate(0,h+2);p.setBrush(grid);pill(p,track);
+            p.setBrush(c.accent);auto reduction=track;reduction.setWidth(w*std::clamp(-gain/30,0.,1.));reduction.moveRight(track.right());pill(p,reduction);
         }
     }
 };
@@ -1119,6 +1125,15 @@ protected:
         QGraphicsView::wheelEvent(e);
     }
 public:
+    void refreshAnchor(){
+        if(!preview_)return;
+        const auto end=preview_->path().currentPosition();
+        for(auto* item:scene()->items())
+            if(item->data(1).toString()=="out"&&item->data(0).toInt()==origin_){
+                start_=item->sceneBoundingRect().center();
+                preview_->setPath(cablePath(start_,end));break;
+            }
+    }
     void cancel(){
         if(preview_){delete preview_;preview_=nullptr;}
         moving_=nullptr;viewport()->unsetCursor();
@@ -1187,7 +1202,7 @@ EffectBuilder::EffectBuilder(QWidget* parent,QString storagePath,QString bundled
     viewLayout->addWidget(graph_,1);
     auto* outputRow=new QHBoxLayout;outputRow->addWidget(new QLabel("Output"));
     output_=new QComboBox;output_->setObjectName("outputNode");outputRow->addWidget(output_,1);
-    auto* fit=button("Fit","fitCanvas",this),*layout=button("Layout","autoLayout",this);
+    auto* fit=button("Fit","fitCanvas",this),*layout=button("Layout","autoLayout",this);fitButton_=fit;
     fit->setToolTip("Fit graph · Ctrl+wheel to zoom");layout->setToolTip("Reset node positions");
     outputRow->addWidget(fit);outputRow->addWidget(layout);
     connect(fit,&QPushButton::clicked,this,[this]{fitCanvas();});
@@ -1424,12 +1439,29 @@ void EffectBuilder::changeEvent(QEvent* event){
 void EffectBuilder::refreshTheme(){
     if(!status_)return;
     const GraphColors c(effectivePalette(graph_));
+    // Use the native, polished control height as the density reference.
+    // Bound canvas cards to the existing 110-unit row spacing; do not move
+    // saved nodes or scale the user's view during a theme change.
+    const int height=std::clamp(std::max(fitButton_->sizeHint().height(),graph_->fontMetrics().height())+12,36,86);
+    const int port=std::clamp(graph_->style()->pixelMetric(QStyle::PM_SmallIconSize,nullptr,graph_)-4,10,18);
+    const bool geometryChanged=height!=cardHeight_||port!=portSize_;
+    cardHeight_=height;portSize_=port;
     graph_->setBackgroundBrush(c.base);
     for(auto* item:scene_->items()){
         auto role=item->data(1).toString();
         if(role=="node"){
             auto* node=static_cast<QGraphicsPathItem*>(item);
             auto kind=item->data(3).toString();
+            const auto width=node->path().boundingRect().width();
+            if(geometryChanged){
+                QPainterPath shape;shape.addRoundedRect(QRectF(0,0,width,cardHeight_),cardRadius,cardRadius);
+                node->setPath(shape);
+                for(auto* child:node->childItems()){
+                    const auto childRole=child->data(1).toString();
+                    if(childRole=="in"||childRole=="out")
+                        static_cast<QGraphicsEllipseItem*>(child)->setRect((childRole=="out"?width:0)-portSize_/2.,(cardHeight_-portSize_)/2.,portSize_,portSize_);
+                }
+            }
             QColor fill=kind=="terminal"?c.terminal:kind=="ladspa"?c.external:c.native;
             node->setBrush(fill);
             node->setPen(QPen(readable(node->isSelected()?c.accent:c.outline,fill,c.text,3),node->isSelected()?2.5:1.0));
@@ -1437,10 +1469,10 @@ void EffectBuilder::refreshTheme(){
                 auto* label=static_cast<QGraphicsSimpleTextItem*>(child);
                 auto font=graph_->font();
                 // Keep the fixed-size card readable even with oversized host fonts.
-                while(QFontMetricsF(font).height()>32&&font.pointSizeF()>6)font.setPointSizeF(font.pointSizeF()-1);
+                while(QFontMetricsF(font).height()>cardHeight_-12&&font.pointSizeF()>6)font.setPointSizeF(font.pointSizeF()-1);
                 label->setFont(font);
                 label->setText(QFontMetrics(font).elidedText(child->data(5).toString(),Qt::ElideRight,int(node->path().boundingRect().width())-20));
-                label->setPos(10,(52-label->boundingRect().height())/2);
+                label->setPos(10,(cardHeight_-label->boundingRect().height())/2);
                 label->setBrush(readable(c.text,fill,c.text,4.5));
             }
         }else if(role=="in"||role=="out"){
@@ -1454,6 +1486,11 @@ void EffectBuilder::refreshTheme(){
         }else if(role=="weight"){
             auto* label=static_cast<QGraphicsSimpleTextItem*>(item);label->setFont(graph_->font());label->setBrush(c.text);
         }
+    }
+    if(geometryChanged){
+        updateWireGeometry();
+        static_cast<Canvas*>(graph_)->refreshAnchor();
+        scene_->setSceneRect(scene_->itemsBoundingRect().adjusted(-30,-30,30,30));
     }
     // Textual error status remains distinguishable even in monochrome themes.
     auto font=status_->font();font.setBold(statusError_);status_->setFont(font);
@@ -1516,7 +1553,7 @@ void EffectBuilder::redraw(){
     for(int i=0;i<count;++i)positions_.try_emplace(i,142+(i%3)*188,28+(i/3)*110);
     auto card=[this](QString text,int id,int width,QString kind){
         const GraphColors c(effectivePalette(graph_));
-        QPainterPath shape;shape.addRoundedRect(QRectF(0,0,width,52),8,8);
+        QPainterPath shape;shape.addRoundedRect(QRectF(0,0,width,cardHeight_),cardRadius,cardRadius);
         auto* box=new NodeItem(shape);scene_->addItem(box);
         box->setPen(QPen(c.outline));box->setBrush(kind=="terminal"?c.terminal:kind=="ladspa"?c.external:c.native);
         box->setData(0,id);box->setData(1,"node");box->setData(3,kind);box->setPos(positions_.at(id));box->setZValue(2);
@@ -1526,7 +1563,7 @@ void EffectBuilder::redraw(){
         label->setData(1,"label");label->setData(5,text);label->setBrush(c.text);label->setPos(10,16);
         for(bool outgoing:{false,true}){
             if((id==input_id&&!outgoing)||(id==output_id&&outgoing))continue;
-            auto* port=new QGraphicsEllipseItem((outgoing?width:0)-5,21,10,10,box);
+            auto* port=new QGraphicsEllipseItem((outgoing?width:0)-portSize_/2.,(cardHeight_-portSize_)/2.,portSize_,portSize_,box);
             port->setData(0,id);port->setData(1,outgoing?"out":"in");
             port->setZValue(3);port->setPen(QPen(c.text,1.2));port->setBrush(c.accent);
             port->setToolTip(outgoing?"Drag to an input port":"Connect an output here");
@@ -1544,24 +1581,40 @@ void EffectBuilder::redraw(){
     redrawWires();refreshTheme();refreshMacros();scene_->setSceneRect(scene_->itemsBoundingRect().adjusted(-30,-30,30,30));
     fitCanvas();
 }
+QPainterPath EffectBuilder::wirePath(int from,int to)const{
+    auto a=positions_.at(from)+QPointF(from==input_id?100:156,cardHeight_/2.),
+         b=positions_.at(to)+QPointF(0,cardHeight_/2.);
+    double lane=std::max(a.y(),b.y())+std::max(48.,cardHeight_/2.+22.);
+    for(auto& [id,pos]:positions_){
+        if(id!=from&&id!=to&&pos.x()<std::max(a.x(),b.x())&&pos.x()+156>std::min(a.x(),b.x()))
+            lane=std::max(lane,pos.y()+cardHeight_+22.);
+    }
+    return cablePath(a,b,lane);
+}
+void EffectBuilder::updateWireGeometry(){
+    for(auto* item:scene_->items()){
+        const auto role=item->data(1).toString();
+        if(role!="cable"&&role!="weight")continue;
+        const auto path=wirePath(item->data(6).toInt(),item->data(0).toInt());
+        if(role=="cable")static_cast<QGraphicsPathItem*>(item)->setPath(path);
+        else {
+            auto midpoint=path.pointAtPercent(.5);
+            item->setPos(midpoint.x()-item->boundingRect().width()/2,midpoint.y()+2);
+        }
+    }
+}
 void EffectBuilder::redrawWires(){
     QSignalBlocker block(scene_);
     for(auto* i:scene_->items())if(i->data(1).toString()=="cable"||i->data(1).toString()=="weight")delete i;
     auto nodes=draft_.value("nodes").toArray();int count=std::min<qsizetype>(nodes.size(),16);
     auto draw=[this](int from,int to,int row,double weight){
-        auto a=positions_.at(from)+QPointF(from==input_id?100:156,26),b=positions_.at(to)+QPointF(0,26);
-        double lane=std::max(a.y(),b.y())+48;
-        for(auto& [id,pos]:positions_){
-            if(id!=from&&id!=to&&pos.x()<std::max(a.x(),b.x())&&pos.x()+156>std::min(a.x(),b.x()))
-                lane=std::max(lane,pos.y()+74);
-        }
-        auto path=cablePath(a,b,lane);const GraphColors c(effectivePalette(graph_));const QColor color=weight<0?c.edge:c.accent;
+        auto path=wirePath(from,to);const GraphColors c(effectivePalette(graph_));const QColor color=weight<0?c.edge:c.accent;
         auto* item=new CableItem(path);item->setData(0,to);item->setData(1,"cable");item->setData(2,row);
-        item->setData(3,weight<0);item->setData(4,c.text);item->setPen(QPen(color,2,weight<0?Qt::DashLine:Qt::SolidLine));item->setZValue(0);item->setFlag(QGraphicsItem::ItemIsSelectable);
+        item->setData(3,weight<0);item->setData(4,c.text);item->setData(6,from);item->setPen(QPen(color,2,weight<0?Qt::DashLine:Qt::SolidLine));item->setZValue(0);item->setFlag(QGraphicsItem::ItemIsSelectable);
         item->setToolTip(to>=0?"Select and Delete, or right-click to disconnect":"Drag another output to the Output port to reroute");
         scene_->addItem(item);
         if(std::abs(weight-1)>1e-6){
-            auto* text=scene_->addSimpleText(QString::number(weight,'g',3)+"×");text->setData(1,"weight");text->setBrush(c.text);
+            auto* text=scene_->addSimpleText(QString::number(weight,'g',3)+"×");text->setData(1,"weight");text->setData(0,to);text->setData(2,row);text->setData(6,from);text->setBrush(c.text);
             auto midpoint=path.pointAtPercent(.5);text->setPos(midpoint.x()-text->boundingRect().width()/2,midpoint.y()+2);
             text->setAcceptedMouseButtons(Qt::NoButton);
         }
@@ -1805,7 +1858,10 @@ QWidget* EffectBuilder::makeRoutePanel(){
     };
     routeFlow_=new QLabel;routeFlow_->setObjectName("routeFlow");
     routeFlow_->setTextFormat(Qt::PlainText);routeFlow_->setWordWrap(true);
-    routeFlow_->setFrameShape(QFrame::StyledPanel);routeFlow_->setMargin(6);
+    routeFlow_->setProperty("class","frame-notice");
+    routeFlow_->setFrameShape(QFrame::StyledPanel);
+    // Colorway's existing notice selector supplies its own padding and radius.
+    // Other themes still provide a native styled frame.
     auto flowFont=routeFlow_->font();flowFont.setBold(true);routeFlow_->setFont(flowFont);
     routeForm_->addWidget(routeFlow_);
     routeDirection_=new QLabel;routeDirection_->setObjectName("routeDirection");

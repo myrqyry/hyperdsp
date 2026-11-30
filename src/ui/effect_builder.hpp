@@ -8,7 +8,7 @@
 #include <QPointF>
 #include "builder_storage.hpp"
 #include <QTimer>
-class QVBoxLayout;class QDoubleSpinBox;class QPushButton;class QComboBox;class QLineEdit;class QListWidget;class QGraphicsView;class QGraphicsScene;class QLabel;class QFormLayout;class QTableWidget;class QScrollArea;
+class QPainterPath;class QVBoxLayout;class QDoubleSpinBox;class QPushButton;class QComboBox;class QLineEdit;class QListWidget;class QGraphicsView;class QGraphicsScene;class QLabel;class QFormLayout;class QTableWidget;class QScrollArea;
 namespace hyperdsp {
 class EffectBuilder final:public QWidget {
 public:
@@ -88,6 +88,10 @@ private:
     void refreshLibrary();
     void redraw();
     void redrawWires();
+    QPainterPath wirePath(int from,int to)const;
+    void updateWireGeometry();
+    int cardHeight_=52,portSize_=10;
+    QPushButton* fitButton_=nullptr;
     void fitCanvas();
     void connectPorts(int from,int to);
     void disconnectCable(int to,int row);
