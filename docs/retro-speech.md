@@ -97,6 +97,19 @@ HH:100:125 EH:180:125 L:80:125 OW:250:125
 ```
 
 Each token is PHONE:duration_ms:pitch_Hz, with whitespace separators.
+For an explicit linear-Hz pitch glide within a phoneme, use
+PHONE:duration_ms:start_Hz:end_Hz, for example:
+
+```text
+HH:100:100 EH:300:100:175 L:100:175 OW:600:175:250
+```
+
+Both endpoints must be 50–500 Hz. The four-field syntax sets the
+instantaneous glottal frequency from the first to the last internal
+sample, retaining oscillator phase across boundaries. The legacy
+three-field syntax retains its existing up-to-30-ms pitch transition.
+Geometry, excitation, and velum transitions are independent. This is
+manual contour control, not automatic prosody or a beat-grid editor.
 Supported phones (34):
 - Vowels: AA AH AE EH IY IH OW UW UH ER AO.
 - Approximants: L W Y R.
@@ -193,6 +206,64 @@ radiation and source still matter. Higher-resolution waveguides
 using original measured lengths and further measured vowels are
 a better next target than further hand-tuning these three profiles.
 The measured speaker is not IBM 704 or Dandy 704 voice data.
+
+## Higher-resolution MRI-derived geometry (experimental)
+
+Select **MRI-derived 40-section waveguide (experimental)** in Vocal
+tract geometry, for either manual score or typed speech. This is an
+opt-in profile; the original illustrative and ten-section measured
+profiles are unchanged. A shared power-normalized scattering solver
+runs at 80 kHz internally with 40 oral and 28 nasal sections. The
+nominal oral length remains 17.15 cm and the nasal branch remains
+at 40% of the oral tract; the measured speaker's original differing
+tract lengths are not reconstructed. The same 42/44-section IY/AA/UW
+measurements are reduced to 40 sections using the existing
+inertance-preserving harmonic average. Other phones and nasal cavity
+are piecewise expansions of the illustrative shapes, not new
+measurements. Propagation loss is adjusted per section to preserve
+the original attenuation over physical distance. Noise excitation and
+the radiation derivative are scaled for the internal sample rate.
+
+A centered offline 127-tap Blackman-windowed sinc low-pass at 8 kHz
+returns 20 kHz PCM, preserving duration, the existing packet clock
+and score/replay/repeat semantics. Calculated filter response is
+-78.5 dB at 10 kHz. No runtime download or external synthesizer is
+needed for manual scores. The text mode continues to use only
+pronunciation symbols from the bundled offline helper.
+
+Measured response using the same native impulse-response peak
+procedure and reference formants above (Hz):
+
+| Phone | Recorded F1/F2/F3 | Ten-section MRI | 40-section MRI |
+|---|---|---|---|
+| IY | 333/2332/2986 | 220/2395/3255 | 215/2400/3445 |
+| AA | 754/1195/2685 | 875/1265/2845 | 820/1210/2885 |
+| UW | 389/987/2299 | 400/975/2680 | 380/925/2725 |
+
+Mean absolute relative error: illustrative 13.01%, ten-section
+MRI 10.46%, 40-section MRI 10.92%. The higher spatial resolution
+improves AA's first two peaks but does not improve every formant.
+It is not a generally more accurate speaker model or a demonstrated
+intelligibility improvement. Remaining work includes measured lengths,
+frequency-dependent acoustic boundaries, lateral articulation and
+listening comparisons. Do not fit unrelated physics to these three
+vowels solely to minimize the aggregate error.
+
+All three native tract profiles now check the source's cancellation
+generation at bounded sample intervals during synthesis, decimation,
+normalization and PCM conversion. Cancelled or rejected work does not
+replace the previous successful PCM cache. No change to the historical
+SAM renderer's interruptibility.
+
+Local verification: the native audio regression exercises manual
+and typed high-resolution rendering, explicit rise/fall glides in all
+profiles, deterministic output, bounds, rejection and cooperative
+cancellation. Eight representative legacy PCM renders are byte-identical
+to the previous source compiled with the same compiler. A standalone
+ASan/UBSan stress probe rendered all 34 phones and a maximum-length
+nine-second score, and cancelled during decimation without modifying
+the cached PCM. Physical listening, exact historical voice fidelity,
+native platform builds and desktop UI qualification remain open.
 
 ## Kelly–Lochbaum typed speech (experimental)
 
@@ -404,7 +475,7 @@ time-stretching or placement of speech on a musical beat grid.
 
 1. Extend the private backend parser and lifetime audit, particularly
    malformed phonemes, extreme parameters, and bounded render cancellation.
-2. Add direct Timeline/text-input integration and finer phoneme timing/prosody.
+2. Fixed Speak/Replay/Stop actions and manual pitch glides are implemented; extend dynamic text-input integration, phoneme editing and automatic prosody.
 3. Qualify real desktop audio, existing filter routing and native platforms.
    Verify the native UI under host themes, including Colorway geometry.
 4. Extend independently qualified engines, editable phoneme timing and

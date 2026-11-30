@@ -5,41 +5,47 @@
 #include <numbers>
 namespace hyperdsp {
 namespace {
-constexpr unsigned branch=3;
+
 constexpr std::array<double,7> nasal_area={1.5,2.1,2.8,3.1,2.6,1.9,1.2};
 }
-VocalTract::VocalTract(){
-    std::array<double,10> areas{};areas.fill(1);set_areas(areas);
-    for(unsigned i=0;i<6;++i){
-        const double k=(nasal_area[i]-nasal_area[i+1])/(nasal_area[i]+nasal_area[i+1]);
+template<unsigned O> VocalTractModel<O>::VocalTractModel(){
+    std::array<double,oral_sections> areas{};areas.fill(1);set_areas(areas);
+    for(unsigned i=0;i<nasal_sections-1;++i){
+        const double a=nasal_area[i/O],b=nasal_area[(i+1)/O];
+        const double k=(a-b)/(a+b);
         nasal_reflection_[i]=k;nasal_transmission_[i]=std::sqrt(1-k*k);
     }
 }
-void VocalTract::set_areas(const std::array<double,10>& areas){
+template<unsigned O> void VocalTractModel<O>::set_areas(const std::array<double,oral_sections>& areas){
+    constexpr unsigned branch=4*O-1;
     auto safe=[](double a){return std::isfinite(a)?std::clamp(a,.05,12.):1.;};
     junction_left_=safe(areas[branch]);junction_right_=safe(areas[branch+1]);
-    for(unsigned i=0;i<9;++i){
+    for(unsigned i=0;i<oral_sections-1;++i){
         const double a=safe(areas[i]),b=safe(areas[i+1]);
         const double k=(a-b)/(a+b);
         reflection_[i]=k;
         transmission_[i]=std::sqrt(1-k*k);
     }
 }
-void VocalTract::set_velum(double area){
+template<unsigned O> void VocalTractModel<O>::set_velum(double area){
     velum_=std::isfinite(area)?std::clamp(area,0.,3.):0.;
 }
-double VocalTract::step(double glottal,unsigned noise_section,double noise){
-    constexpr double loss=.995,glottis=.88,lips=-.92;
-    std::array<double,10> f{},b{};
+template<unsigned O> double VocalTractModel<O>::step(double glottal,unsigned noise_section,double noise){
+    constexpr unsigned branch=4*O-1;
+    // Preserve attenuation per physical propagation distance, not per
+    // oversampled step. The legacy one-step model remains unchanged.
+    static const double loss=O==1?.995:std::pow(.995,1./O);
+    constexpr double glottis=.88,lips=-.92;
+    std::array<double,oral_sections> f{},b{};
     f[0]=glottal+glottis*backward_[0];
-    for(unsigned i=0;i<9;++i){
+    for(unsigned i=0;i<oral_sections-1;++i){
         const double k=reflection_[i],t=transmission_[i];
         b[i]=k*forward_[i]+t*backward_[i+1];
         f[i+1]=t*forward_[i]-k*backward_[i+1];
     }
     // A three-port lossless scattering junction in power-normalized
     // coordinates. A zero-area branch exactly restores the oral path.
-    std::array<double,7> nf{},nb{};
+    std::array<double,nasal_sections> nf{},nb{};
     if(velum_>0){
         const double a=std::sqrt(junction_left_),b0=std::sqrt(junction_right_),c=std::sqrt(velum_);
         const double incoming=2*(a*forward_[branch]+b0*backward_[branch+1]+c*nasal_backward_[0])/
@@ -48,20 +54,22 @@ double VocalTract::step(double glottal,unsigned noise_section,double noise){
         f[branch+1]=b0*incoming-backward_[branch+1];
         nf[0]=c*incoming-nasal_backward_[0];
     }else nf[0]=-nasal_backward_[0];
-    for(unsigned i=0;i<6;++i){
+    for(unsigned i=0;i<nasal_sections-1;++i){
         const double k=nasal_reflection_[i],t=nasal_transmission_[i];
         nb[i]=k*nasal_forward_[i]+t*nasal_backward_[i+1];
         nf[i+1]=t*nasal_forward_[i]-k*nasal_backward_[i+1];
     }
     nasal_output_=nasal_forward_.back();
     nb.back()=-.90*nasal_output_;
-    for(unsigned i=0;i<7;++i){nasal_forward_[i]=loss*nf[i];nasal_backward_[i]=loss*nb[i];}
+    for(unsigned i=0;i<nasal_sections;++i){nasal_forward_[i]=loss*nf[i];nasal_backward_[i]=loss*nb[i];}
     const double output=forward_.back();
     b.back()=lips*output;
-    if(noise_section<10)f[noise_section]+=noise;
-    for(unsigned i=0;i<10;++i){forward_[i]=loss*f[i];backward_[i]=loss*b[i];}
+    if(noise_section<oral_sections)f[noise_section]+=noise;
+    for(unsigned i=0;i<oral_sections;++i){forward_[i]=loss*f[i];backward_[i]=loss*b[i];}
     return output;
 }
+template class VocalTractModel<1>;
+template class VocalTractModel<4>;
 namespace {
 // Original coarse illustrative oral area targets (cm^2), not measured
 // Bell Labs, Fant or proprietary voice-bank data. Glottis -> lips.
@@ -120,23 +128,23 @@ constexpr std::array<double,44> mri_uw={
  3.36,3.98,4.74,5.48,5.69,5.57,4.99,4.48,3.07,1.67,1.13,.64,.15,.22};
 // Preserve series acoustic inertance: effective area = length /
 // integral(dx / area). Normalize length to the existing fixed tract.
-// Integer overlap weights in tenths of one input section avoid
+// Integer overlap weights in units of 1/M input section avoid
 // rounding at boundaries. No optimizer or fitted formant coefficients.
-template<size_t N> constexpr std::array<double,10> reduce_area(const std::array<double,N>& input){
-    std::array<double,10> output{};
-    for(size_t i=0;i<10;++i){
+template<size_t M,size_t N> constexpr std::array<double,M> reduce_area(const std::array<double,N>& input){
+    std::array<double,M> output{};
+    for(size_t i=0;i<M;++i){
         double inverse=0;
         for(size_t j=0;j<N;++j){
-            const size_t lo=std::max(i*N,j*10),hi=std::min((i+1)*N,(j+1)*10);
+            const size_t lo=std::max(i*N,j*M),hi=std::min((i+1)*N,(j+1)*M);
             if(hi>lo)inverse+=double(hi-lo)/input[j];
         }
         output[i]=double(N)/inverse;
     }
     return output;
 }
-constexpr auto measured_iy=reduce_area(mri_iy);
-constexpr auto measured_aa=reduce_area(mri_aa);
-constexpr auto measured_uw=reduce_area(mri_uw);
+constexpr auto measured_iy=reduce_area<10>(mri_iy);
+constexpr auto measured_aa=reduce_area<10>(mri_aa);
+constexpr auto measured_uw=reduce_area<10>(mri_uw);
 const std::array<double,10>& area_for(const Phone& phone,TractGeometry geometry){
     if(geometry==TractGeometry::MeasuredAnchors){
         if(phone.name=="IY")return measured_iy;
@@ -145,7 +153,19 @@ const std::array<double,10>& area_for(const Phone& phone,TractGeometry geometry)
     }
     return phone.area;
 }
-struct Segment {const Phone* phone;unsigned ms,hz;};
+constexpr auto high_iy=reduce_area<40>(mri_iy);
+constexpr auto high_aa=reduce_area<40>(mri_aa);
+constexpr auto high_uw=reduce_area<40>(mri_uw);
+std::array<double,40> high_area_for(const Phone& phone){
+    if(phone.name=="IY")return high_iy;
+    if(phone.name=="AA")return high_aa;
+    if(phone.name=="UW")return high_uw;
+    std::array<double,40> result{};
+    // Unmeasured phones retain the original piecewise geometry.
+    for(unsigned i=0;i<40;++i)result[i]=phone.area[i/4];
+    return result;
+}
+struct Segment {const Phone* phone;unsigned ms,hz,end_hz=0;};
 bool integer(std::string_view s,unsigned& v){
     if(s.empty())return false;
     auto r=std::from_chars(s.data(),s.data()+s.size(),v);
@@ -164,10 +184,13 @@ bool parse(std::string_view score,std::vector<Segment>& segments){
         const auto a=token.find(':'),b=a==std::string_view::npos?a:token.find(':',a+1);
         if(a==std::string_view::npos||b==std::string_view::npos||segments.size()>=64)return false;
         const auto it=std::find_if(std::begin(phones),std::end(phones),[&](const Phone& p){return p.name==token.substr(0,a);});
-        unsigned ms=0,hz=0;
-        if(it==std::end(phones)||!integer(token.substr(a+1,b-a-1),ms)||!integer(token.substr(b+1),hz)||
+        const auto c=token.find(':',b+1);
+        unsigned ms=0,hz=0,end_hz=0;
+        if(it==std::end(phones)||!integer(token.substr(a+1,b-a-1),ms)||
+           !integer(token.substr(b+1,c==std::string_view::npos?c:c-b-1),hz)||
            ms<20||ms>2000||hz<50||hz>500||duration+ms>9000)return false;
-        duration+=ms;audible|=it->voice>0||it->noise>0;segments.push_back({it,ms,hz});
+        if(c!=std::string_view::npos&&(!integer(token.substr(c+1),end_hz)||end_hz<50||end_hz>500))return false;
+        duration+=ms;audible|=it->voice>0||it->noise>0;segments.push_back({it,ms,hz,end_hz});
     }
     return audible;
 }
@@ -237,37 +260,53 @@ bool tract_score_from_espeak(std::string_view input,unsigned pitch,unsigned spee
     score=std::move(candidate);return true;
 }
 bool tract_phone_areas(std::string_view phone,TractGeometry geometry,std::array<double,10>& out){
+    if(geometry==TractGeometry::MeasuredHighResolution)return false;
     const auto it=std::find_if(std::begin(phones),std::end(phones),[&](const Phone& p){return p.name==phone;});
     if(it==std::end(phones))return false;
     out=area_for(*it,geometry);return true;
 }
-bool render_tract_score(std::string_view score,std::vector<int16_t>& out,TractGeometry geometry){
+bool tract_phone_areas_high_resolution(std::string_view phone,std::array<double,40>& out){
+    const auto it=std::find_if(std::begin(phones),std::end(phones),[&](const Phone& p){return p.name==phone;});
+    if(it==std::end(phones))return false;
+    out=high_area_for(*it);return true;
+}
+namespace {
+template<unsigned O> bool render_score(std::string_view score,std::vector<int16_t>& out,TractGeometry geometry,
+                                       const std::function<bool()>& keep_going){
+    auto cancelled=[&]{return keep_going&&!keep_going();};
+    if(cancelled())return false;
     std::vector<Segment> segments;
     if(!parse(score,segments))return false;
-    VocalTract tract;
-    std::array<double,10> area=area_for(*segments.front().phone,geometry);
+    VocalTractModel<O> tract;
+    constexpr unsigned rate=VocalTractModel<O>::rate;
+    auto areas=[&](const Phone& p){
+        if constexpr(O==4)return high_area_for(p);
+        else return area_for(p,geometry);
+    };
+    auto area=areas(*segments.front().phone);
     tract.set_areas(area);
     double phase=0,previous=0,voice=0,noise_level=0,velum=0,hz=segments.front().hz;
     uint32_t rng=0x418793ab;
-    std::vector<double> samples; samples.reserve(tract_rate*9);
+    std::vector<double> samples; samples.reserve(rate*9);
     for(size_t index=0;index<segments.size();++index){
         const auto& seg=segments[index];
-        const unsigned count=seg.ms*(tract_rate/1000);
+        const unsigned count=seg.ms*(rate/1000);
         const auto start_area=area;
-        const auto& goal_area=area_for(*seg.phone,geometry);
+        const auto goal_area=areas(*seg.phone);
+        const auto release_area=seg.phone->stop?areas(index+1<segments.size()?*segments[index+1].phone:phones[1]):goal_area;
         const double start_voice=voice,start_noise=noise_level,start_hz=hz,start_velum=velum;
-        const unsigned transition=std::min(count/2,tract_rate*30/1000);
+        const unsigned transition=std::min(count/2,rate*30/1000);
         for(unsigned i=0;i<count;++i){
+            if((i&255)==0&&cancelled())return false;
             const double t=std::min(1.,double(i+1)/transition);
-            for(unsigned j=0;j<10;++j)area[j]=std::lerp(start_area[j],goal_area[j],t);
+            for(unsigned j=0;j<area.size();++j)area[j]=std::lerp(start_area[j],goal_area[j],t);
             // Stop release occupies the final <=20 ms; interpolate toward
             // the following phone so the constriction actually opens.
             double burst=1;
             if(seg.phone->stop){
-                const unsigned release=std::min(count/3,tract_rate/50);
+                const unsigned release=std::min(count/3,rate/50);
                 const double q=i<count-release?0.:double(i-(count-release))/release;
-                const auto& target=area_for(index+1<segments.size()?*segments[index+1].phone:phones[1],geometry);
-                for(unsigned j=0;j<10;++j)area[j]=std::lerp(area[j],target[j],q);
+                for(unsigned j=0;j<area.size();++j)area[j]=std::lerp(area[j],release_area[j],q);
                 burst=q>0?std::sin(std::numbers::pi*q):0;
             }
             tract.set_areas(area);
@@ -275,21 +314,51 @@ bool render_tract_score(std::string_view score,std::vector<int16_t>& out,TractGe
             tract.set_velum(velum);
             voice=std::lerp(start_voice,seg.phone->voice,t);
             noise_level=std::lerp(start_noise,seg.phone->noise,t);
-            hz=std::lerp(start_hz,double(seg.hz),t);
+            // Four-field scores specify the entire phoneme pitch curve.
+            // The three-field syntax retains the original boundary ramp.
+            hz=seg.end_hz?std::lerp(double(seg.hz),double(seg.end_hz),double(i)/(count-1)):
+                          std::lerp(start_hz,double(seg.hz),t);
             // Approximate glottal flow pulse, open for 60% of cycle.
             const double pulse=phase<.6?.5-.5*std::cos(2*std::numbers::pi*phase/.6):0;
-            phase+=hz/tract_rate;phase-=std::floor(phase);
+            phase+=hz/rate;phase-=std::floor(phase);
             rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;
-            const double noise=(double(rng>>8)/8388608.-1)*noise_level*burst;
-            const double oral=tract.step(.4*voice*pulse,seg.phone->noise_at,noise);
+            const double noise=(double(rng>>8)/8388608.-1)*noise_level*burst*(O==4?2.:1.);
+            const double oral=tract.step(.4*voice*pulse,seg.phone->noise_at*O,noise);
             const double wave=oral+.8*tract.nasal_output();
             // Simple lip-radiation derivative of the outgoing wave.
-            samples.push_back(wave-previous);previous=wave;
+            samples.push_back((wave-previous)*O);previous=wave;
         }
+    }
+    if constexpr(O==4){
+        // Low-pass before returning to the established 20 kHz PCM clock.
+        // Symmetric 127-tap Blackman-windowed sinc, unity DC gain, 8 kHz
+        // cutoff at 80 kHz. Centered offline convolution avoids adding
+        // output delay; zero outside the finite rendered score.
+        constexpr int radius=63;
+        std::array<double,2*radius+1> kernel{};
+        double sum=0;
+        for(int j=-radius;j<=radius;++j){
+            constexpr double cutoff=.1;
+            const double sinc=j?std::sin(2*std::numbers::pi*cutoff*j)/(std::numbers::pi*j):2*cutoff;
+            const double window=.42+.5*std::cos(std::numbers::pi*j/radius)+.08*std::cos(2*std::numbers::pi*j/radius);
+            kernel[j+radius]=sinc*window;sum+=kernel[j+radius];
+        }
+        for(double& v:kernel)v/=sum;
+        std::vector<double> down(samples.size()/O);
+        for(size_t i=0;i<down.size();++i){
+            if((i&255)==0&&cancelled())return false;
+            const auto center=static_cast<int64_t>(i*O);
+            for(int j=-radius;j<=radius;++j){
+                const auto n=center+j;
+                if(n>=0&&n<static_cast<int64_t>(samples.size()))down[i]+=samples[static_cast<size_t>(n)]*kernel[j+radius];
+            }
+        }
+        samples=std::move(down);
     }
     double peak=0;
     const size_t fade=tract_rate/100;
     for(size_t i=0;i<samples.size();++i){
+        if((i&255)==0&&cancelled())return false;
         const double envelope=std::min({1.,double(i)/fade,double(samples.size()-1-i)/fade});
         samples[i]*=envelope;
         if(!std::isfinite(samples[i]))return false;
@@ -298,7 +367,16 @@ bool render_tract_score(std::string_view score,std::vector<int16_t>& out,TractGe
     if(peak<1e-8)return false;
     const double gain=std::min(10.,.8/peak);
     std::vector<int16_t> candidate(samples.size());
-    for(size_t i=0;i<samples.size();++i)candidate[i]=int16_t(std::lround(samples[i]*gain*32767));
+    for(size_t i=0;i<samples.size();++i){
+        if((i&255)==0&&cancelled())return false;
+        candidate[i]=int16_t(std::lround(samples[i]*gain*32767));
+    }
+    if(cancelled())return false;
     out=std::move(candidate);return true;
+}
+} // namespace
+bool render_tract_score(std::string_view score,std::vector<int16_t>& out,TractGeometry geometry,const std::function<bool()>& keep_going){
+    if(geometry==TractGeometry::MeasuredHighResolution)return render_score<4>(score,out,geometry,keep_going);
+    return render_score<1>(score,out,geometry,keep_going);
 }
 }

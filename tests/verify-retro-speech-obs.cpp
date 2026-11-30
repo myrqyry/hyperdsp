@@ -558,6 +558,97 @@ int main(int argc,char** argv){
     c.fingerprint=14695981039346656037ULL;
     CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
     CHECK(c.fingerprint!=originalHash&&c.invalid==0);
+    // Higher-resolution acoustic solver: 4x spatial and temporal
+    // resolution at the same nominal tract length, with a 20 kHz output.
+    double highError=0;
+    for(const auto& anchor:anchors){
+        std::array<double,40> areas{};
+        CHECK(hyperdsp::tract_phone_areas_high_resolution(anchor.name,areas));
+        hyperdsp::HighResolutionVocalTract model;model.set_areas(areas);
+        std::array<double,6400> wave{};
+        for(size_t i=0;i<wave.size();++i)wave[i]=model.step(i==0?1.:0.);
+        std::array<double,3> peaks{};
+        double prev=0,peak=0;unsigned found=0;
+        for(unsigned hz=50;hz<=5000&&found<3;hz+=5){
+            double re=0,im=0;
+            for(size_t i=0;i<wave.size();++i){
+                double angle=2*std::numbers::pi*hz*i/hyperdsp::HighResolutionVocalTract::rate;
+                re+=wave[i]*std::cos(angle);im+=wave[i]*std::sin(angle);
+            }
+            const double value=std::hypot(re,im);
+            if(peak>prev&&peak>=value)peaks[found++]=hz-5;
+            prev=peak;peak=value;
+        }
+        CHECK(found==3);
+        for(unsigned j=0;j<3;++j)highError+=std::abs(peaks[j]-anchor.measured[j])/anchor.measured[j];
+        if(std::string_view(anchor.name)=="AA")CHECK(std::abs(peaks[0]-754)<std::abs(875-754));
+        std::printf("RETRO_MRI_HIRES %s peaks=%g,%g,%g\n",anchor.name,peaks[0],peaks[1],peaks[2]);
+    }
+    CHECK(highError/9<.15);
+    std::vector<int16_t> highPcm,highRepeat;
+    const auto high=Geometry::MeasuredHighResolution;
+    const auto score="IY:200:125 AA:200:125 UW:200:125 M:150:125 S:100:125 T:100:125";
+    CHECK(hyperdsp::render_tract_score(score,highPcm,high)&&highPcm.size()==19000);
+    CHECK(hyperdsp::render_tract_score(score,highRepeat,high)&&highPcm==highRepeat);
+    CHECK(hyperdsp::render_tract_score(score,otherPcm,Geometry::MeasuredAnchors)&&otherPcm.size()==highPcm.size()&&otherPcm!=highPcm);
+    CHECK(!hyperdsp::render_tract_score("BOGUS:200:125",highRepeat,high)&&highRepeat==highPcm);
+    // A stopped/replaced generation must never replace successful PCM.
+    for(const auto profile:{Geometry::Illustrative,Geometry::MeasuredAnchors,high}){
+        unsigned polls=0;
+        CHECK(!hyperdsp::render_tract_score("AA:2000:125 AA:2000:125",highRepeat,profile,[&]{return ++polls<8;}));
+        CHECK(polls==8&&highRepeat==highPcm);
+    }
+    CHECK(!hyperdsp::tract_phone_areas("AA",high,mri));
+    std::array<double,40> extended{};
+    CHECK(hyperdsp::tract_phone_areas_high_resolution("EH",extended));
+    for(unsigned i=0;i<40;++i)CHECK(extended[i]==original[i/4]);
+    const auto unchanged=extended;
+    CHECK(!hyperdsp::tract_phone_areas_high_resolution("UNKNOWN",extended)&&extended==unchanged);
+    // 20 ms at 80 kHz polls 7 times in synthesis plus the initial
+    // poll. Cancel at the second decimation check, before PCM commit.
+    unsigned decimationPolls=0;
+    CHECK(!hyperdsp::render_tract_score("AA:20:125",highRepeat,high,[&]{return ++decimationPolls<10;}));
+    CHECK(decimationPolls==10&&highRepeat==highPcm);
+    // Explicit endpoints control a phase-continuous within-phone pitch
+    // glide; the old three-field syntax keeps its short boundary ramp.
+    for(const auto profile:{Geometry::Illustrative,Geometry::MeasuredAnchors,high}){
+        std::vector<int16_t> glide,down;
+        CHECK(hyperdsp::render_tract_score("AA:2000:100:300",glide,profile)&&glide.size()==40000);
+        CHECK(hyperdsp::render_tract_score("AA:2000:300:100",down,profile)&&down.size()==40000);
+        auto correlation=[](const std::vector<int16_t>& pcm,unsigned center,unsigned lag){
+            double ab=0,aa=0,bb=0;
+            for(unsigned i=center-300;i<center+300;++i){
+                double a=pcm[i-lag/2],b=pcm[i+(lag+1)/2];
+                ab+=a*b;aa+=a*a;bb+=b*b;
+            }
+            return ab/std::sqrt(aa*bb);
+        };
+        const double early=correlation(glide,5000,160),late=correlation(glide,35000,73);
+        const double reverseEarly=correlation(down,5000,73),reverseLate=correlation(down,35000,160);
+        CHECK(early>.8&&late>.8&&reverseEarly>.8&&reverseLate>.8);
+        CHECK(early>correlation(glide,5000,73)+.15&&late>correlation(glide,35000,160)+.15);
+        CHECK(!hyperdsp::render_tract_score("AA:200:100:501",glide,profile)&&glide.size()==40000);
+        CHECK(!hyperdsp::render_tract_score("AA:200:100:200:300",glide,profile)&&glide.size()==40000);
+        std::printf("RETRO_TRACT_GLIDE early=%g late=%g reverse=%g,%g pass=1\n",early,late,reverseEarly,reverseLate);
+    }
+    const auto coarseHash=c.fingerprint.load();
+    obs_data_set_string(d,"tract_geometry","measured_high_resolution");obs_source_update(s,d);
+    c.fingerprint=14695981039346656037ULL;
+    CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+    CHECK(c.fingerprint!=coarseHash&&c.invalid==0);
+    const auto highHash=c.fingerprint.load();
+    obs_data_set_string(d,"tract_score","IY:200:100:175 AA:200:175:250 UW:200:250:100");obs_source_update(s,d);
+    c.fingerprint=14695981039346656037ULL;
+    CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+    CHECK(c.fingerprint!=highHash&&c.invalid==0);
+    if(klatt){
+        obs_data_set_string(d,"engine","kelly_lochbaum_text");
+        obs_data_set_string(d,"text","Daisy daisy");obs_source_update(s,d);
+        auto start=c.frames.load();
+        CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+        CHECK(c.frames>start+15000&&c.invalid==0);
+    }
+    std::printf("RETRO_MRI_HIRES_ERROR coarse=%g high=%g pass=1\n",newError/9,highError/9);
     std::printf("RETRO_MRI_ERROR old=%g new=%g pass=1\n",oldError/9,newError/9);
     std::printf("RETRO_TRACT peaks=%g,%g,%g frames=%u pass=1\n",response(500),response(1500),response(2500),tractFrames);
     std::printf("RETRO_SPEECH_OBS backend=%d frames=%u nonzero=%u invalid=%u pass=1\n",backend,c.frames.load(),c.nonzero.load(),c.invalid.load());

@@ -265,7 +265,7 @@ bool render_tract_text(State& s,uint64_t g,const std::string& program,const Cue&
     if(process.exitStatus()!=QProcess::NormalExit||process.exitCode()!=0)return false;
     std::string score;
     return hyperdsp::tract_score_from_espeak(std::string_view(bytes.constData(),size_t(bytes.size())),cue.voice[0],cue.voice[1],score)&&
-        hyperdsp::render_tract_score(score,out,geometry);
+        hyperdsp::render_tract_score(score,out,geometry,[&]{return s.current(g);});
 #else
     (void)s;(void)g;(void)program;(void)cue;(void)out;(void)geometry;return false;
 #endif
@@ -322,7 +322,7 @@ void run(State* s){
                     }
                     s->report(g,"Rendering");
                     std::vector<int16_t> candidate;
-                    if(!hyperdsp::render_tract_score(r.tract_score,candidate,r.tract_geometry)){
+                    if(!hyperdsp::render_tract_score(r.tract_score,candidate,r.tract_geometry,[&]{return s->current(g);})){
                         s->report(g,"Invalid vocal tract score");continue;
                     }
                     if(!s->current(g))continue;
@@ -440,7 +440,9 @@ void defaults(obs_data_t* d){
 }
 Request read_request(obs_data_t* d){
     Request r;r.text=obs_data_get_string(d,"text");r.lpc_frames=obs_data_get_string(d,"lpc_frames");r.tract_score=obs_data_get_string(d,"tract_score");
-    if(std::string_view(obs_data_get_string(d,"tract_geometry"))=="measured_anchors")r.tract_geometry=hyperdsp::TractGeometry::MeasuredAnchors;
+    const std::string_view geometry=obs_data_get_string(d,"tract_geometry");
+    if(geometry=="measured_anchors")r.tract_geometry=hyperdsp::TractGeometry::MeasuredAnchors;
+    else if(geometry=="measured_high_resolution")r.tract_geometry=hyperdsp::TractGeometry::MeasuredHighResolution;
     r.sequence_mode=obs_data_get_bool(d,"sequence_mode");r.sequence=obs_data_get_string(d,"sequence");
     const std::string_view engine=obs_data_get_string(d,"engine");
     r.engine=engine=="sam"?0:engine.size()==6&&engine.starts_with("klatt")&&engine[5]>='1'&&engine[5]<='5'?engine[5]-'0':engine=="espeak"?6:engine=="espeak_robot"?7:engine=="tms5220_lpc"?8:engine=="tms5220_text"?9:engine=="kelly_lochbaum"?10:engine=="kelly_lochbaum_text"?11:-1;
@@ -495,11 +497,12 @@ obs_properties_t* properties(void* p){
     auto* lpc=obs_properties_add_text(props,"lpc_frames","TMS5220 LPC bytes (hex)",OBS_TEXT_MULTILINE);
     obs_property_set_long_description(lpc,"Native 8 kHz chip synthesis from LSB-first SPEAK EXTERNAL frames, including a stop frame; not text-to-speech. Use 16-bit DAC to retain the native output.");
     auto* tract=obs_properties_add_text(props,"tract_score","Vocal tract phoneme score",OBS_TEXT_MULTILINE);
-    obs_property_set_long_description(tract,"PHONE:milliseconds:pitchHz, separated by spaces. AA AH AE EH IY IH OW UW UH L W Y HH S SH F M N NG Z ZH V TH DH P B T D K G R ER AO SIL. 20–2000 ms, 50–500 Hz; up to 64 cues / 9 seconds. Experimental original area shapes, not the recovered IBM 704/Dandy voice.");
+    obs_property_set_long_description(tract,"PHONE:milliseconds:pitchHz or PHONE:milliseconds:startHz:endHz for a linear pitch glide, separated by spaces. AA AH AE EH IY IH OW UW UH L W Y HH S SH F M N NG Z ZH V TH DH P B T D K G R ER AO SIL. 20–2000 ms, 50–500 Hz; up to 64 cues / 9 seconds. Experimental original area shapes, not the recovered IBM 704/Dandy voice.");
     auto* geometry=obs_properties_add_list(props,"tract_geometry","Vocal tract geometry",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
     obs_property_list_add_string(geometry,"Original illustrative","illustrative");
     obs_property_list_add_string(geometry,"MRI-derived anchor vowels (experimental)","measured_anchors");
-    obs_property_set_long_description(geometry,"Kelly–Lochbaum only. MRI-derived IY, AA and UW area functions reduced to ten sections; other phones retain original shapes. Not historical IBM or Dandy voice data.");
+    obs_property_list_add_string(geometry,"MRI-derived 40-section waveguide (experimental)","measured_high_resolution");
+    obs_property_set_long_description(geometry,"Kelly–Lochbaum only. Ten-section legacy or 40-section oral / 28-section nasal geometry at 80 kHz internally. MRI-derived IY, AA and UW; other phones retain original shapes. Output remains 20 kHz. Not historical IBM or Dandy voice data.");
     obs_properties_add_bool(props,"sequence_mode","Use speech sequence");
     auto* sequence=obs_properties_add_text(props,"sequence","Speech sequence",OBS_TEXT_MULTILINE);
     obs_property_set_long_description(sequence,"One phrase per line (up to 8). @voice PITCH SPEED MOUTH THROAT changes voice settings for following phrases. @pause MILLISECONDS inserts silence. @tempo BPM sets 40–300 BPM; @rest TICKS inserts sixteenth-note rests; @repeat N retriggers the next phrase (1–8). The whole sequence must render within 20 seconds.");

@@ -211,3 +211,27 @@ real HyperDSP/libobs audio: Timeline A RMS .0710469, Aftermarket B
 tests/verify-source-action-interop.sh records this regression without
 adding sibling repo build dependencies. Native graph/ladspa/recovery
 focused CTests 4/4. Existing Builder working tree excluded from commit.
+
+## Higher-resolution physical speech and pitch contours (2026-11-30)
+
+Optional measured_high_resolution profile: shared power-normalized
+40-section oral/28-section nasal solver at 80 kHz, existing MRI anchor
+area functions reduced to 40, other areas piecewise expanded; fixed
+nominal length preserved. Distance-normalized propagation loss, scaled
+noise/derivative, centered 127-tap antialias FIR to 20 kHz PCM. Original
+two profiles byte-identical across eight representative legacy renders
+against previous compiled source. Actual acoustic peaks IY 215/2400/3445,
+AA 820/1210/2885, UW 380/925/2725 Hz. Mean relative formant error coarse
+10.46%, high-resolution 10.92%; AA improves, aggregate does not. No
+measured-length or historical identity claim. Manual PHONE:ms:startHz:endHz
+scores provide phase-continuous linear-Hz pitch contours; three-field
+syntax preserved. All native tract render stages check current generation
+at bounded sample intervals; cancelled output leaves cache intact.
+RED missing high-resolution/cancellation APIs, then rejected four-field
+score; GREEN actual libobs manual/text playback and three-profile
+rising/falling pitch periodicity >.98 at reference windows, bounded
+cancel/invalid score regression. ASan/UBSan all 34 phones and nine-second
+score, decimation cancellation; legacy comparison exact. Further measured
+lengths, lateral geometry, acoustic boundaries, visual editor, dynamic
+text triggers, additional historical engines, SAM safety and listening
+qualification remain open. See docs/retro-speech.md.

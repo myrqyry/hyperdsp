@@ -120,12 +120,14 @@ Standalone conventional audio effects and hosting for OBS, with optional inputs 
 - Native experimental Kelly–Lochbaum ten-section oral waveguide with timed phoneme/pitch score, acoustic resonance verification and no required text helper. Added seven-section nasal cavity, interpolated velum coupling, voiced fricatives and timed plosive closure/release. Added experimental automatic English phoneme mapping (symbol-only eSpeak front end), stress-dependent duration and pitch, diphthongs/affricates, 34 native tokens. Measured historical tract parameters, lateral branching and listening qualification remain open.
 
 - Selectable MRI-derived IY/AA/UW geometry from Story et al. (1996) with inertance-preserving 10-section reduction and native impulse-response comparison. Nine-peak mean relative error 13.01% → 10.46%; some peaks worsen. Higher-resolution measured tract and historical recording comparison remain open.
+- Optional 40-section oral / 28-section nasal tract at 80 kHz with distance-normalized loss and antialiased 20 kHz output, shared solver, cooperative cancellation, and explicit phase-continuous per-phoneme pitch glides. Same measured three-vowel comparison: coarse 10.46%, high-resolution 10.92% mean error; AA improves, other peaks mixed. Measured lengths, acoustic boundaries, further vowels, lateral branches, visual phoneme editor and listening remain open.
+
 
 ## Next layers
 
 - Extend the vocoder with an external PCM carrier, explicit voice/carrier routing, band visualization and graph integration; qualify intelligibility, pitch jitter/octave handling, timing and allocation behavior.
 
-- **Retro Speech next:** expand the first native SAM source with qualified historical backends, interruptible rendering, Timeline/text triggers and optional repeat; preserve fidelity and full editable voice controls. See [Retro Speech](retro-speech.md).
+- **Retro Speech next:** qualify additional historical engines (including Votrax, original Klatt, IBM 704 and Dandy fidelity research), private SAM parser/cancellation, dynamic text triggers, visual phoneme editing, and automatic prosody. Preserve existing native LPC, tract and bundled offline computer speech; fixed source actions, repeat, and manual glides are implemented. See [Retro Speech](retro-speech.md).
 
 - Continue making sidechain setup understandable without prior routing knowledge: controlling source/affected source selection without requiring an existing graph filter, explicit control-vs-audio cable visualization, live peak/activity and resulting modulation meters, missing/inactive signal states. Preserve the existing draft/Apply boundary and avoid installing a second routing system.
 
