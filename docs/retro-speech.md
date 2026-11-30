@@ -432,3 +432,29 @@ and installed desktop checks remain open. These tests do not establish
 arbitrary-input safety of the experimental reference.
 
 The separate [Vocoder filter](vocoder.md) can process Retro Speech directly. The combined local libobs regression captures actual SAM replay through the vocoder, rather than substituting a synthetic speech waveform.
+
+### Native source actions
+
+Compatible local OBS plugins (for example Aftermarket and Timeline) can
+discover these fixed actions through `mqr_source_actions_v1(out string json)`
+and request one using `mqr_source_action_v1(string id, out bool accepted)`:
+
+| ID | Action |
+|---|---|
+| speak | Speak configured phrase or score |
+| replay | Replay last successful render with current playback settings |
+| stop | Stop speech and cancel pending work |
+
+Speak and replay require an active, enabled source. Replay additionally
+requires cached successful PCM. No arbitrary text, paths, or shell commands
+are passed to the action interface. Speak/replay use the same generation
+replacement policy as the source's buttons; accepted means admitted to the
+worker, not successfully rendered. Stop invalidates the current generation.
+Existing status procedure reports the rendering/playback outcome.
+
+Verification (2026-11-30): missing action discovery reproduced with the
+previous module; the updated DSP-only candidate passed the actual libobs
+native LPC speak/replay/stop/recovery test, including disabled/inactive
+and invalid action refusals. The entire configured 60-test DSP-only suite
+passed. This does not qualify additional optional voice packages or the
+desktop Builder configuration.

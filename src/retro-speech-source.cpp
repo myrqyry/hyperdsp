@@ -151,6 +151,7 @@ struct State {
     std::condition_variable cv;
     std::thread worker;
     std::atomic<uint64_t> generation{0};
+    std::atomic<bool> has_render{false};
     bool closing=false,pending=false,replay=false;
     Request request;
     const char* status="Ready";
@@ -159,9 +160,10 @@ struct State {
         std::lock_guard lock(mutex);
         if(current(g))status=value;
     }
-    void stop(){
+    bool stop(){
         std::lock_guard lock(mutex);
-        ++generation;pending=false;status="Stopped";cv.notify_all();
+        if(closing)return false;
+        ++generation;pending=false;status="Stopped";cv.notify_all();return true;
     }
     bool enqueue(bool repeat,Request r={}){
         std::lock_guard lock(mutex);
@@ -391,6 +393,7 @@ void run(State* s){
                 }
             }
             if(last.empty()){s->report(g,"Nothing to replay");continue;}
+            s->has_render.store(true,std::memory_order_release);
             if(!s->current(g))continue;
             // Keep the successful native PCM (SAM exactly widened) unchanged. Playback
             // coloration can be adjusted even when replaying cached speech.
@@ -528,11 +531,38 @@ void status(void* p,calldata_t* d){
     auto* s=static_cast<State*>(p);std::lock_guard lock(s->mutex);
     calldata_set_string(d,"status",s->status);
 }
+// Stable, parameter-free actions use the existing worker and cancellation
+// generation. No speech rendering or audio output on the caller thread.
+void discover_actions(void*,calldata_t* d){
+    calldata_set_string(d,"json",
+        R"([{"id":"speak","label":"Speak configured phrase"},{"id":"replay","label":"Replay last successful render"},{"id":"stop","label":"Stop speech"}])");
+}
+void invoke_action(void* p,calldata_t* d){
+    auto* s=static_cast<State*>(p);
+    const char* raw=calldata_string(d,"id");
+    calldata_set_bool(d,"accepted",false);
+    if(!raw)return;
+    const std::string_view id(raw);
+    if(id=="stop"){calldata_set_bool(d,"accepted",s->stop());return;}
+    if(id!="speak"&&id!="replay")return;
+    if(!obs_source_active(s->source)||!obs_source_enabled(s->source)||obs_source_removed(s->source))return;
+    if(id=="replay"&&!s->has_render.load(std::memory_order_acquire))return;
+    try{
+        auto* settings=obs_source_get_settings(s->source);
+        if(!settings)return;
+        std::unique_ptr<obs_data_t,decltype(&obs_data_release)> owned(settings,obs_data_release);
+        auto request=read_request(settings);
+        calldata_set_bool(d,"accepted",s->enqueue(id=="replay",std::move(request)));
+    }catch(...){return;}
+}
 void* create(obs_data_t*,obs_source_t* source){
     try{
         auto s=std::make_unique<State>(source);
         // Native LPC is available even without either optional text backend.
         proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_retro_speech_status_v1(out string status)",status,s.get());
+        auto* proc=obs_source_get_proc_handler(source);
+        proc_handler_add(proc,"void mqr_source_actions_v1(out string json)",discover_actions,s.get());
+        proc_handler_add(proc,"void mqr_source_action_v1(string id, out bool accepted)",invoke_action,s.get());
         s->worker=std::thread(run,s.get());
         return s.release();
     }catch(...){return nullptr;}

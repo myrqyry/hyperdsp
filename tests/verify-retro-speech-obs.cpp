@@ -42,6 +42,18 @@ std::string status(obs_source_t* s){
         if(auto* v=calldata_string(&d,"status"))result=v;
     calldata_free(&d);return result;
 }
+std::string actions(obs_source_t* s){
+    calldata_t d;calldata_init(&d);
+    std::string result;
+    if(proc_handler_call(obs_source_get_proc_handler(s),"mqr_source_actions_v1",&d))
+        if(auto* v=calldata_string(&d,"json"))result=v;
+    calldata_free(&d);return result;
+}
+bool action(obs_source_t* s,const char* id){
+    calldata_t d;calldata_init(&d);calldata_set_string(&d,"id",id);
+    bool ok=proc_handler_call(obs_source_get_proc_handler(s),"mqr_source_action_v1",&d)&&calldata_bool(&d,"accepted");
+    calldata_free(&d);return ok;
+}
 bool click(obs_source_t* s,const char* key){
     auto* p=obs_source_properties(s);if(!p)return false;
     auto* b=obs_properties_get(p,key);
@@ -71,11 +83,14 @@ int main(int argc,char** argv){
     auto* p=obs_source_properties(s);
     for(auto key:{"engine","text","pitch","speed","mouth","throat","sing","phonetic","speak","stop","replay","status","repeat_count","repeat_gap","dac_bits","sample_hold","volume","sequence_mode","sequence"})CHECK(obs_properties_get(p,key));
     obs_properties_destroy(p);
+    CHECK(actions(s).find("speak")!=std::string::npos);
+    CHECK(!action(s,"speak")&&!action(s,"replay")&&!action(s,"unknown"));
     Capture c;
     obs_set_output_source(1,s);obs_source_set_audio_mixers(s,1);
     obs_source_inc_active(s);obs_source_set_audio_active(s,true);
     obs_source_add_audio_capture_callback(s,capture,&c);
     std::this_thread::sleep_for(100ms);CHECK(c.frames==0); // never speak on load
+    CHECK(!action(s,"replay")&&!action(s,"unknown"));
     CHECK(click(s,"speak"));
     if(!backend){
         CHECK(wait_for([&]{return status(s)=="SAM backend unavailable";}));
@@ -262,7 +277,7 @@ int main(int argc,char** argv){
     obs_data_set_int(d,"repeat_count",1);obs_data_set_int(d,"sample_hold",1);
     obs_source_update(s,d);
     auto lpcBefore=c.frames.load(),lpcNonzero=c.nonzero.load();
-    CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+    CHECK(action(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
     auto lpcFrames=c.frames.load()-lpcBefore;
     CHECK(lpcFrames>28500&&lpcFrames<29100&&c.nonzero>lpcNonzero+10000&&c.invalid==0);
     // Malformed/truncated input must not replace the valid LPC cache.
@@ -272,6 +287,17 @@ int main(int argc,char** argv){
     CHECK(c.frames==lpcPrior);
     CHECK(click(s,"replay"));CHECK(wait_for([&]{return status(s)=="Finished";}));
     CHECK(std::abs(double(c.frames.load()-lpcPrior)-lpcFrames)<250);
+    auto actionPrior=c.frames.load();
+    CHECK(action(s,"replay"));CHECK(wait_for([&]{return c.frames>actionPrior+2000;}));
+    CHECK(action(s,"stop"));CHECK(wait_for([&]{return status(s)=="Stopped";}));
+    std::this_thread::sleep_for(80ms);auto actionStopped=c.frames.load();
+    std::this_thread::sleep_for(150ms);CHECK(c.frames==actionStopped);
+    CHECK(action(s,"replay"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+    CHECK(std::abs(double(c.frames.load()-actionStopped)-lpcFrames)<250);
+    obs_source_set_enabled(s,false);
+    CHECK(!action(s,"speak")&&!action(s,"replay"));
+    obs_source_set_enabled(s,true);
+    std::printf("RETRO_NATIVE_ACTIONS pass=1\n");
     std::printf("RETRO_TMS5220 frames=%u pass=1\n",lpcFrames);
     // Analyze original voiced / unvoiced / silent material, then actually
     // decode the resulting native chip frames. No external ROM or decoder.
