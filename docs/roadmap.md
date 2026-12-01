@@ -125,6 +125,42 @@ Standalone conventional audio effects and hosting for OBS, with optional inputs 
 
 
 
+## Optional audio ecosystem interoperability
+
+Reference: [atkAudio Plugin for OBS](https://github.com/atkAudio/PluginForObsRelease/).
+Prefer composition through ordinary OBS sources, filters and public procedures
+over duplicating a competent installed third-party host. HyperDSP remains an
+independent native deterministic graph/DSP engine; Aftermarket owns interface,
+control and routing presentation. The initial Aftermarket Command Center
+adapter opens existing atkAudio editors using reviewed OBS property buttons
+(PluginHost2 on installed 0.36.1 runtime verified). No runtime requirement,
+automatic installation, borrowed AGPL implementation or JUCE dependency.
+
+Prioritized follow-on slices (not shipped):
+- Characterize clock-drift compensation separately from callback starvation.
+  Extend existing Clock Sync diagnostics, discontinuity fades and jitter
+  reserve only after measured packet-gap, callback-budget and hardware tests.
+  Avoid unnecessary buffering on the native fixed-frame path.
+- Establish one optional MIDI control contract with Aftermarket, Timeline and
+  HyperDSP: stable source/filter/parameter identities, last-touched history,
+  explicit learn, control feedback suppression, relative encoders, bank
+  selection and safe missing-target handling. Prefer an existing compatible
+  MIDI provider where it exposes a supported API; do not assume atkAudio's
+  private C++ implementation is an ABI.
+- Musical transport shared with HyperShader and Timeline: sample-clocked BPM,
+  phase, time signature, play/stop/seek and optional MIDI Clock/SPP. Versioned
+  producer/consumer interface, explicit authority and stale fallback; use
+  audio-thread-safe snapshots, not GUI timers as audio clocks.
+- Measure HyperDSP graph critical paths and independent branches before
+  adding bounded dependency-aware scheduling. Preserve serial fallback,
+  preallocation, latency alignment and real-time ownership invariants.
+  Support nested graph groups and bypass as native draft/preset semantics.
+- Expose installed companion submix sources and host filters through ordinary
+  source selection and routing where useful; never silently duplicate signal
+  paths, assume unknown latency, or modify opaque third-party graph state.
+  Consider additional native formats only when optional interoperability
+  fails to meet a concrete user need.
+
 ## Next layers
 
 - Extend the vocoder with an external PCM carrier, explicit voice/carrier routing, band visualization and graph integration; qualify intelligibility, pitch jitter/octave handling, timing and allocation behavior.
