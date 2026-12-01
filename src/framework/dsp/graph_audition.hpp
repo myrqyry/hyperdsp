@@ -7,7 +7,7 @@
 namespace hyperdsp {
 enum class AuditionSignal { Sine, Pink, Sweep, File };
 struct GraphAudition {
-    bool ok=false,external_routes=false,truncated=false;
+    bool ok=false,external_routes=false,truncated=false,timeline_tempo=false;
     unsigned rate=0,channels=0,latency=0;
     std::string error;
     std::vector<float> dry,wet;
@@ -83,6 +83,7 @@ inline GraphAudition audition_graph(const std::string& raw,unsigned rate,unsigne
         }
         auto graph=PreparedGraph::prepare(spec,a.rate,a.channels,a.error);
         if(!graph)return a;
+        a.timeline_tempo=graph->uses_timeline_tempo();
         a.latency=graph->latency();
         unsigned frames=unsigned(a.dry.size()/a.channels);
         a.wet.resize(a.dry.size());

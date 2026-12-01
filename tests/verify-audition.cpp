@@ -14,6 +14,9 @@ int main(){
         auto repeat=audition_graph(gain,48000,2,type,1000,-12,{});
         ok=ok&&repeat.dry==a.dry&&repeat.wet==a.wet;
     }
+    auto tempo=audition_graph(R"({"schema":1,"nodes":[{"effect":"native:hyperdsp_time_filter:1","params":{"delay_ms":10,"tempo_division":2},"inputs":[{"source":-1,"weight":1}]}],"output":0})",48000,1,AuditionSignal::Sine,1000,-12,{});
+    auto manual=audition_graph(R"({"schema":1,"nodes":[{"effect":"native:hyperdsp_time_filter:1","params":{"delay_ms":10},"inputs":[{"source":-1,"weight":1}]}],"output":0})",48000,1,AuditionSignal::Sine,1000,-12,{});
+    ok=ok&&tempo.ok&&tempo.timeline_tempo&&manual.ok&&!manual.timeline_tempo&&tempo.wet==manual.wet;
     auto loud=audition_graph(R"({"schema":1,"nodes":[{"effect":"gain","params":{"gain_db":24},"inputs":[{"source":-1,"weight":1}]}],"output":0})",48000,1,AuditionSignal::Sine,1000,0,{});
     auto pcm=audition_pcm(loud,true,0);
     int peak=0;for(size_t i=0;i+1<pcm.size();i+=2){int16_t v=int16_t(uint16_t(pcm[i])|(uint16_t(pcm[i+1])<<8));peak=std::max(peak,std::abs(int(v)));}

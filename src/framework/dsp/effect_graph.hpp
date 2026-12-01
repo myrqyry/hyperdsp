@@ -58,6 +58,7 @@ class PreparedGraph {
         unsigned latency=0;
     };
     std::vector<Node> nodes_;
+    std::vector<TimeEffect*> tempo_nodes_; // immutable after preparation, audio-owned engines
     std::vector<unsigned> order_;
     unsigned channels_=0,latency_=0;
     int output_=-1;
@@ -273,12 +274,18 @@ public:
                 TimeSettings settings;settings.mode=TimeMode(m);
                 if(m>=3)settings.delay_ms=short_delay_default(m);
                 for(auto& [k,v]:spec.params){
+                    if(k=="tempo_division"){
+                        if(m>2||!std::isfinite(v)||v<0||v>=std::size(time_tempo_labels)||std::floor(v)!=v)return fail("Invalid Time tempo division");
+                        settings.tempo_division=unsigned(v);continue;
+                    }
                     if(k=="delay_ms"&&m>=3&&(v<.1||v>short_delay_max(m)))return fail("Invalid short-delay center");
                     if(!assign_parameter(settings,time_parameters,k,v))return fail("Invalid Time parameter: "+k);
                 }
                 auto engine=std::make_unique<TimeEffect>();
                 if(!bind_native(n,engine.get(),settings,time_parameters,mappings[i],g->values_,m))return fail("Invalid continuous parameter binding: "+spec.effect);
-                engine->reset(rate,channels,settings);n.engine=std::move(engine);
+                engine->reset(rate,channels,settings);
+                if(settings.tempo_division)g->tempo_nodes_.push_back(engine.get());
+                n.engine=std::move(engine);
             }else if(mode(spec.effect,"native:hyperdsp_space_filter:",m,2)){
                 SpaceSettings settings;settings.mode=SpaceMode(m);
                 for(auto& [k,v]:spec.params){
@@ -404,6 +411,8 @@ public:
         apply_validated_controls(next);
         return true;
     }
+    bool uses_timeline_tempo()const noexcept{return !tempo_nodes_.empty();}
+    void set_transport_bpm(float bpm){for(auto* node:tempo_nodes_)node->set_transport_bpm(bpm);}
     void external_values(const std::array<float,modulation_slots>& values){modulation_.external_values(values);}
     void process(float*const* p,unsigned channels,unsigned frames){
         if(!p||channels!=channels_||output_<0)return;

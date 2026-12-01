@@ -122,6 +122,33 @@ int main(){
         }
         return err;
     };
+    // Two independent note divisions use the same BPM; manual and invalid
+    // snapshots retain the authored millisecond fallback.
+    GraphSpec tempo{{{"native:hyperdsp_time_filter:1",{{"delay_ms",10},{"tempo_division",2},{"feedback",0},{"mix",1}},{{-1,1}}},
+        {"native:hyperdsp_time_filter:2",{{"delay_ms",20},{"tempo_division",3},{"feedback",0},{"mix",1}},{{-1,1}}},
+        {"gain",{},{{0,1},{1,1}}}},2};
+    auto clock=PreparedGraph::prepare(tempo,48000,2,error);
+    bool tempo_ok=clock&&clock->uses_timeline_tempo();
+    auto impulse=[&](float bpm,unsigned first,unsigned second){
+        auto graph=PreparedGraph::prepare(tempo,48000,2,error);
+        if(!graph)return false;
+        graph->set_transport_bpm(bpm);
+        std::array<float,480> a{},b{};float* warm[]={a.data(),b.data()};graph->process(warm,2,480);
+        bool exact=true;
+        for(unsigned i=0;i<=std::max(first,second)+2;++i){
+            float x=i==0?1:0,y=0;float* buf[]={&x,&y};graph->process(buf,2,1);
+            exact&=std::abs(x-float((i==first)+(i==second)))<.0002f&&y==0;
+        }
+        return exact;
+    };
+    tempo_ok&=impulse(120,12000,6000)&&impulse(150,9600,4800)&&impulse(0,480,960);
+    auto bad=tempo;bad.nodes[0].params["tempo_division"]=1.5;
+    tempo_ok&=!PreparedGraph::prepare(bad,48000,2,error);
+    bad=tempo;bad.nodes[0].effect="native:hyperdsp_time_filter:3";
+    tempo_ok&=!PreparedGraph::prepare(bad,48000,2,error);
+    bad=tempo;bad.controls={{"note","Note",0,{{0,"tempo_division",0,6}}}};
+    tempo_ok&=!PreparedGraph::prepare(bad,48000,2,error);
+    std::printf("GRAPH_TEMPO_PASS=%d\n",tempo_ok);ok&=tempo_ok;
     const double aligned_error=std::max(aligned(1),aligned(777));
     ok=ok&&aligned_error<2e-6;
     std::printf("GRAPH_XFADE_ALIGNED error=%g pass=%d\n",aligned_error,int(aligned_error<2e-6));

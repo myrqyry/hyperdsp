@@ -67,8 +67,20 @@ int main(int argc,char** argv){
         auto* graph=builder.findChild<QGraphicsView*>("graph");
         ok=target&&search&&library&&add&&apply&&graph&&target->count()==1;
         if(ok){
+            // Production catalog metadata supplies named note choices and
+            // the real inspector serializes a discrete draft parameter.
+            auto empty=builder.draft();
+            search->setText("echo / delay");QApplication::processEvents();
+            library->setCurrentRow(0);widget_events.mouseClick(add,Qt::LeftButton);
+            auto* timing=builder.findChild<QComboBox*>("param_tempo_division");
+            bool tempo=timing&&timing->count()==7&&timing->itemText(2).contains("eighth");
+            if(timing)timing->setCurrentIndex(2);
+            auto nodes=builder.draft().value("nodes").toArray();
+            tempo=tempo&&nodes.size()==1&&nodes[0].toObject().value("params").toObject().value("tempo_division").toInt()==2;
+            std::printf("BUILDER_TEMPO_PASS=%d\n",tempo);
+            builder.setDraft(empty);
             search->setText("hard clipping");QApplication::processEvents();
-            ok=library->count()==1;
+            ok=tempo&&library->count()==1;
             library->setCurrentRow(0);widget_events.mouseClick(add,Qt::LeftButton);
             auto draft=builder.draft();
             ok=ok&&draft.value("nodes").toArray().size()==1;

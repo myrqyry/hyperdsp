@@ -950,6 +950,7 @@ class PreviewPanel final:public QWidget {
                 .arg(result_.input_rms_db,0,'f',1).arg(result_.output_rms_db,0,'f',1).arg(result_.output_peak_db,0,'f',1).arg(result_.latency);
             if(result_.tail_warning)detail+=" · IR tail may be truncated";
             if(result_.external_routes)detail+=" · external modulation held at zero";
+            if(result_.timeline_tempo)detail+=" · manual delay fallback (isolated preview)";
             detail_->setText(detail);return;
         }
         if(completed_&&!matches()){clearPlots();completed_=false;status_->setText("Draft or signal changed — run Preview again.");}
@@ -1685,7 +1686,7 @@ void EffectBuilder::inspect(){
         auto initial=params.value(key).toDouble(p.value("default").toDouble());
         if(p.value("type")=="choice"){
             auto* choice=new QComboBox;choice->setObjectName("param_"+key);
-            for(auto c:p.value("choices").toArray()){double v=c.toObject().value("value").toDouble();choice->addItem(QString::number(v),v);}
+            for(auto c:p.value("choices").toArray()){double v=c.toObject().value("value").toDouble();choice->addItem(c.toObject().value("label").toString(QString::number(v)),v);}
             choice->setCurrentIndex(choice->findData(initial));
             connect(choice,&QComboBox::currentIndexChanged,this,[choice,set]{if(choice->currentIndex()>=0)set(choice->currentData().toDouble());});parameters_->addRow(label,choice);
         }else{

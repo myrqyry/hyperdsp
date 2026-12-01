@@ -73,6 +73,7 @@ class AuditionPanel final:public QWidget {
                 QString text=QString("Ready · %1 s · %2 kHz · %3 ch").arg(double(frames)/result_.rate,0,'f',2).arg(result_.rate/1000.,0,'g',5).arg(result_.channels);
                 if(result_.latency)text+=" · latency aligned";
                 if(result_.external_routes)text+=" · external signals zero";
+                if(result_.timeline_tempo)text+=" · manual delay fallback (isolated audition)";
                 if(result_.truncated)text+=" · first 8 s";
                 status_->setText(text);
             }

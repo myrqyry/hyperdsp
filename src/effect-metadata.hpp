@@ -71,6 +71,17 @@ inline void graph_metadata(obs_data_t* item,const hyperdsp::EffectEntry& e,unsig
         parameter_list(params,settings,multiband_parameters);
     }else if(e.source=="hyperdsp_time_filter"){
         TimeSettings settings;
+        if(e.mode==1||e.mode==2){
+            auto* p=obs_data_create();obs_data_set_string(p,"key","tempo_division");obs_data_set_string(p,"name","Delay timing");
+            obs_data_set_string(p,"type","choice");obs_data_set_int(p,"default",0);
+            auto* choices=obs_data_array_create();
+            for(unsigned i=0;i<std::size(time_tempo_labels);++i){
+                auto* c=obs_data_create();obs_data_set_int(c,"value",i);obs_data_set_string(c,"label",time_tempo_labels[i]);
+                obs_data_array_push_back(choices,c);obs_data_release(c);
+            }
+            obs_data_set_array(p,"choices",choices);obs_data_array_release(choices);
+            obs_data_array_push_back(params,p);obs_data_release(p);
+        }
         for(auto& p:time_parameters){
             if(std::string_view(p.key)=="delay_ms"&&e.mode>=3)
                 number_parameter(params,p.key,p.name,.1,short_delay_max(e.mode),.1,short_delay_default(e.mode),p.unit);

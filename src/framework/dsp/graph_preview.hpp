@@ -7,7 +7,7 @@
 namespace hyperdsp {
 struct PreviewPoint {double hz,db;};
 struct GraphPreview {
-    bool ok=false,linear=false,tail_warning=false,external_routes=false;
+    bool ok=false,linear=false,tail_warning=false,external_routes=false,timeline_tempo=false;
     std::string error;
     unsigned rate=0,latency=0;
     double frequency=0,level_db=0,input_rms_db=0,output_rms_db=0,output_peak_db=0;
@@ -33,6 +33,7 @@ inline GraphPreview preview_graph(const std::string& raw,unsigned rate,unsigned 
         result.external_routes=std::any_of(spec.routes.begin(),spec.routes.end(),[](auto& r){return r.config.source>=6;});
         auto graph=PreparedGraph::prepare(spec,rate,channels,result.error);
         if(!graph)return result;
+        result.timeline_tempo=graph->uses_timeline_tempo();
         result.rate=rate;result.frequency=hz;result.level_db=level_db;result.latency=graph->latency();
         constexpr unsigned block=256;
         std::array<std::array<float,block>,8> buffer{};

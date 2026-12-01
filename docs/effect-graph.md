@@ -10,6 +10,30 @@ Supported effect IDs: gain (gain_db in [-24,24], default 0), and all 43 non-bypa
 
 LADSPA nodes use the exact local catalog ID (ladspa:<absolute path><tab><descriptor label>). The OBS adapter passes the scanned catalog identities to preparation; headless callers must explicitly supply the allowed IDs. An absent ID, missing library, incompatible layout, or invalid live parameter rejects the candidate without replacing the current graph. Ports use numeric port_N keys (0 or 1 for toggles, integral values for integer hints), and mix/input_db/output_db use the shared mixer. Default controls are resolved from live descriptor hints at the actual rate. Scanning is explicit and the catalog is not a security boundary: selected native libraries execute inside OBS. No automatic download or installation. Catalog identities are local, not portable.
 
+### Musical delay nodes
+
+Echo (native:hyperdsp_time_filter:1) and Ping-pong (native:hyperdsp_time_filter:2)
+accept an optional discrete numeric parameter tempo_division: 0 manual
+(default), 1 quarter, 2 eighth, 3 sixteenth, 4 dotted eighth, 5 quarter
+triplet, 6 half. The Effect Builder shows named options under Delay timing.
+Fractional, out-of-range and mode-incompatible values reject the entire
+candidate. Choice values cannot be macro targets. delay_ms remains the
+fallback (including any macro mapped to that parameter). Stale or absent
+Timeline BPM, or a calculated duration exceeding the two-second capacity,
+uses that fallback. Other node types remain unchanged.
+
+Prepared graphs retain a bounded list of synchronized engines. The OBS
+adapter holds a control-side lease on the existing shared Timeline polling
+worker for each opted-in graph state, including a previous graph during
+structural crossfade. The audio path reads one cached BPM per host block
+and sends the same value to both crossfading graphs; tempo changes retarget
+existing 10 ms delay ramps without reallocating or rebuilding nodes.
+Graph-state leases are reclaimed off the callback, including the bounded
+retired handoff packet. No extra worker per node. Creative echo duration
+is not fixed algorithmic latency and does not change branch alignment.
+Isolated Preview and Audition intentionally use manual fallback, labeled
+in the UI. No hardware phase-lock or pitch-preserving retiming guarantee.
+
 ## Exposed controls
 
 The optional controls array adds up to eight normalized author-defined macros with at most 32 bindings total (16 per control). Each object has id (1–32 ASCII letters, digits or underscores, unique), name (1–80 bytes), default (finite number in [0,1]), and bindings (nonempty array). Each binding has node (node index), parameter (exact parameter key), low and high (finite endpoints; either direction). Every target is unique across the entire graph. Endpoints must both validate against the actual node parameter schema at preparation time; choice parameters such as oversampling, filter alignment/stages and vowel selections are excluded. LADSPA integer/toggle ports are excluded, and continuous port bounds are checked against the live descriptor at the actual sample rate. Some native numeric controls, e.g. bit depth and freeze hold, are interpreted discretely by their engines. A mapping overrides its target's base value with lerp(low, high, macro value). Hidden or mode-irrelevant parameters may not change audio.

@@ -8,11 +8,13 @@
 
 namespace hyperdsp {
 enum class TimeMode { Bypass, Echo, PingPong, Chorus, Flanger, Vibrato };
+inline constexpr const char* time_tempo_labels[]={"Manual milliseconds","Timeline · quarter note","Timeline · eighth note",
+    "Timeline · sixteenth note","Timeline · dotted eighth","Timeline · quarter triplet","Timeline · half note"};
 struct TimeSettings {
     TimeMode mode=TimeMode::Echo;
     float delay_ms=250,feedback=.35f,damping=0,depth_ms=2,rate_hz=.5f,stereo=1;
     float wet=.5f,input_db=0,output_db=0;
-    unsigned tempo_division=0; // standalone only: 0 manual, 1–6 note fractions
+    unsigned tempo_division=0; // 0 manual, 1–6 note fractions
     std::array<RouteConfig,modulation_slots> routes{};
 };
 class TimeEffect {

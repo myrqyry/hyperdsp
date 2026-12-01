@@ -21,6 +21,9 @@ int main(){
     auto e=preview_graph(external,48000,2,1000,-12);
     ok=ok&&!e.ok&&e.error.find("LADSPA")!=std::string::npos;
     ok=ok&&!preview_graph("{}",48000,2,1000,-12).ok&&!preview_graph(gain,48000,2,30000,-12).ok;
+    auto manual=preview_graph(R"({"schema":1,"nodes":[{"effect":"native:hyperdsp_time_filter:1","params":{"delay_ms":10,"mix":1,"feedback":0},"inputs":[{"source":-1,"weight":1}]}],"output":0})",48000,2,1000,-12);
+    auto tempo=preview_graph(R"({"schema":1,"nodes":[{"effect":"native:hyperdsp_time_filter:1","params":{"delay_ms":10,"mix":1,"feedback":0,"tempo_division":2},"inputs":[{"source":-1,"weight":1}]}],"output":0})",48000,2,1000,-12);
+    ok=ok&&manual.ok&&tempo.ok&&tempo.timeline_tempo&&!manual.timeline_tempo&&tempo.frame.output==manual.frame.output;
     auto repeat=preview_graph(gain,48000,2,1000,-12);ok=ok&&repeat.frame.output==a.frame.output;
     std::printf("PREVIEW gain=%g low100=%g low1k=%g low10k=%g clip=%g reactive=%d error=%s pass=%d\n",a.output_rms_db-a.input_rms_db,at(100),at(1000),at(10000),c.output_rms_db-c.input_rms_db,d.ok,b.error.c_str(),ok);
     return ok?0:1;

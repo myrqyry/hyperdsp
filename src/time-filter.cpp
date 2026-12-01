@@ -65,9 +65,7 @@ obs_properties_t* properties(void*){
     hyperdsp::add_native_modes(mode,hyperdsp::time_modes);
     obs_parameters::add(p,time_parameters[0]);
     auto* tempo=obs_properties_add_list(p,"tempo_division","Delay timing",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
-    const char* labels[]={"Manual milliseconds","Timeline · quarter note","Timeline · eighth note",
-        "Timeline · sixteenth note","Timeline · dotted eighth","Timeline · quarter triplet","Timeline · half note"};
-    for(unsigned i=0;i<std::size(labels);++i)obs_property_list_add_int(tempo,labels[i],i);
+    for(unsigned i=0;i<std::size(time_tempo_labels);++i)obs_property_list_add_int(tempo,time_tempo_labels[i],i);
     obs_property_set_long_description(tempo,"Optional Timeline BPM; pause does not change tempo. Missing/stale clock or note duration over 2 seconds uses the manual Delay value. Echo and Ping-pong only.");
     obs_parameters::add(p,time_parameters[1]);
     obs_parameters::add(p,time_parameters[2]);

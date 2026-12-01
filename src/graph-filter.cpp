@@ -2,6 +2,7 @@
 #include <jansson.h>
 #include "ladspa-catalog.hpp"
 #include "interop/external_inputs.hpp"
+#include "interop/timeline_tempo.hpp"
 #include "framework/dsp/graph_json.hpp"
 #include <mutex>
 #include <util/platform.h>
@@ -19,6 +20,7 @@ struct GraphState {
     uint64_t revision;
     unsigned budget=0;
     GraphOutputDelay delay;
+    std::unique_ptr<TimelineTempoInterest> tempo;
     unsigned latency()const{return budget?budget:graph->latency();}
     void process(float*const* p,unsigned count,unsigned frames){
         graph->process(p,count,frames);delay.process(p,count,frames);
@@ -111,6 +113,10 @@ struct Source {
         if(needs_crossfade(rate,channels,next->budget,samples)){
             if(auto why=crossfade_error(*next->graph,next->budget))throw std::runtime_error(why);
             fade=std::make_shared<Transition>(accepted_state,next->latency(),samples);
+        }
+        if(next->graph->uses_timeline_tempo()){
+            next->tempo=std::make_unique<TimelineTempoInterest>();
+            next->tempo->configure(true);
         }
         auto packet=std::make_unique<GraphPacket>(GraphPacket{next,next->graph->control_snapshot(),0,fade});
         if(fade)watch_graph_release(fade); // registration can fail before publication
@@ -508,11 +514,13 @@ obs_audio_data* process(void* ptr,obs_audio_data* audio){
     if(fade&&fade->begin()){
         auto& old=*fade->previous;
         old.graph->external_values(old.external.snapshot());
+        const float bpm=(state.tempo||old.tempo)?timeline_tempo_bpm():0.f;
+        graph.set_transport_bpm(bpm);old.graph->set_transport_bpm(bpm);
         fade->fade.process(p.data(),state.channels,audio->frames,
             [&](float*const* data,unsigned count,unsigned frames){old.process(data,count,frames);},
             [&](float*const* data,unsigned count,unsigned frames){state.process(data,count,frames);});
         fade->end();
-    }else state.process(p.data(),state.channels,audio->frames);
+    }else{if(state.tempo)graph.set_transport_bpm(timeline_tempo_bpm());state.process(p.data(),state.channels,audio->frames);}
     if(capture&&state.revision==f->revision.load()){
         std::array<GraphMonitorControl,8> controls{};
         unsigned count=std::min<unsigned>(graph.controls().size(),8);

@@ -12,7 +12,7 @@ The [Linux callback audit](realtime-profiling.md) includes echo with concurrent 
 
 ## Optional Timeline tempo sync
 
-In the standalone HyperDSP Time filter, choose Echo or Ping-pong and select
+In the standalone HyperDSP Time filter or an Effect Builder Echo/Ping-pong node, select
 a Timeline note value under **Delay timing**. At 120 BPM a quarter note
 is 500 ms, eighth is 250 ms, sixteenth is 125 ms, dotted eighth is 375 ms,
 quarter triplet is 333.333 ms, and half is 1000 ms. Pausing Timeline does
@@ -27,8 +27,7 @@ when necessary. Provider reads/discovery and worker ownership remain off
 the audio path. Freshness uses the producer's original timestamp (100 ms
 expiry), not time of receipt. No required Timeline dependency, hardware
 clock, MIDI or sample-accurate phase-lock claim. Delay modulation still
-adds its ordinary signed offset to the synchronized base. Graph node
-schemas and saved graph semantics are unchanged in this slice.
+adds its ordinary signed offset to the synchronized base. Graph nodes use the same discrete note values and preserve manual fallback. A macro mapped to delay_ms still controls the fallback; it does not override the live synchronized note length. The note selector itself is not a continuous macro target. Existing graphs without tempo_division retain their original behavior.
 
 The numerical test checks all six note divisions and fallback, including
 out-of-buffer durations and invalid BPM. In an isolated real OBS 32.2.0
@@ -36,5 +35,5 @@ session with both modules, 48 kHz impulse capture measured exactly 24,000
 samples (quarter at 120 BPM), 12,000 (eighth at 120 BPM), 9,600 (eighth
 at 150 BPM), and 480 (manual 10 ms after clock expiry and opt-out).
 Recovery and unchanged saved manual value were also checked. See
-tests/verify-timeline-tempo.sh. This is actual processed audio, not physical
+tests/verify-timeline-tempo.sh (set HYPERDSP_TEST_GRAPH_TEMPO=1 for the Graph filter). Both paths passed the real OBS capture checks. This is actual processed audio, not physical
 device timing or listening qualification.
