@@ -4,22 +4,26 @@
 #include "framework/dsp/time_effect.hpp"
 #include "framework/obs/route_properties.hpp"
 #include "framework/obs/realtime_settings.hpp"
+#include "interop/timeline_tempo.hpp"
 namespace {
 using namespace hyperdsp;
 struct Source {
     RealtimeSettings<TimeSettings,TimeEffect> parameters;
     uint64_t generation=0;
+    TimelineTempoInterest tempo;
 };
 TimeSettings read(obs_data_t* s){
     TimeSettings f;
     auto mode=obs_data_get_int(s,"mode");f.mode=mode>=0&&mode<=5?TimeMode(mode):TimeMode::Bypass;
     obs_parameters::read(s,f,time_parameters);
+    auto division=obs_data_get_int(s,"tempo_division");f.tempo_division=division>=1&&division<=6?unsigned(division):0;
     for(unsigned i=0;i<modulation_slots;++i)f.routes[i]=obs_routes::read(s,i,5);
     return f;
 }
 void defaults(obs_data_t* s){
     TimeSettings f;
     obs_data_set_default_int(s,"mode",1);
+    obs_data_set_default_int(s,"tempo_division",0);
     obs_parameters::defaults(s,f,time_parameters);
     obs_routes::defaults(s);
 }
@@ -32,6 +36,7 @@ void update(void* ptr,obs_data_t* s){
         f->parameters.publish(settings,s,ai.samples_per_sec,channels,[](TimeEffect& engine,unsigned rate,unsigned channels,const TimeSettings& settings){
             engine.reset(rate,channels,settings);
         });
+        f->tempo.configure(settings.tempo_division>0&&(settings.mode==TimeMode::Echo||settings.mode==TimeMode::PingPong));
     }catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP Time] Settings preparation failed: %s",e.what());}
 }
 void* create(obs_data_t* s,obs_source_t*){auto f=std::make_unique<Source>();update(f.get(),s);return f.release();}
@@ -42,6 +47,7 @@ bool visibility(obs_properties_t* p,obs_property_t* prop,obs_data_t* s){
     auto show=[&](const char* key,bool visible){obs_property_set_visible(obs_properties_get(p,key),visible);};
     const bool moving=mode>=3&&mode<=5;
     const bool feedback=mode==1||mode==2||mode==4;
+    show("tempo_division",mode==1||mode==2);
     show("delay_ms",mode!=0);show("feedback",feedback);show("damping",feedback);
     show("depth_ms",moving);show("rate_hz",moving);show("stereo",moving);
     auto* delay=obs_properties_get(p,"delay_ms");
@@ -58,6 +64,11 @@ obs_properties_t* properties(void*){
     auto* mode=obs_properties_add_list(p,"mode","Time effect",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
     hyperdsp::add_native_modes(mode,hyperdsp::time_modes);
     obs_parameters::add(p,time_parameters[0]);
+    auto* tempo=obs_properties_add_list(p,"tempo_division","Delay timing",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+    const char* labels[]={"Manual milliseconds","Timeline · quarter note","Timeline · eighth note",
+        "Timeline · sixteenth note","Timeline · dotted eighth","Timeline · quarter triplet","Timeline · half note"};
+    for(unsigned i=0;i<std::size(labels);++i)obs_property_list_add_int(tempo,labels[i],i);
+    obs_property_set_long_description(tempo,"Optional Timeline BPM; pause does not change tempo. Missing/stale clock or note duration over 2 seconds uses the manual Delay value. Echo and Ping-pong only.");
     obs_parameters::add(p,time_parameters[1]);
     obs_parameters::add(p,time_parameters[2]);
     obs_parameters::add(p,time_parameters[3]);
@@ -79,6 +90,8 @@ obs_audio_data* process(void* p,obs_audio_data* audio){
     if(state->generation!=f->generation){engine.set(state->settings);f->generation=state->generation;}
     std::array<float*,MAX_AUDIO_CHANNELS> buffers{};
     for(unsigned c=0;c<state->channels;++c)buffers[c]=reinterpret_cast<float*>(audio->data[c]);
+    if(state->settings.tempo_division)engine.set_transport_bpm(timeline_tempo_bpm());
+    else engine.set_transport_bpm(0);
     engine.external_values(state->external.snapshot());engine.process(buffers.data(),state->channels,audio->frames);
     return audio;
 }

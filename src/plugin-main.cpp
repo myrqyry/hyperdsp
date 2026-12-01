@@ -1,5 +1,6 @@
 #include <obs-module.h>
 #include "interop/external_inputs.hpp"
+#include "interop/timeline_tempo.hpp"
 #include "ladspa-catalog.hpp"
 #ifdef HYPERDSP_WITH_BUILDER
 #include "ui/effect_builder.hpp"
@@ -60,4 +61,4 @@ void obs_module_unload(void){
     hyperdsp::close_vocoder_pitch();
     hyperdsp::unregister_effect_builder();
 #endif
-hyperdsp::CatalogScan::stop();hyperdsp::stop_external_polling();}
+hyperdsp::stop_timeline_tempo();hyperdsp::CatalogScan::stop();hyperdsp::stop_external_polling();}

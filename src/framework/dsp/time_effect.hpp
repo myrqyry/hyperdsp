@@ -12,6 +12,7 @@ struct TimeSettings {
     TimeMode mode=TimeMode::Echo;
     float delay_ms=250,feedback=.35f,damping=0,depth_ms=2,rate_hz=.5f,stereo=1;
     float wet=.5f,input_db=0,output_db=0;
+    unsigned tempo_division=0; // standalone only: 0 manual, 1–6 note fractions
     std::array<RouteConfig,modulation_slots> routes{};
 };
 class TimeEffect {
@@ -24,6 +25,14 @@ class TimeEffect {
     unsigned rate_=48000,channels_=0,ramp_=480;
     double phase_=0;
     bool any_route_=false;
+    float transport_bpm_=0;
+    static float delayTarget(const TimeSettings& s,float bpm){
+        constexpr double beats[]={0,1,.5,.25,.75,2./3.,2};
+        if((s.mode!=TimeMode::Echo&&s.mode!=TimeMode::PingPong)||s.tempo_division==0||
+           s.tempo_division>=std::size(beats)||!std::isfinite(bpm)||bpm<10||bpm>300)return s.delay_ms;
+        const double delay=60000.*beats[s.tempo_division]/bpm;
+        return delay>=.001&&delay<=2000?float(delay):s.delay_ms;
+    }
     static float bound(double v,double lo,double hi,double fallback){return MixSettings::bounded(v,lo,hi,fallback);}
     static bool moving(TimeMode m){return m==TimeMode::Chorus||m==TimeMode::Flanger||m==TimeMode::Vibrato;}
     void configure(TimeSettings s,bool reset){
@@ -40,7 +49,7 @@ class TimeEffect {
         if(topology){line_.clear();damp_state_={};phase_=0;}
         settings_=s;
         auto param=[&](LinearRamp& r,float v){if(topology)r.reset(v);else r.set(v,ramp_);};
-        param(delay_,s.delay_ms);param(feedback_,s.feedback);param(depth_,s.depth_ms);
+        param(delay_,delayTarget(s,transport_bpm_));param(feedback_,s.feedback);param(depth_,s.depth_ms);
         param(speed_,s.rate_hz);param(damping_,s.damping);param(stereo_,s.stereo);
         auto mix=MixSettings::from(s.wet,s.input_db,s.output_db);
         if(reset)mixer_.reset(rate_,mix);else mixer_.set(mix,{});
@@ -56,9 +65,15 @@ class TimeEffect {
 public:
     void reset(unsigned rate,unsigned channels,TimeSettings s){
         rate_=std::clamp(rate,8000u,192000u);channels_=std::clamp(channels,1u,8u);
-        ramp_=std::max(1u,rate_/100);line_.prepare(rate_,channels_);configure(s,true);
+        ramp_=std::max(1u,rate_/100);transport_bpm_=0;line_.prepare(rate_,channels_);configure(s,true);
     }
     void set(TimeSettings s){configure(s,false);}
+    void set_transport_bpm(float bpm){
+        bpm=std::isfinite(bpm)&&bpm>=10&&bpm<=300?bpm:0.f;
+        if(bpm==transport_bpm_)return;
+        transport_bpm_=bpm;
+        delay_.set(delayTarget(settings_,transport_bpm_),ramp_);
+    }
     void external_values(const std::array<float,modulation_slots>& v){matrix_.external_values(v);}
     void process(float* const* p,unsigned count,unsigned frames){
         if(!p||!count||count!=channels_)return;
@@ -85,7 +100,7 @@ public:
                 depth=std::min(depth,std::min(delay-.02f,maximum-delay));
             }
             if(mode==TimeMode::Vibrato||mode==TimeMode::Chorus)fb=0;
-            const float base=delay*rate_*.001f,excursion=depth*rate_*.001f;
+            const float base=float(double(delay)*rate_/1000.0),excursion=float(double(depth)*rate_/1000.0);
             const float wave=modulated?float(std::sin(2*std::numbers::pi*phase_)):0;
             const float odd=modulated&&width!=0?float(std::sin(2*std::numbers::pi*(phase_+.5*width))):wave;
             const float second=mode==TimeMode::Chorus?float(std::cos(2*std::numbers::pi*phase_)):0;

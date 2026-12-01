@@ -97,6 +97,10 @@ int main(int argc,char**argv){
         return std::array<double,2>{std::sqrt(stats.sum_l.load()/std::max<uint64_t>(1,stats.samples.load())),std::sqrt(stats.sum_r.load()/std::max<uint64_t>(1,stats.samples.load()))};
     };
     auto cancel=measure();
+    // No Timeline module is loaded in this test. Opting in keeps manual timing.
+    obs_data_set_int(settings,"tempo_division",1);obs_source_update(filter,settings);
+    auto absent=measure();
+    obs_data_set_int(settings,"tempo_division",0);obs_source_update(filter,settings);
     obs_data_set_double(settings,"delay_ms",1);obs_source_update(filter,settings);auto align=measure();
     obs_data_set_double(settings,"mix",1);obs_data_set_double(settings,"feedback",.5);obs_source_update(filter,settings);
     auto echo=measure();
@@ -119,7 +123,7 @@ int main(int argc,char**argv){
     obs_data_set_string(settings,"route1_sound_category","Speech");obs_source_update(filter,settings);
     auto reactive=measure();sound_fixture::available=false;auto fallback=measure();
     obs_source_filter_remove(source,producer);obs_source_release(producer);
-    bool ok=controls&&cancel[0]<.002&&std::abs(align[0]-.282843)<.003&&
+    bool ok=controls&&absent[0]<.002&&cancel[0]<.002&&std::abs(align[0]-.282843)<.003&&
         std::abs(echo[0]-.565685)<.005&&std::abs(ping[0]-.452548)<.005&&std::abs(ping[1]-.339411)<.005&&flange[0]>.1&&vibrato[0]>.2&&vibrato[0]<.32&&chorus[0]>.1&&std::isfinite(chorus[1])&&
         std::abs(bypass[0]-.282843)<.003&&reactive[0]<.003&&std::abs(fallback[0]-bypass[0])<.004;
     std::printf("TIME_OBS cancel=%g align=%g echo=%g ping=%g,%g chorus=%g flange=%g vibrato=%g bypass=%g reactive=%g fallback=%g pass=%d\n",cancel[0],align[0],echo[0],ping[0],ping[1],chorus[0],flange[0],vibrato[0],bypass[0],reactive[0],fallback[0],ok);

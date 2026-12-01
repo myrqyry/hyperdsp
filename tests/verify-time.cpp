@@ -75,5 +75,25 @@ int main(){
     ok=ok&&near(x,.2);
     x=std::numeric_limits<float>::quiet_NaN();e.process(p,1,1);ok=ok&&std::isfinite(x);
     s.mode=TimeMode::Bypass;e.set(s);x=.3;e.process(p,1,1);ok=ok&&near(x,.3);
+    // A tempo-following echo uses the configured note fraction, without
+    // modifying the manual fallback or allocating new delay storage.
+    auto impulse=[&](float bpm,unsigned division,unsigned expected){
+        TimeSettings t;t.delay_ms=10;t.feedback=0;t.wet=1;t.tempo_division=division;
+        TimeEffect d;d.reset(48000,1,t);d.set_transport_bpm(bpm);
+        for(unsigned n=0;n<480;++n){float v=0;float* a[]={&v};d.process(a,1,1);}
+        bool exact=true;
+        for(unsigned n=0;n<=expected+4;++n){float v=n==0?1:0;float* a[]={&v};d.process(a,1,1);exact&=near(v,n==expected?1:0);}
+        return exact;
+    };
+    bool tempo=impulse(120,1,24000)&&impulse(120,2,12000)&&impulse(120,3,6000)&&
+        impulse(120,4,18000)&&impulse(120,5,16000)&&impulse(120,6,48000)&&
+        impulse(0,1,480)&&impulse(10,6,480)&&impulse(NAN,1,480)&&impulse(120,0,480);
+    TimeSettings t;t.delay_ms=10;t.feedback=0;t.wet=1;t.tempo_division=2;
+    e.reset(48000,1,t);e.set_transport_bpm(120);
+    for(int i=0;i<480;++i){float v=0;float* a[]={&v};e.process(a,1,1);}
+    e.set_transport_bpm(0);
+    for(int i=0;i<480;++i){float v=0;float* a[]={&v};e.process(a,1,1);}
+    for(unsigned n=0;n<=484;++n){float v=n==0?1:0;float* a[]={&v};e.process(a,1,1);tempo&=near(v,n==480?1:0);}
+    std::printf("TEMPO_DELAY_PASS=%d\n",tempo);ok&=tempo;
     std::printf("TIME_CORE_PASS=%d\n",ok);return ok?0:1;
 }
