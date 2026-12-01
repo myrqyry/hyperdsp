@@ -199,7 +199,7 @@ int main(int argc,char**argv){
     obs_source_update(filter,settings);
     obs_register_source(&sound_fixture::info);
     obs_register_source(&sight_fixture::info);
-    auto* producer=obs_source_create_private("yamnet_classifier_source","classifier",nullptr);
+    auto* producer=obs_source_create_private("lll.sound.yamnet_classifier_source","classifier",nullptr);
     obs_source_filter_add(source,producer);
     std::string channel=std::string(obs_source_get_uuid(source))+"/"+obs_source_get_uuid(producer);
     const std::string base=R"({"schema":1,"nodes":[{"effect":"gain","inputs":[{"source":-1,"weight":1}]},{"effect":"gain","inputs":[{"source":0,"weight":1}]}],"output":1,"controls":[{"id":"reactive","name":"Reactive level","default":0,"bindings":[{"node":0,"parameter":"gain_db","low":-12,"high":0},{"node":1,"parameter":"gain_db","low":-12,"high":0}]}],"routes":[)";

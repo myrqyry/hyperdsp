@@ -107,7 +107,7 @@ int main(int argc,char**argv){
     obs_data_set_double(settings,"morph",.5);obs_source_update(filter,settings);auto midpoint=measure(270);
     obs_data_set_double(settings,"morph",0);obs_source_update(filter,settings);
     obs_register_source(&sound_fixture::info);
-    auto* producer=obs_source_create_private("yamnet_classifier_source","classifier",nullptr);
+    auto* producer=obs_source_create_private("lll.sound.yamnet_classifier_source","classifier",nullptr);
     obs_source_filter_add(source,producer);
     auto channel=std::string(obs_source_get_uuid(source))+"/"+obs_source_get_uuid(producer);
     obs_data_set_int(settings,"route1_source",6);obs_data_set_int(settings,"route1_target",0);

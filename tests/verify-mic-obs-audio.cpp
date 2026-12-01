@@ -89,7 +89,7 @@ int main(int argc,char**argv) {
     if(!owns_mic())return 8;
     if(argc==3 && obs_get_source_output_flags("mic_modeler_filter")!=0)return 10;
     if(argc==5 && !load(argv[3],argv[4]))return 5;
-    if(argc>=5 && (!obs_get_source_output_flags("yamnet_classifier_source") ||
+    if(argc>=5 && (!obs_get_source_output_flags("lll.sound.yamnet_classifier_source") ||
         !owns_mic()))return 9;
     obs_register_source(&fixture_source);
     auto* source=obs_source_create("test_mic_audio_generator","tone",nullptr,nullptr);

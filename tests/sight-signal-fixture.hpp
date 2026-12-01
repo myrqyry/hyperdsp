@@ -43,7 +43,7 @@ inline void* create(obs_data_t*,obs_source_t* s){
     return reinterpret_cast<void*>(1);
 }
 inline void destroy(void*){}
-inline obs_source_info info={.id="sight_tracking_receiver_filter",.type=OBS_SOURCE_TYPE_FILTER,.output_flags=OBS_SOURCE_VIDEO,
+inline obs_source_info info={.id="lll.sight.tracking_receiver_filter",.type=OBS_SOURCE_TYPE_FILTER,.output_flags=OBS_SOURCE_VIDEO,
     .get_name=name,.create=create,.destroy=destroy};
 inline uint32_t width(void*){return 640;}
 inline uint32_t height(void*){return 480;}
@@ -62,7 +62,7 @@ inline void* motion_create(obs_data_t*,obs_source_t* s){
     proc_handler_add(obs_source_get_proc_handler(s),"void sight_motion_read_v1(in int max_age_ms, in ptr snapshot, out bool available)",motion,nullptr);
     return reinterpret_cast<void*>(1);
 }
-inline obs_source_info motion_info={.id="sight_u2net_filter",.type=OBS_SOURCE_TYPE_FILTER,.output_flags=OBS_SOURCE_VIDEO,
+inline obs_source_info motion_info={.id="lll.sight.u2net_filter",.type=OBS_SOURCE_TYPE_FILTER,.output_flags=OBS_SOURCE_VIDEO,
     .get_name=name,.create=motion_create,.destroy=destroy,.get_width=width,.get_height=height};
 inline void* video_create(obs_data_t*,obs_source_t*){return reinterpret_cast<void*>(1);}
 inline obs_source_info video_info={.id="hyperdsp_test_video",.type=OBS_SOURCE_TYPE_INPUT,.output_flags=OBS_SOURCE_VIDEO,

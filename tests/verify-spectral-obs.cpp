@@ -124,7 +124,7 @@ int main(int argc,char**argv){
     measure(1,60,40);auto smeared=measure(0,5,20);
     obs_data_set_int(settings,"mode",0);obs_source_update(filter,settings);auto bypass=measure();
     obs_register_source(&sound_fixture::info);
-    auto* producer=obs_source_create_private("yamnet_classifier_source","classifier",nullptr);
+    auto* producer=obs_source_create_private("lll.sound.yamnet_classifier_source","classifier",nullptr);
     obs_source_filter_add(source,producer);
     auto channel=std::string(obs_source_get_uuid(source))+"/"+obs_source_get_uuid(producer);
     obs_data_set_int(settings,"mode",1);obs_data_set_double(settings,"range",60);obs_data_set_double(settings,"threshold",-40);

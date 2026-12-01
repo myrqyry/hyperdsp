@@ -28,7 +28,7 @@ inline void* create(obs_data_t*,obs_source_t* s){
 }
 inline void destroy(void*){}
 inline obs_source_info info={
-    .id="yamnet_classifier_source",.type=OBS_SOURCE_TYPE_FILTER,.output_flags=OBS_SOURCE_AUDIO,
+    .id="lll.sound.yamnet_classifier_source",.type=OBS_SOURCE_TYPE_FILTER,.output_flags=OBS_SOURCE_AUDIO,
     .get_name=name,.create=create,.destroy=destroy
 };
 }

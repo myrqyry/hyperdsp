@@ -391,7 +391,7 @@ int main(int argc,char** argv){
                 routeSource->setCurrentIndex(routeSource->findData(1));amount->setValue(-.4);rate->setValue(2.5);shape->setCurrentIndex(shape->findData(2));
                 auto r=builder.draft().value("routes").toArray()[0].toObject();
                 routes=routes&&r.value("control")==id&&r.value("source").toInt()==1&&r.value("amount").toDouble()==-.4&&r.value("rate").toDouble()==2.5&&r.value("shape").toInt()==2;
-                auto* producer=obs_source_create_private("yamnet_classifier_source","Speech detector",nullptr);
+                auto* producer=obs_source_create_private("lll.sound.yamnet_classifier_source","Speech detector",nullptr);
                 obs_source_filter_add(source,producer);
                 auto channel=QString::fromUtf8(obs_source_get_uuid(source))+"/"+QString::fromUtf8(obs_source_get_uuid(producer));
                 widget_events.mouseClick(addRoute,Qt::LeftButton);routeSource->setCurrentIndex(routeSource->findData(6));

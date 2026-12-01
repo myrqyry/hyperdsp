@@ -104,7 +104,7 @@ std::thread worker;
 bool stopping=false;
 bool producer(obs_source_t* s,int source){
     const char* id=s?obs_source_get_unversioned_id(s):nullptr;
-    return id&&!strcmp(id,source==6?"yamnet_classifier_source":"sight_u2net_filter");
+    return id&&!strcmp(id,source==6?"lll.sound.yamnet_classifier_source":"lll.sight.u2net_filter");
 }
 struct Search{std::string uuid;int source;obs_source_t* ref=nullptr;};
 void find_filter(obs_source_t*,obs_source_t* filter,void* p){
@@ -142,8 +142,8 @@ float read_score(const ExternalSubscription& sub){
 // The public Sight receiver is a procedure-only private instance here.
 // Never attach it to a scene or request rendering/inference.
 obs_source_t* tracking_reader(){
-    if(!obs_source_get_display_name("sight_tracking_receiver_filter"))return nullptr;
-    return obs_source_create_private("sight_tracking_receiver_filter","HyperDSP tracking reader",nullptr);
+    if(!obs_source_get_display_name("lll.sight.tracking_receiver_filter"))return nullptr;
+    return obs_source_create_private("lll.sight.tracking_receiver_filter","HyperDSP tracking reader",nullptr);
 }
 obs_data_array_t* tracking_inventory(obs_source_t* reader){
     if(!reader)return nullptr;

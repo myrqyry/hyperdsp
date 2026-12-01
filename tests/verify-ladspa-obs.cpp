@@ -270,7 +270,7 @@ int main(int argc,char**argv) {
     std::printf("LADSPA_REACT bass=%g reject=%g stale=%g output=%g disabled=%g pass=%d\n",
        bass[0],reject[0],stale[0],output[0],disabled[0],react_ok);
     obs_register_source(&sound_fixture::info);
-    auto* producer=obs_source_create_private("yamnet_classifier_source","classifier",nullptr);
+    auto* producer=obs_source_create_private("lll.sound.yamnet_classifier_source","classifier",nullptr);
     obs_source_filter_add(source,producer);
     const auto channel=std::string(obs_source_get_uuid(source))+"/"+obs_source_get_uuid(producer);
     const auto stereo_port=std::string("port:")+argv[3]+"\tamp_stereo\t0";
@@ -313,7 +313,7 @@ int main(int argc,char**argv) {
     obs_register_source(&sight_fixture::video_info);
     obs_register_source(&sight_fixture::motion_info);
     auto* video=obs_source_create("hyperdsp_test_video","camera fixture",nullptr,nullptr);
-    auto* motion=obs_source_create_private("sight_u2net_filter","motion fixture",nullptr);
+    auto* motion=obs_source_create_private("lll.sight.u2net_filter","motion fixture",nullptr);
     obs_source_filter_add(video,motion);
     const auto motion_channel=std::string(obs_source_get_uuid(video))+"/"+obs_source_get_uuid(motion);
     obs_data_set_int(settings,"react2_source",7);
