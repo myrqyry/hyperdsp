@@ -16,7 +16,7 @@ The graphical library and JSON export share the [effect inventory](effect-librar
 
 Echo and Ping-pong nodes expose a **Delay timing** dropdown with named
 Timeline note lengths. Set the manual Delay / center value as the fallback.
-Different nodes may choose different note lengths against the same BPM.
+Different nodes may choose different note lengths against the same BPM. **Delay changes** selects automatic timing, tape-style glide or stationary-tap crossfades.
 Apply the draft to enable live timing; isolated Preview and Audition
 use and label the manual fallback. See [musical delay nodes](effect-graph.md#musical-delay-nodes).
 

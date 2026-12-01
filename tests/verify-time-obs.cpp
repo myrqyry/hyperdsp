@@ -11,6 +11,7 @@
 #include <chrono>
 #include <thread>
 #include <array>
+#include <algorithm>
 #include "sound-signal-fixture.hpp"
 #include "history-contention-fixture.hpp"
 
@@ -86,7 +87,7 @@ int main(int argc,char**argv){
     if(!source||!filter)return 6;
     auto* props=obs_source_properties(filter);
     bool controls=props&&obs_property_list_item_count(obs_properties_get(props,"mode"))==6&&
-        obs_properties_get(props,"route4_source");
+        obs_properties_get(props,"route4_source")&&obs_properties_get(props,"retime_mode")&&obs_property_list_item_count(obs_properties_get(props,"retime_mode"))==3;
     if(props)obs_properties_destroy(props);
     obs_source_filter_add(source,filter);obs_set_output_source(1,source);
     obs_source_set_audio_mixers(source,1);obs_source_inc_active(source);obs_source_set_audio_active(source,true);
@@ -123,7 +124,45 @@ int main(int argc,char**argv){
     obs_data_set_string(settings,"route1_sound_category","Speech");obs_source_update(filter,settings);
     auto reactive=measure();sound_fixture::available=false;auto fallback=measure();
     obs_source_filter_remove(source,producer);obs_source_release(producer);
-    bool ok=controls&&absent[0]<.002&&cancel[0]<.002&&std::abs(align[0]-.282843)<.003&&
+    // Feed an aperiodic stereo signal through the production filter.
+    // Reconfigure at a host block boundary; compare the actual capture
+    // against the two stationary read heads over the entire transition.
+    struct RetimeCapture {
+        std::array<float,480*8> left{},right{};
+        unsigned count=0;
+        static void receive(void* ptr,obs_source_t*,const audio_data* a,bool){
+            auto& c=*static_cast<RetimeCapture*>(ptr);
+            auto* l=reinterpret_cast<const float*>(a->data[0]);auto* r=reinterpret_cast<const float*>(a->data[1]);
+            if(!l||!r||c.count+a->frames>c.left.size())return;
+            std::copy_n(l,a->frames,c.left.begin()+c.count);std::copy_n(r,a->frames,c.right.begin()+c.count);c.count+=a->frames;
+        }
+    } captured;
+    obs_data_set_int(settings,"route1_source",0);obs_data_set_int(settings,"mode",1);
+    obs_data_set_int(settings,"retime_mode",2);obs_data_set_double(settings,"delay_ms",1);
+    obs_data_set_double(settings,"feedback",0);obs_data_set_double(settings,"mix",1);obs_source_update(filter,settings);
+    stream(source,10,1000);
+    auto signal=[](int n){return float(.4*std::sin(.173*n)+.1*std::cos(.0713*n));};
+    const auto start=os_gettime_ns();const auto wall=std::chrono::steady_clock::now();
+    obs_source_add_audio_capture_callback(source,RetimeCapture::receive,&captured);
+    for(unsigned k=0;k<8;++k){
+        if(k==4){obs_data_set_double(settings,"delay_ms",2);obs_source_update(filter,settings);}
+        std::array<float,480> l{},r{};
+        for(unsigned j=0;j<480;++j){l[j]=signal(int(k*480+j));r[j]=-.3f*l[j];}
+        obs_source_audio a{};a.data[0]=reinterpret_cast<uint8_t*>(l.data());a.data[1]=reinterpret_cast<uint8_t*>(r.data());
+        a.frames=480;a.speakers=SPEAKERS_STEREO;a.format=AUDIO_FORMAT_FLOAT_PLANAR;a.samples_per_sec=48000;a.timestamp=start+k*10000000ULL;
+        obs_source_output_audio(source,&a);
+        std::this_thread::sleep_until(wall+std::chrono::milliseconds(10*(k+1)));
+    }
+    obs_source_remove_audio_capture_callback(source,RetimeCapture::receive,&captured);
+    double retime_error=0;
+    for(unsigned i=480;i<captured.count;++i){
+        float u=std::clamp(float(int(i)-1920+1)/480.f,0.f,1.f),w=u*u*(3-2*u);
+        float expected=std::lerp(signal(int(i)-48),signal(int(i)-96),w);
+        retime_error=std::max({retime_error,double(std::abs(captured.left[i]-expected)),double(std::abs(captured.right[i]+.3f*expected))});
+    }
+    bool retime_ok=captured.count==captured.left.size()&&retime_error<.0002;
+    std::printf("TIME_OBS_RETIME samples=%u error=%g pass=%d\n",captured.count,retime_error,retime_ok);
+    bool ok=retime_ok&&controls&&absent[0]<.002&&cancel[0]<.002&&std::abs(align[0]-.282843)<.003&&
         std::abs(echo[0]-.565685)<.005&&std::abs(ping[0]-.452548)<.005&&std::abs(ping[1]-.339411)<.005&&flange[0]>.1&&vibrato[0]>.2&&vibrato[0]<.32&&chorus[0]>.1&&std::isfinite(chorus[1])&&
         std::abs(bypass[0]-.282843)<.003&&reactive[0]<.003&&std::abs(fallback[0]-bypass[0])<.004;
     std::printf("TIME_OBS cancel=%g align=%g echo=%g ping=%g,%g chorus=%g flange=%g vibrato=%g bypass=%g reactive=%g fallback=%g pass=%d\n",cancel[0],align[0],echo[0],ping[0],ping[1],chorus[0],flange[0],vibrato[0],bypass[0],reactive[0],fallback[0],ok);

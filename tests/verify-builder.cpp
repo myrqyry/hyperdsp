@@ -75,8 +75,12 @@ int main(int argc,char** argv){
             auto* timing=builder.findChild<QComboBox*>("param_tempo_division");
             bool tempo=timing&&timing->count()==7&&timing->itemText(2).contains("eighth");
             if(timing)timing->setCurrentIndex(2);
+            auto* retime=builder.findChild<QComboBox*>("param_retime_mode");
+            tempo=tempo&&retime&&retime->count()==3&&retime->itemText(2)=="Crossfade taps";
+            if(retime)retime->setCurrentIndex(2);
             auto nodes=builder.draft().value("nodes").toArray();
             tempo=tempo&&nodes.size()==1&&nodes[0].toObject().value("params").toObject().value("tempo_division").toInt()==2;
+            tempo=tempo&&nodes.size()==1&&nodes[0].toObject().value("params").toObject().value("retime_mode").toInt()==2;
             std::printf("BUILDER_TEMPO_PASS=%d\n",tempo);
             builder.setDraft(empty);
             search->setText("hard clipping");QApplication::processEvents();

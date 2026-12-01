@@ -274,6 +274,10 @@ public:
                 TimeSettings settings;settings.mode=TimeMode(m);
                 if(m>=3)settings.delay_ms=short_delay_default(m);
                 for(auto& [k,v]:spec.params){
+                    if(k=="retime_mode"){
+                        if(m>2||!std::isfinite(v)||v<0||v>=std::size(time_retime_labels)||std::floor(v)!=v)return fail("Invalid Time retime mode");
+                        settings.retime_mode=unsigned(v);continue;
+                    }
                     if(k=="tempo_division"){
                         if(m>2||!std::isfinite(v)||v<0||v>=std::size(time_tempo_labels)||std::floor(v)!=v)return fail("Invalid Time tempo division");
                         settings.tempo_division=unsigned(v);continue;

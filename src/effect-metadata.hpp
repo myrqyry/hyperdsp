@@ -72,15 +72,19 @@ inline void graph_metadata(obs_data_t* item,const hyperdsp::EffectEntry& e,unsig
     }else if(e.source=="hyperdsp_time_filter"){
         TimeSettings settings;
         if(e.mode==1||e.mode==2){
-            auto* p=obs_data_create();obs_data_set_string(p,"key","tempo_division");obs_data_set_string(p,"name","Delay timing");
-            obs_data_set_string(p,"type","choice");obs_data_set_int(p,"default",0);
-            auto* choices=obs_data_array_create();
-            for(unsigned i=0;i<std::size(time_tempo_labels);++i){
-                auto* c=obs_data_create();obs_data_set_int(c,"value",i);obs_data_set_string(c,"label",time_tempo_labels[i]);
-                obs_data_array_push_back(choices,c);obs_data_release(c);
-            }
-            obs_data_set_array(p,"choices",choices);obs_data_array_release(choices);
-            obs_data_array_push_back(params,p);obs_data_release(p);
+            auto labeled=[&](const char* key,const char* name,const auto& labels){
+                auto* p=obs_data_create();obs_data_set_string(p,"key",key);obs_data_set_string(p,"name",name);
+                obs_data_set_string(p,"type","choice");obs_data_set_int(p,"default",0);
+                auto* choices=obs_data_array_create();
+                for(unsigned i=0;i<std::size(labels);++i){
+                    auto* c=obs_data_create();obs_data_set_int(c,"value",i);obs_data_set_string(c,"label",labels[i]);
+                    obs_data_array_push_back(choices,c);obs_data_release(c);
+                }
+                obs_data_set_array(p,"choices",choices);obs_data_array_release(choices);
+                obs_data_array_push_back(params,p);obs_data_release(p);
+            };
+            labeled("tempo_division","Delay timing",time_tempo_labels);
+            labeled("retime_mode","Delay changes",time_retime_labels);
         }
         for(auto& p:time_parameters){
             if(std::string_view(p.key)=="delay_ms"&&e.mode>=3)

@@ -148,6 +148,26 @@ int main(){
     tempo_ok&=!PreparedGraph::prepare(bad,48000,2,error);
     bad=tempo;bad.controls={{"note","Note",0,{{0,"tempo_division",0,6}}}};
     tempo_ok&=!PreparedGraph::prepare(bad,48000,2,error);
+    // Explicit manual crossfade is a discrete graph option, with
+    // macro changes routed to the same stationary-tap engine.
+    GraphSpec retime{{{"native:hyperdsp_time_filter:1",{{"delay_ms",1},{"feedback",0},{"mix",1},{"retime_mode",2}},{{-1,1}}}},0};
+    retime.controls={{"time","Time",0,{{0,"delay_ms",1,2}}}};
+    auto retimed=PreparedGraph::prepare(retime,48000,1,error);
+    bool retime_ok=bool(retimed);
+    if(retimed){
+        auto signal=[](int n){return n<0?0.f:float(.5*std::sin(n*.173));};
+        for(int i=0;i<1000;++i){
+            if(i==200)retime_ok&=retimed->set_controls({{"time",1}},error);
+            float x=signal(i);float* p[]={&x};retimed->process(p,1,1);
+            float u=std::clamp(float(i-200+1)/480.f,0.f,1.f),w=u*u*(3-2*u);
+            retime_ok&=std::abs(x-std::lerp(signal(i-48),signal(i-96),w))<.0002f;
+        }
+    }
+    bad=retime;bad.nodes[0].params["retime_mode"]=3;retime_ok&=!PreparedGraph::prepare(bad,48000,1,error);
+    bad=retime;bad.nodes[0].params["retime_mode"]=.5;retime_ok&=!PreparedGraph::prepare(bad,48000,1,error);
+    bad=retime;bad.nodes[0].effect="native:hyperdsp_time_filter:3";retime_ok&=!PreparedGraph::prepare(bad,48000,1,error);
+    bad=retime;bad.controls[0].bindings={{0,"retime_mode",0,2}};retime_ok&=!PreparedGraph::prepare(bad,48000,1,error);
+    std::printf("GRAPH_RETIME_PASS=%d\n",retime_ok);ok&=retime_ok;
     std::printf("GRAPH_TEMPO_PASS=%d\n",tempo_ok);ok&=tempo_ok;
     const double aligned_error=std::max(aligned(1),aligned(777));
     ok=ok&&aligned_error<2e-6;

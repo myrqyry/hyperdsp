@@ -2,7 +2,7 @@
 
 The reusable FractionalDelay in src/framework/dsp/time_effect.hpp prepares a channel-major circular buffer sized to two seconds plus two samples per channel, using linear interpolation between neighboring taps. TimeEffect owns that buffer and the shared modulation matrix, mixer, parameter ramps and linked oscillator clock. At stereo 48 kHz the delay buffer occupies 768,016 bytes; storage scales with channels and sample rate and is allocated on reset/control path only. Feedback is bounded to +/-0.95 and internal delay writes to +/-128 to prevent unbounded invalid signals; this is not an output safety limiter. Feedback damping is a one-pole smoothing coefficient (0 bypass, 0.99 maximum), not a sample-rate-independent cutoff. Negative feedback alternates polarity. Feedback routing crosses adjacent channel pairs in ping-pong mode, not all channels indiscriminately.
 
-Echo uses a fixed fractional tap, chorus averages two moving taps in quadrature, flanger uses one moving tap plus feedback, vibrato uses one moving tap without feedback. Chorus has no feedback. Delay center/oscillator excursion are constrained to the mode-specific short-delay limit. Stereo spread offsets adjacent channel oscillators by up to half a cycle. Pure vibrato requires full wet. Wet/dry intentionally mixes delayed and undelayed samples; there is no dry alignment for creative delay effects. Mode changes logically clear history in constant time (without zeroing the backing buffer); continuous parameters ramp over 10 ms. Time changes can pitch-shift, and switching modes is not crossfaded. No crossfaded retiming or dedicated sample-aligned sidechain.
+Echo uses a fixed fractional tap, chorus averages two moving taps in quadrature, flanger uses one moving tap plus feedback, vibrato uses one moving tap without feedback. Chorus has no feedback. Delay center/oscillator excursion are constrained to the mode-specific short-delay limit. Stereo spread offsets adjacent channel oscillators by up to half a cycle. Pure vibrato requires full wet. Wet/dry intentionally mixes delayed and undelayed samples; there is no dry alignment for creative delay effects. Mode changes logically clear history in constant time (without zeroing the backing buffer); continuous parameters ramp over 10 ms. Manual glide and intentional modulation can pitch-shift. Echo/Ping-pong also support crossfaded retiming (below); switching effect modes still clears history. No dedicated sample-aligned sidechain.
 
 Core tests verify 48-sample echo and ping-pong impulse sequences, fractional 1.5-sample interpolation, negative feedback, damping, maximum 2-second delay and wrap at 44.1/96/192 kHz, modulated delay block partition independence, stereo phase differences, finite output, bypass and external mix routing. Actual libobs stereo capture exercises all five effect modes, half-period cancellation, full-period addition, feedback gain, cross-channel ping-pong and Sound confidence modulation/fallback with a contract fixture. Measured 1 kHz echo at 1 ms and 0.5 feedback gives 0.565685 RMS; the ping-pong pair gives 0.452548/0.339411. No live neural inference, installed GUI or CPU-budget qualification.
 
@@ -22,8 +22,7 @@ unavailable/stale, or the calculated delay would exceed two seconds.
 
 Opted-in filters share a single lazy polling worker, resolving Timeline's
 versioned snapshot through the loaded OBS module (wire header copied from Timeline commit 9afc77e9d980). The callback reads one
-lock-free packed BPM/timestamp and updates the existing delay ramp only
-when necessary. Provider reads/discovery and worker ownership remain off
+lock-free packed BPM/timestamp and updates the target delay only when necessary. Provider reads/discovery and worker ownership remain off
 the audio path. Freshness uses the producer's original timestamp (100 ms
 expiry), not time of receipt. No required Timeline dependency, hardware
 clock, MIDI or sample-accurate phase-lock claim. Delay modulation still
@@ -37,3 +36,58 @@ at 150 BPM), and 480 (manual 10 ms after clock expiry and opt-out).
 Recovery and unchanged saved manual value were also checked. See
 tests/verify-timeline-tempo.sh (set HYPERDSP_TEST_GRAPH_TEMPO=1 for the Graph filter). Both paths passed the real OBS capture checks. This is actual processed audio, not physical
 device timing or listening qualification.
+
+## Delay changes: glide or crossfade
+
+Standalone and graph Echo/Ping-pong expose three discrete choices:
+
+- Automatic (0, default): crossfade base delay changes while a Timeline
+  note division is selected, including clock loss/recovery. Manual edits
+  use the previous 10 ms moving-tap glide.
+- Tape-style glide (1): retain the moving-tap ramp even for musical tempo.
+- Crossfade taps (2): crossfade base delay changes in either timing mode.
+
+The crossfade reads two stationary fractional delays from the existing
+ring, using complementary smoothstep weights over 10 ms. The blended
+wet signal is also the input to the existing damping and feedback paths,
+including adjacent-channel ping-pong. Complementary weights do not sum
+above unity, preserving the feedback bound. No new delay buffer, heap
+allocation, host call or lock in the audio path. A request received during
+a fade replaces only the pending destination; the current heads finish
+their fade before the latest request starts (up to 20 ms after a final
+request). An already-started fade finishes before switching to glide.
+Topology changes still clear the ring and any pending fade.
+
+The base tap positions do not sweep during a crossfade. Deliberate
+reactive delay offsets still move both heads, and two delayed copies can
+briefly interfere, duplicate/skip material, or produce audible coloration;
+this is not phase-coherent time stretching or a universal artifact-free
+guarantee. Chorus, flanger and vibrato retain their moving-tap behavior.
+Graph macros can control the base manual delay but not the discrete
+retime_mode. Older graphs retain manual glide by default.
+
+### Retime verification
+
+The core regression compares aperiodic input against the exact expected
+two-head waveform, including repeated changes during an active fade;
+manual crossfade and automatic tempo crossfade both measured zero error.
+It also covers legacy glide, signed high feedback, 44.1 kHz block
+partition invariance and stereo ping-pong. Graph macro retiming passes
+the same reference comparison; invalid discrete choices and bindings
+are rejected. Actual libobs capture of 3,840 stereo frames through the
+production filter had maximum absolute error 1.49e-8. The isolated OBS
+Timeline/Graph fixture passed all eleven clock, delay and fallback checks.
+
+An observational Linux core audit (tests/benchmark-retime.cpp) repeatedly
+alternates 5/17 ms delay every 480 frames at 48 kHz, 2,000 blocks each.
+The existing glibc allocation shim recorded no allocation or free calls
+during either setting changes or processing. On the development machine,
+mean stereo block time was 9.78 us for glide and 12.54 us for crossfade;
+eight-channel means were 27.34 and 37.84 us. These are core-only wall-time
+measurements, not whole-OBS callback deadlines or physical-device results.
+
+Reproduce with the existing HYPERDSP_BUILD_BENCHMARKS glibc build:
+```sh
+c++ -std=c++20 -O2 -Isrc tests/benchmark-retime.cpp -ldl -o /tmp/hyperdsp-retime-audit
+LD_PRELOAD="$PWD/build/hyperdsp-benchmark-allocations.so" /tmp/hyperdsp-retime-audit
+```

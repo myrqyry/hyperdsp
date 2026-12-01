@@ -95,5 +95,80 @@ int main(){
     for(int i=0;i<480;++i){float v=0;float* a[]={&v};e.process(a,1,1);}
     for(unsigned n=0;n<=484;++n){float v=n==0?1:0;float* a[]={&v};e.process(a,1,1);tempo&=near(v,n==480?1:0);}
     std::printf("TEMPO_DELAY_PASS=%d\n",tempo);ok&=tempo;
+    // A tempo change must blend two stationary taps, not sweep between
+    // them. This aperiodic signal makes intermediate moving taps observable.
+    auto retiming=[&](unsigned policy,bool synced){
+        TimeSettings t;t.delay_ms=500;t.tempo_division=synced?1:0;
+        t.feedback=0;t.wet=1;t.retime_mode=policy;
+        TimeEffect d;d.reset(48000,1,t);
+        if(synced)d.set_transport_bpm(120);
+        auto input=[](int n){return n<0?0.f:float(.4*std::sin(.173*n)+.2*std::cos(.0713*n));};
+        constexpr int change=25000,fade=480;
+        bool pass=true;
+        double error=0;
+        for(int i=0;i<change+2*fade+16;++i){
+            if(i==change){if(synced)d.set_transport_bpm(150);else{t.delay_ms=400;d.set(t);}}
+            // Requests during a fade are coalesced to the latest target.
+            if(i==change+100){if(synced)d.set_transport_bpm(100);else{t.delay_ms=600;d.set(t);}}
+            if(i==change+200){if(synced)d.set_transport_bpm(200);else{t.delay_ms=300;d.set(t);}}
+            float x=input(i);float* a[]={&x};d.process(a,1,1);
+            float expected=input(i-24000);
+            if(i>=change){
+                int n=i-change;
+                float u=std::min(1.f,float(n%fade+1)/fade),w=u*u*(3-2*u);
+                if(n<fade)expected=std::lerp(input(i-24000),input(i-19200),w);
+                else if(n<2*fade)expected=std::lerp(input(i-19200),input(i-14400),w);
+                else expected=input(i-14400);
+            }
+            error=std::max(error,double(std::abs(x-expected)));
+            pass&=near(x,expected);
+        }
+        std::printf("RETIME_TAPS policy=%u synced=%d max_error=%g pass=%d\n",policy,synced,error,pass);
+        return pass;
+    };
+    bool retime=retiming(0,true)&&retiming(2,false);
+    // The legacy manual glide is still the default. Explicit glide also
+    // overrides the synchronized default, and host block size is irrelevant.
+    for(bool synced:{false,true}){
+        TimeSettings t;t.delay_ms=10;t.feedback=0;t.wet=1;t.tempo_division=synced?3:0;t.retime_mode=synced?1:0;
+        TimeEffect d;d.reset(48000,1,t);
+        if(synced)d.set_transport_bpm(120);
+        int from=synced?6000:480,to=synced?4800:960;
+        auto signal=[](int n){return n<0?0.f:float(.4*std::sin(.173*n));};
+        LinearRamp reference;reference.reset(float(from)/48);
+        for(int i=0;i<8000;++i){
+            if(i==7000){if(synced)d.set_transport_bpm(150);else{t.delay_ms=20;d.set(t);}reference.set(float(to)/48,480);}
+            float x=signal(i);float* a[]={&x};d.process(a,1,1);
+            if(i>=7000){
+                const float tap=float(double(reference.next())*48000/1000.0);
+                const int delay=int(tap);const float f=tap-delay;
+                retime&=near(x,std::lerp(signal(i-delay),signal(i-delay-1),f));
+            }
+        }
+    }
+    TimeSettings partition;partition.delay_ms=17;partition.feedback=.7f;partition.wet=1;partition.retime_mode=2;
+    TimeEffect single,blocks;single.reset(44100,2,partition);blocks.reset(44100,2,partition);
+    for(unsigned k=0;k<100;++k){
+        if(k%2==0){partition.delay_ms=float(1+(k*71)%400);single.set(partition);blocks.set(partition);}
+        std::array<float,137> l{},r{};for(unsigned j=0;j<l.size();++j){l[j]=float(.2*std::sin((k*l.size()+j)*.073));r[j]=-.4f*l[j];}
+        auto a=l,b=r;float* p[]={l.data(),r.data()};blocks.process(p,2,l.size());
+        for(unsigned j=0;j<l.size();++j){float* q[]={&a[j],&b[j]};single.process(q,2,1);retime&=near(a[j],l[j])&&near(b[j],r[j]);}
+    }
+    // Default manual mode and explicit glide retain the continuous-tap
+    // behavior; feedback stays bounded under repeated crossfaded changes.
+    for(auto mode:{TimeMode::Echo,TimeMode::PingPong}){
+        TimeSettings t;t.mode=mode;t.delay_ms=1;t.feedback=-.95f;t.wet=1;t.retime_mode=2;
+        TimeEffect d;d.reset(48000,2,t);
+        double peak=0;
+        for(int i=0;i<96000;++i){
+            if(i%127==0){t.delay_ms=(i%254==0)?1:7;d.set(t);}
+            float l=i<4800?.04f:0,r=0;float* a[]={&l,&r};d.process(a,2,1);
+            retime&=std::isfinite(l)&&std::isfinite(r);
+            peak=std::max({peak,double(std::abs(l)),double(std::abs(r))});
+            if(i>95000)retime&=std::abs(l)<.0002f&&std::abs(r)<.0002f;
+        }
+        retime&=peak<=.801;
+    }
+    std::printf("RETIME_PASS=%d\n",retime);ok&=retime;
     std::printf("TIME_CORE_PASS=%d\n",ok);return ok?0:1;
 }

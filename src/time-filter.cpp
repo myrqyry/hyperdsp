@@ -16,6 +16,7 @@ TimeSettings read(obs_data_t* s){
     TimeSettings f;
     auto mode=obs_data_get_int(s,"mode");f.mode=mode>=0&&mode<=5?TimeMode(mode):TimeMode::Bypass;
     obs_parameters::read(s,f,time_parameters);
+    auto retime=obs_data_get_int(s,"retime_mode");f.retime_mode=retime>=0&&retime<=2?unsigned(retime):0;
     auto division=obs_data_get_int(s,"tempo_division");f.tempo_division=division>=1&&division<=6?unsigned(division):0;
     for(unsigned i=0;i<modulation_slots;++i)f.routes[i]=obs_routes::read(s,i,5);
     return f;
@@ -24,6 +25,7 @@ void defaults(obs_data_t* s){
     TimeSettings f;
     obs_data_set_default_int(s,"mode",1);
     obs_data_set_default_int(s,"tempo_division",0);
+    obs_data_set_default_int(s,"retime_mode",0);
     obs_parameters::defaults(s,f,time_parameters);
     obs_routes::defaults(s);
 }
@@ -47,7 +49,7 @@ bool visibility(obs_properties_t* p,obs_property_t* prop,obs_data_t* s){
     auto show=[&](const char* key,bool visible){obs_property_set_visible(obs_properties_get(p,key),visible);};
     const bool moving=mode>=3&&mode<=5;
     const bool feedback=mode==1||mode==2||mode==4;
-    show("tempo_division",mode==1||mode==2);
+    show("tempo_division",mode==1||mode==2);show("retime_mode",mode==1||mode==2);
     show("delay_ms",mode!=0);show("feedback",feedback);show("damping",feedback);
     show("depth_ms",moving);show("rate_hz",moving);show("stereo",moving);
     auto* delay=obs_properties_get(p,"delay_ms");
@@ -67,6 +69,9 @@ obs_properties_t* properties(void*){
     auto* tempo=obs_properties_add_list(p,"tempo_division","Delay timing",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
     for(unsigned i=0;i<std::size(time_tempo_labels);++i)obs_property_list_add_int(tempo,time_tempo_labels[i],i);
     obs_property_set_long_description(tempo,"Optional Timeline BPM; pause does not change tempo. Missing/stale clock or note duration over 2 seconds uses the manual Delay value. Echo and Ping-pong only.");
+    auto* retime=obs_properties_add_list(p,"retime_mode","Delay changes",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+    for(unsigned i=0;i<std::size(time_retime_labels);++i)obs_property_list_add_int(retime,time_retime_labels[i],i);
+    obs_property_set_long_description(retime,"Automatic crossfades synchronized note changes, while manual delay edits glide. Crossfade taps blends two fixed delay positions over 10 ms; tape-style glide moves one tap. Reactive delay modulation still moves the taps.");
     obs_parameters::add(p,time_parameters[1]);
     obs_parameters::add(p,time_parameters[2]);
     obs_parameters::add(p,time_parameters[3]);

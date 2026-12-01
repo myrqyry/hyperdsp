@@ -27,12 +27,12 @@ adapter holds a control-side lease on the existing shared Timeline polling
 worker for each opted-in graph state, including a previous graph during
 structural crossfade. The audio path reads one cached BPM per host block
 and sends the same value to both crossfading graphs; tempo changes retarget
-existing 10 ms delay ramps without reallocating or rebuilding nodes.
+existing 10 ms dual-head crossfades by default without reallocating or rebuilding nodes.
 Graph-state leases are reclaimed off the callback, including the bounded
 retired handoff packet. No extra worker per node. Creative echo duration
 is not fixed algorithmic latency and does not change branch alignment.
 Isolated Preview and Audition intentionally use manual fallback, labeled
-in the UI. No hardware phase-lock or pitch-preserving retiming guarantee.
+in the UI. No hardware phase-lock guarantee. Echo/Ping-pong also accept discrete retime_mode (0 automatic, 1 tape-style glide, 2 crossfade taps). See [delay changes](time-effects.md#delay-changes-glide-or-crossfade) for artifacts and transition semantics.
 
 ## Exposed controls
 

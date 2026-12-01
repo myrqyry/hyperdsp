@@ -10,10 +10,12 @@ namespace hyperdsp {
 enum class TimeMode { Bypass, Echo, PingPong, Chorus, Flanger, Vibrato };
 inline constexpr const char* time_tempo_labels[]={"Manual milliseconds","Timeline · quarter note","Timeline · eighth note",
     "Timeline · sixteenth note","Timeline · dotted eighth","Timeline · quarter triplet","Timeline · half note"};
+inline constexpr const char* time_retime_labels[]={"Automatic (sync crossfade)","Tape-style glide","Crossfade taps"};
 struct TimeSettings {
     TimeMode mode=TimeMode::Echo;
     float delay_ms=250,feedback=.35f,damping=0,depth_ms=2,rate_hz=.5f,stereo=1;
     float wet=.5f,input_db=0,output_db=0;
+    unsigned retime_mode=0; // automatic: tempo sync fades, manual sweeps
     unsigned tempo_division=0; // 0 manual, 1–6 note fractions
     std::array<RouteConfig,modulation_slots> routes{};
 };
@@ -28,6 +30,29 @@ class TimeEffect {
     double phase_=0;
     bool any_route_=false;
     float transport_bpm_=0;
+    // One ring, two stationary read heads. A new request during a fade
+    // replaces the pending destination, never either audible read head.
+    float delay_target_=250,fade_from_=250,fade_to_=250;
+    unsigned fade_left_=0;
+    bool crossfade_policy()const{
+        return !moving(settings_.mode)&&(settings_.mode==TimeMode::Echo||settings_.mode==TimeMode::PingPong)&&
+            (settings_.retime_mode==2||(settings_.retime_mode==0&&settings_.tempo_division));
+    }
+    struct DelayTaps {float first,second,blend;};
+    DelayTaps next_delay(){
+        if(!fade_left_){
+            if(crossfade_policy()){
+                const float from=delay_.current();
+                delay_.reset(from);
+                if(from!=delay_target_){fade_from_=from;fade_to_=delay_target_;fade_left_=ramp_;}
+            }else delay_.set(delay_target_,ramp_);
+        }
+        if(!fade_left_){float value=delay_.next();return {value,value,0};}
+        const float u=float(ramp_-fade_left_+1)/float(ramp_);
+        const float weight=u*u*(3-2*u);
+        if(!--fade_left_)delay_.reset(fade_to_);
+        return {fade_from_,fade_to_,weight};
+    }
     static float delayTarget(const TimeSettings& s,float bpm){
         constexpr double beats[]={0,1,.5,.25,.75,2./3.,2};
         if((s.mode!=TimeMode::Echo&&s.mode!=TimeMode::PingPong)||s.tempo_division==0||
@@ -49,9 +74,12 @@ class TimeEffect {
         s.damping=bound(s.damping,0,.99,0);s.stereo=bound(s.stereo,0,1,1);
         const bool topology=reset||s.mode!=settings_.mode;
         if(topology){line_.clear();damp_state_={};phase_=0;}
+        if(s.retime_mode>=std::size(time_retime_labels))s.retime_mode=0;
         settings_=s;
         auto param=[&](LinearRamp& r,float v){if(topology)r.reset(v);else r.set(v,ramp_);};
-        param(delay_,delayTarget(s,transport_bpm_));param(feedback_,s.feedback);param(depth_,s.depth_ms);
+        delay_target_=delayTarget(s,transport_bpm_);
+        if(topology){delay_.reset(delay_target_);fade_left_=0;}
+        param(feedback_,s.feedback);param(depth_,s.depth_ms);
         param(speed_,s.rate_hz);param(damping_,s.damping);param(stereo_,s.stereo);
         auto mix=MixSettings::from(s.wet,s.input_db,s.output_db);
         if(reset)mixer_.reset(rate_,mix);else mixer_.set(mix,{});
@@ -74,7 +102,7 @@ public:
         bpm=std::isfinite(bpm)&&bpm>=10&&bpm<=300?bpm:0.f;
         if(bpm==transport_bpm_)return;
         transport_bpm_=bpm;
-        delay_.set(delayTarget(settings_,transport_bpm_),ramp_);
+        delay_target_=delayTarget(settings_,transport_bpm_);
     }
     void external_values(const std::array<float,modulation_slots>& v){matrix_.external_values(v);}
     void process(float* const* p,unsigned count,unsigned frames){
@@ -83,13 +111,16 @@ public:
         const bool modulated=moving(mode);
         for(unsigned i=0;i<frames;++i){
             auto mix=mixer_.next();
-            float delay=delay_.next(),fb=feedback_.next(),depth=depth_.next(),hz=speed_.next();
+            auto taps=next_delay();
+            float delay=taps.first,delay2=taps.second,fb=feedback_.next(),depth=depth_.next(),hz=speed_.next();
             const float damping=damping_.next(),width=stereo_.next();
             std::array<float,8> dry{},wet{},trimmed{};
             for(unsigned c=0;c<count;++c)if(p[c]&&std::isfinite(p[c][i]))dry[c]=p[c][i];
             if(any_route_){
                 const auto f=matrix_.next(dry.data(),count);
-                delay=bound(delay+f.sum(0),.001,2000,250);fb=bound(fb+f.sum(1),-.95,.95,0);
+                const float offset=f.sum(0);
+                delay=bound(delay+offset,.001,2000,250);delay2=bound(delay2+offset,.001,2000,250);
+                fb=bound(fb+f.sum(1),-.95,.95,0);
                 depth=bound(depth+f.sum(2),0,30,2);hz=bound(hz+f.sum(3),.05,10,.5);
                 mix.wet=std::clamp(mix.wet+f.sum(4),0.f,1.f);
                 mix.output_gain*=std::max(0.f,1+f.sum(5));
@@ -103,6 +134,7 @@ public:
             }
             if(mode==TimeMode::Vibrato||mode==TimeMode::Chorus)fb=0;
             const float base=float(double(delay)*rate_/1000.0),excursion=float(double(depth)*rate_/1000.0);
+            const float second_base=taps.blend>0?float(double(delay2)*rate_/1000.0):0.f;
             const float wave=modulated?float(std::sin(2*std::numbers::pi*phase_)):0;
             const float odd=modulated&&width!=0?float(std::sin(2*std::numbers::pi*(phase_+.5*width))):wave;
             const float second=mode==TimeMode::Chorus?float(std::cos(2*std::numbers::pi*phase_)):0;
@@ -111,6 +143,7 @@ public:
                 trimmed[c]=mix.input(dry[c]);
                 if(!std::isfinite(trimmed[c]))trimmed[c]=0;
                 wet[c]=line_.read(c,base+excursion*(c%2?odd:wave));
+                if(taps.blend>0)wet[c]=std::lerp(wet[c],line_.read(c,second_base),taps.blend);
                 if(mode==TimeMode::Chorus)
                     wet[c]=.5f*(wet[c]+line_.read(c,base+excursion*(c%2?second_odd:second)));
                 damp_state_[c]=(1-damping)*wet[c]+damping*damp_state_[c];
