@@ -5,7 +5,7 @@ Obtain the official source from https://opus-codec.org/downloads/ .
 CMake checks SHA256 6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1,
 builds static Opus with OSCE, deep PLC and BWE, includes upstream licenses,
 and hides the archive's symbols on Linux. No replacement system codec, no
-automatic download, no DRED or network transport. Default builds unchanged.
+automatic download or network transport. DRED is available as an optional mode. Default builds unchanged.
 The 1.6.1 CMake recipe explicitly supplies ENABLE_OSCE_BWE to match the
 upstream autotools OSCE configuration.
 
@@ -36,8 +36,7 @@ Stats are independent atomics, not a transactional snapshot.
 Verification: actual native OBS source audio, 80 encoded packets, 31 resolved
 losses (27 PLC, 4 FEC), zero errors. Standalone 150 encoded, 59 resolved losses
 (54 PLC, 5 FEC), exact arbitrary-block partition parity, delayed dry stereo
-equality, reset parity, changed output with combined neural/BWE mode. No
-isolated BWE effectiveness, speech intelligibility or listening claim.
+equality, reset parity, changed output with combined neural/BWE mode. See the independent BWE benchmark below; no speech intelligibility or listening claim.
 
 ## Worker mode and deadline telemetry
 
@@ -94,3 +93,26 @@ Actual reordered packet fixture: 36/36 missing frames handled by received
 DRED, zero decoder errors, distinct from neural PLC-only control. Actual
 OBS worker round-trip: 14 DRED and 7 PLC of 21 lost packets, no errors,
 missed deadlines or queue drops; 6072 samples nominal latency.
+
+## Independent BWE-only benchmark
+
+Build the standalone utility against the already qualified static Opus:
+```sh
+c++ -std=c++20 -O2 -Ibuild/deps/opus-1.6.1-src/opus-1.6.1/include \
+    tools/benchmark-opus-bwe.cpp build/deps/opus-build/libopus.a -lm -o build/benchmark-opus-bwe
+python3 tools/benchmark-opus-bwe.py build/benchmark-opus-bwe speech48.wav
+```
+Input is a local 48 kHz mono PCM16 WAV, 3–60 seconds. Both decoders consume
+the exact same 24 kbps packets at complexity 4 (no LACE/NoLACE/deep PLC);
+only OSCE BWE differs. Count SILK-WB eligibility from TOC, reject <90%.
+Align against reference using 0–4 kHz correlation, evaluate active 40 ms
+windows with 20 ms hop, report 8–20 kHz energy error, high/low-band log
+spectral RMS error and average decode wall time. This is not PESQ, STOI,
+a listening test or proof of recovered original high frequencies.
+On generated eSpeak speech ("Speech restoration should preserve the rhythm
+and articulation of a quiet voice..."), resampled to 48 kHz, 803/803 WB
+packets: baseline/BWE high-band energy error -12.22/+1.38 dB; high-band
+log spectral error 13.77/18.71 dB; low-band error 5.62/5.63 dB; mean
+decode 21.41/94.63 us. Energy restoration improved, spectral accuracy
+worsened. Both aligned lags 309 samples. Synthetic speech only, not a
+recorded speech corpus. BWE remains optional.
