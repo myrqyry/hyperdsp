@@ -43,3 +43,13 @@ Source: user-supplied HyperDSP architecture audit (100 candidates, ten curated r
 - #53 implemented: opt-in Inspector Live parameters with 75 ms coalescing, exact expected-graph conflict check, no implicit structural Apply, disarm on other edits/target changes/undo, and unchanged draft recovery behavior. See [runtime contract](effect-graph.md#state-preserving-parameter-patches) and [widget behavior](effect-builder.md#live-parameters). Actual echo, reverb, spectral and modulation continuity verified; Linux stress benchmark audited the real callback under 73,279 control writes.
 
 Next: audio-rate sidechain and carrier routing (#15/#33), beginning with the external PCM lifetime, sample-clock alignment, and bounded ring handoff contract. The existing peak subscription is not an audio bus. Alternatively the fixed output integer padding (#9) is a small independent follow-up. Keep true peak/LUFS and richer detector controls high in the roadmap; do not trade safety/latency for feature count.
+
+
+### Surround topology checkpoint (#4/#20/#26, partial)
+
+Standalone explicit 5.1/7.1 topology, stereo-safe fold compensation,
+immersive panning, channel trims, independent LFE low-pass send, exact
+15 ms delay and block peak/RMS telemetry. The shared engine does not change
+OBS's master layout or assume silent channels are absent. Graph routing,
+full crossover bass management, independent polarity, channel audition,
+and global mix processing remain separate work. See [surround](surround.md).

@@ -48,7 +48,7 @@ struct Probe {
     std::array<double,blocks/segment_blocks> segment_difference{};
     double max_overrun_cpu=0;
     unsigned overrun_cpu=0;
-    bool clock=false,ladspa=false,graph_mixing=false,graph_patch=false;
+    bool clock=false,ladspa=false,graph_mixing=false,graph_patch=false,surround=false;
     uint64_t samples=0,errors=0,allocations=0,releases=0,input_offset=0;
     double cpu_us=0,energy=0,difference=0;
     bool compare=false,record=false;
@@ -128,6 +128,13 @@ obs_audio_data* timed(void* ptr,obs_audio_data* data){
                 if(std::abs(sample[c]-expected)>1e-6f)valid=false;
             }
         }
+        if(p.surround){
+            const float input=latency_contention::sample(p.input_offset+p.samples+warmup*frames);
+            const float k=.7071067811865475f;
+            const float left=sample[0]+k*(sample[2]+sample[4]+(channels==8?sample[6]:0));
+            const float right=sample[1]+k*(sample[2]+sample[5]+(channels==8?sample[7]:0));
+            if(std::abs(left-channel_scale[0]*input)>1e-6f||std::abs(right-channel_scale[1]*input)>1e-6f)valid=false;
+        }
         if(!valid){++p.errors;continue;}
         if(!p.compare){
             p.reference.push_back(sample);
@@ -169,6 +176,9 @@ const Case cases[]={
 };
 // Opt-in routing-heavy graph. Excluded from the historical default matrix
 // so measurements of the original 16 workloads remain comparable.
+const Case surround_case{"surround_filter","surround","hyperdsp_bench_surround",[](obs_data_t* s){
+    obs_data_set_int(s,"mode",1);obs_data_set_double(s,"output_db",0);
+}};
 const Case graph_mixing{"graph_filter","graph_mixing","hyperdsp_bench_graph_mixing",[](obs_data_t* s){
     std::string json=R"({"schema":1,"nodes":[)";
     auto append=[&](std::string inputs){
@@ -224,6 +234,7 @@ bool poll(obs_source_t* filter,const Case& c){
     else if(symbol=="dynamics_filter"||symbol=="dynamic_eq_filter"||symbol=="multiband_filter"||symbol=="transient_filter"){proc="hyperdsp_filter_telemetry_v1";frame=&node;}
     else if(symbol=="clock_sync_filter")proc="hyperdsp_clock_sync_status_v1";
     else if(symbol=="stereo_filter")proc="hyperdsp_stereo_status_v1";
+    else if(symbol=="surround_filter")proc="hyperdsp_surround_status_v1";
     if(!proc)return false;
     calldata_t data;calldata_init(&data);if(frame)calldata_set_ptr(&data,"frame",frame);
     bool ready=proc_handler_call(obs_source_get_proc_handler(filter),proc,&data)&&calldata_bool(&data,"available");
@@ -231,13 +242,13 @@ bool poll(obs_source_t* filter,const Case& c){
 }
 bool has_telemetry(const Case& c){
     std::string_view s=c.symbol;
-    return s=="graph_filter"||s=="dynamics_filter"||s=="dynamic_eq_filter"||s=="multiband_filter"||s=="transient_filter"||s=="clock_sync_filter"||s=="stereo_filter";
+    return s=="graph_filter"||s=="dynamics_filter"||s=="dynamic_eq_filter"||s=="multiband_filter"||s=="transient_filter"||s=="clock_sync_filter"||s=="stereo_filter"||s=="surround_filter";
 }
 bool run(void* module,obs_source_t* source,const Case& c,bool strict){
     if(std::string_view(c.symbol)=="ladspa_filter"&&!ladspa_path){std::printf("BENCH_SKIP effect=%s reason=no_ladspa_fixture\n",c.label);return true;}
     auto* original=static_cast<const obs_source_info*>(dlsym(module,c.symbol));
     if(!original||!original->filter_audio){std::fprintf(stderr,"missing %s\n",c.symbol);return false;}
-    Probe p;p.original=original;p.clock=std::string_view(c.symbol)=="clock_sync_filter";p.ladspa=std::string_view(c.symbol)=="ladspa_filter";p.graph_mixing=std::string_view(c.label)=="graph_mixing";p.graph_patch=std::string_view(c.label)=="graph_patch";p.reference.reserve(blocks*(frames+8));p.wall.reserve(blocks);p.packet_sizes.reserve(blocks);p.packet_offsets.reserve(blocks);
+    Probe p;p.original=original;p.clock=std::string_view(c.symbol)=="clock_sync_filter";p.ladspa=std::string_view(c.symbol)=="ladspa_filter";p.graph_mixing=std::string_view(c.label)=="graph_mixing";p.graph_patch=std::string_view(c.label)=="graph_patch";p.surround=std::string_view(c.label)=="surround";p.reference.reserve(blocks*(frames+8));p.wall.reserve(blocks);p.packet_sizes.reserve(blocks);p.packet_offsets.reserve(blocks);
     probe=&p;
     obs_source_info info=*original;info.id=c.id;info.filter_audio=timed;obs_register_source(&info);
     bool ok=true;
@@ -517,6 +528,7 @@ int main(int argc,char** argv){
     if(!source)return 6;
     bool ok=true;unsigned ran=0;for(const auto& c:cases)if(selected.empty()||selected==c.label){ok=(source_count>1?paced(module,c,strict):run(module,source,c,strict))&&ok;++ran;}
     if(selected==graph_patch.label&&source_count==1&&!transitions&&warmup*frames>=1024){ok=run(module,source,graph_patch,strict)&&ok;++ran;}
+    if(selected==surround_case.label&&source_count==1&&!transitions&&(channels==6||channels==8)){ok=run(module,source,surround_case,strict)&&ok;++ran;}
     if(selected==graph_mixing.label&&source_count==1){ok=run(module,source,graph_mixing,strict)&&ok;++ran;}
     ok=ok&&ran>0&&!(selected=="ladspa_amp"&&!ladspa_path);
     obs_source_release(source);dlclose(module);obs_shutdown();

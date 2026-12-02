@@ -147,6 +147,18 @@ The native **HyperDSP Dynamics**, **Multiband**, **Transient**, and **Dynamic EQ
 
 **HyperDSP Transient** changes attack and decay contours independently with signed gain controls (−12 to +12 dB), adjustable contour times, input/output trim and wet/dry. Its linked-channel peak-envelope contrast detector preserves channel balance, responds immediately to onsets, and tends toward neutral on stationary input. Broadband mode retains its seven macro-bindable parameters. Three-band mode adds independent low, mid and high attack/sustain gains and adjustable crossovers, using the same phase-matched processing bank as Multiband compression. No lookahead, fixed buffering latency or peak limiter. See [transient design and tests](docs/transient.md).
 
+## Surround processing
+
+**HyperDSP Surround** provides explicit stereo-to-5.1/7.1 upmix, independent
+speaker trims, LFE send/cutoff, adjustable center extraction and surround
+ambience, and an immersive left/right/front/back panner. Defaults to bypass;
+select a processing mode after configuring OBS Settings > Audio for 5.1 or
+7.1. Stereo-safe reconstructs FL/FR with a stated fold-down matrix at unity
+trim; other playback downmix coefficients may differ. Use Direct for existing
+multichannel content. Upmix deliberately replaces existing non-FL/FR planes.
+The source-local peak/RMS status is available to optional frontend consumers.
+See [surround design and tests](docs/surround.md).
+
 ## Stereo imaging
 
 **HyperDSP Stereo** provides width (0–2×), mid and side gains, balance, wet/dry and trim. Width zero folds stereo to its mono sum; widening changes the side component without changing the mid component unless other controls are adjusted. The native filter and graph node use the same ramped, zero-buffer-latency engine. Stereo-only: standalone bypasses other layouts; graphs reject them. Refresh diagnostics in native OBS properties to inspect output correlation, mono-fold power loss and side energy. These measurements are not a guarantee of mono compatibility or a limiter. See [stereo design and tests](docs/stereo.md).

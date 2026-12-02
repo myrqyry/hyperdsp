@@ -55,6 +55,10 @@ spectral-obs
 spectral-shift
 stereo
 stereo-obs
+surround
+surround-obs-2
+surround-obs-6
+surround-obs-8
 time-effect
 time-obs
 transient
