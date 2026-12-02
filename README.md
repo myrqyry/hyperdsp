@@ -278,3 +278,10 @@ A standalone OBS DSP host with programmable effects (JSFX/Faust candidates) and 
 ## Provenance
 
 Mic filter and DSP helpers extracted from myrqyry/live-latent-lab.sound at f2e18dc, including the original verification tests. GPL-2.0 license retained.
+
+### Optional HyperDSP Opus Lab
+A real Opus round-trip effect with bandwidth/bitrate controls, repeatable loss
+bursts, FEC and experimental neural speech restoration. Build with the
+checksum-verified offline source archive option described in
+[Opus Lab](docs/opus-lab.md). Adds deliberate audio latency; not a capture
+synchronization filter.
