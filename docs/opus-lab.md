@@ -38,3 +38,35 @@ losses (27 PLC, 4 FEC), zero errors. Standalone 150 encoded, 59 resolved losses
 (54 PLC, 5 FEC), exact arbitrary-block partition parity, delayed dry stereo
 equality, reset parity, changed output with combined neural/BWE mode. No
 isolated BWE effectiveness, speech intelligibility or listening claim.
+
+## Worker mode and deadline telemetry
+
+Enable **Process codec on worker (adds 40 ms)** to move all codec calls
+(including reset) off the audio callback. Two bounded eight-block SPSC
+queues carry 20 ms jobs/results with epoch and sequence tags. Nominal
+delay is 4152 samples (86.5 ms); there is one full frame period of worker
+slack after capture. Missing/late output uses same-time delayed dry input,
+not stale processed audio. A missing input block resets worker codec
+history and uses dry during re-priming. Timestamp resets invalidate old
+epochs. Settings replacement prepares/joins threads only on the control
+path. Worker polling is 0.5 ms; no condition-variable wake from audio.
+Changing modes changes latency and resets state; no crossfade or global
+compensation. Wet/dry recovery may be audible. Synchronous remains default
+for compatibility.
+
+`hyperdsp_opus_lab_timing_v1` reports active mode, worker frames, missed
+presentation deadlines, input/result queue drops, worker and audio
+callback maximum nanoseconds, callback count and overruns (elapsed
+callback duration above the supplied sample block duration). Independent
+atomic observations, not a coherent snapshot or hard real-time guarantee.
+Timing includes the native filter callback work except its final counter
+publication. Counts are per prepared instance; worker counts are lifetime,
+codec counters reset with stream history.
+
+Actual OBS 160 x 480 samples: maximum synchronous callback 257.024 us,
+worker-mode callback 8.175 us, worker block 252.786 us, zero misses/drops/
+overruns. Real neural standalone paced 70 x 960 sample frames: exact
+synchronous output shifted by 1920 samples, p95 5.99 us, max 7.04 us,
+worker max 538.08 us. Unpaced overload forced queue drops and preserved
+exact delayed dry at mix zero; reset prevented old dry leakage. These
+are single-machine observations, not deadline guarantees.

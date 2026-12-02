@@ -17,16 +17,17 @@ static void capture(void* p,obs_source_t*,const audio_data* a,bool){
     double e=0;for(unsigned i=0;i<a->frames;++i)e+=samples[i]*samples[i];s.energy.fetch_add(e);s.samples+=a->frames;
 }
 int main(int argc,char**argv){
-    CHECK(argc==3&&obs_startup("en-US",nullptr,nullptr));
+    CHECK((argc==3||argc==4)&&obs_startup("en-US",nullptr,nullptr));
     obs_audio_info ai{};ai.samples_per_sec=48000;ai.speakers=SPEAKERS_MONO;CHECK(obs_reset_audio(&ai));
     obs_module_t* m=nullptr;CHECK(obs_open_module(&m,argv[1],argv[2])==MODULE_SUCCESS&&obs_init_module(m));
     CHECK(obs_get_source_output_flags("hyperdsp_opus_lab_filter")&OBS_SOURCE_AUDIO);
     obs_source_info i{};i.id="opus_lab_fixture";i.type=OBS_SOURCE_TYPE_INPUT;i.output_flags=OBS_SOURCE_AUDIO;i.get_name=label;i.create=create;i.destroy=destroy;obs_register_source(&i);
     auto* src=obs_source_create(i.id,"Source",nullptr,nullptr);CHECK(src);
-    auto* cfg=obs_data_create();obs_data_set_bool(cfg,"voice",true);obs_data_set_int(cfg,"bandwidth",2);obs_data_set_int(cfg,"bitrate",24);
+    const bool async=argc==4;
+    auto* cfg=obs_data_create();obs_data_set_bool(cfg,"async_codec",async);obs_data_set_bool(cfg,"voice",true);obs_data_set_int(cfg,"bandwidth",2);obs_data_set_int(cfg,"bitrate",24);
     obs_data_set_int(cfg,"drop_period",5);obs_data_set_int(cfg,"drop_burst",2);obs_data_set_bool(cfg,"fec",true);
     auto* f=obs_source_create("hyperdsp_opus_lab_filter","Opus Lab",cfg,nullptr);CHECK(f);
-    auto* props=obs_source_properties(f);CHECK(props&&obs_properties_get(props,"neural")&&obs_properties_get(props,"bwe")&&obs_properties_get(props,"mix"));obs_properties_destroy(props);
+    auto* props=obs_source_properties(f);CHECK(props&&obs_properties_get(props,"neural")&&obs_properties_get(props,"bwe")&&obs_properties_get(props,"mix")&&obs_properties_get(props,"async_codec"));obs_properties_destroy(props);
     obs_source_filter_add(src,f);obs_set_output_source(1,src);obs_source_inc_active(src);obs_source_set_audio_active(src,true);
     Stats s;obs_source_add_audio_capture_callback(src,capture,&s);
     auto start=os_gettime_ns();auto steady=std::chrono::steady_clock::now();
@@ -41,7 +42,16 @@ int main(int argc,char**argv){
     calldata_t c{};calldata_init(&c);CHECK(proc_handler_call(obs_source_get_proc_handler(f),"hyperdsp_opus_lab_stats_v1",&c));
     auto encoded=calldata_int(&c,"encoded"),lost=calldata_int(&c,"lost"),plc=calldata_int(&c,"plc"),fec=calldata_int(&c,"fec"),errors=calldata_int(&c,"errors"),latency=calldata_int(&c,"latency_samples");
     calldata_free(&c);
-    CHECK(encoded>=75&&lost>20&&plc>0&&fec>0&&errors==0&&latency>1920&&s.samples>60000&&s.energy>1);
+    CHECK(encoded>=75&&lost>20&&plc>0&&fec>0&&errors==0&&latency==(async?4152:2232)&&s.samples>60000&&s.energy>1);
+    calldata_init(&c);CHECK(proc_handler_call(obs_source_get_proc_handler(f),"hyperdsp_opus_lab_timing_v1",&c));
+    const auto count=calldata_int(&c,"callback_count"),maxns=calldata_int(&c,"callback_max_ns"),
+        misses=calldata_int(&c,"missed"),drops=calldata_int(&c,"dropped"),worker=calldata_int(&c,"worker_frames"),
+        workmax=calldata_int(&c,"worker_max_ns"),overruns=calldata_int(&c,"callback_overruns");
+    CHECK(calldata_bool(&c,"async_active")==async&&count>=150&&maxns>0&&overruns==0);
+    if(async)CHECK(worker>=75&&misses==0&&drops==0&&workmax>0);
+    else CHECK(worker==0);
+    calldata_free(&c);
+    std::printf("OPUS_TIMING async=%d callbacks=%lld max_us=%.3f worker_max_us=%.3f misses=%lld drops=%lld overruns=%lld\n",async,(long long)count,maxns/1000.,workmax/1000.,(long long)misses,(long long)drops,(long long)overruns);
     std::printf("OPUS_OBS_PASS encoded=%lld lost=%lld plc=%lld fec=%lld latency=%lld samples=%u energy=%g\n",(long long)encoded,(long long)lost,(long long)plc,(long long)fec,(long long)latency,s.samples.load(),s.energy.load());
     obs_set_output_source(1,nullptr);obs_source_dec_active(src);obs_source_filter_remove(src,f);obs_source_release(f);obs_source_release(src);obs_data_release(cfg);obs_queue_task(OBS_TASK_DESTROY,+[](void*){},nullptr,true);obs_shutdown();return 0;
 }
