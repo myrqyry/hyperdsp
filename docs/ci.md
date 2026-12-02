@@ -2,7 +2,7 @@
 
 Shared obs-plugin-ci pin e9eb704437e606721ee92d7d064c4b8168fd8f53.
 Full profile: OBS 32.2.0 and 33.0.3 on Linux x86-64, Windows x64, macOS Intel and macOS Apple Silicon.
-The first HyperDSP CI workflow originally required all 54 named tests; the current inventory is 59; the
+The first HyperDSP CI workflow originally required all 54 named tests; the current inventory is 63; the
 JUnit gate rejects missing, extra, skipped or failed tests. Qt Builder,
 Clock Sync and LADSPA SDK fixture support must remain enabled.
 The caller uses the shared SDK shell recipe, Rust pack and payload-manifest

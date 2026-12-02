@@ -17,6 +17,7 @@ class Dynamics {
     ModulationMatrix matrix_;
     MixModulator mixer_;
     LinearRamp threshold_,ratio_,knee_,range_,makeup_;
+    DerivedScalar gain_amp_,ceiling_amp_;
     unsigned rate_=48000,ramp_=480,hold_left_=0,hold_samples_=960;
     float peak_=0,gain_db_=0,attack_c_=0,release_c_=0;
     bool gate_open_=false,any_route_=false;
@@ -115,10 +116,10 @@ public:
                 gain_db_=target+coeff*(gain_db_-target);
             }
             if(std::abs(gain_db_-target)<1e-6f)gain_db_=target;
-            float g=amp(gain_db_+makeup);
+            float g=gain_amp_.get(gain_db_+makeup,amp);
             // The limiter ceiling is for the wet branch, after makeup.
             // Dry mixing and output trim are intentionally outside the ceiling.
-            if(settings_.mode==DynamicsMode::Limiter&&instant>0)g=std::min(g,amp(threshold)/instant);
+            if(settings_.mode==DynamicsMode::Limiter&&instant>0)g=std::min(g,ceiling_amp_.get(threshold,amp)/instant);
             for(unsigned c=0;c<channels;++c)if(p[c]){
                 const float dry=p[c][i];
                 if(!std::isfinite(dry)){p[c][i]=0;continue;}

@@ -2,6 +2,7 @@
 #include "effect_mix.hpp"
 #include <cmath>
 #include <numbers>
+#include <limits>
 
 namespace hyperdsp {
 struct LfoSettings {
@@ -22,6 +23,18 @@ public:
     float next(){
         if(left_){current_+=step_;if(!--left_)current_=target_;}
         return current_;
+    }
+};
+// Memoize an exact deterministic transform of the effective (post-route)
+// scalar. Invalidate when a captured dependency such as sample rate changes.
+// A NaN input never matches the cache and is evaluated normally.
+class DerivedScalar {
+    float key_=std::numeric_limits<float>::quiet_NaN(),value_=0;
+public:
+    void invalidate(){key_=std::numeric_limits<float>::quiet_NaN();}
+    template<class Transform> float get(float key,Transform transform){
+        if(key!=key_){value_=transform(key);key_=key;}
+        return value_;
     }
 };
 class MixModulator {

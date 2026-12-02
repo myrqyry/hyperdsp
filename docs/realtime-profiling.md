@@ -188,3 +188,59 @@ xvfb-run -a build/hyperdsp-benchmark-mix "$PWD/build/hyperdsp.so" "$PWD" /path/t
 The test captures actual `audio_output_connect` callbacks from OBS's mixer on three tracks, not source-level callbacks. Buffers are reserved before connecting; analysis is performed after disconnecting. It checks timestamps of the 1024-frame mix blocks, presence of all three tracks at each timestamp, expected per-track tone amplitudes, block-to-block phase consistency, residual beyond the expected tones, stereo ratio, and track 1 = track 2 + track 3. The 500 ms start/end regions are excluded for priming and draining. No allocator instrumentation or hard deadline assertion is made in this fixture.
 
 Two strengthened runs passed with 187 contiguous blocks / 191,488 stereo sample frames per track, zero errors, missing or invalid packets, all four controls observed in both states, 51 updates per source, maximum tone amplitude error approximately 4e-9 and residual approximately 3.14e-8. A deliberate wrong-route run (append `--negative-routing`) returns nonzero and reported 374 amplitude violations while the all-track sum still matched. This proves the track-specific assertions catch a misroute even when the combined signal remains correct. Reproducible Linux evidence with an isolated Xvfb display; physical audio-device output, encoded output, actual desktop scene/monitoring behavior, cross-platform graphics support and scheduling at lower capture buffering remain separate qualification tasks. This target is opt-in rather than required CTest because it needs a matching graphics module and display.
+
+
+## Graph mixing and exact derived-scalar caching, 2026-12-01
+
+Compared with local baseline `f31583d` using the same Release build and actual
+libobs callback harness on the Ryzen 7 7700. The graph core now mixes contiguous
+channel spans, clears only active samples, and directly copies a single unity
+input (sanitizing external nonfinite samples). Fixed branch alignment uses a
+preallocated exact integer ring, with 24-sample and existing 1024/1048-sample
+latency regression coverage. A new test fails on the old interpolating path
+for adjacent opposite-sign finite full-range floats, then passes on the exact
+integer path across mono, stereo and 7.1 and varying partitions. Fixed output
+padding is unchanged and remains a separate follow-up.
+
+Native Filter and Dynamic EQ cache the exact effective cutoff/Q conversion,
+Dynamics caches the effective gain and limiter-ceiling conversion, and Dynamic
+EQ also caches its gain scale. A cache miss uses the same floating-point
+operation as before, including during ramps, modulation and retargeting; rate-
+dependent caches invalidate on reset. No approximate transcendental math, new
+allocation or reduced modulation precision.
+
+The optional `--case graph_mixing` benchmark creates a 16-node, 29-edge weighted
+gain DAG with a known output of 0.4375 times input on every active channel. It
+checks the analytical output as well as the reference under concurrent no-op
+edits and is excluded from the original default benchmark matrix.
+
+```sh
+# Preserve the baseline module built at f31583d before rebuilding this change.
+# Use the same benchmark executable, SDK and data directory for both modules.
+for effect in graph_mixing native_lowpass dynamic_eq limiter color_4x graph_chain; do
+  LD_PRELOAD="$PWD/build/hyperdsp-benchmark-allocations.so"     build/hyperdsp-benchmark-audio "$PWD/build/hyperdsp.so" "$PWD"     --case "$effect" --frames 120 --rate 96000 --channels 8
+done
+```
+
+Three alternating before/after repetitions per workload (both idle and edits),
+96 kHz/7.1, 120-frame packets, 100 warmup and 2,000 measured packets per phase.
+The exploratory candidate including Color caching showed graph routing idle
+CPU 3.609% -> 1.860%, p99 76.39 -> 30.40 us; 144,000 callbacks in all, zero
+observed allocation/free calls and zero within-build waveform mismatches.
+Color 4x did not benefit: six repetitions per version including the additional
+confirmation runs gave median idle CPU 8.5175% -> 8.604%, concurrent edits
+8.578% -> 8.9355%, so the Color cache was removed. Do not present these
+exploratory numbers as the final build's performance.
+
+Final candidate **without Color caching**, same three alternating repetitions:
+
+| Workload | Idle CPU before → after | Edits CPU before → after | Edits p99 before → after (µs) |
+|---|---:|---:|---:|
+| graph_mixing | 3.397% → 1.981% | 3.396% → 1.927% | 56.23 → 31.44 |
+| native_lowpass | 0.419% → 0.377% | 0.443% → 0.398% | 7.64 → 7.06 |
+| dynamic_eq | 0.712% → 0.632% | 0.779% → 0.651% | 14.19 → 10.82 |
+| limiter | 0.435% → 0.422% | 0.449% → 0.435% | 5.87 → 5.76 |
+| color_4x | 8.375% → 8.364% | 8.542% → 8.488% | 132.09 → 117.23 |
+| graph_chain | 8.585% → 8.246% | 8.782% → 8.309% | 260.68 → 212.82 |
+
+Final matrix: 144,000 callbacks, zero within-build waveform mismatches, zero observed allocation/free calls, one wall-clock overrun and zero thread-CPU overruns across both builds. The routing workload checks its analytical gain independently; other workloads compare their own idle/edit output, not bitwise cross-build parity. CPU percentages are thread time divided by audio duration, not whole-PC CPU usage. No deadline or platform-wide guarantee. Final Linux Release suite: 63/63, exact CI inventory matched. Native platform and physical audio qualification remain outstanding.

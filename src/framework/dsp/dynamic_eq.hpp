@@ -18,6 +18,7 @@ class DynamicEq {
     float cached_hz_=0,cached_q_=0,peak_=0,gain_db_=0;
     float attack_c_=0,release_c_=0,peak_c_=0;
     LinearRamp frequency_,q_,threshold_,ratio_,range_,knee_;
+    DerivedScalar frequency_hz_,resonance_q_,gain_scale_;
     MixModulator mixer_;
     static float bound(double x,double lo,double hi,double fallback){return MixSettings::bounded(x,lo,hi,fallback);}
     void configure(DynamicEqSettings s,bool reset){
@@ -31,7 +32,8 @@ class DynamicEq {
         attack_c_=time(bound(s.attack_ms,.1,200,2));release_c_=time(bound(s.release_ms,5,2000,80));
         peak_c_=time(10);
         auto mix=MixSettings::from(s.wet,s.input_db,s.output_db);
-        if(reset){state_={};cached_hz_=cached_q_=peak_=gain_db_=0;mixer_.reset(rate_,mix);}
+        if(reset){state_={};cached_hz_=cached_q_=peak_=gain_db_=0;
+            frequency_hz_.invalidate();resonance_q_.invalidate();gain_scale_.invalidate();mixer_.reset(rate_,mix);}
         else mixer_.set(mix,{});
     }
 public:
@@ -45,7 +47,8 @@ public:
         if(!enabled_||!p||!channels||channels>8)return;
         for(unsigned j=0;j<frames;++j){
             auto mix=mixer_.next();
-            float hz=std::min(std::exp2(frequency_.next()),.45f*rate_),q=std::exp2(q_.next());
+            const float hz=frequency_hz_.get(frequency_.next(),[this](float v){return std::min(std::exp2(v),.45f*rate_);});
+            const float q=resonance_q_.get(q_.next(),[](float v){return std::exp2(v);});
             float threshold=threshold_.next(),ratio=ratio_.next(),range=range_.next(),knee=knee_.next();
             if(hz!=cached_hz_||q!=cached_q_){
                 coeff_=SvfCoefficients::design(FilterMode::BandPass,rate_,hz,q,0);
@@ -64,7 +67,7 @@ public:
             float c=(target*gain_db_<0||std::abs(target)>std::abs(gain_db_))?attack_c_:release_c_;
             gain_db_=target+c*(gain_db_-target);
             if(std::abs(gain_db_-target)<1e-6f)gain_db_=target;
-            float scale=std::pow(10.f,gain_db_/20)-1;
+            float scale=gain_scale_.get(gain_db_,[](float db){return std::pow(10.f,db/20)-1;});
             for(unsigned c=0;c<channels;++c)if(p[c])
                 p[c][j]=mix.output(std::isfinite(p[c][j])?p[c][j]:0,input[c],input[c]+scale*band[c]);
         }

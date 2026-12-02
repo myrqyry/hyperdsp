@@ -48,7 +48,7 @@ struct Probe {
     std::array<double,blocks/segment_blocks> segment_difference{};
     double max_overrun_cpu=0;
     unsigned overrun_cpu=0;
-    bool clock=false,ladspa=false;
+    bool clock=false,ladspa=false,graph_mixing=false;
     uint64_t samples=0,errors=0,allocations=0,releases=0,input_offset=0;
     double cpu_us=0,energy=0,difference=0;
     bool compare=false,record=false;
@@ -117,8 +117,9 @@ obs_audio_data* timed(void* ptr,obs_audio_data* data){
         for(unsigned c=0;c<channels;++c){
             sample[c]=output[c][j];
             if(!std::isfinite(sample[c])||(p.clock&&std::abs(sample[c]-channel_scale[c]*sample[0])>1e-5f))valid=false;
-            if(p.ladspa){
-                const float gain=transitions&&(block/segment_blocks)%2?.5f:.25f;
+            if(p.ladspa||p.graph_mixing){
+                const bool alternate=transitions&&(block/segment_blocks)%2;
+                const float gain=p.graph_mixing?(alternate?1.f:.4375f):(alternate?.5f:.25f);
                 const float expected=channel_scale[c]*latency_contention::sample(p.input_offset+p.samples+warmup*frames)*gain;
                 if(std::abs(sample[c]-expected)>1e-6f)valid=false;
             }
@@ -162,6 +163,25 @@ const Case cases[]={
     {"clock_sync_filter","clock_sync","hyperdsp_bench_clock_sync",[](obs_data_t* s){obs_data_set_int(s,"clock",0);obs_data_set_int(s,"quality",1);}},
     {"graph_filter","graph_chain","hyperdsp_bench_graph_chain",[](obs_data_t* s){obs_data_set_string(s,"graph_json",R"({"schema":1,"nodes":[{"effect":"native:hyperdsp_dynamics_filter:1","params":{"threshold":-20,"ratio":4},"inputs":[{"source":-1,"weight":1}]},{"effect":"native:hyperdsp_spectral_filter:1","params":{"threshold":-35},"inputs":[{"source":0,"weight":1}]},{"effect":"native:hyperdsp_space_filter:2","params":{"decay":1.2},"inputs":[{"source":1,"weight":1}]}],"output":2})");}}
 };
+// Opt-in routing-heavy graph. Excluded from the historical default matrix
+// so measurements of the original 16 workloads remain comparable.
+const Case graph_mixing{"graph_filter","graph_mixing","hyperdsp_bench_graph_mixing",[](obs_data_t* s){
+    std::string json=R"({"schema":1,"nodes":[)";
+    auto append=[&](std::string inputs){
+        if(json.back()!='[')json+=",";
+        json+=R"({"effect":"gain","params":{},"inputs":[)"+inputs+"]}";
+    };
+    auto edge=[](int source,float weight){
+        return std::string(R"({"source":)")+std::to_string(source)+R"(,"weight":)"+std::to_string(weight)+"}";
+    };
+    for(int i=0;i<8;++i)append(edge(-1,1));
+    for(int i=0;i<7;++i)append(edge(i,.25f)+","+edge(i+1,.25f));
+    std::string sum;
+    for(int i=8;i<15;++i){if(!sum.empty())sum+=",";sum+=edge(i,.125f);}
+    append(sum);
+    json+=R"(],"output":15})";
+    obs_data_set_string(s,"graph_json",json.c_str());
+}};
 void structural_settings(const Case& c,obs_data_t* s,bool alternate){
     c.settings(s);
     if(!alternate)return;
@@ -205,7 +225,7 @@ bool run(void* module,obs_source_t* source,const Case& c,bool strict){
     if(std::string_view(c.symbol)=="ladspa_filter"&&!ladspa_path){std::printf("BENCH_SKIP effect=%s reason=no_ladspa_fixture\n",c.label);return true;}
     auto* original=static_cast<const obs_source_info*>(dlsym(module,c.symbol));
     if(!original||!original->filter_audio){std::fprintf(stderr,"missing %s\n",c.symbol);return false;}
-    Probe p;p.original=original;p.clock=std::string_view(c.symbol)=="clock_sync_filter";p.ladspa=std::string_view(c.symbol)=="ladspa_filter";p.reference.reserve(blocks*(frames+8));p.wall.reserve(blocks);p.packet_sizes.reserve(blocks);p.packet_offsets.reserve(blocks);
+    Probe p;p.original=original;p.clock=std::string_view(c.symbol)=="clock_sync_filter";p.ladspa=std::string_view(c.symbol)=="ladspa_filter";p.graph_mixing=std::string_view(c.label)=="graph_mixing";p.reference.reserve(blocks*(frames+8));p.wall.reserve(blocks);p.packet_sizes.reserve(blocks);p.packet_offsets.reserve(blocks);
     probe=&p;
     obs_source_info info=*original;info.id=c.id;info.filter_audio=timed;obs_register_source(&info);
     bool ok=true;
@@ -483,6 +503,7 @@ int main(int argc,char** argv){
     auto* source=obs_source_create(source_info.id,"Benchmark",nullptr,nullptr);
     if(!source)return 6;
     bool ok=true;unsigned ran=0;for(const auto& c:cases)if(selected.empty()||selected==c.label){ok=(source_count>1?paced(module,c,strict):run(module,source,c,strict))&&ok;++ran;}
+    if(selected==graph_mixing.label&&source_count==1){ok=run(module,source,graph_mixing,strict)&&ok;++ran;}
     ok=ok&&ran>0&&!(selected=="ladspa_amp"&&!ladspa_path);
     obs_source_release(source);dlclose(module);obs_shutdown();
     std::printf("BENCH_PASS=%d strict=%d\n",ok,strict);return ok?0:1;

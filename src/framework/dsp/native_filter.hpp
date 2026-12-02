@@ -84,6 +84,7 @@ class NativeFilter {
     std::array<Channel,channels_> voices_{};
     FilterSettings settings_{};
     LinearRamp frequency_,q_,gain_,comb_;
+    DerivedScalar frequency_hz_,resonance_q_;
     MixModulator mixer_;
     ModulationMatrix matrix_;
     bool any_route_=false;
@@ -140,6 +141,7 @@ public:
     void reset(unsigned rate,FilterSettings s){
         rate_=std::clamp(rate,8000u,192000u);ramp_=std::max(1u,rate_/100);
         settings_=sanitize(s);clear_state();prepare_alignment();cached_hz_=0;
+        frequency_hz_.invalidate();resonance_q_.invalidate();
         frequency_.reset(std::log2(settings_.frequency));q_.reset(std::log2(settings_.q));
         gain_.reset(settings_.gain_db);
         comb_.reset(settings_.comb_depth);
@@ -174,8 +176,8 @@ public:
                 mix.wet=std::clamp(mix.wet+frame.sum(int(ModTarget::Mix)),0.f,1.f);
                 mix.output_gain*=std::max(0.f,1+frame.sum(int(ModTarget::Output)));
             }
-            current_hz_=std::clamp(std::exp2(freq),20.f,max_hz());
-            const float resonance=settings_.alignment==FilterAlignment::Butterworth?0.f:std::clamp(std::exp2(q),.25f,12.f);
+            current_hz_=frequency_hz_.get(freq,[this](float v){return std::clamp(std::exp2(v),20.f,max_hz());});
+            const float resonance=settings_.alignment==FilterAlignment::Butterworth?0.f:resonance_q_.get(q,[](float v){return std::clamp(std::exp2(v),.25f,12.f);});
             gain=std::clamp(gain,-24.f,24.f);
             const auto mode=settings_.mode;
             const float amount=comb_.next();
@@ -187,7 +189,7 @@ public:
                         settings_.alignment==FilterAlignment::Butterworth?stage_q_[k]:resonance,gain);
                 cached_mode_=mode;cached_hz_=current_hz_;cached_q_=resonance;cached_gain_=gain;
             }
-            const float delay=std::clamp(float(rate_)/current_hz_,1.f,float(delay_size_-2));
+            const float delay=mode==FilterMode::Comb?std::clamp(float(rate_)/current_hz_,1.f,float(delay_size_-2)):0.f;
             for(unsigned c=0;c<channels;++c)if(buffers[c]){
                 const float dry=buffers[c][i];
                 if(!std::isfinite(dry)){buffers[c][i]=0;continue;}

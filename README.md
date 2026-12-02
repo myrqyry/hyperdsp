@@ -28,7 +28,7 @@ On a headless Linux host with Xvfb available, run `xvfb-run -a tests/verify.sh` 
 ### Shared CI packages
 
 [Shared OBS plugin CI](.github/workflows/ci.yml) targets Linux x86-64, Windows x64, macOS Intel and Apple Silicon
-with pinned OBS 32.2.0 and 33.0.3 SDKs. All 59 configured tests, including
+with pinned OBS 32.2.0 and 33.0.3 SDKs. The current inventory has 63 configured tests, including
 Qt Effect Builder, Clock Sync, real libobs audio and LADSPA discovery,
 are required. The versioned packages contain the plugin, all 11 graph
 presets, licensing and the installed effect-library/scanner tools.

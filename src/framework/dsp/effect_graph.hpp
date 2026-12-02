@@ -23,7 +23,13 @@ inline bool graph_control_id(std::string_view id){
 }
 class PreparedGraph {
     static constexpr unsigned chunk=256;
-    struct Edge {int source;float weight;unsigned delay;FractionalDelay line;};
+    // Graph edges have fixed integer latency, not fractional read heads.
+    // A zero-initialized ring of exactly delay samples per channel is enough.
+    struct Edge {
+        int source;float weight;unsigned delay;
+        std::vector<float> history;
+        unsigned position=0;
+    };
     struct MicNode {
         std::array<stts::MicDspEngine,8> engines;
         void reset(unsigned rate,unsigned count,int mode,MicSettings s){
@@ -365,7 +371,7 @@ public:
             for(auto& e:spec.inputs){
                 unsigned delay=input_latency-(e.source<0?0:g->nodes_[e.source].latency);
                 Edge edge{e.source,float(e.weight),delay,{}};
-                if(delay)edge.line.prepare_samples(delay,channels);
+                if(delay)edge.history.assign(size_t(delay)*channels,0.f);
                 n.inputs.push_back(std::move(edge));
             }
         }
@@ -434,16 +440,41 @@ public:
             }
 
             for(auto index:order_){
-                auto& node=nodes_[index];std::fill(node.audio.begin(),node.audio.end(),0);
-                for(auto& edge:node.inputs){
-                    for(unsigned j=0;j<size;++j){
+                auto& node=nodes_[index];
+                const bool unity=node.inputs.size()==1&&!node.inputs[0].delay&&node.inputs[0].weight==1.f;
+                if(unity){
+                    const auto& edge=node.inputs[0];
+                    for(unsigned c=0;c<channels;++c){
+                        auto* dst=node.audio.data()+c*chunk;
+                        if(edge.source>=0)std::copy_n(nodes_[edge.source].audio.data()+c*chunk,size,dst);
+                        else if(p[c])std::transform(p[c]+offset,p[c]+offset+size,dst,
+                            [](float x){return std::isfinite(x)?x:0.f;});
+                        else std::fill_n(dst,size,0.f);
+                    }
+                }else{
+                    for(unsigned c=0;c<channels;++c)std::fill_n(node.audio.data()+c*chunk,size,0.f);
+                    for(auto& edge:node.inputs){
                         for(unsigned c=0;c<channels;++c){
-                            float x=edge.source<0?(p[c]?p[c][offset+j]:0):nodes_[edge.source].audio[c*chunk+j];
-                            if(!std::isfinite(x))x=0;
-                            if(edge.delay){float delayed=edge.line.read(c,float(edge.delay));edge.line.write(c,x);x=delayed;}
-                            node.audio[c*chunk+j]+=edge.weight*x;
+                            auto* dst=node.audio.data()+c*chunk;
+                            const float* src=edge.source<0?(p[c]?p[c]+offset:nullptr):nodes_[edge.source].audio.data()+c*chunk;
+                            if(edge.delay){
+                                auto* history=edge.history.data()+size_t(c)*edge.delay;
+                                unsigned pos=edge.position;
+                                for(unsigned j=0;j<size;++j){
+                                    const float x=src?src[j]:0.f;
+                                    const float delayed=history[pos];
+                                    history[pos]=std::isfinite(x)?x:0.f;
+                                    if(++pos==edge.delay)pos=0;
+                                    dst[j]+=edge.weight*delayed;
+                                }
+                            }else if(src){
+                                for(unsigned j=0;j<size;++j){
+                                    const float x=src[j];
+                                    dst[j]+=edge.weight*(std::isfinite(x)?x:0.f);
+                                }
+                            }
                         }
-                        if(edge.delay)edge.line.advance();
+                        if(edge.delay)edge.position=(edge.position+size)%edge.delay;
                     }
                 }
                 for(unsigned c=0;c<channels;++c)for(unsigned j=0;j<size;++j)

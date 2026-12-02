@@ -22,6 +22,40 @@ int main(){
         max_error=std::max(max_error,double(std::max(std::abs(l),std::abs(r))));
     }
     ok=ok&&max_error<1e-6;
+    // Fixed integer alignment must not interpolate adjacent samples. Even
+    // finite full-range floats can overflow the unused interpolation delta.
+    GraphSpec exact{{{"native:hyperdsp_color_filter:3",{{"mix",0},{"oversample",4}},{{-1,1}}},
+                     {"gain",{},{{-1,1},{0,0}}}},1};
+    bool exact_ok=true;
+    for(unsigned count:{1u,2u,8u}){
+        auto graph=PreparedGraph::prepare(exact,48000,count,error);
+        if(!graph||graph->latency()!=24){exact_ok=false;continue;}
+        std::array<std::vector<float>,8> input;
+        for(unsigned c=0;c<count;++c){
+            input[c].resize(777);
+            for(unsigned i=0;i<777;++i){
+                if(i%37==0)input[c][i]=std::numeric_limits<float>::quiet_NaN();
+                else if(i%37==1)input[c][i]=std::numeric_limits<float>::infinity();
+                else if(i%37==2)input[c][i]=3e38f;
+                else if(i%37==3)input[c][i]=-3e38f;
+                else input[c][i]=float(c+1)*.01f*std::sin(i*.19f);
+            }
+        }
+        auto out=input;
+        for(unsigned pos=0;pos<777;){
+            const unsigned n=std::min(777-pos,1+(pos*13+63)%291);
+            std::array<float*,8> ptr{};
+            for(unsigned c=0;c<count;++c)ptr[c]=out[c].data()+pos;
+            graph->process(ptr.data(),count,n);
+            pos+=n;
+        }
+        for(unsigned c=0;c<count;++c)for(unsigned i=0;i<777;++i){
+            float want=i<24?0:input[c][i-24];
+            if(!std::isfinite(want))want=0;
+            exact_ok&=out[c][i]==want;
+        }
+    }
+    std::printf("GRAPH_INTEGER_ALIGNMENT_PASS=%d\n",exact_ok);ok&=exact_ok;
     // Invalid graph must not replace the active one.
     s.nodes[0].inputs={{1,1}};
     ok=ok&&!g.replace(s,48000,2,error)&&!error.empty()&&g.latency()==1024;
