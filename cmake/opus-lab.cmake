@@ -9,6 +9,8 @@ function(hyperdsp_opus_source)
         file(MAKE_DIRECTORY "${root}")
         file(ARCHIVE_EXTRACT INPUT "${HYPERDSP_OPUS_ARCHIVE}" DESTINATION "${root}")
     endif()
+    # Do not let the dependency inherit the host CTest switch.
+    set(BUILD_TESTING OFF)
     set(BUILD_SHARED_LIBS OFF)
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
     set(OPUS_BUILD_SHARED_LIBRARY OFF CACHE BOOL "" FORCE)
@@ -19,6 +21,8 @@ function(hyperdsp_opus_source)
     set(OPUS_OSCE ON CACHE BOOL "" FORCE)
     set(OPUS_DRED OFF CACHE BOOL "" FORCE)
     set(OPUS_X86_PRESUME_AVX2 OFF CACHE BOOL "" FORCE)
+    # CMake leaves obsolete generated CTest metadata when tests are disabled.
+    file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/deps/opus-build/CTestTestfile.cmake")
     add_subdirectory("${root}/opus-1.6.1" "${CMAKE_CURRENT_BINARY_DIR}/deps/opus-build" EXCLUDE_FROM_ALL)
     # 1.6.1 autotools enables these together; its CMake omits the BWE
     # definition although the model sources are included in OPUS_OSCE.
