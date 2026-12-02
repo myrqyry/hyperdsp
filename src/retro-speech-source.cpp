@@ -63,6 +63,7 @@ struct Request {
     hyperdsp::TractVoice tract_voice;
     int engine=0; // 0 SAM, 1–5 Klatt, 6 classic eSpeak, 7 Anika Robot, 8 TMS5220 LPC, 9 TMS5220 text, 10 vocal tract, -1 unknown
     unsigned pitch=64,speed=72,mouth=128,throat=128;
+    unsigned tract_expression=0,espeak_range=50,espeak_gap=0;
     bool sing=false,phonetic=false;
     unsigned repeat_count=1,repeat_gap=0,dac_bits=8,sample_hold=1;
     float volume=1;
@@ -195,7 +196,7 @@ std::string klatt_program(){
     return {};
 #endif
 }
-bool render_espeak(State& s,uint64_t g,const std::string& program,int engine,const Cue& cue,std::vector<int16_t>& out){
+bool render_espeak(State& s,uint64_t g,const std::string& program,int engine,const Cue& cue,std::vector<int16_t>& out,unsigned range,unsigned gap){
 #ifdef HYPERDSP_WITH_BUILDER
     QProcess process;
     process.setStandardErrorFile(QProcess::nullDevice());
@@ -208,7 +209,7 @@ bool render_espeak(State& s,uint64_t g,const std::string& program,int engine,con
     environment.insert("ESPEAK_DATA_PATH",dataRoot);
     process.setProcessEnvironment(environment);
     process.setWorkingDirectory(dataRoot);
-    process.start(executable,{"--path="+dataRoot,"--stdin","--stdout","-v",variant,"-p",QString::number(pitch),"-s",QString::number(speed)});
+    process.start(executable,{"--path="+dataRoot,"--stdin","--stdout","-v",variant,"-p",QString::number(pitch),"-s",QString::number(speed),"-P",QString::number(range),"-g",QString::number(gap)});
     if(!process.waitForStarted(1000))return false;
     auto abort=[&]{process.kill();process.waitForFinished(1000);return false;};
     if(process.write(cue.text.data(),qint64(cue.text.size()))!=qint64(cue.text.size()))return abort();
@@ -238,10 +239,10 @@ bool render_espeak(State& s,uint64_t g,const std::string& program,int engine,con
     for(size_t i=0;i<count;++i){const int x=int(u16(44+i*2));out[i]=int16_t(x>=32768?x-65536:x);}
     return true;
 #else
-    (void)s;(void)g;(void)program;(void)engine;(void)cue;(void)out;return false;
+    (void)s;(void)g;(void)program;(void)engine;(void)cue;(void)out;(void)range;(void)gap;return false;
 #endif
 }
-bool render_tract_text(State& s,uint64_t g,const std::string& program,const Cue& cue,std::vector<int16_t>& out,hyperdsp::TractGeometry geometry,const hyperdsp::TractVoice& voice){
+bool render_tract_text(State& s,uint64_t g,const std::string& program,const Cue& cue,std::vector<int16_t>& out,hyperdsp::TractGeometry geometry,const hyperdsp::TractVoice& voice,unsigned expression){
 #ifdef HYPERDSP_WITH_BUILDER
     QProcess process;process.setStandardErrorFile(QProcess::nullDevice());
     const QString executable=QString::fromUtf8(program.data(),qsizetype(program.size()));
@@ -265,10 +266,10 @@ bool render_tract_text(State& s,uint64_t g,const std::string& program,const Cue&
     }while(process.state()!=QProcess::NotRunning);
     if(process.exitStatus()!=QProcess::NormalExit||process.exitCode()!=0)return false;
     std::string score;
-    return hyperdsp::tract_score_from_espeak(std::string_view(bytes.constData(),size_t(bytes.size())),cue.voice[0],cue.voice[1],score)&&
+    return hyperdsp::tract_score_from_espeak(std::string_view(bytes.constData(),size_t(bytes.size())),cue.voice[0],cue.voice[1],score,cue.text,expression)&&
         hyperdsp::render_tract_score(score,out,geometry,[&]{return s.current(g);},voice);
 #else
-    (void)s;(void)g;(void)program;(void)cue;(void)out;(void)geometry;(void)voice;return false;
+    (void)s;(void)g;(void)program;(void)cue;(void)out;(void)geometry;(void)voice;(void)expression;return false;
 #endif
 }
 bool play(State& s,const std::vector<float>& samples,uint64_t g,unsigned rate){
@@ -363,9 +364,9 @@ void run(State* s){
                             candidate.insert(candidate.end(),n,int16_t(0));continue;
                         }
                         if(r.engine==11){
-                            if(!render_tract_text(*s,g,program,cue,phrase,r.tract_geometry,r.tract_voice)){failed=true;break;}
+                            if(!render_tract_text(*s,g,program,cue,phrase,r.tract_geometry,r.tract_voice,r.tract_expression)){failed=true;break;}
                         }else if(r.engine){
-                            if(!render_espeak(*s,g,program,r.engine==9?6:r.engine,cue,phrase)){failed=true;break;}
+                            if(!render_espeak(*s,g,program,r.engine==9?6:r.engine,cue,phrase,r.espeak_range,r.espeak_gap)){failed=true;break;}
                             if(r.engine==9){
                                 std::string frames;
                                 if(!hyperdsp::encode_tms5220_pcm(phrase,sam_rate,frames)||
@@ -433,6 +434,9 @@ void defaults(obs_data_t* d){
     obs_data_set_default_bool(d,"tract_radiation",false);
     obs_data_set_default_bool(d,"tract_lateral",false);
     obs_data_set_default_int(d,"tract_open_quotient",60);
+    obs_data_set_default_int(d,"tract_expression",0);
+    obs_data_set_default_int(d,"espeak_range",50);
+    obs_data_set_default_int(d,"espeak_gap",0);
     obs_data_set_default_int(d,"tract_aspiration",0);
     obs_data_set_default_int(d,"tract_nasal_scale",100);
     obs_data_set_default_double(d,"tract_length",17.15);
@@ -450,6 +454,9 @@ Request read_request(obs_data_t* d){
     const std::string_view geometry=obs_data_get_string(d,"tract_geometry");
     if(geometry=="measured_anchors")r.tract_geometry=hyperdsp::TractGeometry::MeasuredAnchors;
     else if(geometry=="measured_high_resolution")r.tract_geometry=hyperdsp::TractGeometry::MeasuredHighResolution;
+    r.tract_expression=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"tract_expression"),0,100));
+    r.espeak_range=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"espeak_range"),0,99));
+    r.espeak_gap=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"espeak_gap"),0,30));
     r.tract_voice.radiation=obs_data_get_bool(d,"tract_radiation");
     r.tract_voice.lateral=obs_data_get_bool(d,"tract_lateral");
     r.tract_voice.open_quotient=double(std::clamp<int64_t>(obs_data_get_int(d,"tract_open_quotient"),30,85))/100;
@@ -517,6 +524,13 @@ obs_properties_t* properties(void* p){
     obs_property_list_add_string(geometry,"MRI-derived anchor vowels (experimental)","measured_anchors");
     obs_property_list_add_string(geometry,"MRI-derived 40-section waveguide (experimental)","measured_high_resolution");
     obs_property_set_long_description(geometry,"Kelly–Lochbaum only. Ten-section legacy or 40-section oral / 28-section nasal geometry at 80 kHz internally. MRI-derived IY, AA and UW; other phones retain original shapes. Output remains 20 kHz. Not historical IBM or Dandy voice data.");
+    auto* expression=obs_properties_add_int_slider(props,"tract_expression","Text expression (Kelly–Lochbaum)",0,100,1);
+    obs_property_int_set_suffix(expression," %");
+    obs_property_set_long_description(expression,"Adds continuous sentence contours and stress accents, including rising questions and falling statements. Zero retains the original text voice. Manual phoneme scores are unchanged.");
+    auto* range=obs_properties_add_int_slider(props,"espeak_range","Pitch range (eSpeak / Klatt / LPC text)",0,99,1);
+    obs_property_set_long_description(range,"Actual eSpeak pitch-range control. Zero gives more monotone delivery; 50 is the original default.");
+    auto* wordgap=obs_properties_add_int_slider(props,"espeak_gap","Extra word gap (eSpeak / Klatt / LPC text)",0,30,1);
+    obs_property_set_long_description(wordgap,"Additional word separation in units of 10 ms at normal speech speed. Zero preserves default pacing.");
     auto* tractVoice=obs_properties_create();
     auto* radiation=obs_properties_add_bool(tractVoice,"tract_radiation","Frequency-dependent lip and nose reflection");
     obs_property_set_long_description(radiation,"Experimental aperture-dependent open-end damping. Off preserves the original constant reflection.");

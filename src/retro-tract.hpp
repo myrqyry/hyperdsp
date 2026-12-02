@@ -57,7 +57,10 @@ public:
 };
 using VocalTract=VocalTractModel<1>;
 using HighResolutionVocalTract=VocalTractModel<4>;
-bool tract_score_from_espeak(std::string_view phones,unsigned pitch,unsigned speed,std::string& score);
+// Expression 0 retains the original three-field score verbatim. Higher
+// values add a continuous, punctuation-aware pitch contour.
+bool tract_score_from_espeak(std::string_view phones,unsigned pitch,unsigned speed,std::string& score,
+                             std::string_view text={},unsigned expression=0);
 enum class TractGeometry { Illustrative, MeasuredAnchors, MeasuredHighResolution };
 bool tract_phone_areas_high_resolution(std::string_view phone,std::array<double,40>& out);
 bool tract_phone_areas(std::string_view phone,TractGeometry geometry,std::array<double,10>& out);

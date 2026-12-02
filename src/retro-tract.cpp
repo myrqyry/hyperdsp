@@ -264,8 +264,8 @@ bool parse(std::string_view score,std::vector<Segment>& segments){
     return audible;
 }
 }
-bool tract_score_from_espeak(std::string_view input,unsigned pitch,unsigned speed,std::string& score){
-    if(input.empty()||input.size()>4096||pitch<1||pitch>255||speed<1||speed>255)return false;
+bool tract_score_from_espeak(std::string_view input,unsigned pitch,unsigned speed,std::string& score,std::string_view text,unsigned expression){
+    if(input.empty()||input.size()>4096||pitch<1||pitch>255||speed<1||speed>255||expression>100||text.size()>2048)return false;
     struct Map {std::string_view code,first,second;unsigned ms;bool vowel;};
     // Explicit approximation of English eSpeak mnemonic phones to our
     // own oral/nasal area targets. Compound phones split into two cues.
@@ -294,12 +294,16 @@ bool tract_score_from_espeak(std::string_view input,unsigned pitch,unsigned spee
         {"tS","T","SH",120,false},{"dZ","D","ZH",115,false},{"?","SIL","",35,false}
     };
     std::string candidate;unsigned count=0,total=0;bool audible=false;
+    struct Planned {std::string_view name;unsigned ms,hz;bool clause_break;};
+    std::vector<Planned> plan;
+
     const unsigned baseHz=unsigned(std::clamp(125*std::exp2((64.-pitch)/64.),50.,500.));
-    auto append=[&](std::string_view name,unsigned ms,unsigned hz){
+    auto append=[&](std::string_view name,unsigned ms,unsigned hz,bool clause_break=false){
         ms=std::clamp(unsigned(std::lround(double(ms)*speed/72.)),20u,2000u);
         if(++count>64||ms>9000-total)return false;
         total+=ms;if(!candidate.empty())candidate+=' ';
         candidate+=name;candidate+=':';candidate+=std::to_string(ms);candidate+=':';candidate+=std::to_string(hz);
+        if(expression)plan.push_back({name,ms,hz,clause_break});
         audible|=name!="SIL";return true;
     };
     bool pause=false;
@@ -318,7 +322,7 @@ bool tract_score_from_espeak(std::string_view input,unsigned pitch,unsigned spee
         if(token.empty())return false;
         const auto it=std::find_if(std::begin(map),std::end(map),[&](const Map& m){return m.code==token;});
         if(it==std::end(map))return false;
-        if(pause&&audible&&!append("SIL",130,baseHz))return false;
+        if(pause&&audible&&!append("SIL",130,baseHz,true))return false;
         pause=false;
         unsigned ms=it->ms,hz=baseHz;
         if(it->vowel&&stress){ms=ms*(stress==2?125:110)/100;hz=std::min(500u,baseHz*(stress==2?112:105)/100);}
@@ -326,6 +330,76 @@ bool tract_score_from_espeak(std::string_view input,unsigned pitch,unsigned spee
         else if(!append(it->first,ms*3/5,hz)||!append(it->second,ms-ms*3/5,hz))return false;
     }
     if(!audible)return false;
+    if(expression){
+        // The pronunciation helper separates clauses by newlines but
+        // discards the terminal punctuation. Use source punctuation only
+        // when clause counts agree; always preserve the final mark.
+        std::vector<char> endings;
+        bool word=false;
+        for(char c:text){
+            if(c=='.'||c=='!'||c=='?'||c==','||c==';'||c==':'){
+                if(word){endings.push_back(c);word=false;}
+                else if(!endings.empty()&&(c=='?'||c=='!'))endings.back()=c;
+            }else if(c!=' '&&c!='\t'&&c!='\r'&&c!='\n')word=true;
+        }
+        if(word)endings.push_back('.');
+        size_t clauses=1;
+        for(const auto& p:plan)if(p.clause_break)++clauses;
+        const auto last=text.find_last_not_of(" \t\r\n");
+        const char final=last!=std::string_view::npos?text[last]:'.';
+        const double amount=expression/100.;
+        candidate.clear();
+        auto hz_at=[&](double semitones){
+            return unsigned(std::lround(std::clamp(double(baseHz)*std::exp2(amount*semitones/12.),50.,500.)));
+        };
+        auto emit=[&](const Planned& p,unsigned start,unsigned end){
+            if(!candidate.empty())candidate+=' ';
+            candidate+=p.name;candidate+=':';candidate+=std::to_string(p.ms);
+            candidate+=':';candidate+=std::to_string(start);candidate+=':';candidate+=std::to_string(end);
+        };
+        size_t begin=0,clause=0;
+        unsigned previous=baseHz;
+        while(begin<plan.size()){
+            size_t end=begin;
+            unsigned duration=0;
+            while(end<plan.size()&&!plan[end].clause_break){duration+=plan[end].ms;++end;}
+            if(!duration)return false;
+            const char mark=endings.size()==clauses?endings[clause]:
+                end==plan.size()?final:',';
+            auto contour=[&](double t){
+                // Declarative pitch shapes in semitones. Question rises
+                // late; statement falls; exclamation starts higher.
+                if(mark=='?')return 1.-3.*t+8.*std::pow(t,3);
+                if(mark=='!')return 5.-8.*t;
+                if(mark==','||mark==';'||mark==':')return 1.-2.*t+3.*t*t;
+                return 2.-5.*t;
+            };
+            unsigned elapsed=0;
+            previous=hz_at(contour(0));
+            for(size_t i=begin;i<end;++i){
+                elapsed+=plan[i].ms;
+                const double t=double(elapsed)/duration;
+                // A stress peak crosses a phone boundary instead of
+                // resetting oscillator pitch on each syllable. Leave the
+                // final endpoint to the phrase contour.
+                double accent=0;
+                if(i+1<end){
+                    auto stress=[&](size_t j){return 12.*std::log2(double(plan[j].hz)/baseHz);};
+                    accent=.8*stress(i)+.35*stress(i+1);
+                }
+                unsigned next=hz_at(contour(t)+accent);
+                emit(plan[i],previous,next);previous=next;
+            }
+            if(end<plan.size()){
+                emit(plan[end],previous,baseHz);
+                begin=end+1;
+            }else begin=end;
+            ++clause;
+        }
+        // Validate the generated score against the same renderer bounds.
+        std::vector<Segment> check;
+        if(!parse(candidate,check))return false;
+    }
     score=std::move(candidate);return true;
 }
 bool tract_phone_areas(std::string_view phone,TractGeometry geometry,std::array<double,10>& out){

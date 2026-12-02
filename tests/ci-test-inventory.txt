@@ -46,6 +46,7 @@ portable-discovery
 reactive-source
 realtime-handoff
 realtime-snapshot
+retro-prosody
 retro-speech-obs
 scan-process
 space

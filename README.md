@@ -113,7 +113,7 @@ reference and five actual Klatt variants plus Classic and Anika Robot voices thr
 scripted phrase sequences with voice changes, tempo-relative rests and retriggers, DAC resolution, sample hold, volume, bounded repeat/pause, Speak/Stop/Replay and explicit status are native OBS properties. Optional
 trusted local v1 backend configured at build time; standard packages contain no
 private SAM reference code and clearly report unavailable rather than substituting
-another voice. See [Retro Speech](docs/retro-speech.md) for limitations and setup.
+another voice. The native tract text voice also offers optional punctuation-aware expression, and the bundled Klatt/eSpeak voices offer independent pitch range and word spacing. See [Retro Speech](docs/retro-speech.md) for limitations and setup.
 
 ## Native filter
 

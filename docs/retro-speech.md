@@ -609,3 +609,32 @@ native LPC speak/replay/stop/recovery test, including disabled/inactive
 and invalid action refusals. The entire configured 60-test DSP-only suite
 passed. This does not qualify additional optional voice packages or the
 desktop Builder configuration.
+
+## Expressive speech controls
+
+Kelly–Lochbaum **Text expression** (0–100%) adds phrase-level pitch
+declination, stress accents, a late rising question contour, higher
+exclamation onset, and continuation contours. The original spelling
+and terminal punctuation are used alongside eSpeak's phoneme-only
+output; internal punctuation is associated with clause breaks only
+when their counts agree. Pitch glides share endpoints inside each
+clause; manual scores and the original text mapping are unchanged.
+Expression zero is the compatibility default. This is a deterministic
+prosody heuristic, not learned natural prosody or a historical voice
+reconstruction. Timing remains the existing stress-weighted phone
+duration and clause pause model.
+
+Klatt, Classic, Anika Robot and TMS5220 text now expose **Pitch range**
+(0–99, default 50) and **Extra word gap** (0–30, units of 10 ms at
+normal speed, default zero), mapped to the bundled eSpeak renderer's
+actual -P and -g controls. The native raw LPC and SAM paths do not use
+these controls. Changes take effect on Speak, not cached Replay.
+
+Core qualification: the same 651 ms phoneme phrase at pitch 64 and
+expression 100 ends at 105 Hz for a statement and 177 Hz for a
+question; exclamation onset is 167 Hz. Verified identical duration,
+continuous pitch endpoints within each clause, deterministic PCM,
+bounded extreme settings, and rejection without replacing the score.
+Actual OBS source test confirmed distinct statement/question output,
+additional Klatt word separation, and no invalid samples. No listening
+or intelligibility claim.

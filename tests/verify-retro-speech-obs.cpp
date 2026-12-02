@@ -81,7 +81,7 @@ int main(int argc,char** argv){
     }
     obs_data_set_string(d,"engine","sam");obs_source_update(s,d);
     auto* p=obs_source_properties(s);
-    for(auto key:{"engine","text","pitch","speed","mouth","throat","sing","phonetic","speak","stop","replay","status","repeat_count","repeat_gap","dac_bits","sample_hold","volume","sequence_mode","sequence"})CHECK(obs_properties_get(p,key));
+    for(auto key:{"engine","text","pitch","speed","mouth","throat","sing","phonetic","speak","stop","replay","status","repeat_count","repeat_gap","tract_expression","espeak_range","espeak_gap","dac_bits","sample_hold","volume","sequence_mode","sequence"})CHECK(obs_properties_get(p,key));
     obs_properties_destroy(p);
     CHECK(actions(s).find("speak")!=std::string::npos);
     CHECK(!action(s,"speak")&&!action(s,"replay")&&!action(s,"unknown"));
@@ -232,6 +232,15 @@ int main(int argc,char** argv){
     if(klatt){
         CHECK(wait_for([&]{return status(s)=="Finished";}));
         auto firstKlatt=c.frames.load()-voiceBefore;
+        obs_data_set_int(d,"espeak_gap",20);obs_data_set_int(d,"espeak_range",0);
+        obs_source_update(s,d);
+        auto spacedBefore=c.frames.load();
+        CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+        CHECK(c.frames>spacedBefore+firstKlatt+2000&&c.invalid==0);
+        obs_data_set_int(d,"espeak_gap",0);obs_data_set_int(d,"espeak_range",50);
+        obs_source_update(s,d);
+        std::printf("RETRO_KLATT_PROSODY pass=1\n");
+
         CHECK(firstKlatt>10000&&firstKlatt<150000&&c.nonzero>voiceNonzero+1000&&c.invalid==0);
         obs_data_set_string(d,"engine","espeak_robot");obs_data_set_string(d,"text","SYSTEM READY");
         obs_source_update(s,d);voiceBefore=c.frames.load();
@@ -496,6 +505,21 @@ int main(int argc,char** argv){
         CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
         CHECK(c.frames>secondBefore+15000&&c.invalid==0);
         std::printf("RETRO_TRACT_TEXT frames=%u second=%u pass=1\n",frames,c.frames.load()-secondBefore);
+        obs_data_set_int(d,"tract_expression",100);
+        obs_data_set_string(d,"text","Hello there.");
+        obs_source_update(s,d);
+        c.fingerprint=14695981039346656037ULL;
+        auto start=c.frames.load();
+        CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+        auto statementHash=c.fingerprint.load();auto statementFrames=c.frames.load()-start;
+        obs_data_set_string(d,"text","Hello there?");obs_source_update(s,d);
+        c.fingerprint=14695981039346656037ULL;start=c.frames.load();
+        CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+        CHECK(c.fingerprint!=statementHash&&std::abs(double(c.frames.load()-start)-statementFrames)<250&&c.invalid==0);
+        obs_data_set_int(d,"tract_expression",0);
+        obs_source_update(s,d);
+        std::printf("RETRO_EXPRESSION_OBS pass=1\n");
+
     }else{
         CHECK(wait_for([&]{return status(s)=="eSpeak NG backend unavailable";}));
         CHECK(c.frames==physicalBefore);
