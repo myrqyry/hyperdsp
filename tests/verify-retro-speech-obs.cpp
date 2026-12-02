@@ -82,6 +82,11 @@ int main(int argc,char** argv){
     obs_data_set_string(d,"engine","sam");obs_source_update(s,d);
     auto* p=obs_source_properties(s);
     for(auto key:{"engine","text","pitch","speed","mouth","throat","sing","phonetic","speak","stop","replay","status","repeat_count","repeat_gap","tract_expression","espeak_range","espeak_gap","dac_bits","sample_hold","volume","sequence_mode","sequence"})CHECK(obs_properties_get(p,key));
+    auto* engineList=obs_properties_get(p,"engine");
+    bool echoListed=false;
+    for(size_t i=0;i<obs_property_list_item_count(engineList);++i)
+        echoListed|=std::string(obs_property_list_item_string(engineList,i))=="echo_ii";
+    CHECK(echoListed);
     obs_properties_destroy(p);
     CHECK(actions(s).find("speak")!=std::string::npos);
     CHECK(!action(s,"speak")&&!action(s,"replay")&&!action(s,"unknown"));
@@ -90,6 +95,12 @@ int main(int argc,char** argv){
     obs_source_inc_active(s);obs_source_set_audio_active(s,true);
     obs_source_add_audio_capture_callback(s,capture,&c);
     std::this_thread::sleep_for(100ms);CHECK(c.frames==0); // never speak on load
+    // Default package has neither historical helper nor proprietary disk.
+    obs_data_set_string(d,"engine","echo_ii");obs_source_update(s,d);
+    CHECK(click(s,"speak"));
+    CHECK(wait_for([&]{return status(s)=="Echo II helper unavailable"||status(s)=="Echo II Textalker disk required";}));
+    CHECK(c.frames==0);
+    obs_data_set_string(d,"engine","sam");obs_source_update(s,d);
     CHECK(!action(s,"replay")&&!action(s,"unknown"));
     CHECK(click(s,"speak"));
     if(!backend){

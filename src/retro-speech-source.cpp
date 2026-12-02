@@ -25,6 +25,8 @@
 #include <QProcessEnvironment>
 #include <util/bmem.h>
 #include <QElapsedTimer>
+#include <QFile>
+#include <QTemporaryDir>
 #endif
 
 namespace {
@@ -196,6 +198,78 @@ std::string klatt_program(){
     return {};
 #endif
 }
+// Only a package-owned executable and fixed local firmware asset are
+// resolved. Scene settings cannot select programs, disks or arguments.
+struct EchoAssets {std::string helper,disk;};
+EchoAssets echo_assets(){
+    EchoAssets a;
+#ifdef HYPERDSP_WITH_BUILDER
+#ifdef _WIN32
+    const char* asset="retro-historical/echotalk/say.exe";
+#else
+    const char* asset="retro-historical/echotalk/say";
+#endif
+    char* path=obs_module_file(asset);
+    if(path){
+        QFileInfo f(QString::fromUtf8(path));bfree(path);
+        if(f.isFile()&&f.isExecutable())a.helper=f.absoluteFilePath().toUtf8().toStdString();
+    }
+    path=obs_module_config_path("retro-historical/echotalk/textalker.dsk");
+    if(path){
+        QFileInfo f(QString::fromUtf8(path));bfree(path);
+        if(f.isFile()&&f.size()>0&&f.size()<=4*1024*1024)a.disk=f.absoluteFilePath().toUtf8().toStdString();
+    }
+#endif
+    return a;
+}
+bool render_echo(State& s,uint64_t g,const EchoAssets& a,const Cue& cue,std::vector<int16_t>& out){
+#ifdef HYPERDSP_WITH_BUILDER
+    QTemporaryDir tmp;
+    if(!tmp.isValid()||!s.current(g))return false;
+    const auto input=tmp.filePath("text.txt"),output=tmp.filePath("speech.wav");
+    QFile f(input);
+    if(!f.open(QIODevice::WriteOnly)||f.write(cue.text.data(),qint64(cue.text.size()))!=qint64(cue.text.size()))return false;
+    f.close();
+    QProcess process;
+    process.setWorkingDirectory(tmp.path());
+    process.setStandardOutputFile(QProcess::nullDevice());
+    process.setStandardErrorFile(QProcess::nullDevice());
+    // Real Textalker pitch and independent speed; native 8 kHz output.
+    const int pitch=std::clamp(int(std::lround(24+(64-int(cue.voice[0]))*.25)),0,63);
+    const double speed=std::clamp(72./cue.voice[1],.25,4.);
+    process.start(QString::fromStdString(a.helper),{"--disk",QString::fromStdString(a.disk),
+        "--file",input,"--rate","8000","--pitch",QString::number(pitch),
+        "--speed",QString::number(speed,'f',4),output});
+    if(!process.waitForStarted(1000))return false;
+    auto abort=[&]{process.kill();process.waitForFinished(1000);return false;};
+    constexpr qint64 max_bytes=44+2*10*hyperdsp::lpc_rate;
+    QElapsedTimer clock;clock.start();
+    while(process.state()!=QProcess::NotRunning){
+        if(!s.current(g)||clock.elapsed()>4000||QFileInfo(output).size()>max_bytes)return abort();
+        process.waitForFinished(25);
+    }
+    if(!s.current(g)||process.exitStatus()!=QProcess::NormalExit||process.exitCode()!=0)return false;
+    QFile wav(output);
+    if(!wav.open(QIODevice::ReadOnly)||wav.size()<46||wav.size()>max_bytes)return false;
+    const auto bytes=wav.read(max_bytes+1);
+    if(bytes.size()!=wav.size()||(bytes.size()-44)%2)return false;
+    const auto* b=reinterpret_cast<const unsigned char*>(bytes.constData());
+    auto u16=[&](size_t i){return unsigned(b[i])|(unsigned(b[i+1])<<8);};
+    auto u32=[&](size_t i){return uint32_t(u16(i))|(uint32_t(u16(i+2))<<16);};
+    if(bytes.mid(0,4)!="RIFF"||bytes.mid(8,8)!="WAVEfmt "||u32(4)!=bytes.size()-8||
+       u32(16)!=16||u16(20)!=1||u16(22)!=1||u32(24)!=hyperdsp::lpc_rate||
+       u32(28)!=2*hyperdsp::lpc_rate||u16(32)!=2||u16(34)!=16||
+       bytes.mid(36,4)!="data"||u32(40)!=bytes.size()-44)return false;
+    std::vector<int16_t> candidate(size_t(bytes.size()-44)/2);
+    for(size_t i=0;i<candidate.size();++i){
+        const int x=int(u16(44+2*i));candidate[i]=int16_t(x>=32768?x-65536:x);
+    }
+    if(!s.current(g))return false;
+    out=std::move(candidate);return true;
+#else
+    (void)s;(void)g;(void)a;(void)cue;(void)out;return false;
+#endif
+}
 bool render_espeak(State& s,uint64_t g,const std::string& program,int engine,const Cue& cue,std::vector<int16_t>& out,unsigned range,unsigned gap){
 #ifdef HYPERDSP_WITH_BUILDER
     QProcess process;
@@ -341,10 +415,13 @@ void run(State* s){
                     if(!s->current(g))continue;
                     last=std::move(candidate);last_rate=hyperdsp::lpc_rate;
                 }else{
-                    const auto program=r.engine?klatt_program():std::string{};
-                    if(r.engine&&program.empty()){s->report(g,"eSpeak NG backend unavailable");continue;}
+                    const auto echo=r.engine==12?echo_assets():EchoAssets{};
+                    if(r.engine==12&&echo.helper.empty()){s->report(g,"Echo II helper unavailable");continue;}
+                    if(r.engine==12&&echo.disk.empty()){s->report(g,"Echo II Textalker disk required");continue;}
+                    const auto program=r.engine&&r.engine!=12?klatt_program():std::string{};
+                    if(r.engine&&r.engine!=12&&program.empty()){s->report(g,"eSpeak NG backend unavailable");continue;}
                     if(r.engine&&(r.sing||r.phonetic)){
-                        s->report(g,"eSpeak voices do not support SAM singing or phonetic input");continue;
+                        s->report(g,r.engine==12?"Echo II uses text, not SAM singing or phonetic input":"eSpeak voices do not support SAM singing or phonetic input");continue;
                     }
                     std::vector<Cue> cues;
                     if(!parse_sequence(r,cues)){
@@ -354,7 +431,7 @@ void run(State* s){
                     std::vector<int16_t> candidate,phrase;
                     std::vector<uint8_t> raw(r.engine==0?sam_capacity:0);
                     bool failed=false;
-                    const unsigned rate=r.engine==11?hyperdsp::tract_rate:r.engine==9?hyperdsp::lpc_rate:sam_rate;
+                    const unsigned rate=r.engine==11?hyperdsp::tract_rate:(r.engine==9||r.engine==12)?hyperdsp::lpc_rate:sam_rate;
                     const size_t capacity=rate*(r.sequence_mode?20:10);
                     for(const auto& cue:cues){
                         if(!s->current(g)){failed=true;break;}
@@ -365,6 +442,8 @@ void run(State* s){
                         }
                         if(r.engine==11){
                             if(!render_tract_text(*s,g,program,cue,phrase,r.tract_geometry,r.tract_voice,r.tract_expression)){failed=true;break;}
+                        }else if(r.engine==12){
+                            if(!render_echo(*s,g,echo,cue,phrase)){failed=true;break;}
                         }else if(r.engine){
                             if(!render_espeak(*s,g,program,r.engine==9?6:r.engine,cue,phrase,r.espeak_range,r.espeak_gap)){failed=true;break;}
                             if(r.engine==9){
@@ -389,7 +468,7 @@ void run(State* s){
                     }
                     if(!s->current(g))continue;
                     if(failed||candidate.empty()){
-                        s->report(g,r.sequence_mode?"Speech sequence render rejected or too long":r.engine==11?"Vocal tract text or phoneme mapping rejected":r.engine==9?"TMS5220 text render rejected or failed":r.engine?"eSpeak render rejected or failed":"SAM render rejected or failed");continue;
+                        s->report(g,r.sequence_mode?"Speech sequence render rejected or too long":r.engine==11?"Vocal tract text or phoneme mapping rejected":r.engine==9?"TMS5220 text render rejected or failed":r.engine==12?"Echo II render rejected or failed":r.engine?"eSpeak render rejected or failed":"SAM render rejected or failed");continue;
                     }
                     last=std::move(candidate);last_rate=rate;
                 }
@@ -466,7 +545,7 @@ Request read_request(obs_data_t* d){
     r.tract_voice.length_cm=std::isfinite(length)?std::clamp(length,14.,22.):17.15;
     r.sequence_mode=obs_data_get_bool(d,"sequence_mode");r.sequence=obs_data_get_string(d,"sequence");
     const std::string_view engine=obs_data_get_string(d,"engine");
-    r.engine=engine=="sam"?0:engine.size()==6&&engine.starts_with("klatt")&&engine[5]>='1'&&engine[5]<='5'?engine[5]-'0':engine=="espeak"?6:engine=="espeak_robot"?7:engine=="tms5220_lpc"?8:engine=="tms5220_text"?9:engine=="kelly_lochbaum"?10:engine=="kelly_lochbaum_text"?11:-1;
+    r.engine=engine=="sam"?0:engine.size()==6&&engine.starts_with("klatt")&&engine[5]>='1'&&engine[5]<='5'?engine[5]-'0':engine=="espeak"?6:engine=="espeak_robot"?7:engine=="tms5220_lpc"?8:engine=="tms5220_text"?9:engine=="kelly_lochbaum"?10:engine=="kelly_lochbaum_text"?11:engine=="echo_ii"?12:-1;
     auto value=[&](const char* key){return unsigned(std::clamp<int64_t>(obs_data_get_int(d,key),1,255));};
     r.pitch=value("pitch");r.speed=value("speed");r.mouth=value("mouth");r.throat=value("throat");
     r.sing=obs_data_get_bool(d,"sing");r.phonetic=obs_data_get_bool(d,"phonetic");
@@ -509,11 +588,12 @@ obs_properties_t* properties(void* p){
     const char* labels[]={"Klatt 1 — eSpeak NG","Klatt 2 — eSpeak NG","Klatt 3 — eSpeak NG","Klatt 4 — eSpeak NG","Klatt 5 — eSpeak NG","Classic — eSpeak NG","Anika Robot — eSpeak NG"};
     const char* ids[]={"klatt1","klatt2","klatt3","klatt4","klatt5","espeak","espeak_robot"};
     for(unsigned i=0;i<7;++i)obs_property_list_add_string(engine,labels[i],ids[i]);
+    obs_property_list_add_string(engine,"Echo II — original Textalker emulation (local assets)","echo_ii");
     obs_property_list_add_string(engine,"TI TMS5220 — native LPC frames","tms5220_lpc");
     obs_property_list_add_string(engine,"TI TMS5220 — text (new LPC encoder)","tms5220_text");
     obs_property_list_add_string(engine,"Kelly–Lochbaum — manual phoneme score","kelly_lochbaum");
     obs_property_list_add_string(engine,"Kelly–Lochbaum — text (experimental)","kelly_lochbaum_text");
-    obs_property_set_long_description(engine,"eSpeak voices use the renderer and voice data included in the HyperDSP package (Qt-enabled builds). They use pitch and speed; mouth, throat, singing and SAM phonetic input are SAM-specific. TMS5220 text uses eSpeak as an analysis input, then renders quantized LPC through the native chip core. It does not reproduce original Textalker voice tables.");
+    obs_property_set_long_description(engine,"eSpeak voices use the renderer and voice data included in the HyperDSP package (Qt-enabled builds). They use pitch and speed; mouth, throat, singing and SAM phonetic input are SAM-specific. TMS5220 text uses eSpeak as an analysis input, then renders quantized LPC through the native chip core. It does not reproduce original Textalker voice tables. Echo II uses a separate historical helper and a locally supplied original disk; no substitute voice.");
     obs_properties_add_text(props,"text","Text / phonemes",OBS_TEXT_MULTILINE);
     auto* lpc=obs_properties_add_text(props,"lpc_frames","TMS5220 LPC bytes (hex)",OBS_TEXT_MULTILINE);
     obs_property_set_long_description(lpc,"Native 8 kHz chip synthesis from LSB-first SPEAK EXTERNAL frames, including a stop frame; not text-to-speech. Use 16-bit DAC to retain the native output.");

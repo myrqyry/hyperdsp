@@ -638,3 +638,51 @@ bounded extreme settings, and rejection without replacing the score.
 Actual OBS source test confirmed distinct statement/question output,
 additional Klatt word separation, and no invalid samples. No listening
 or intelligibility claim.
+
+## Historical engine assets: SAM and Echo II
+
+The optional SAM native v1 reference remains a trusted absolute build-time
+library (`HYPERDSP_SAM_REFERENCE_LIBRARY`), not a scene-supplied library.
+The local bounded C adaptation is experimental, not original C64 hardware
+parity. It is never included in the public package. A local enabled build
+passed the actual libobs speech fixture, including simultaneous instances,
+replay, per-cue voices and rhythmic rests, as well as all other speech
+backends. Do not distribute that local binary as a release build.
+
+**Echo II — original Textalker emulation (local assets)** uses the
+separately built BSD-licensed EchoTalk `say` helper:
+https://github.com/dengopaiv/echotalk-gui .
+The local reference checkout used for qualification is fcfa728. Its native
+helper and firmware-independent text preparation, chunker and disk tests
+built and passed. Install the helper (and its LICENSE and
+THIRD_PARTY_LICENSES.md) in the HyperDSP module data directory at
+`retro-historical/echotalk/say` (`say.exe` on Windows). Linux is the
+only platform exercised here.
+
+Place a legally obtained original Textalker Apple II disk image at
+`retro-historical/echotalk/textalker.dsk` in the HyperDSP **module config
+directory**, not in the release package. On a normal Linux OBS install,
+that is
+`~/.config/obs-studio/plugin_config/hyperdsp/retro-historical/echotalk/textalker.dsk`.
+The executable and disk paths are fixed by the host, not selectable by a
+scene. Neither proprietary firmware nor the optional helper is downloaded
+or bundled automatically. Missing helper/disk is reported without falling
+back to eSpeak or the approximate LPC encoder.
+
+The adapter invokes the actual Textalker emulator with its default
+6502 engine, 8 kHz output, mapped pitch (24 at the default common pitch)
+and independent speed (1x at the default common speed). Phrases are
+rendered to a private temporary file on the existing worker, with bounded
+time, output size, generation cancellation and strict mono PCM16 WAV
+validation. Use DAC resolution 16 and sample hold 1 for least added
+coloration. Sequences, rests, replay and repeat use the existing native
+playback path. SAM phonetic and singing switches are not supported by
+this backend. The original TMS5220 text and raw LPC modes are unchanged.
+
+Qualification boundary: the real SAM-enabled OBS test passed with
+1,637,465 captured frames and zero invalid samples, with the actual EchoTalk
+helper available but no Textalker firmware. No authentic Echo II audio
+render or hardware parity claim is possible until a suitable disk is
+supplied and the integration is exercised against it. DECtalk, Votrax,
+SP0256 and the other historical families are not yet implemented. Their
+code licenses and original voice/ROM rights are separate.
