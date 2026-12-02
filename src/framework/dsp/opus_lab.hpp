@@ -97,7 +97,10 @@ public:
         }
         check(opus_encoder_ctl(enc_.get(),OPUS_SET_INBAND_FEC(cfg_.fec?1:0)));
         check(opus_encoder_ctl(enc_.get(),OPUS_SET_PACKET_LOSS_PERC(cfg_.drop_period?100*cfg_.drop_burst/cfg_.drop_period:0)));
-        check(opus_decoder_ctl(dec_.get(),OPUS_SET_COMPLEXITY(cfg_.neural)));
+        // Opus 1.6.1 requires decoder complexity >=4 for BWE;
+        // deep PLC starts at 5, LACE at 6 and NoLACE at 7.
+        // Keep the user's independent enhancement choice intact.
+        check(opus_decoder_ctl(dec_.get(),OPUS_SET_COMPLEXITY(std::max(cfg_.neural,cfg_.bwe?4:0))));
         check(opus_decoder_ctl(dec_.get(),OPUS_SET_OSCE_BWE(cfg_.bwe?1:0)));
         int lookahead=0;check(opus_encoder_ctl(enc_.get(),OPUS_GET_LOOKAHEAD(&lookahead)));
         if(lookahead<0||lookahead>int(frame))throw std::runtime_error("Unexpected codec lookahead");
@@ -112,7 +115,15 @@ public:
     OpusLabStats stats()const noexcept{return stats_;}
     void reset() noexcept {
         int e=opus_encoder_ctl(enc_.get(),OPUS_RESET_STATE);
-        int d=opus_decoder_ctl(dec_.get(),OPUS_RESET_STATE);
+        // RESET_STATE retains parts of SILK's previous extended-mode
+        // negotiation. Reinitialize the already allocated decoder for
+        // BWE so its first frame matches a fresh stream.
+        int d=cfg_.bwe?opus_decoder_init(dec_.get(),48000,int(channels_)):
+            opus_decoder_ctl(dec_.get(),OPUS_RESET_STATE);
+        if(cfg_.bwe&&d==OPUS_OK)
+            d=opus_decoder_ctl(dec_.get(),OPUS_SET_COMPLEXITY(std::max(cfg_.neural,4)));
+        if(cfg_.bwe&&d==OPUS_OK)
+            d=opus_decoder_ctl(dec_.get(),OPUS_SET_OSCE_BWE(1));
         // Opus 1.6.1 puts dred_duration inside OPUS_ENCODER_RESET_START.
         // Reapply the explicit duration after resetting an epoch.
         if(recovery_){

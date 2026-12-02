@@ -116,3 +116,31 @@ log spectral error 13.77/18.71 dB; low-band error 5.62/5.63 dB; mean
 decode 21.41/94.63 us. Energy restoration improved, spectral accuracy
 worsened. Both aligned lags 309 samples. Synthetic speech only, not a
 recorded speech corpus. BWE remains optional.
+
+### Recorded speech and independent switch qualification (2026-12-02)
+
+Xiph's published original speech recording:
+https://media.xiph.org/opus/samples/examples/speech_orig.wav
+SHA256 625ae47a791214ca5cef9927ac51ea085158a5ca1e3cc77db019b15579d63aa5.
+Original 48 kHz mono PCM16, 10.8 seconds; no source audio committed.
+Using the same paired benchmark, 540/540 SILK-WB packets, 444 active
+windows, aligned lag 309/308 samples. Conventional/BWE high-band
+energy error -22.33/-5.10 dB, high-band log spectral error 22.23/10.77 dB,
+low-band error 5.398/5.405 dB, mean decode 20.548/95.796 us.
+Unlike the synthetic fixture, this recording improved both high-band
+metrics. Single recording and objective metrics only; no listening
+or general speech quality claim.
+
+Conventional + BWE now selects decoder complexity 4 (BWE threshold),
+without activating deep PLC (5), LACE (6), or NoLACE (7).
+DRED retains its independent minimum complexity of 5. Previously the
+checkbox was ineffective at conventional complexity 0; RED output
+was identical to BWE-off. BWE-enabled decoders are reinitialized in
+their preallocated storage on reset, restoring selected complexity and
+BWE; plain RESET_STATE left a measurable previous-stream difference in
+both OpusLab and the packet receiver. Tests reproduce this and confirm
+fresh-stream sample equality, with worker-mode output parity at the
+additional fixed delay. No new real-time guarantee for synchronous
+reset/model initialization. Worker mode remains preferred for BWE.
+Seven focused Opus tests passed. Existing live OBS module was not
+replaced while running. No network socket/transport adapter added.

@@ -50,6 +50,15 @@ int main(){
     cfg.drop_period=0;cfg.drop_burst=0;cfg.fec=false;cfg.mix=1;cfg.neural=0;cfg.bwe=false;
     OpusLab vanilla(1,cfg);
     auto old=run(vanilla,input,1,480);
+    // The independent BWE switch must work with the conventional
+    // enhancement selection, without enabling LACE or NoLACE.
+    cfg.bwe=true;
+    OpusLab bwe_only(1,cfg);
+    auto extended=run(bwe_only,input,1,480);
+    CHECK(bwe_only.stats().errors==0);
+    CHECK(extended!=old);
+    bwe_only.reset();
+    CHECK(run(bwe_only,input,1,317)==extended);
     cfg.neural=7;cfg.bwe=true;
     OpusLab enhanced(1,cfg);
     auto newer=run(enhanced,input,1,480);

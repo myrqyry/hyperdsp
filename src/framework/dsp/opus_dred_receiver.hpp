@@ -23,7 +23,8 @@ class OpusDredReceiver {
     Dred dred_{nullptr,opus_dred_free};
     std::array<Packet,window> slots_{};
     const unsigned channels_;
-    const bool enable_dred_,enable_fec_;
+    const bool enable_dred_,enable_fec_,enable_bwe_;
+    const int complexity_;
     uint64_t next_=0;
     DredReceiverStats stats_{};
     static void check(int rc){if(rc!=OPUS_OK)throw std::runtime_error(opus_strerror(rc));}
@@ -33,13 +34,14 @@ class OpusDredReceiver {
     }
 public:
     explicit OpusDredReceiver(unsigned channels,bool dred=true,bool fec=true,int complexity=7,bool bwe=false)
-        :channels_(channels),enable_dred_(dred),enable_fec_(fec){
+        :channels_(channels),enable_dred_(dred),enable_fec_(fec),enable_bwe_(bwe),
+         complexity_(std::clamp(std::max(complexity,bwe?4:0),0,10)){
         if(channels!=1&&channels!=2)throw std::invalid_argument("DRED requires mono/stereo");
         int err=0;
         decoder_.reset(opus_decoder_create(48000,int(channels),&err));check(err);
         // Same neural PLC setting with or without DRED, so comparisons isolate
         // received redundancy rather than changing the concealment model.
-        check(opus_decoder_ctl(decoder_.get(),OPUS_SET_COMPLEXITY(std::clamp(complexity,0,10))));
+        check(opus_decoder_ctl(decoder_.get(),OPUS_SET_COMPLEXITY(complexity_)));
         check(opus_decoder_ctl(decoder_.get(),OPUS_SET_OSCE_BWE(bwe?1:0)));
         if(enable_dred_){
             dred_decoder_.reset(opus_dred_decoder_create(&err));check(err);
@@ -49,7 +51,11 @@ public:
     void reset(uint64_t first=0) noexcept {
         for(auto& p:slots_)p.size=0;
         next_=first;stats_={};
-        if(opus_decoder_ctl(decoder_.get(),OPUS_RESET_STATE)!=OPUS_OK)++stats_.errors;
+        int rc=enable_bwe_?opus_decoder_init(decoder_.get(),48000,int(channels_)):
+            opus_decoder_ctl(decoder_.get(),OPUS_RESET_STATE);
+        if(enable_bwe_&&rc==OPUS_OK)rc=opus_decoder_ctl(decoder_.get(),OPUS_SET_COMPLEXITY(complexity_));
+        if(enable_bwe_&&rc==OPUS_OK)rc=opus_decoder_ctl(decoder_.get(),OPUS_SET_OSCE_BWE(1));
+        if(rc!=OPUS_OK)++stats_.errors;
     }
     DredReceiverStats stats()const noexcept{return stats_;}
     bool submit(uint64_t seq,const unsigned char* data,int len) noexcept {

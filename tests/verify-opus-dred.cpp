@@ -53,5 +53,19 @@ int main(){
     receiver.reset(1000);CHECK(receiver.submit(1000,packets[0].bytes.data(),packets[0].size));
     CHECK(!receiver.submit(1000,packets[0].bytes.data(),packets[0].size));
     CHECK(receiver.render_next(out.data())&&receiver.stats().decoded==1);
+    // A BWE-enabled transport decoder must restart with fresh neural
+    // and mode-transition state, not crossfade from the previous epoch.
+    OpusDredReceiver bwe(1,true,true,5,true),fresh(1,true,true,5,true);
+    for(unsigned k=0;k<80;++k){
+        CHECK(bwe.submit(k,packets[k].bytes.data(),packets[k].size));
+        CHECK(bwe.render_next(out.data()));
+    }
+    bwe.reset();
+    for(unsigned k=0;k<80;++k){
+        CHECK(bwe.submit(k,packets[k].bytes.data(),packets[k].size));
+        CHECK(fresh.submit(k,packets[k].bytes.data(),packets[k].size));
+        CHECK(bwe.render_next(out.data())&&fresh.render_next(plain.data()));
+        CHECK(out==plain);
+    }
     std::printf("DRED_RECEIVER_PASS lost=%u dred=%llu fec=%llu plc=%llu delta=%g energy=%g\n",dropped,(unsigned long long)stats.dred,(unsigned long long)stats.fec,(unsigned long long)stats.plc,delta,energy);
 }

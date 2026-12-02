@@ -7,9 +7,9 @@
 #include <algorithm>
 using namespace hyperdsp;
 #define CHECK(x) do{if(!(x)){std::fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);return 1;}}while(0)
-int main(){
+int main(int argc,char**){
     constexpr unsigned frame=960,n=frame*70;
-    OpusLabSettings cfg;cfg.bandwidth=2;cfg.neural=7;cfg.bwe=true;
+    OpusLabSettings cfg;cfg.bandwidth=2;cfg.neural=argc>1?0:7;cfg.bwe=true;
     std::vector<float> input(n),reference(n),output(n);
     for(unsigned i=0;i<n;++i)input[i]=.2f*std::sin(i*.047f)+.1f*std::sin(i*.191f);
     reference=input;OpusLab direct(1,cfg);float* p[]={reference.data()};direct.process(p,n);
