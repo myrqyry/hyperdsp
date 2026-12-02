@@ -22,7 +22,7 @@ struct Source {
     uint64_t previous_generation=0;
     uint64_t next_timestamp=0;
     bool contiguous=false;
-    std::atomic<uint64_t> encoded{0},lost{0},plc{0},fec{0},errors{0},bytes{0},latency{0};
+    std::atomic<uint64_t> encoded{0},lost{0},plc{0},fec{0},errors{0},bytes{0},latency{0},dred{0};
     std::atomic<uint64_t> async_active{0},worker_frames{0},missed{0},dropped{0},result_drops{0},
         worker_max_ns{0},callback_max_ns{0},callback_count{0},callback_overruns{0};
 };
@@ -34,7 +34,7 @@ OpusLabSettings read(obs_data_t* s){
     c.drop_period=int(std::clamp<int64_t>(obs_data_get_int(s,"drop_period"),0,100));
     c.drop_burst=int(std::clamp<int64_t>(obs_data_get_int(s,"drop_burst"),1,99));
     c.neural=int(std::clamp<int64_t>(obs_data_get_int(s,"neural"),0,7));
-    c.voice=obs_data_get_bool(s,"voice");c.fec=obs_data_get_bool(s,"fec");c.bwe=obs_data_get_bool(s,"bwe");
+    c.voice=obs_data_get_bool(s,"voice");c.fec=obs_data_get_bool(s,"fec");c.bwe=obs_data_get_bool(s,"bwe");c.dred=obs_data_get_bool(s,"dred");
     auto mix=obs_data_get_double(s,"mix");c.mix=std::isfinite(mix)?float(std::clamp(mix,0.,1.)):1.f;
     return c;
 }
@@ -73,6 +73,8 @@ void* create(obs_data_t* s,obs_source_t* ctx){
             calldata_set_int(c,"errors",a.errors.load());calldata_set_int(c,"bytes",a.bytes.load());
             calldata_set_int(c,"latency_samples",a.latency.load());
         },f.get());
+    proc_handler_add(obs_source_get_proc_handler(ctx),"void hyperdsp_opus_lab_recovery_v1(out int dred)",
+        [](void* p,calldata_t* c){calldata_set_int(c,"dred",static_cast<Source*>(p)->dred.load());},f.get());
     proc_handler_add(obs_source_get_proc_handler(ctx),
         "void hyperdsp_opus_lab_timing_v1(out bool async_active, out int worker_frames, out int missed, out int dropped, out int result_drops, out int worker_max_ns, out int callback_max_ns, out int callback_count, out int callback_overruns)",
         [](void* p,calldata_t* c){
@@ -106,13 +108,15 @@ obs_properties_t* properties(void*){
     obs_properties_add_bool(p,"fec","Use in-band FEC when available");
     auto* neural=obs_properties_add_list(p,"neural","Neural decoder (speech)",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
     obs_property_list_add_int(neural,"Conventional",0);obs_property_list_add_int(neural,"LACE + deep concealment",6);obs_property_list_add_int(neural,"NoLACE + deep concealment",7);
+    auto* dred=obs_properties_add_bool(p,"dred","Deep redundancy (DRED; adds 40 ms)");
+    obs_property_set_long_description(dred,"Experimental speech recovery with three future packets; enables deep concealment, even with the conventional decoder selected. Adds 40 ms beyond the chosen synchronous/worker mode.");
     auto* bwe=obs_properties_add_bool(p,"bwe","Experimental neural bandwidth extension");
     obs_property_set_long_description(bwe,"For eligible wideband speech with a neural decoder; does not restore exact lost frequencies.");
     obs_properties_add_float_slider(p,"mix","Wet / delayed dry",0.,1.,.01);
     return p;
 }
 void publish(Source& f,const OpusLabStats& s,unsigned latency){
-    f.encoded=s.encoded;f.lost=s.lost;f.plc=s.plc;f.fec=s.fec;f.errors=s.errors;f.bytes=s.bytes;f.latency=latency;
+    f.encoded=s.encoded;f.lost=s.lost;f.plc=s.plc;f.fec=s.fec;f.errors=s.errors;f.bytes=s.bytes;f.latency=latency;f.dred=s.dred;
 }
 obs_audio_data* process(void* ptr,obs_audio_data* audio){
     auto* f=static_cast<Source*>(ptr);if(!f||!audio||!audio->frames)return audio;

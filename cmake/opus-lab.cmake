@@ -19,7 +19,7 @@ function(hyperdsp_opus_source)
     set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
     set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
     set(OPUS_OSCE ON CACHE BOOL "" FORCE)
-    set(OPUS_DRED OFF CACHE BOOL "" FORCE)
+    set(OPUS_DRED ON CACHE BOOL "" FORCE)
     set(OPUS_X86_PRESUME_AVX2 OFF CACHE BOOL "" FORCE)
     # CMake leaves obsolete generated CTest metadata when tests are disabled.
     file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/deps/opus-build/CTestTestfile.cmake")

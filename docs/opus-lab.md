@@ -70,3 +70,27 @@ synchronous output shifted by 1920 samples, p95 5.99 us, max 7.04 us,
 worker max 538.08 us. Unpaced overload forced queue drops and preserved
 exact delayed dry at mix zero; reset prevented old dry leakage. These
 are single-machine observations, not deadline guarantees.
+
+## Deep redundancy mode
+
+Optional DRED encodes up to 160 ms of redundancy and uses a three-future-
+packet playout horizon. Adds 40 ms to either processing mode (126.5 ms
+nominal with worker). Speech-oriented; actual available coverage depends
+on packet content and encoder allocation. DRED enables at least decoder
+complexity 5 and encoder complexity 10. FEC from the immediately following
+packet has priority, followed by DRED only if the reported coverage
+contains the missing frame, otherwise ordinary concealment.
+Opus 1.6.1 clears DRED duration on encoder reset; restore the setting
+explicitly. Counts via hyperdsp_opus_lab_recovery_v1(out int dred).
+The reusable OpusDredReceiver accepts bounded, reordered 20 ms 48 kHz
+payloads with caller-supplied extended sequence numbers. It rejects
+duplicates, expired/out-of-window and invalid duration/structure packets.
+Call render_next at an externally determined deadline. No network
+socket, RTP timestamp mapper, jitter adaptation, authentication or
+integration with an existing media transport is provided. No arbitrary
+remote-input fuzz/security qualification yet.
+
+Actual reordered packet fixture: 36/36 missing frames handled by received
+DRED, zero decoder errors, distinct from neural PLC-only control. Actual
+OBS worker round-trip: 14 DRED and 7 PLC of 21 lost packets, no errors,
+missed deadlines or queue drops; 6072 samples nominal latency.

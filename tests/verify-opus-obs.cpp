@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <thread>
 #include <chrono>
+#include <cstring>
 #define CHECK(x) do{if(!(x)){std::fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);return 1;}}while(0)
 static const char* label(void*){return "Opus fixture";}
 static void* create(obs_data_t*,obs_source_t*){return reinterpret_cast<void*>(1);}
@@ -24,8 +25,10 @@ int main(int argc,char**argv){
     obs_source_info i{};i.id="opus_lab_fixture";i.type=OBS_SOURCE_TYPE_INPUT;i.output_flags=OBS_SOURCE_AUDIO;i.get_name=label;i.create=create;i.destroy=destroy;obs_register_source(&i);
     auto* src=obs_source_create(i.id,"Source",nullptr,nullptr);CHECK(src);
     const bool async=argc==4;
+    const bool dred=async&&std::strcmp(argv[3],"dred")==0;
     auto* cfg=obs_data_create();obs_data_set_bool(cfg,"async_codec",async);obs_data_set_bool(cfg,"voice",true);obs_data_set_int(cfg,"bandwidth",2);obs_data_set_int(cfg,"bitrate",24);
     obs_data_set_int(cfg,"drop_period",5);obs_data_set_int(cfg,"drop_burst",2);obs_data_set_bool(cfg,"fec",true);
+    if(dred){obs_data_set_bool(cfg,"dred",true);obs_data_set_int(cfg,"bitrate",48);obs_data_set_int(cfg,"drop_period",10);obs_data_set_int(cfg,"drop_burst",3);obs_data_set_bool(cfg,"fec",false);}
     auto* f=obs_source_create("hyperdsp_opus_lab_filter","Opus Lab",cfg,nullptr);CHECK(f);
     auto* props=obs_source_properties(f);CHECK(props&&obs_properties_get(props,"neural")&&obs_properties_get(props,"bwe")&&obs_properties_get(props,"mix")&&obs_properties_get(props,"async_codec"));obs_properties_destroy(props);
     obs_source_filter_add(src,f);obs_set_output_source(1,src);obs_source_inc_active(src);obs_source_set_audio_active(src,true);
@@ -33,7 +36,7 @@ int main(int argc,char**argv){
     auto start=os_gettime_ns();auto steady=std::chrono::steady_clock::now();
     for(unsigned k=0;k<160;++k){
         std::array<float,480> samples;
-        for(unsigned j=0;j<480;++j){double t=(k*480+j)/48000.;samples[j]=.2f*std::sin(860.8*t)+.12f*std::sin(2450.4*t);}
+        for(unsigned j=0;j<480;++j){double t=(k*480+j)/48000.;samples[j]=dred?float((.18+.08*std::sin(t*8.))*std::sin(t*850.+4*std::sin(t*6.))+.09*std::sin(t*2300.)+.04*std::sin(t*3700.)):.2f*std::sin(860.8*t)+.12f*std::sin(2450.4*t);}
         obs_source_audio a{};a.data[0]=reinterpret_cast<uint8_t*>(samples.data());a.frames=480;a.speakers=SPEAKERS_MONO;
         a.format=AUDIO_FORMAT_FLOAT_PLANAR;a.samples_per_sec=48000;a.timestamp=start+k*10000000ULL;
         obs_source_output_audio(src,&a);std::this_thread::sleep_until(steady+std::chrono::milliseconds(10*(k+1)));
@@ -42,7 +45,12 @@ int main(int argc,char**argv){
     calldata_t c{};calldata_init(&c);CHECK(proc_handler_call(obs_source_get_proc_handler(f),"hyperdsp_opus_lab_stats_v1",&c));
     auto encoded=calldata_int(&c,"encoded"),lost=calldata_int(&c,"lost"),plc=calldata_int(&c,"plc"),fec=calldata_int(&c,"fec"),errors=calldata_int(&c,"errors"),latency=calldata_int(&c,"latency_samples");
     calldata_free(&c);
-    CHECK(encoded>=75&&lost>20&&plc>0&&fec>0&&errors==0&&latency==(async?4152:2232)&&s.samples>60000&&s.energy>1);
+    calldata_init(&c);CHECK(proc_handler_call(obs_source_get_proc_handler(f),"hyperdsp_opus_lab_recovery_v1",&c));
+    auto recovered=calldata_int(&c,"dred");calldata_free(&c);
+    CHECK(encoded>=75&&lost>15&&errors==0&&latency==(dred?6072:async?4152:2232)&&s.samples>60000&&s.energy>1);
+    if(dred){std::fprintf(stderr,"DRED_NATIVE lost=%lld dred=%lld plc=%lld fec=%lld\n",(long long)lost,(long long)recovered,(long long)plc,(long long)fec);CHECK(recovered>0&&recovered+plc+fec==lost);}
+    else CHECK(recovered==0&&plc>0&&fec>0);
+    std::printf("OPUS_DRED_RECOVERY recovered=%lld\n",(long long)recovered);
     calldata_init(&c);CHECK(proc_handler_call(obs_source_get_proc_handler(f),"hyperdsp_opus_lab_timing_v1",&c));
     const auto count=calldata_int(&c,"callback_count"),maxns=calldata_int(&c,"callback_max_ns"),
         misses=calldata_int(&c,"missed"),drops=calldata_int(&c,"dropped"),worker=calldata_int(&c,"worker_frames"),

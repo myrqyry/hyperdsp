@@ -38,7 +38,7 @@ struct AsyncOpusHealth {
 // A missing/late result uses the *same-time* delayed dry input, never
 // the newest available wet block. Epochs prevent post-reset stale output.
 class AsyncOpusLab {
-    static constexpr unsigned frame=960, slack=2, max_channels=2, max_delay=frame*6;
+    static constexpr unsigned frame=960, slack=2, max_channels=2, max_delay=frame*8;
     struct Block {
         uint64_t epoch=0, sequence=0;
         bool valid=false;
@@ -52,7 +52,7 @@ class AsyncOpusLab {
     std::atomic<uint64_t> requested_epoch_{1};
     std::atomic<uint64_t> worker_frames_{0},missed_{0},dropped_{0},worker_max_{0},
         callback_max_{0},callback_overruns_{0},callback_count_{0},result_drops_{0};
-    std::atomic<uint64_t> encoded_{0},lost_{0},plc_{0},fec_{0},errors_{0},bytes_{0},stats_epoch_{0};
+    std::atomic<uint64_t> encoded_{0},lost_{0},plc_{0},fec_{0},errors_{0},bytes_{0},dred_{0},stats_epoch_{0};
     static_assert(std::atomic<uint64_t>::is_always_lock_free);
     // Audio-owned
     Block input_{},wet_{},held_{};
@@ -83,7 +83,7 @@ class AsyncOpusLab {
                 // New stream at index zero has exactly the synchronous
                 // startup history. After a dropped input block, use dry
                 // during codec re-priming instead of replaying old state.
-                warmup=job.sequence==0?0:3;
+                warmup=job.sequence==0?0:(engine_.latency_samples()+frame-1)/frame;
             }
             next=job.sequence+1;
             float* p[]={job.planes[0].data(),job.planes[1].data()};
@@ -91,7 +91,7 @@ class AsyncOpusLab {
             job.valid=warmup==0;
             if(warmup)--warmup;
             auto s=engine_.stats();
-            encoded_=s.encoded;lost_=s.lost;plc_=s.plc;fec_=s.fec;errors_=s.errors;bytes_=s.bytes;
+            encoded_=s.encoded;lost_=s.lost;plc_=s.plc;fec_=s.fec;errors_=s.errors;bytes_=s.bytes;dred_=s.dred;
             stats_epoch_.store(epoch,std::memory_order_release);
             ++worker_frames_;
             auto ns=elapsed(start);
@@ -127,7 +127,7 @@ public:
     unsigned latency_samples()const noexcept{return delay_;}
     OpusLabStats stats()const noexcept {
         if(stats_epoch_.load(std::memory_order_acquire)!=epoch_)return {};
-        return {encoded_.load(),lost_.load(),plc_.load(),fec_.load(),errors_.load(),bytes_.load()};
+        return {encoded_.load(),lost_.load(),plc_.load(),fec_.load(),errors_.load(),bytes_.load(),dred_.load()};
     }
     AsyncOpusHealth health()const noexcept {
         return {worker_frames_.load(),missed_.load(),dropped_.load(),worker_max_.load(),
