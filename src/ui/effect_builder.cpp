@@ -1,4 +1,5 @@
 #include "effect_builder.hpp"
+#include "builder_graph_edit.hpp"
 #include "filter_analysis.hpp"
 #include <QDialog>
 #include <QThread>
@@ -55,6 +56,7 @@
 #include <QGraphicsSceneMouseEvent>
 #include <QMouseEvent>
 #include <QKeyEvent>
+#include <QKeySequence>
 #include <QWheelEvent>
 #include <QPainterPathStroker>
 #include <QMenu>
@@ -1031,8 +1033,11 @@ public:
         setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
     }
     std::function<void(int,int)> connectPorts,disconnectCable;
+    std::function<void(int)> removeNode;
+    std::function<void()> insertEffect;
     std::function<void(int,QPointF)> moved;
-    std::function<void()> finishedMove,themeChanged;
+    std::function<void()> startedMove,finishedMove,themeChanged;
+    std::function<void(bool)> history;
 protected:
     bool event(QEvent* e)override{
         const auto type=e->type();
@@ -1056,7 +1061,7 @@ protected:
                 if(node->flags()&QGraphicsItem::ItemIsSelectable){
                     scene()->clearSelection();node->setSelected(true);
                 }
-                moving_=node;offset_=mapToScene(p)-node->pos();viewport()->setCursor(Qt::ClosedHandCursor);e->accept();return;
+                moving_=node;moveRecorded_=false;offset_=mapToScene(p)-node->pos();viewport()->setCursor(Qt::ClosedHandCursor);e->accept();return;
             }
         }
         if(e->button()==Qt::LeftButton)if(auto* cable=hit(e->position().toPoint(),"cable")){
@@ -1074,7 +1079,10 @@ protected:
         if(moving_){
             auto pos=mapToScene(p)-offset_;
             pos.setX(std::clamp(pos.x(),-5000.,5000.));pos.setY(std::clamp(pos.y(),-5000.,5000.));
-            moving_->setPos(pos);if(moved)moved(moving_->data(0).toInt(),pos);
+            if(pos!=moving_->pos()){
+                if(!moveRecorded_){moveRecorded_=true;if(startedMove)startedMove();}
+                moving_->setPos(pos);if(moved)moved(moving_->data(0).toInt(),pos);
+            }
             e->accept();return;
         }
         QGraphicsView::mouseMoveEvent(e);
@@ -1096,21 +1104,41 @@ protected:
         QGraphicsView::mouseReleaseEvent(e);
     }
     void keyPressEvent(QKeyEvent* e)override{
+        if(history&&(e->matches(QKeySequence::Undo)||e->matches(QKeySequence::Redo))){
+            history(e->matches(QKeySequence::Redo));e->accept();return;
+        }
         if(e->key()==Qt::Key_Escape&&preview_){cancel();e->accept();return;}
         if(e->key()==Qt::Key_Delete||e->key()==Qt::Key_Backspace){
             for(auto* i:scene()->selectedItems())if(i->data(1).toString()=="cable"){
                 int to=i->data(0).toInt(),row=i->data(2).toInt();
                 if(disconnectCable)disconnectCable(to,row);e->accept();return;
             }
+            for(auto* i:scene()->selectedItems())if(i->data(1).toString()=="node"&&i->data(0).toInt()>=0){
+                if(removeNode)removeNode(i->data(0).toInt());e->accept();return;
+            }
         }
         QGraphicsView::keyPressEvent(e);
     }
     void contextMenuEvent(QContextMenuEvent* e)override{
-        auto* cable=hit(e->pos(),"cable");
+        const auto pos=e->pos();
+        if(auto* node=hit(pos,"node")){
+            const int id=node->data(0).toInt();
+            if(id>=0){
+                QMenu menu(this);auto* remove=menu.addAction("Remove node and reconnect");
+                if(menu.exec(e->globalPos())==remove&&removeNode)removeNode(id);
+            }
+            return;
+        }
+        auto* cable=hit(pos,"cable");
         if(!cable)return QGraphicsView::contextMenuEvent(e);
         const int to=cable->data(0).toInt(),row=cable->data(2).toInt();
-        QMenu menu(this);auto* remove=menu.addAction("Disconnect cable");remove->setEnabled(to>=0);
-        if(menu.exec(e->globalPos())==remove&&disconnectCable)disconnectCable(to,row);
+        QMenu menu(this);auto* insert=menu.addAction("Insert selected effect");
+        auto* remove=menu.addAction("Disconnect cable");remove->setEnabled(to>=0);
+        auto* action=menu.exec(e->globalPos());
+        if(action==remove&&disconnectCable)disconnectCable(to,row);
+        else if(action==insert&&insertEffect){
+            scene()->clearSelection();cable->setSelected(true);insertEffect();
+        }
     }
     void focusOutEvent(QFocusEvent* e)override{
         cablePressed_=false;
@@ -1140,7 +1168,7 @@ public:
         moving_=nullptr;viewport()->unsetCursor();
     }
 private:
-    bool cablePressed_=false;
+    bool cablePressed_=false,moveRecorded_=false;
     QGraphicsPathItem* preview_=nullptr;
     QGraphicsItem* moving_=nullptr;
     int origin_=-3;
@@ -1189,7 +1217,11 @@ EffectBuilder::EffectBuilder(QWidget* parent,QString storagePath,QString bundled
     targetRow->addWidget(target_,1);targetRow->addWidget(refresh);targetRow->addWidget(load);root->addLayout(targetRow);
     auto* tools=new QHBoxLayout;
     auto* open=button("Import","importGraph",this),*save=button("Export","exportGraph",this),*validate=button("Validate","validateGraph",this),*applyBtn=button("Apply","applyGraph",this);
-    tools->addWidget(open);tools->addWidget(save);tools->addStretch();tools->addWidget(validate);tools->addWidget(applyBtn);root->addLayout(tools);
+    undoDraft_=button("Undo","undoDraft",this);redoDraft_=button("Redo","redoDraft",this);
+    undoDraft_->setToolTip("Undo draft edit (Ctrl+Z on canvas)");redoDraft_->setToolTip("Redo draft edit");
+    connect(undoDraft_,&QPushButton::clicked,this,[this]{stepHistory(false);});
+    connect(redoDraft_,&QPushButton::clicked,this,[this]{stepHistory(true);});refreshHistory();
+    tools->addWidget(open);tools->addWidget(save);tools->addWidget(undoDraft_);tools->addWidget(redoDraft_);tools->addStretch();tools->addWidget(validate);tools->addWidget(applyBtn);root->addLayout(tools);
     applyBtn->setDefault(true);
     auto* split=new QSplitter(Qt::Vertical);
     auto* viewPanel=new QWidget;auto* viewLayout=new QVBoxLayout(viewPanel);viewLayout->setContentsMargins(0,0,0,0);
@@ -1197,6 +1229,10 @@ EffectBuilder::EffectBuilder(QWidget* parent,QString storagePath,QString bundled
     canvas->themeChanged=[this]{scheduleThemeRefresh();};
     canvas->connectPorts=[this](int from,int to){connectPorts(from,to);};
     canvas->disconnectCable=[this](int to,int row){disconnectCable(to,row);};
+    canvas->startedMove=[this]{rememberDraft();};
+    canvas->removeNode=[this](int id){selected_=id;removeNode();};
+    canvas->insertEffect=[this]{insertNode();};
+    canvas->history=[this](bool redo){stepHistory(redo);};
     canvas->moved=[this](int id,QPointF pos){updateNodePosition(id,pos);};
     canvas->finishedMove=[this]{scene_->setSceneRect(scene_->itemsBoundingRect().adjusted(-30,-30,30,30));};graph_->setObjectName("graph");graph_->setRenderHint(QPainter::Antialiasing);
     graph_->setBackgroundBrush(effectivePalette(graph_).color(QPalette::Base));graph_->setDragMode(QGraphicsView::ScrollHandDrag);graph_->setMinimumHeight(160);
@@ -1204,17 +1240,19 @@ EffectBuilder::EffectBuilder(QWidget* parent,QString storagePath,QString bundled
     auto* outputRow=new QHBoxLayout;outputRow->addWidget(new QLabel("Output"));
     output_=new QComboBox;output_->setObjectName("outputNode");outputRow->addWidget(output_,1);
     auto* fit=button("Fit","fitCanvas",this),*layout=button("Layout","autoLayout",this);fitButton_=fit;
-    fit->setToolTip("Fit graph · Ctrl+wheel to zoom");layout->setToolTip("Reset node positions");
+    fit->setToolTip("Fit graph · Ctrl+wheel to zoom");layout->setToolTip("Arrange nodes by signal dependency");
     outputRow->addWidget(fit);outputRow->addWidget(layout);
     connect(fit,&QPushButton::clicked,this,[this]{fitCanvas();});
-    connect(layout,&QPushButton::clicked,this,[this]{positions_.clear();redraw();fitCanvas();});
+    connect(layout,&QPushButton::clicked,this,[this]{autoLayout();});
     auto* remove=button("Remove node","removeNode",this);outputRow->addWidget(remove);viewLayout->addLayout(outputRow);
     split->addWidget(viewPanel);
     auto* tabs=new QTabWidget;tabs->setObjectName("builderTabs");auto* libraryPanel=new QWidget;auto* libLayout=new QVBoxLayout(libraryPanel);libLayout->setContentsMargins(3,3,3,3);
     search_=new QLineEdit;search_->setObjectName("search");search_->setPlaceholderText("Search effects, makers, categories…");
     library_=new QListWidget;library_->setObjectName("library");library_->setAlternatingRowColors(true);
     auto* add=button("Add selected effect","addNode",this);auto* scan=button("Scan installed","scanEffects",this);auto* reload=button("Reload","reloadEffects",this);
-    auto* libButtons=new QHBoxLayout;libButtons->addWidget(add,1);libButtons->addWidget(scan);libButtons->addWidget(reload);
+    auto* insert=button("Insert on cable","insertNode",this);
+    insert->setToolTip("Select a cable and an effect to insert without changing live audio");
+    auto* libButtons=new QHBoxLayout;libButtons->addWidget(add,1);libButtons->addWidget(insert);libButtons->addWidget(scan);libButtons->addWidget(reload);
     libLayout->addWidget(search_);libLayout->addWidget(library_,1);libLayout->addLayout(libButtons);
     tabs->addTab(libraryPanel,"Effects");
     auto* inspector=new QWidget;auto* inspectorLayout=new QVBoxLayout(inspector);inspectorLayout->setContentsMargins(3,3,3,3);
@@ -1274,6 +1312,7 @@ EffectBuilder::EffectBuilder(QWidget* parent,QString storagePath,QString bundled
     connect(refresh,&QPushButton::clicked,this,[this]{refreshTargets();});
     connect(load,&QPushButton::clicked,this,[this]{loadTarget();});
     connect(search_,&QLineEdit::textChanged,this,[this]{refreshLibrary();});
+    connect(insert,&QPushButton::clicked,this,[this,tabs]{insertNode();if(selected_>=0)tabs->setCurrentIndex(1);});
     connect(add,&QPushButton::clicked,this,[this,tabs]{addNode();if(selected_>=0)tabs->setCurrentIndex(1);});
     connect(library_,&QListWidget::itemDoubleClicked,this,[this,tabs]{addNode();if(selected_>=0)tabs->setCurrentIndex(1);});
     connect(scan,&QPushButton::clicked,this,[this]{message(qs(CatalogScan::start()));});
@@ -1287,8 +1326,13 @@ EffectBuilder::EffectBuilder(QWidget* parent,QString storagePath,QString bundled
         else return;
         inspect();tabs->setCurrentIndex(1);
     });
-    connect(output_,&QComboBox::currentIndexChanged,this,[this]{draft_["output"]=output_->currentData().toInt();redraw();});
-    connect(remove,&QPushButton::clicked,this,[this]{removeNode();});
+    connect(output_,&QComboBox::currentIndexChanged,this,[this]{if(draft_.value("output")==output_->currentData().toInt())return;rememberDraft();draft_["output"]=output_->currentData().toInt();redraw();});
+    connect(remove,&QPushButton::clicked,this,[this]{
+        for(auto* item:scene_->selectedItems())if(item->data(1)=="node"&&item->data(0).toInt()>=0){
+            selected_=item->data(0).toInt();removeNode();return;
+        }
+        message("Select a node to remove, rather than a cable.",true);
+    });
     connect(addInput,&QPushButton::clicked,this,[this]{addEdge();});
     connect(removeInput,&QPushButton::clicked,this,[this]{removeEdge();});
     connect(validate,&QPushButton::clicked,this,[this]{apply(true);});
@@ -1317,6 +1361,49 @@ EffectBuilder::~EffectBuilder(){
     status_=nullptr;
 }
 BuilderDocument EffectBuilder::document()const{return {draft_,positions_,{}};}
+void EffectBuilder::refreshHistory(){
+    if(undoDraft_)undoDraft_->setEnabled(!undoHistory_.empty());
+    if(redoDraft_)redoDraft_->setEnabled(!redoHistory_.empty());
+}
+void EffectBuilder::rememberDraft(){
+    auto current=document();
+    if(undoHistory_.empty()||undoHistory_.back().graph!=current.graph||undoHistory_.back().positions!=current.positions){
+        if(undoHistory_.size()>=64)undoHistory_.erase(undoHistory_.begin());
+        undoHistory_.push_back(std::move(current));
+    }
+    redoHistory_.clear();refreshHistory();
+}
+void EffectBuilder::stepHistory(bool redo){
+    auto& from=redo?redoHistory_:undoHistory_;auto& to=redo?undoHistory_:redoHistory_;
+    if(from.empty())return;
+    auto current=document();
+    auto next=std::move(from.back());from.pop_back();
+    if(to.size()>=64)to.erase(to.begin());
+    to.push_back(std::move(current));
+    restoreDocument(next);refreshHistory();
+    message(redo?"Draft edit redone. Live filter unchanged.":"Draft edit undone. Live filter unchanged.");
+}
+void EffectBuilder::autoLayout(){
+    auto next=document();QString error;
+    if(!builder_edit::layout(next,error)){message(error,true);return;}
+    if(next.positions==positions_){fitCanvas();return;}
+    rememberDraft();positions_=std::move(next.positions);redraw();fitCanvas();message("Arranged by signal flow.");
+}
+void EffectBuilder::insertNode(){
+    auto* effect=library_->currentItem();
+    if(!effect||!(effect->flags()&Qt::ItemIsEnabled)){message("Select an effect first.",true);return;}
+    int to=-3,row=-1;
+    for(auto* item:scene_->selectedItems())if(item->data(1)=="cable"){
+        to=item->data(0).toInt();row=item->data(2).toInt();break;
+    }
+    if(to==-3){message("Select a cable, then choose an effect to insert.",true);return;}
+    auto next=document();QString error;
+    if(!builder_edit::splice(next,to,row,effect->data(Qt::UserRole).toString(),error)){message(error,true);return;}
+    rememberDraft();draft_=std::move(next.graph);positions_=std::move(next.positions);
+    selected_=draft_.value("nodes").toArray().size()-1;
+    redraw();inspect();message("Effect inserted on cable. Original weight retained before it. Live filter unchanged.");
+}
+
 void EffectBuilder::restoreDocument(const BuilderDocument& d){
     draft_=d.graph;positions_=d.positions;
     {QSignalBlocker b(macros_);macros_->clear();}
@@ -1358,7 +1445,7 @@ bool EffectBuilder::replaceDocument(const BuilderDocument& d){
         // Commit the new recovery before changing editor state, so an interrupted
         // transition never loses both copies.
         if(!storage_.saveRecovery(d,error)){message("Cannot save replacement draft: "+error,true);return false;}
-        restoreDocument(d);lastSaved_=QJsonDocument(builder_document_json(d)).toJson(QJsonDocument::Compact);
+        rememberDraft();restoreDocument(d);lastSaved_=QJsonDocument(builder_document_json(d)).toJson(QJsonDocument::Compact);
         saveRecovery();previousDraft_->setEnabled(true);
     }
     return true;
@@ -1535,7 +1622,7 @@ QJsonObject EffectBuilder::metadata(const QString& id)const{
     for(auto e:inventory_)if(e.toObject().value("id").toString()==id)return e.toObject();
     return {{"id",id},{"name",id}};
 }
-void EffectBuilder::setDraft(const QJsonObject& d){draft_=d;positions_.clear();{QSignalBlocker b(macros_);macros_->clear();}selected_=d.value("output").toInt(-1);redraw();inspect();fitCanvas();}
+void EffectBuilder::setDraft(const QJsonObject& d){undoHistory_.clear();redoHistory_.clear();refreshHistory();draft_=d;positions_.clear();{QSignalBlocker b(macros_);macros_->clear();}selected_=d.value("output").toInt(-1);redraw();inspect();fitCanvas();}
 void EffectBuilder::fitCanvas(){
     graph_->resetTransform();
     const auto bounds=scene_->sceneRect();
@@ -1650,13 +1737,13 @@ void EffectBuilder::connectPorts(int from,int to){
     auto nodes=draft_.value("nodes").toArray();
     if(to==output_id){
         if((from<0&&!nodes.isEmpty())||from<-1||from>=nodes.size()){message("Select an effect as output.",true);return;}
-        draft_["output"]=from;redraw();message("Output rerouted in draft.");return;
+        if(draft_.value("output")==from)return;rememberDraft();draft_["output"]=from;redraw();message("Output rerouted in draft.");return;
     }
     if(!acceptsEdge(from,to)){message("Connection rejected: duplicate, cycle or invalid port.",true);return;}
     auto node=nodes[to].toObject();auto inputs=node.value("inputs").toArray();
     int total=0;for(auto n:nodes)total+=n.toObject().value("inputs").toArray().size();
     if(inputs.size()>=8||total>=32){message("Connection limit reached.",true);return;}
-    inputs.append(QJsonObject{{"source",from},{"weight",1}});node["inputs"]=inputs;nodes[to]=node;draft_["nodes"]=nodes;
+    inputs.append(QJsonObject{{"source",from},{"weight",1}});node["inputs"]=inputs;nodes[to]=node;rememberDraft();draft_["nodes"]=nodes;
     selected_=to;redraw();inspect();message("Cable connected in draft. Live filter unchanged.");
 }
 void EffectBuilder::disconnectCable(int to,int row){
@@ -1665,12 +1752,12 @@ void EffectBuilder::disconnectCable(int to,int row){
     auto node=nodes[to].toObject();auto inputs=node.value("inputs").toArray();
     if(row<0||row>=inputs.size())return;
     if(inputs.size()<=1){message("Connect another input before removing the last cable.",true);return;}
-    inputs.removeAt(row);node["inputs"]=inputs;nodes[to]=node;draft_["nodes"]=nodes;
+    inputs.removeAt(row);node["inputs"]=inputs;nodes[to]=node;rememberDraft();draft_["nodes"]=nodes;
     selected_=to;redraw();inspect();message("Cable disconnected in draft.");
 }
 void EffectBuilder::replaceNode(const QJsonObject& n){
     auto nodes=draft_.value("nodes").toArray();if(selected_<0||selected_>=nodes.size())return;
-    nodes[selected_]=n;draft_["nodes"]=nodes;
+    if(nodes[selected_]==n)return;rememberDraft();nodes[selected_]=n;draft_["nodes"]=nodes;
 }
 void EffectBuilder::inspect(){
     while(parameters_->rowCount())parameters_->removeRow(0);
@@ -1741,7 +1828,7 @@ void EffectBuilder::refreshMacros(){
 void EffectBuilder::changeMacro(const QString& key,const QJsonValue& value){
     auto controls=draft_.value("controls").toArray();int index=macros_->currentIndex();
     if(index<0||index>=controls.size())return;
-    auto c=controls[index].toObject();c[key]=value;controls[index]=c;draft_["controls"]=controls;
+    auto c=controls[index].toObject();if(c.value(key)==value)return;rememberDraft();c[key]=value;controls[index]=c;draft_["controls"]=controls;
     updateRouteFlow();
 }
 void EffectBuilder::inspectMacro(){
@@ -1798,7 +1885,7 @@ void EffectBuilder::addMacro(){
     // New IDs are never recycled into unrelated saved scene control values.
     auto id=QString("c_")+QUuid::createUuid().toString(QUuid::Id128).left(30);
     controls.append(QJsonObject{{"id",id},{"name",QString("Control %1").arg(controls.size()+1)},{"default",.5},{"bindings",QJsonArray{}}});
-    draft_["controls"]=controls;refreshMacros();macros_->setCurrentIndex(macros_->findData(id));
+    rememberDraft();draft_["controls"]=controls;refreshMacros();macros_->setCurrentIndex(macros_->findData(id));
     message("Control added to draft. Bind at least one parameter before Apply.");
 }
 void EffectBuilder::removeMacro(){
@@ -1807,7 +1894,7 @@ void EffectBuilder::removeMacro(){
     for(auto route:draft_.value("routes").toArray())if(route.toObject().value("control")==id){
         message("This control has a modulation route. Remove the route in Modulation first.",true);return;
     }
-    controls.removeAt(i);draft_["controls"]=controls;refreshMacros();message("Control removed from draft.");
+    controls.removeAt(i);rememberDraft();draft_["controls"]=controls;refreshMacros();message("Control removed from draft.");
 }
 void EffectBuilder::addBinding(){
     if(!addBinding_->isEnabled())return;
@@ -1900,7 +1987,7 @@ QWidget* EffectBuilder::makeRoutePanel(){
         if(i<0||i>=routes.size()||routeSource_->currentIndex()<0)return;
         auto r=routes[i].toObject();int old=r.value("source").toInt(),next=routeSource_->currentData().toInt();
         if(channelDomain(old)!=channelDomain(next)){r.remove("channel");r.remove("category");}
-        r["source"]=next;routes[i]=r;draft_["routes"]=routes;refreshRoutes();
+        if(old==next)return;rememberDraft();r["source"]=next;routes[i]=r;draft_["routes"]=routes;refreshRoutes();
     });
     connect(routeTarget_,&QComboBox::currentIndexChanged,this,[this]{
         if(routeTarget_->currentIndex()>=0){changeRoute("control",routeTarget_->currentData().toString());refreshRoutes();}
@@ -1984,7 +2071,7 @@ void EffectBuilder::refreshRouteChannels(){
 }
 void EffectBuilder::changeRoute(const QString& key,const QJsonValue& value){
     int i=routeList_->currentIndex();auto routes=draft_.value("routes").toArray();if(i<0||i>=routes.size())return;
-    auto r=routes[i].toObject();r[key]=value;routes[i]=r;draft_["routes"]=routes;
+    auto r=routes[i].toObject();if(r.value(key)==value)return;rememberDraft();r[key]=value;routes[i]=r;draft_["routes"]=routes;
     updateRouteFlow();
 }
 QString EffectBuilder::routeLabel(const QJsonObject& r)const{
@@ -2067,7 +2154,7 @@ void EffectBuilder::addDucking(){
     controls.append(QJsonObject{{"id",id},{"name","Ducking volume"},{"default",1},
         {"bindings",QJsonArray{QJsonObject{{"node",node},{"parameter","gain_db"},{"low",-12},{"high",0}}}}});
     routes.append(QJsonObject{{"control",id},{"source",11},{"amount",-1},{"attack",20},{"release",350}});
-    draft_["nodes"]=nodes;draft_["output"]=node;draft_["controls"]=controls;draft_["routes"]=routes;
+    rememberDraft();draft_["nodes"]=nodes;draft_["output"]=node;draft_["controls"]=controls;draft_["routes"]=routes;
     selected_=node;
     // Move only the output if its current position conflicts with the new node.
     const QPointF defaultNew(142+(node%3)*188,28+(node/3)*110);
@@ -2096,7 +2183,7 @@ void EffectBuilder::changeDuckingDepth(double depth){
     if(route<0||route>=routes.size())return;
     const int index=duckingControl(routes[route].toObject());if(index<0)return;
     auto controls=draft_.value("controls").toArray();auto c=controls[index].toObject();
-    auto bindings=c.value("bindings").toArray();auto b=bindings[0].toObject();b["low"]=-depth;
+    auto bindings=c.value("bindings").toArray();auto b=bindings[0].toObject();if(b.value("low")==-depth)return;rememberDraft();b["low"]=-depth;
     bindings[0]=b;c["bindings"]=bindings;controls[index]=c;draft_["controls"]=controls;
     inspectMacro();updateRouteFlow();
 }
@@ -2105,18 +2192,18 @@ void EffectBuilder::addRoute(int source){
     if(routes.size()>=modulation_slots||controls.isEmpty())return;
     auto id=macros_->currentData().toString();if(id.isEmpty())id=controls[0].toObject().value("id").toString();
     routes.append(QJsonObject{{"control",id},{"source",source},{"amount",source==11?-.5:.25},{"rate",1},{"shape",0}});
-    draft_["routes"]=routes;refreshRoutes();routeList_->setCurrentIndex(routes.size()-1);message(source==11?"Choose controlling audio and the affected control. Apply when ready.":"Modulation route added to draft.");
+    rememberDraft();draft_["routes"]=routes;refreshRoutes();routeList_->setCurrentIndex(routes.size()-1);message(source==11?"Choose controlling audio and the affected control. Apply when ready.":"Modulation route added to draft.");
 }
 void EffectBuilder::removeRoute(){
     int i=routeList_->currentIndex();auto routes=draft_.value("routes").toArray();if(i<0||i>=routes.size())return;
-    routes.removeAt(i);draft_["routes"]=routes;refreshRoutes();message("Modulation route removed from draft.");
+    routes.removeAt(i);rememberDraft();draft_["routes"]=routes;refreshRoutes();message("Modulation route removed from draft.");
 }
 void EffectBuilder::addNode(){
     auto* item=library_->currentItem();if(!item||!(item->flags()&Qt::ItemIsEnabled))return;
     auto nodes=draft_.value("nodes").toArray();if(nodes.size()>=16){message("16-node limit.",true);return;}
     int previous=draft_.value("output").toInt(-1);
     nodes.append(QJsonObject{{"effect",item->data(Qt::UserRole).toString()},{"params",QJsonObject{}},{"inputs",QJsonArray{QJsonObject{{"source",previous},{"weight",1}}}}});
-    selected_=nodes.size()-1;
+    rememberDraft();selected_=nodes.size()-1;
     const QPointF defaultNew(142+(selected_%3)*188,28+(selected_/3)*110);
     if(positions_.contains(output_id)&&positions_[output_id]==defaultNew)
         positions_[output_id]=QPointF(142+std::min<int>(nodes.size(),3)*188,28);
@@ -2139,17 +2226,13 @@ void EffectBuilder::removeEdge(){
     if(row>=0)disconnectCable(selected_,row);
 }
 void EffectBuilder::removeNode(){
-    auto nodes=draft_.value("nodes").toArray();if(selected_<0||selected_>=nodes.size())return;
-    // Only remove the final output leaf with one input; never silently rewrite macros or parallel branches.
-    if(selected_!=nodes.size()-1||draft_.value("output").toInt()!=selected_){message("Remove the last output node first.",true);return;}
-    auto inputs=nodes.last().toObject().value("inputs").toArray();
-    if(inputs.size()!=1){message("Disconnect extra inputs before removing the output.",true);return;}
-    for(auto c:draft_.value("controls").toArray())for(auto b:c.toObject().value("bindings").toArray())
-        if(b.toObject().value("node").toInt()==selected_){message("This node has exposed bindings; remove them in the graph JSON first.",true);return;}
-    for(int i=0;i<selected_;++i)for(auto v:nodes[i].toObject().value("inputs").toArray())
-        if(v.toObject().value("source").toInt()==selected_){message("Node is still referenced.",true);return;}
-    draft_["output"]=inputs[0].toObject().value("source").toInt(-1);nodes.removeLast();draft_["nodes"]=nodes;
-    positions_.erase(selected_);selected_=-1;redraw();inspect();
+    auto next=document();QString error;
+    if(selected_<0)return;
+    const int removed=selected_;
+    if(!builder_edit::eraseNode(next,removed,error)){message(error.isEmpty()?"Select a valid node.":error,true);return;}
+    rememberDraft();draft_=std::move(next.graph);positions_=std::move(next.positions);
+    selected_=draft_.value("output").toInt(-1);
+    redraw();inspect();message("Node removed and cables bypassed. Unused bindings/routes removed. Undo restores the draft.");
 }
 void EffectBuilder::loadTarget(){
     auto* target=find_target(target_);if(!target){message("Select an existing HyperDSP Graph filter.",true);return;}

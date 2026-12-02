@@ -1,4 +1,5 @@
 #include "ui/effect_builder.hpp"
+#include "ui/builder_graph_edit.hpp"
 #include <QApplication>
 #include <QComboBox>
 #include <QPushButton>
@@ -857,6 +858,180 @@ int main(int argc,char** argv){
         persisted=persisted&&store.readRecovery(doc,error)&&doc.graph.value("nodes").toArray().isEmpty();
     }
     std::printf("BUILDER_PERSISTENCE_PASS=%d\n",persisted);ok=ok&&persisted;
+    {
+        using namespace hyperdsp;
+        auto parse=[](const char* json){return QJsonDocument::fromJson(json).object();};
+        // Fan-out distributes every upstream signed weight into downstream
+        // edges and remaps surviving indices, bindings and saved positions.
+        BuilderDocument d{parse(R"({"schema":1,"nodes":[{"effect":"gain","inputs":[{"source":-1,"weight":1}]},{"effect":"gain","inputs":[{"source":-1,"weight":0.5},{"source":0,"weight":-2}]},{"effect":"gain","inputs":[{"source":1,"weight":0.5}]},{"effect":"gain","inputs":[{"source":1,"weight":-1},{"source":2,"weight":1}]}],"output":3,"controls":[{"id":"shared","bindings":[{"node":1},{"node":3}]}],"routes":[{"control":"shared"}]})"),{{-1,{0,0}},{-2,{800,0}},{0,{100,0}},{1,{200,0}},{2,{300,0}},{3,{400,0}}},{}};
+        QString error;
+        bool core=builder_edit::eraseNode(d,1,error);
+        auto n=d.graph.value("nodes").toArray();
+        core&=n.size()==3&&d.graph.value("output")==2&&d.positions.at(1)==QPointF(300,0)&&d.positions.at(2)==QPointF(400,0)&&d.positions.size()==5;
+        if(n.size()==3){
+            core&=n[1].toObject().value("inputs")==QJsonArray{QJsonObject{{"source",-1},{"weight",.25}},QJsonObject{{"source",0},{"weight",-1}}};
+            core&=n[2].toObject().value("inputs")==QJsonArray{QJsonObject{{"source",-1},{"weight",-.5}},QJsonObject{{"source",0},{"weight",2}},QJsonObject{{"source",1},{"weight",1}}};
+        }
+        core&=d.graph.value("controls").toArray()[0].toObject().value("bindings")==QJsonArray{QJsonObject{{"node",2}}}&&d.graph.value("routes").toArray().size()==1;
+        // Invalid rewrites must not mutate a draft or its layout.
+        auto overflow=parse(R"({"schema":1,"nodes":[{"effect":"gain","inputs":[{"source":-1,"weight":4}]},{"effect":"gain","inputs":[{"source":0,"weight":2}]}],"output":1})");
+        BuilderDocument invalid{overflow,{{0,{100,100}}},{}};
+        auto prior=invalid;
+        core&=!builder_edit::eraseNode(invalid,0,error)&&invalid.graph==prior.graph&&invalid.positions==prior.positions;
+        core&=!builder_edit::eraseNode(invalid,1,error)&&invalid.graph==prior.graph;
+        auto cyclic=parse(R"({"schema":1,"nodes":[{"effect":"gain","inputs":[{"source":1,"weight":1}]},{"effect":"gain","inputs":[{"source":0,"weight":1}]}],"output":1})");
+        invalid.graph=cyclic;prior=invalid;
+        core&=!builder_edit::layout(invalid,error)&&invalid.positions==prior.positions;
+        core&=!builder_edit::splice(invalid,0,0,"gain",error)&&invalid.graph==prior.graph;
+        // Malformed imported bindings are not silently deleted or converted.
+        invalid.graph=parse(R"({"schema":1,"nodes":[{"effect":"gain","inputs":[{"source":-1,"weight":1}]},{"effect":"gain","inputs":[{"source":0,"weight":1}]}],"output":1})");invalid.graph["controls"]="malformed";prior=invalid;
+        core&=!builder_edit::eraseNode(invalid,0,error)&&invalid.graph==prior.graph;
+        invalid.graph=parse(R"({"schema":1,"nodes":[{"effect":"gain","inputs":[{"source":-1,"weight":1}]},{"effect":"gain","inputs":[{"source":0,"weight":1}]}],"output":1,"controls":[{"id":"bad","bindings":[{"node":999}]}]})");
+        prior=invalid;
+        core&=!builder_edit::eraseNode(invalid,0,error)&&invalid.graph==prior.graph;
+        // The direct input/output cable can accept the first effect.
+        BuilderDocument empty{parse(R"({"schema":1,"nodes":[],"output":-1})"),{{-1,{10,28}},{-2,{142,28}}},{}};
+        core&=builder_edit::splice(empty,-2,-1,"gain",error)&&empty.graph.value("output")==0&&empty.graph.value("nodes").toArray().size()==1;
+        core&=builder_edit::eraseNode(empty,0,error)&&empty.graph.value("output")==-1&&empty.graph.value("nodes").toArray().isEmpty();
+        // A complete 16-node chain cannot accept another insert.
+        QJsonArray limit;
+        for(int i=0;i<16;++i)limit.append(QJsonObject{{"effect","gain"},{"inputs",QJsonArray{QJsonObject{{"source",i-1},{"weight",1}}}}});
+        BuilderDocument full{{{"schema",1},{"nodes",limit},{"output",15}},{},{}};
+        prior=full;core&=!builder_edit::splice(full,-2,-1,"gain",error)&&full.graph==prior.graph;
+        std::printf("BUILDER_EDIT_CORE_PASS=%d\n",core);ok&=core;
+    }
+
+    {
+        // Non-topological node indices, signed weighted fan-out, and controls.
+        QTemporaryDir editStorage;
+        hyperdsp::EffectBuilder editor(nullptr,editStorage.path(),QString::fromUtf8(argv[2])+"/examples/graphs");
+        editor.resize(1000,720);editor.show();widget_events.qWait(40);
+        auto draft=QJsonDocument::fromJson(R"({"schema":1,"nodes":[{"effect":"gain","inputs":[{"source":2,"weight":-0.5},{"source":1,"weight":0.25}]},{"effect":"gain","inputs":[{"source":-1,"weight":1}]},{"effect":"gain","inputs":[{"source":1,"weight":2}]}],"output":0,"controls":[{"id":"keep","name":"Keep","default":0.5,"bindings":[{"node":1,"parameter":"gain_db","low":-6,"high":0}]},{"id":"drop","name":"Drop","default":0.5,"bindings":[{"node":2,"parameter":"gain_db","low":-6,"high":0}]}],"routes":[{"control":"drop","source":1,"amount":0.5}]})").object();
+        editor.setDraft(draft);
+        auto* view=editor.findChild<QGraphicsView*>("graph");
+        auto* remove=editor.findChild<QPushButton*>("removeNode");
+        auto* undo=editor.findChild<QPushButton*>("undoDraft");
+        auto* redo=editor.findChild<QPushButton*>("redoDraft");
+        auto* layout=editor.findChild<QPushButton*>("autoLayout");
+        auto* insert=editor.findChild<QPushButton*>("insertNode");
+        auto* tabs=editor.findChild<QTabWidget*>("builderTabs");
+        auto* search=editor.findChild<QLineEdit*>("search");
+        auto* library=editor.findChild<QListWidget*>("library");
+        auto* apply=editor.findChild<QPushButton*>("applyGraph");
+        auto find=[&](QString role,int id,int row=-1)->QGraphicsItem*{
+            if(view)for(auto* i:view->scene()->items())
+                if(i->data(1)==role&&i->data(0).toInt()==id&&(row<0||i->data(2).toInt()==row))return i;
+            return nullptr;
+        };
+        auto select=[&](QGraphicsItem* i){if(!i)return false;view->scene()->clearSelection();i->setSelected(true);return true;};
+        auto live=[&]{auto* s=obs_source_get_settings(filter);auto value=QByteArray(obs_data_get_string(s,"graph_json"));obs_data_release(s);return value;};
+        const auto accepted=live();
+        bool edit=remove&&view&&select(find("node",2));
+        if(remove)remove->click();
+        auto removed=editor.draft();auto nodes=removed.value("nodes").toArray();
+        bool deleted=nodes.size()==2&&nodes[0].toObject().value("inputs").toArray()==QJsonArray{QJsonObject{{"source",1},{"weight",-.75}}}&&removed.value("controls").toArray().size()==1&&removed.value("routes").toArray().isEmpty()&&live()==accepted;
+        std::printf("BUILDER_DELETE_INTERIOR=%d\n",deleted);edit&=deleted;
+        edit&=undo&&redo&&layout&&insert&&tabs&&search&&library&&apply;
+        if(undo&&redo&&layout&&insert&&tabs&&search&&library&&apply){
+            undo->click();edit&=editor.draft()==draft;
+            redo->click();edit&=editor.draft()==removed;
+            undo->click();
+            // Auto-layout follows dependencies, not node index.
+            layout->click();
+            bool ranks=find("node",1)&&find("node",2)&&find("node",0)&&find("node",1)->x()<find("node",2)->x()&&find("node",2)->x()<find("node",0)->x();
+            edit&=ranks;
+            if(qEnvironmentVariableIsSet("HYPERDSP_BUILDER_SCREENSHOT"))
+                editor.grab().save(qEnvironmentVariable("HYPERDSP_BUILDER_SCREENSHOT")+".layout.png");
+            undo->click();edit&=editor.draft()==draft;
+            redo->click();edit&=find("node",1)->x()<find("node",2)->x();
+            // Insert Gain on a signed cable. Original weight is retained
+            // upstream of the inserted effect; downstream cable is unity.
+            // The inspector follows the cable destination, but the node
+            // removal button must not silently remove that node.
+            edit&=select(find("cable",2,0));remove->click();edit&=editor.draft()==draft;
+            edit&=select(find("cable",0,0));
+            tabs->setCurrentIndex(0);search->setText("gain weighted");library->setCurrentRow(0);
+            insert->click();
+            auto spliced=editor.draft();auto newNodes=spliced.value("nodes").toArray();
+            bool splice=newNodes.size()==4&&newNodes[3].toObject().value("inputs").toArray()==QJsonArray{QJsonObject{{"source",2},{"weight",-.5}}}&&newNodes[0].toObject().value("inputs").toArray()[0].toObject()==QJsonObject{{"source",3},{"weight",1}}&&live()==accepted;
+            edit&=splice;
+            undo->click();edit&=editor.draft()==draft;
+            redo->click();edit&=editor.draft()==spliced;
+            // Undo is draft-only even after a real Apply.
+            apply->click();const auto applied=live();
+            edit&=QJsonDocument::fromJson(applied).object()==spliced;
+            undo->click();edit&=editor.draft()==draft&&live()==applied;
+            // A new edit discards the redo branch.
+            edit&=select(find("node",2));remove->click();
+            edit&=editor.draft()==removed&&!redo->isEnabled();
+
+            // Parameter history, canvas shortcut, and one history step per drag.
+            editor.setDraft(draft);
+            edit&=select(find("node",0));
+            auto* gain=editor.findChild<QDoubleSpinBox*>("param_gain_db");
+            if(gain){gain->setValue(3);edit&=editor.draft()!=draft;undo->click();edit&=editor.draft()==draft;redo->click();edit&=editor.draft()!=draft;}
+            else edit=false;
+            editor.setDraft(draft);
+            auto* node=find("node",0);
+            if(node){
+                const auto pos=node->pos();const auto start=view->mapFromScene(node->sceneBoundingRect().center());
+                widget_events.mousePress(view->viewport(),Qt::LeftButton,Qt::NoModifier,start);
+                widget_events.mouseMove(view->viewport(),start+QPoint(0,20),15);
+                widget_events.mouseMove(view->viewport(),start+QPoint(0,40),15);
+                widget_events.mouseRelease(view->viewport(),Qt::LeftButton,Qt::NoModifier,start+QPoint(0,40));
+                const auto moved=find("node",0)->pos();edit&=moved!=pos;
+                widget_events.keyClick(view,Qt::Key_Z,Qt::ControlModifier);
+                edit&=find("node",0)->pos()==pos&&!undo->isEnabled();
+                redo->click();edit&=find("node",0)->pos()==moved&&editor.draft()==draft;
+            }else edit=false;
+            editor.setDraft(draft);
+            // Delete on a selected node is the same reversible draft operation
+            // as the Remove node button; cable Delete remains disconnect.
+            edit&=select(find("node",2));
+            widget_events.keyClick(view,Qt::Key_Delete);
+            edit&=editor.draft()==removed;
+            undo->click();edit&=editor.draft()==draft;
+            // Exercise the actual production audio filter after insertion
+            // and undo, not just the accepted settings object.
+            auto dry=QJsonDocument::fromJson(R"({"schema":1,"nodes":[{"effect":"gain","inputs":[{"source":-1,"weight":1}]}],"output":0})").object();
+            editor.setDraft(dry);apply->click();
+            auto signalMatches=[&](float expected){
+                hyperdsp::GraphMonitorFrame frame;
+                auto read=[&]{
+                    calldata_t call{};calldata_set_ptr(&call,"frame",&frame);
+                    bool ready=proc_handler_call(obs_source_get_proc_handler(filter),"hyperdsp_graph_monitor_v1",&call)&&calldata_bool(&call,"available");
+                    calldata_free(&call);return ready;
+                };
+                read();const auto old=frame.sequence;
+                std::array<float,480> l{},r{};uint64_t start=os_gettime_ns();
+                for(unsigned k=0;k<10;++k){
+                    for(unsigned j=0;j<l.size();++j){l[j]=.4f*std::sin(2*std::numbers::pi*(k*480+j)*1500/48000);r[j]=-l[j];}
+                    obs_source_audio a{};a.data[0]=(uint8_t*)l.data();a.data[1]=(uint8_t*)r.data();
+                    a.frames=480;a.speakers=SPEAKERS_STEREO;a.format=AUDIO_FORMAT_FLOAT_PLANAR;a.samples_per_sec=48000;
+                    a.timestamp=start+k*10000000ULL;obs_source_output_audio(source,&a);widget_events.qWait(10);
+                }
+                if(!read()||frame.sequence==old)return false;
+                double error=0,energy=0;
+                for(unsigned i=0;i<frame.input.size();++i){
+                    error=std::max(error,double(std::abs(frame.output[i]-expected*frame.input[i])));
+                    energy+=double(frame.input[i])*frame.input[i];
+                }
+                return energy>1&&error<1e-5;
+            };
+            bool audio=signalMatches(1.f);
+            edit&=select(find("cable",-2));
+            tabs->setCurrentIndex(0);search->setText("gain weighted");library->setCurrentRow(0);insert->click();
+            auto* inserted=editor.findChild<QDoubleSpinBox*>("param_gain_db");
+            if(inserted)inserted->setValue(-6);else audio=false;
+            audio&=signalMatches(1.f);apply->click();audio&=signalMatches(std::pow(10.f,-6.f/20.f));
+            undo->click();audio&=signalMatches(std::pow(10.f,-6.f/20.f));
+            apply->click();audio&=signalMatches(1.f);
+            std::printf("BUILDER_EDIT_AUDIO_PASS=%d\n",audio);edit&=audio;
+            std::printf("BUILDER_LAYOUT=%d SPLICE=%d\n",ranks,splice);
+        }
+        std::printf("BUILDER_GRAPH_EDIT_PASS=%d\n",edit);ok&=edit;
+    }
+
     obs_source_filter_remove(source,filter);obs_source_release(filter);obs_source_release(source);obs_shutdown();
     std::printf("BUILDER_WIDGET_PASS=%d\n",ok);return ok?0:1;
 }

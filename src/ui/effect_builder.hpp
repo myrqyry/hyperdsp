@@ -31,6 +31,13 @@ private:
     QPushButton* previousDraft_=nullptr;
     QLabel* recoveryStatus_=nullptr;
     BuilderDocument document()const;
+    std::vector<BuilderDocument> undoHistory_,redoHistory_;
+    QPushButton *undoDraft_=nullptr,*redoDraft_=nullptr;
+    void rememberDraft();
+    void refreshHistory();
+    void stepHistory(bool redo);
+    void insertNode();
+    void autoLayout();
     void restoreDocument(const BuilderDocument&);
     bool saveRecovery();
     bool replaceDocument(const BuilderDocument&);
