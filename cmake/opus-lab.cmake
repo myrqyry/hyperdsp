@@ -27,6 +27,6 @@ function(hyperdsp_opus_source)
     # 1.6.1 autotools enables these together; its CMake omits the BWE
     # definition although the model sources are included in OPUS_OSCE.
     target_compile_definitions(opus PRIVATE ENABLE_OSCE_BWE)
-    install(FILES "${root}/opus-1.6.1/COPYING" "${root}/opus-1.6.1/LICENSE_PLEASE_READ.txt" DESTINATION data/licenses/opus)
+    install(FILES "${root}/opus-1.6.1/COPYING" DESTINATION data/licenses/opus)
 endfunction()
 hyperdsp_opus_source()
