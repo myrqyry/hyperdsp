@@ -7,7 +7,7 @@
 #include <cstring>
 namespace sight_fixture {
 inline std::atomic<bool> available{true},ambiguous{false},bad_abi{false};
-inline std::atomic<unsigned> calls{0},motion_calls{0};
+inline std::atomic<unsigned> calls{0},motion_calls{0},reader_creates{0},inventory_calls{0},valid_inventories{0},reader_destroys{0};
 inline void read(void*,calldata_t* c){
     ++calls;
     void* raw=nullptr;
@@ -26,25 +26,30 @@ inline void read(void*,calldata_t* c){
     calldata_set_bool(c,"available",valid);
 }
 inline void list(void*,calldata_t* c){
+    ++inventory_calls;
     void* raw=nullptr;if(!calldata_get_ptr(c,"inventory",&raw)||!raw)return;
     auto* d=static_cast<obs_data_t*>(raw);
     auto* a=obs_data_array_create();auto* r=obs_data_create();
     obs_data_set_string(r,"channel","test-hand");obs_data_set_string(r,"label","Test hand");
     obs_data_set_int(r,"kind",SIGHT_SNAPSHOT_HAND);obs_data_set_bool(r,"enabled",true);
-    obs_data_set_bool(r,"ambiguous",ambiguous);
+    const bool is_ambiguous=ambiguous.load();
+    if(!is_ambiguous)++valid_inventories;
+    obs_data_set_bool(r,"ambiguous",is_ambiguous);
     obs_data_array_push_back(a,r);obs_data_set_array(d,"channels",a);obs_data_set_int(d,"version",1);
     obs_data_release(r);obs_data_array_release(a);
 }
 inline const char* name(void*){return "Sight contract fixture";}
 inline void* create(obs_data_t*,obs_source_t* s){
+    ++reader_creates;
     auto* h=obs_source_get_proc_handler(s);
     proc_handler_add(h,"void sight_tracking_read_v1(in string channel, in int max_age_ms, in ptr snapshot, out bool available)",read,nullptr);
     proc_handler_add(h,"void sight_tracking_list_v1(in ptr inventory)",list,nullptr);
     return reinterpret_cast<void*>(1);
 }
 inline void destroy(void*){}
+inline void tracking_destroy(void*){++reader_destroys;}
 inline obs_source_info info={.id="lll.sight.tracking_receiver_filter",.type=OBS_SOURCE_TYPE_FILTER,.output_flags=OBS_SOURCE_VIDEO,
-    .get_name=name,.create=create,.destroy=destroy};
+    .get_name=name,.create=create,.destroy=tracking_destroy};
 inline uint32_t width(void*){return 640;}
 inline uint32_t height(void*){return 480;}
 inline void motion(void*,calldata_t* c){

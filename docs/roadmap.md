@@ -161,6 +161,10 @@ Prioritized follow-on slices (not shipped):
   Consider additional native formats only when optional interoperability
   fails to meet a concrete user need.
 
+## Audit-driven development
+
+The December 1 architecture audit is tracked as a numbered candidate inventory in [audit-roadmap.md](audit-roadmap.md). This is an implementation queue for investigation, not a promise that every proposed mechanism or performance estimate is correct.
+
 ## Next layers
 
 - Extend the vocoder with an external PCM carrier, explicit voice/carrier routing, band visualization and graph integration; qualify intelligibility, pitch jitter/octave handling, timing and allocation behavior.

@@ -1,4 +1,5 @@
 #include "interop/external_inputs.hpp"
+#include "sight-signal-fixture.hpp"
 #include <util/platform.h>
 #include <chrono>
 #include <thread>
@@ -35,6 +36,7 @@ int main(){
     obs_source_info info{};info.id="hyperdsp_external_sharing_fixture";info.type=OBS_SOURCE_TYPE_INPUT;info.output_flags=OBS_SOURCE_AUDIO;
     info.get_name=[](void*){return "Fixture";};info.create=[](obs_data_t*,obs_source_t* s)->void*{return s;};info.destroy=[](void*){};
     obs_register_source(&info);
+    obs_register_source(&sight_fixture::info);
     auto *mic=obs_source_create(info.id,"Test microphone",nullptr,nullptr);CHECK(mic);
     std::string uuid=obs_source_get_uuid(mic);
     start_external_polling();
@@ -61,7 +63,36 @@ int main(){
     b=ExternalInputs{};
     for(int i=0;i<10&&!weak.expired();++i)std::this_thread::sleep_for(100ms);
     bool expired=weak.expired();
-    stop_external_polling();obs_source_release(mic);obs_wait_for_destroy_queue();obs_shutdown();
+    // Three distinct routes on one hand channel share a reader and a sample.
+    a.configure(0,8,"test-hand","");
+    a.configure(1,9,"test-hand","");
+    a.configure(2,10,"test-hand","");
+    auto wait_for=[&](auto predicate){
+        for(int i=0;i<100;++i){
+            if(predicate())return true;
+            std::this_thread::sleep_for(20ms);
+        }
+        return false;
+    };
+    auto hand_live=[&]{
+        auto v=a.snapshot();
+        return std::abs(v[0]-.75f)<.002f&&std::abs(v[1]-.25f)<.002f&&std::abs(v[2]-.2f)<.002f;
+    };
+    bool hand=wait_for([&]{return hand_live()&&sight_fixture::calls>=6;});
+    sight_fixture::ambiguous=true;
+    bool invalid=wait_for([&]{auto v=a.snapshot();return v[0]==0&&v[1]==0&&v[2]==0;});
+    sight_fixture::ambiguous=false;
+    bool recovered=wait_for(hand_live);
+    a=ExternalInputs{};
+    bool released=wait_for([&]{return sight_fixture::reader_destroys==1;});
+    stop_external_polling();
+    const auto creates=sight_fixture::reader_creates.load();
+    const auto reads=sight_fixture::calls.load(), inventories=sight_fixture::inventory_calls.load();
+    std::printf("SIGHT_SHARING hand=%d invalid=%d recovered=%d creates=%u reads=%u inventories=%u\n",
+        hand,invalid,recovered,creates,reads,inventories);
+    const auto valid=sight_fixture::valid_inventories.load();
+    obs_source_release(mic);obs_wait_for_destroy_queue();obs_shutdown();
+    CHECK(hand&&invalid&&recovered&&released&&creates==1&&inventories>valid&&reads==valid);
     std::printf("EXTERNAL_SHARING live=%d retained=%d renamed=%d removed=%d expired=%d\n",live,retained,renamed,removed,expired);
     CHECK(live&&retained&&renamed&&removed&&expired);
     return 0;

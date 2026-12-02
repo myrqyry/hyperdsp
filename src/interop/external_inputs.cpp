@@ -154,25 +154,23 @@ obs_data_array_t* tracking_inventory(obs_source_t* reader){
     auto* rows=ok?obs_data_get_array(data,"channels"):nullptr;
     calldata_free(&call);obs_data_release(data);return rows;
 }
-float tracking_value(const ExternalSubscription& sub){
-    auto* reader=tracking_reader();if(!reader)return 0;
-    auto* rows=tracking_inventory(reader);
+// One inventory and one snapshot per channel per worker tick, not per axis.
+std::array<float,3> tracking_values(obs_source_t* reader,obs_data_array_t* rows,const std::string& channel){
+    std::array<float,3> values{};
     unsigned matches=0;bool allowed=false;
     if(rows){
         for(size_t i=0;i<obs_data_array_count(rows);++i){
             auto* r=obs_data_array_item(rows,i);
-            if(sub.channel==obs_data_get_string(r,"channel")){
+            if(channel==obs_data_get_string(r,"channel")){
                 ++matches;
                 allowed=obs_data_get_bool(r,"enabled")&&!obs_data_get_bool(r,"ambiguous")&&obs_data_get_int(r,"kind")==SIGHT_SNAPSHOT_HAND;
             }
             obs_data_release(r);
         }
-        obs_data_array_release(rows);
     }
-    float value=0;
-    if(matches==1&&allowed){
+    if(reader&&matches==1&&allowed){
         sight_snapshot_v1 snap{};snap.abi_version=SIGHT_SNAPSHOT_ABI_V1;snap.struct_size=sizeof(snap);
-        calldata_t call{};calldata_set_string(&call,"channel",sub.channel.c_str());
+        calldata_t call{};calldata_set_string(&call,"channel",channel.c_str());
         calldata_set_int(&call,"max_age_ms",500);calldata_set_ptr(&call,"snapshot",&snap);
         auto* h=obs_source_get_proc_handler(reader);
         if(h&&proc_handler_call(h,"sight_tracking_read_v1",&call)&&calldata_bool(&call,"available")&&
@@ -182,14 +180,15 @@ float tracking_value(const ExternalSubscription& sub){
             snap.blendshape_count<=SIGHT_SNAPSHOT_MAX_BLENDSHAPES){
             // First reported hand, not a stable handedness identity.
             const auto& wrist=snap.hands[0][0];
-            const float raw=sub.source==8?wrist.x:sub.source==9?wrist.y:snap.pinch[0];
-            if(std::isfinite(raw)&&std::isfinite(wrist.confidence)&&wrist.confidence>0&&
-                (sub.source!=10||(std::isfinite(snap.pinch[0])&&snap.pinch[0]>=0&&snap.pinch[0]<=1)))
-                value=std::clamp(raw,0.f,1.f);
+            if(std::isfinite(wrist.confidence)&&wrist.confidence>0){
+                if(std::isfinite(wrist.x))values[0]=std::clamp(wrist.x,0.f,1.f);
+                if(std::isfinite(wrist.y))values[1]=std::clamp(wrist.y,0.f,1.f);
+                if(std::isfinite(snap.pinch[0])&&snap.pinch[0]>=0&&snap.pinch[0]<=1)values[2]=snap.pinch[0];
+            }
         }
         calldata_free(&call);
     }
-    obs_source_release(reader);return value;
+    return values;
 }
 float motion_value(const ExternalSubscription& sub){
     auto* ref=resolve(sub);if(!ref)return 0;
@@ -204,6 +203,9 @@ float motion_value(const ExternalSubscription& sub){
         std::isfinite(snap.energy)&&snap.energy>=0&&snap.energy<=1?snap.energy:0.f;
 }
 void poll(){
+    std::unique_ptr<obs_source_t,decltype(&obs_source_release)> reader(nullptr,obs_source_release);
+    struct HandSample {const std::string* channel;uint64_t stamp;std::array<float,3> values;};
+    std::vector<HandSample> hands;
     std::vector<std::shared_ptr<SidechainTap>> taps;
     std::vector<std::weak_ptr<DeferredGraphRelease>> retiring;
     std::unique_lock lock(guard);
@@ -217,12 +219,23 @@ void poll(){
             retiring.insert(retiring.end(),retire_jobs.begin(),retire_jobs.end());retire_jobs.clear();
         }
         if(work.empty()&&taps.empty()&&retiring.empty()){
+            lock.unlock();reader.reset();lock.lock();
             wake.wait(lock,[&]{return stopping||!jobs.empty()||!retire_jobs.empty();});continue;
         }
         lock.unlock();
         std::erase_if(retiring,[](auto& weak){
             auto job=weak.lock();return !job||job->reclaim_if_ready();
         });
+        const bool needs_hand=std::any_of(work.begin(),work.end(),[](const auto& job){
+            return job->source>=8&&job->source<=10;
+        });
+        if(!needs_hand)reader.reset();
+        else if(!reader)reader.reset(tracking_reader());
+        // Start before the inventory call: a stalled inventory must not make
+        // a subsequently published result appear fresh.
+        const auto hand_start=now_ms();
+        auto* rows=tracking_inventory(reader.get());
+        hands.clear();
         for(auto& job:work){
             if(job->sidechain){
                 auto& tap=job->sidechain;
@@ -231,11 +244,23 @@ void poll(){
                 continue;
             }
             auto start=now_ms();
-            auto score=job->source==6?read_score(*job):job->source==7?motion_value(*job):tracking_value(*job);
+            float score=0;
+            if(job->source==6)score=read_score(*job);
+            else if(job->source==7)score=motion_value(*job);
+            else{
+                auto it=std::find_if(hands.begin(),hands.end(),[&](const auto& h){return *h.channel==job->channel;});
+                if(it==hands.end()){
+                    hands.push_back({&job->channel,hand_start,tracking_values(reader.get(),rows,job->channel)});
+                    it=std::prev(hands.end());
+                }
+                score=it->values[job->source-8];start=it->stamp;
+            }
             // A stalled producer cannot refresh an old read.
             auto packed=(start<<16)|uint64_t(std::lround(score*65535.f));
             job->snapshot.store(packed,std::memory_order_release);
         }
+        if(rows)obs_data_array_release(rows);
+        hands.clear();
         work.clear();
         for(auto it=taps.begin();it!=taps.end();){
             if(it->use_count()==1&&(*it)->detach())it=taps.erase(it);
@@ -245,6 +270,7 @@ void poll(){
         wake.wait_for(lock,std::chrono::milliseconds(100));
     }
     lock.unlock();
+    reader.reset();
     // Module unload must remove every live callback, or wait for the
     // host's deferred destroy signal if a source is already dying.
     for(auto& tap:taps)
