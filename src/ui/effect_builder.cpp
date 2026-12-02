@@ -23,6 +23,7 @@
 #include <QStyle>
 #include <QEvent>
 #include <QComboBox>
+#include <QCheckBox>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFile>
@@ -1256,6 +1257,14 @@ EffectBuilder::EffectBuilder(QWidget* parent,QString storagePath,QString bundled
     libLayout->addWidget(search_);libLayout->addWidget(library_,1);libLayout->addLayout(libButtons);
     tabs->addTab(libraryPanel,"Effects");
     auto* inspector=new QWidget;auto* inspectorLayout=new QVBoxLayout(inspector);inspectorLayout->setContentsMargins(3,3,3,3);
+    liveEdit_=new QCheckBox("Live parameters",inspector);
+    liveEdit_->setObjectName("liveParameters");
+    liveEdit_->setToolTip("Opt in after Apply or Load. Compatible numeric edits preserve running DSP history. Other draft changes disarm live editing.");
+    inspectorLayout->addWidget(liveEdit_);
+    liveEditTimer_.setSingleShot(true);liveEditTimer_.setInterval(75);
+    connect(liveEdit_,&QCheckBox::toggled,this,[this](bool on){armLiveEdit(on);});
+    connect(&liveEditTimer_,&QTimer::timeout,this,[this]{publishLiveEdit();});
+    connect(target_,&QComboBox::currentIndexChanged,this,[this]{disarmLiveEdit();});
     auto* scroll=new QScrollArea;scroll->setWidgetResizable(true);auto* paramPanel=new QWidget;
     parameters_=new QFormLayout(paramPanel);parameters_->setContentsMargins(4,4,4,4);parameters_->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     scroll->setWidget(paramPanel);inspectorLayout->addWidget(scroll,1);
@@ -1355,7 +1364,7 @@ EffectBuilder::EffectBuilder(QWidget* parent,QString storagePath,QString bundled
     autosave_.setInterval(500);connect(&autosave_,&QTimer::timeout,this,[this]{saveRecovery();});autosave_.start();
 }
 EffectBuilder::~EffectBuilder(){
-    autosave_.stop();saveRecovery();
+    liveEditTimer_.stop();autosave_.stop();saveRecovery();
     disconnect(scene_,nullptr,this,nullptr);
     static_cast<Canvas*>(graph_)->themeChanged={};
     status_=nullptr;
@@ -1365,7 +1374,47 @@ void EffectBuilder::refreshHistory(){
     if(undoDraft_)undoDraft_->setEnabled(!undoHistory_.empty());
     if(redoDraft_)redoDraft_->setEnabled(!redoHistory_.empty());
 }
-void EffectBuilder::rememberDraft(){
+void EffectBuilder::disarmLiveEdit(){
+    liveEditTimer_.stop();liveExpected_.clear();
+    if(liveEdit_){QSignalBlocker block(liveEdit_);liveEdit_->setChecked(false);}
+}
+bool EffectBuilder::sendLiveEdit(const QByteArray& next,QString& status){
+    auto* target=find_target(target_);
+    if(!target){status="Live target unavailable. Select and Load or Apply first.";return false;}
+    calldata_t data{};calldata_set_string(&data,"expected_graph",liveExpected_.constData());
+    calldata_set_string(&data,"graph",next.constData());
+    const bool called=proc_handler_call(obs_source_get_proc_handler(target),"hyperdsp_graph_patch_v1",&data);
+    const bool ok=called&&calldata_bool(&data,"ok");
+    const char* detail=calldata_string(&data,"status");
+    status=detail?QString::fromUtf8(detail):QString("Live parameter transaction unavailable");
+    calldata_free(&data);obs_source_release(target);
+    if(ok)liveExpected_=next;
+    return ok;
+}
+void EffectBuilder::armLiveEdit(bool checked){
+    if(!checked){disarmLiveEdit();return;}
+    auto* target=find_target(target_);
+    if(!target){disarmLiveEdit();message("Select a target, then Load or Apply before enabling Live parameters.",true);return;}
+    auto* settings=obs_source_get_settings(target);
+    const QByteArray raw=settings?QByteArray(obs_data_get_string(settings,"graph_json")):QByteArray{};
+    if(settings)obs_data_release(settings);obs_source_release(target);
+    const auto applied=QJsonDocument::fromJson(raw);
+    if(!applied.isObject()||applied.object()!=draft_){
+        disarmLiveEdit();message("Draft differs from the target. Load or Apply before enabling Live parameters.",true);return;
+    }
+    liveExpected_=raw;QString status;
+    if(!sendLiveEdit(raw,status)){disarmLiveEdit();message(status,true);return;}
+    message("Live parameters armed. Compatible numeric edits update audio; structural edits remain drafts.");
+}
+void EffectBuilder::publishLiveEdit(){
+    if(!liveEdit_||!liveEdit_->isChecked()||liveExpected_.isEmpty())return;
+    auto next=QJsonDocument(draft_).toJson(QJsonDocument::Compact);QString status;
+    if(!sendLiveEdit(next,status)){disarmLiveEdit();message(status+" · Live editing stopped; draft retained.",true);return;}
+    message(status);
+}
+void EffectBuilder::rememberDraft(bool liveParameter){
+    liveEditTimer_.stop();
+    if(!liveParameter)disarmLiveEdit();
     auto current=document();
     if(undoHistory_.empty()||undoHistory_.back().graph!=current.graph||undoHistory_.back().positions!=current.positions){
         if(undoHistory_.size()>=64)undoHistory_.erase(undoHistory_.begin());
@@ -1405,7 +1454,7 @@ void EffectBuilder::insertNode(){
 }
 
 void EffectBuilder::restoreDocument(const BuilderDocument& d){
-    draft_=d.graph;positions_=d.positions;
+    disarmLiveEdit();draft_=d.graph;positions_=d.positions;
     {QSignalBlocker b(macros_);macros_->clear();}
     selected_=draft_.value("output").toInt(-1);redraw();inspect();fitCanvas();
 }
@@ -1622,7 +1671,7 @@ QJsonObject EffectBuilder::metadata(const QString& id)const{
     for(auto e:inventory_)if(e.toObject().value("id").toString()==id)return e.toObject();
     return {{"id",id},{"name",id}};
 }
-void EffectBuilder::setDraft(const QJsonObject& d){undoHistory_.clear();redoHistory_.clear();refreshHistory();draft_=d;positions_.clear();{QSignalBlocker b(macros_);macros_->clear();}selected_=d.value("output").toInt(-1);redraw();inspect();fitCanvas();}
+void EffectBuilder::setDraft(const QJsonObject& d){disarmLiveEdit();undoHistory_.clear();redoHistory_.clear();refreshHistory();draft_=d;positions_.clear();{QSignalBlocker b(macros_);macros_->clear();}selected_=d.value("output").toInt(-1);redraw();inspect();fitCanvas();}
 void EffectBuilder::fitCanvas(){
     graph_->resetTransform();
     const auto bounds=scene_->sceneRect();
@@ -1755,9 +1804,10 @@ void EffectBuilder::disconnectCable(int to,int row){
     inputs.removeAt(row);node["inputs"]=inputs;nodes[to]=node;rememberDraft();draft_["nodes"]=nodes;
     selected_=to;redraw();inspect();message("Cable disconnected in draft.");
 }
-void EffectBuilder::replaceNode(const QJsonObject& n){
+void EffectBuilder::replaceNode(const QJsonObject& n,bool liveParameter){
     auto nodes=draft_.value("nodes").toArray();if(selected_<0||selected_>=nodes.size())return;
-    if(nodes[selected_]==n)return;rememberDraft();nodes[selected_]=n;draft_["nodes"]=nodes;
+    if(nodes[selected_]==n)return;rememberDraft(liveParameter);nodes[selected_]=n;draft_["nodes"]=nodes;
+    if(liveParameter&&liveEdit_&&liveEdit_->isChecked())liveEditTimer_.start();
 }
 void EffectBuilder::inspect(){
     while(parameters_->rowCount())parameters_->removeRow(0);
@@ -1769,7 +1819,8 @@ void EffectBuilder::inspect(){
     auto params=n.value("params").toObject();
     for(auto value:meta.value("parameters").toArray()){
         auto p=value.toObject();auto key=p.value("key").toString(),label=p.value("name").toString();
-        auto set=[this,key](double v){auto nodes=draft_.value("nodes").toArray();if(selected_<0||selected_>=nodes.size())return;auto n=nodes[selected_].toObject();auto params=n.value("params").toObject();params[key]=v;n["params"]=params;replaceNode(n);};
+        const bool liveParameter=p.value("type")=="number"&&p.value("bindable").toBool();
+        auto set=[this,key,liveParameter](double v){auto nodes=draft_.value("nodes").toArray();if(selected_<0||selected_>=nodes.size())return;auto n=nodes[selected_].toObject();auto params=n.value("params").toObject();params[key]=v;n["params"]=params;replaceNode(n,liveParameter);};
         auto initial=params.value(key).toDouble(p.value("default").toDouble());
         if(p.value("type")=="choice"){
             auto* choice=new QComboBox;choice->setObjectName("param_"+key);
@@ -2241,6 +2292,7 @@ void EffectBuilder::loadTarget(){
     if(replaceDocument({doc.object(),{}, {}}))message("Loaded target draft. Live filter unchanged.");
 }
 void EffectBuilder::apply(bool validateOnly){
+    if(!validateOnly)disarmLiveEdit();
     auto* target=find_target(target_);if(!target){message("Select an existing HyperDSP Graph filter.",true);return;}
     auto bytes=QJsonDocument(draft_).toJson(QJsonDocument::Compact);
     calldata_t data;calldata_init(&data);calldata_set_string(&data,"graph",bytes.constData());calldata_set_bool(&data,"validate_only",validateOnly);

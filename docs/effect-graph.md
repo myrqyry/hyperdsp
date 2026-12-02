@@ -94,6 +94,62 @@ against libobs and Qt, loads the specified HyperDSP module, and checks
 real captured audio, source rename, detachment, and serialized source
 recreation. Ordinary HyperDSP builds do not require those repositories.
 
+### State-preserving parameter patches
+
+A compatible base-parameter change no longer creates a fresh graph instance.
+The control owner parses both accepted and proposed schema-1 graphs and checks
+the same output, node count/order/effect IDs, ordered weighted inputs, complete
+control definitions/bindings, and modulation routes. Audio rate, channels and
+fixed output budget must match. Only changes to the shared native numeric
+parameter schemas (or Gain dB) are eligible. Removed explicit values restore
+the mode-aware default; numeric ranges, key counts and short-delay center
+bounds are validated. Structural choices (oversampling, stages, alignment,
+crossovers, tempo division, retime mode and vowel choices), routing and
+third-party node parameter changes require the existing prepared replacement
+path. An unchanged LADSPA node can remain in the graph. A bound parameter's
+macro mapping continues to override its base setting.
+
+The control side copies a fixed-size typed parameter target containing all
+16 possible nodes and per-node revisions; a single graph revision scopes it
+to the accepted instance. The latest complete target travels in the existing
+RealtimeHandoff packet alongside manual macro values. Superseded packets
+cannot lose a change to another node or be overwritten by a macro update.
+Audio applies only changed node settings through the existing set methods,
+with the running effective macro values; future control quanta use the
+updated base settings. No callback JSON parsing, allocation, engine
+instantiation, locks or producer re-subscription. Existing ramps, graph
+modulation phase, delay lines, filters, reverb and spectral history are not
+reinitialized by an admitted patch. Individual DSP parameters retain their
+normal semantics (e.g. freeze hold or delay retiming); no universal
+click-free guarantee. Accepted metadata/recovery and monitor freshness are
+updated independently from audio adoption.
+
+Native graph JSON settings updates and the existing
+`hyperdsp_graph_apply_v1` transaction prefer this path for compatible edits.
+Validate-only never publishes. Incompatible explicit edits follow normal
+graph preparation and crossfade admission. Patches during a pending
+structural fade are rejected; macro-only updates retain their existing
+semantics. Preset recall with a different graph definition continues to
+use the existing replacement/crossfade path.
+
+`hyperdsp_graph_patch_v1(in string expected_graph, in string graph, out bool ok,
+out string status)` is a stricter in-process procedure for opt-in live editing.
+It rejects missing/disabled/removed targets, rejected native property drafts,
+stale expected accepted JSON, incompatible or invalid edits, or format/budget
+changes; it never falls back to graph replacement. Identical expected/proposed
+text checks readiness without publishing. Success means accepted for a future
+callback, not proof of audible completion. The new definition is written to
+the ordinary OBS graph settings, so subsequent source saves and recovery
+retain it. No graph schema change.
+
+Core regression preserves an impulse and its second echo across coalesced
+patches, compares reverb and spectral history with uninterrupted twins,
+and checks mapped filter output against an uninterrupted LFO reference.
+Actual libobs regression uses the production patch procedure between
+packets and rejects stale/topology-changing requests. See
+[parameter-patch stress profiling](realtime-profiling.md#state-preserving-parameter-patches-2026-12-01)
+and [Effect Builder](effect-builder.md#live-parameters).
+
 ### Structural graph crossfade and fixed output latency
 
 Set **Graph crossfade (ms)** to 0–10000 (default 0) to overlap a prepared
@@ -153,7 +209,7 @@ Verified using actual obs_save_source, JSON serialization/deserialization, destr
 
 ## Latency and lifetime
 
-A node's input latency is the maximum cumulative fixed processing latency of its predecessors. Each faster input edge receives a prepared exact integer-sample ring, with zero-initialized history per channel. No fractional interpolation is performed on fixed branch latency. The separately configured fixed output padding still uses the shared fractional-delay primitive. The node then adds its own declared algorithmic latency: Color 0 or 24 samples depending on mode/oversampling, Spectral 1024 samples, gain 0. This aligns known fixed native latency, not creative delay, filter phase/group delay or OBS-wide timestamps. LADSPA has no universal latency reporting contract; any graph containing LADSPA reports additional latency as unknown and does not compensate it. Graph processing does not guarantee block partition invariance for arbitrary external plugins. Buffers are prepared once; scratch chunk size is 256. Mixing is channel-major over the active span, with a direct sanitized copy for a single unity-weight undelayed input. Processing handles arbitrary host block size by chunking; no allocation or host calls in the core processing loop. The OBS wrapper publishes validated graphs and fixed-size macro snapshots through the bounded real-time handoff. Audio owns mutable graph state, adopts pending changes at packet boundaries, and does not take a processing mutex; same-graph macro edits preserve node and delay history. Properties, recovery saves and builder transactions use accepted control-side metadata without locking audio. Valid structural replacement starts new state; the optional latency-aligned crossfade described above retains the previous path until completion. There is no CPU-budget or glitch-free guarantee. No global delay reporting or compensation. Invalid edits preserve the last accepted graph in memory and OBS source saves persist an independent versioned recovery record (including accepted changes pending the next audio block). If the draft fails to prepare on creation, the record is revalidated and restored when possible; otherwise audio bypasses. A mismatched audio format bypasses until reconfigured. Native OBS properties expose a JSON editor and status. The optional [Effect Builder dock](effect-builder.md) provides visual draft editing and isolated preview.
+A node's input latency is the maximum cumulative fixed processing latency of its predecessors. Each faster input edge receives a prepared exact integer-sample ring, with zero-initialized history per channel. No fractional interpolation is performed on fixed branch latency. The separately configured fixed output padding still uses the shared fractional-delay primitive. The node then adds its own declared algorithmic latency: Color 0 or 24 samples depending on mode/oversampling, Spectral 1024 samples, gain 0. This aligns known fixed native latency, not creative delay, filter phase/group delay or OBS-wide timestamps. LADSPA has no universal latency reporting contract; any graph containing LADSPA reports additional latency as unknown and does not compensate it. Graph processing does not guarantee block partition invariance for arbitrary external plugins. Buffers are prepared once; scratch chunk size is 256. Mixing is channel-major over the active span, with a direct sanitized copy for a single unity-weight undelayed input. Processing handles arbitrary host block size by chunking; no allocation or host calls in the core processing loop. The OBS wrapper publishes validated graphs, fixed-size native parameter targets and macro snapshots through the bounded real-time handoff. Audio owns mutable graph state, adopts pending changes at packet boundaries, and does not take a processing mutex; same-graph macro edits preserve node and delay history. Properties, recovery saves and builder transactions use accepted control-side metadata without locking audio. Valid structural replacement starts new state; the optional latency-aligned crossfade described above retains the previous path until completion. There is no CPU-budget or glitch-free guarantee. No global delay reporting or compensation. Invalid edits preserve the last accepted graph in memory and OBS source saves persist an independent versioned recovery record (including accepted changes pending the next audio block). If the draft fails to prepare on creation, the record is revalidated and restored when possible; otherwise audio bypasses. A mismatched audio format bypasses until reconfigured. Native OBS properties expose a JSON editor and status. The optional [Effect Builder dock](effect-builder.md) provides visual draft editing and isolated preview.
 
 ## Verification
 

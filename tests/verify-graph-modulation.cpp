@@ -45,5 +45,28 @@ int main(){
     if(!env)return 3;
     for(unsigned i=0;i<2400;++i){l=.5;r=0;env->process(q,2,1);}
     ok=ok&&std::abs(l-.1255943)<1e-4;
+    // A base trim edit on a mapped node must not reset LFO phase, or be
+    // overwritten by the next control quantum. Compare with an uninterrupted
+    // identical modulated filter and account for only the output gain ramp.
+    GraphSpec live_spec{{{"native:hyperdsp_native_filter:1",{},{{-1,1}}}},0};
+    live_spec.controls={{"cutoff","Cutoff",.5,{{0,"frequency",300,4000}}}};
+    live_spec.routes={{"cutoff",{1,-1,0,3,.4,10,100,0},"",""}};
+    auto ref=PreparedGraph::prepare(live_spec,48000,1,error),live=PreparedGraph::prepare(live_spec,48000,1,error);
+    bool retained=ref&&live;
+    if(retained){
+        auto edited=live_spec;edited.nodes[0].params["output_db"]=-6;
+        PreparedGraph::ParameterSnapshot target{};
+        retained&=PreparedGraph::prepare_parameter_patch(live_spec,edited,live->parameter_snapshot(),target,error);
+        double energy=0,delta=0;
+        for(unsigned i=0;i<20000;++i){
+            if(i==2000)live->apply_validated_parameters(target);
+            float a=.2f*std::sin(.19f*i),b=a;float* pa[]={&a},*pb[]={&b};
+            ref->process(pa,1,1);live->process(pb,1,1);
+            if(i>=2480){energy+=double(a)*a;delta=std::max(delta,double(std::abs(b-a*std::pow(10.f,-6.f/20))));}
+        }
+        retained&=energy>1&&delta<2e-6;
+        std::printf("GRAPH_PATCH_MOD energy=%g error=%g pass=%d\n",energy,delta,retained);
+    }
+    ok&=retained;
     std::printf("GRAPH_MOD low=%g high=%g partition=%g external=%g fallback=%g envelope=%g pass=%d\n",low,high,err,active,.0252383,l,ok);return ok?0:1;
 }

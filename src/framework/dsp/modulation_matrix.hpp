@@ -6,6 +6,7 @@ inline constexpr unsigned modulation_slots=4;
 struct RouteConfig {
     int source=0,destination=-1,shape=0;
     double hz=1,amount=0,attack=10,release=100,sensitivity=0;
+    bool operator==(const RouteConfig&)const=default;
 };
 struct ModulationFrame {
     struct Entry {int destination=-1;float value=0;};

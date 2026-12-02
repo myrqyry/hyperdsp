@@ -67,16 +67,18 @@ struct GraphPacket {
     PreparedGraph::ControlValues values;
     unsigned transition_samples=0;
     std::shared_ptr<Transition> crossfade;
+    PreparedGraph::ParameterSnapshot parameters;
 };
 struct Source {
     std::mutex control; // all accepted metadata and transactions; never audio
     std::shared_ptr<GraphState> accepted_state;
     PreparedGraph::ControlValues values{};
+    PreparedGraph::ParameterSnapshot parameter_targets{};
     std::shared_ptr<Transition> crossfade; // control owner; packets keep audio leases
     RealtimeHandoff<GraphPacket> handoff;
     std::atomic<uint64_t> revision{0};
     uint64_t applied_revision=0; // audio-only
-    std::atomic<uint64_t> audio_revision{0};
+    std::atomic<uint64_t> audio_revision{0},accepted_parameter_revision{0};
     GraphMonitor monitor;
     std::string accepted,error;
     obs_source_t* source=nullptr;
@@ -118,13 +120,38 @@ struct Source {
             next->tempo=std::make_unique<TimelineTempoInterest>();
             next->tempo->configure(true);
         }
-        auto packet=std::make_unique<GraphPacket>(GraphPacket{next,next->graph->control_snapshot(),0,fade});
+        auto packet=std::make_unique<GraphPacket>(GraphPacket{next,next->graph->control_snapshot(),0,fade,next->graph->parameter_snapshot()});
         if(fade)watch_graph_release(fade); // registration can fail before publication
         if(crossfade)crossfade->cancel();
-        values=packet->values;accepted_state=std::move(next);crossfade=std::move(fade);
+        parameter_targets=packet->parameters;values=packet->values;accepted_state=std::move(next);crossfade=std::move(fade);
         accepted=std::move(raw);error=std::move(status);
-        revision.store(accepted_state->revision);monitor.invalidate();
+        accepted_parameter_revision.store(0);revision.store(accepted_state->revision);monitor.invalidate();
         handoff.publish(std::move(packet));
+    }
+    bool prepare_patch(const std::string& raw,unsigned rate,unsigned channels,unsigned budget,
+                       PreparedGraph::ParameterSnapshot& next,std::string& why)const{
+        if(!accepted_state||accepted_state->rate!=rate||accepted_state->channels!=channels||accepted_state->budget!=budget){
+            why="Audio format or latency budget changed; Apply required";return false;
+        }
+        try{
+            GraphSpec before,after;
+            if(!graph_json::parse(accepted,before,why)||!graph_json::parse(raw,after,why))return false;
+            return PreparedGraph::prepare_parameter_patch(before,after,parameter_targets,next,why);
+        }catch(const std::exception& e){why=e.what();return false;}
+    }
+    bool publish_patch(std::string raw,const PreparedGraph::ParameterSnapshot& next,
+                       const Parameters& updates,unsigned transition_samples){
+        auto targets=values;error.clear();
+        if(!accepted_state->graph->resolve_values(updates,targets,error))return false;
+        if(crossfade&&!crossfade->complete()){
+            error="Graph crossfade still pending; retry after it finishes";return false;
+        }
+        if(crossfade)crossfade.reset();
+        auto packet=std::make_unique<GraphPacket>(GraphPacket{accepted_state,targets,transition_samples,crossfade,next});
+        // Prepare and allocate before changing accepted metadata. The complete
+        // target snapshot survives skipped/coalesced packets and macro writes.
+        accepted=std::move(raw);values=targets;parameter_targets=next;
+        accepted_parameter_revision.store(next.revision);monitor.invalidate();handoff.publish(std::move(packet));return true;
     }
     bool update_controls(const Parameters& updates,unsigned transition_samples){
         auto next=values;
@@ -132,7 +159,7 @@ struct Source {
         if(!accepted_state->graph->resolve_values(updates,next,error))return false;
         if(next!=values){
             if(crossfade&&crossfade->complete())crossfade.reset();
-            auto packet=std::make_unique<GraphPacket>(GraphPacket{accepted_state,next,transition_samples,crossfade});
+            auto packet=std::make_unique<GraphPacket>(GraphPacket{accepted_state,next,transition_samples,crossfade,parameter_targets});
             values=next;handoff.publish(std::move(packet));
         }
         return true;
@@ -239,6 +266,15 @@ void update(void* ptr,obs_data_t* settings){
         return;
     }
     std::string accepted=raw,error;
+    PreparedGraph::ParameterSnapshot parameters;
+    if(has_active&&f->accepted!=raw&&f->prepare_patch(raw,rate,channels,latency_budget(settings),parameters,error)){
+        try{
+            if(!f->publish_patch(raw,parameters,control_values(settings,f->accepted_state->graph->controls()),
+                                  fade_samples(settings,"graph_transition_ms",rate)))
+                blog(LOG_WARNING,"[HyperDSP Graph] Parameter patch rejected: %s",f->error.c_str());
+        }catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP Graph] Parameter patch failed: %s",e.what());}
+        return;
+    }
     auto next=prepare(raw,rate,channels,settings,error);
     bool recovered=false;int saved_budget=-1;
     if(!next.graph&&!has_active){
@@ -285,6 +321,24 @@ void builder_apply(void* ptr,calldata_t* data){
     auto* settings=obs_source_get_settings(f->source);
     if(!settings){calldata_set_string(data,"status","Settings unavailable");return;}
     std::unique_ptr<obs_data_t,decltype(&obs_data_release)> hold(settings,obs_data_release);
+    PreparedGraph::ParameterSnapshot parameters;
+    if(f->accepted!=raw&&f->prepare_patch(raw,ai.samples_per_sec,get_audio_channels(ai.speakers),latency_budget(settings),parameters,error)){
+        if(f->crossfade&&!f->crossfade->complete()){calldata_set_string(data,"status","Graph crossfade still pending; retry after it finishes");return;}
+        auto targets=control_values(settings,f->accepted_state->graph->controls());
+        auto checked=f->values;
+        if(!f->accepted_state->graph->resolve_values(targets,checked,error)){calldata_set_string(data,"status",error.c_str());return;}
+        if(!validate_only){
+            try{
+                if(!f->publish_patch(raw,parameters,targets,fade_samples(settings,"graph_transition_ms",ai.samples_per_sec))){
+                    calldata_set_string(data,"status",f->error.c_str());return;
+                }
+            }catch(const std::exception& e){calldata_set_string(data,"status",e.what());return;}
+            obs_data_set_string(settings,"graph_json",raw.c_str());
+            control.unlock();obs_source_update(f->source,settings);
+        }
+        calldata_set_bool(data,"ok",true);
+        calldata_set_string(data,"status",validate_only?"Validated · compatible parameter patch":"Applied · DSP history retained");return;
+    }
     auto next=prepare(raw,ai.samples_per_sec,get_audio_channels(ai.speakers),settings,error);
     if(!next.graph){calldata_set_string(data,"status",error.c_str());return;}
     const unsigned budget=latency_budget(settings);
@@ -318,6 +372,40 @@ void builder_apply(void* ptr,calldata_t* data){
     }
     calldata_set_bool(data,"ok",true);calldata_set_string(data,"status",status.c_str());
 }
+void builder_patch(void* ptr,calldata_t* data){
+    auto* f=static_cast<Source*>(ptr);calldata_set_bool(data,"ok",false);
+    const char* raw_ptr=calldata_string(data,"graph"),*expected=calldata_string(data,"expected_graph");
+    if(!f||!f->source||!raw_ptr||!expected||obs_source_removed(f->source)||!obs_source_enabled(f->source)){
+        calldata_set_string(data,"status","Live target unavailable or disabled");return;
+    }
+    try{
+        std::string raw(raw_ptr),why;
+        std::unique_lock lock(f->control);
+        obs_audio_info ai{};
+        if(!obs_get_audio_info(&ai)){calldata_set_string(data,"status","Audio format unavailable");return;}
+        std::unique_ptr<obs_data_t,decltype(&obs_data_release)> settings(obs_source_get_settings(f->source),obs_data_release);
+        if(!settings||f->accepted!=expected||f->accepted!=obs_data_get_string(settings.get(),"graph_json")){
+            calldata_set_string(data,"status","Target changed or has a rejected draft; Load or Apply first");return;
+        }
+        PreparedGraph::ParameterSnapshot next;
+        if(!f->prepare_patch(raw,ai.samples_per_sec,get_audio_channels(ai.speakers),latency_budget(settings.get()),next,why)){
+            calldata_set_string(data,"status",why.c_str());return;
+        }
+        if(raw==f->accepted){
+            if(f->crossfade&&!f->crossfade->complete()){
+                calldata_set_string(data,"status","Graph crossfade still pending; retry after it finishes");return;
+            }
+            calldata_set_bool(data,"ok",true);calldata_set_string(data,"status","Live target ready");return;
+        }
+        if(!f->publish_patch(raw,next,control_values(settings.get(),f->accepted_state->graph->controls()),
+                             fade_samples(settings.get(),"graph_transition_ms",ai.samples_per_sec))){
+            calldata_set_string(data,"status",f->error.c_str());return;
+        }
+        obs_data_set_string(settings.get(),"graph_json",raw.c_str());
+        lock.unlock();obs_source_update(f->source,settings.get());
+        calldata_set_bool(data,"ok",true);calldata_set_string(data,"status","Live parameters accepted · DSP history retained");
+    }catch(const std::exception& e){calldata_set_string(data,"status",e.what());}
+}
 void defaults(obs_data_t* s){obs_data_set_default_string(s,"graph_json",empty_graph);obs_data_set_default_int(s,"graph_transition_ms",0);obs_data_set_default_int(s,"graph_crossfade_ms",0);obs_data_set_default_int(s,"graph_latency_samples",0);}
 void monitor_read(void* ptr,calldata_t* data){
     auto* f=static_cast<Source*>(ptr);calldata_set_bool(data,"available",false);
@@ -348,7 +436,7 @@ void monitor_read_v3(void* ptr,calldata_t* data){
 }
 void discover_actions(void*,calldata_t*);
 void invoke_action(void*,calldata_t*);
-void* create(obs_data_t* s,obs_source_t* source){auto p=std::make_unique<Source>();p->source=source;proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_apply_v1(in string graph, in bool validate_only, out bool ok, out string status)",builder_apply,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v1(in ptr frame, out bool available)",monitor_read,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v2(in ptr frame, out bool available)",monitor_read_v2,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v3(in ptr frame, out bool available)",monitor_read_v3,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void mqr_source_actions_v1(out string json)",discover_actions,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void mqr_source_action_v1(string id, out bool accepted)",invoke_action,p.get());update(p.get(),s);return p.release();}
+void* create(obs_data_t* s,obs_source_t* source){auto p=std::make_unique<Source>();p->source=source;proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_apply_v1(in string graph, in bool validate_only, out bool ok, out string status)",builder_apply,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_patch_v1(in string expected_graph, in string graph, out bool ok, out string status)",builder_patch,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v1(in ptr frame, out bool available)",monitor_read,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v2(in ptr frame, out bool available)",monitor_read_v2,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v3(in ptr frame, out bool available)",monitor_read_v3,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void mqr_source_actions_v1(out string json)",discover_actions,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void mqr_source_action_v1(string id, out bool accepted)",invoke_action,p.get());update(p.get(),s);return p.release();}
 void destroy(void* p){delete static_cast<Source*>(p);}
 const char* name(void*){return "HyperDSP Graph";}
 bool restore_working_graph(obs_properties_t*,obs_property_t*,void* ptr){
@@ -505,10 +593,11 @@ obs_audio_data* process(void* ptr,obs_audio_data* audio){
     if(f->applied_revision!=state.revision){
         f->applied_revision=state.revision;f->audio_revision.store(state.revision,std::memory_order_release);f->monitor.invalidate();
     }
+    graph.apply_validated_parameters(packet->parameters);
     graph.apply_validated_controls(packet->values,packet->transition_samples);
     std::array<float*,8> p{};for(unsigned c=0;c<state.channels;++c)p[c]=reinterpret_cast<float*>(audio->data[c]);
     const float* right=state.channels==2?p[1]:nullptr;
-    bool capture=state.revision==f->revision.load()&&f->monitor.begin(p[0],audio->frames,state.rate,os_gettime_ns(),right);
+    bool capture=state.revision==f->revision.load()&&packet->parameters.revision==f->accepted_parameter_revision.load()&&f->monitor.begin(p[0],audio->frames,state.rate,os_gettime_ns(),right);
     graph.external_values(state.external.snapshot());
     auto* fade=packet->crossfade.get();
     if(fade&&fade->begin()){
@@ -521,7 +610,7 @@ obs_audio_data* process(void* ptr,obs_audio_data* audio){
             [&](float*const* data,unsigned count,unsigned frames){state.process(data,count,frames);});
         fade->end();
     }else{if(state.tempo)graph.set_transport_bpm(timeline_tempo_bpm());state.process(p.data(),state.channels,audio->frames);}
-    if(capture&&state.revision==f->revision.load()){
+    if(capture&&state.revision==f->revision.load()&&packet->parameters.revision==f->accepted_parameter_revision.load()){
         std::array<GraphMonitorControl,8> controls{};
         unsigned count=std::min<unsigned>(graph.controls().size(),8);
         for(unsigned i=0;i<count;++i){

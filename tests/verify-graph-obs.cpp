@@ -316,6 +316,56 @@ int main(int argc,char**argv){
     obs_data_set_string(settings,"graph_json",latency_graph);obs_source_update(filter,settings);
     bool continuous=latency_contention::verify(source,filter,settings,1024,"graph_control_threshold",0,1,true);
     ok=ok&&continuous;
+    // Production patch transaction: a delayed impulse survives two
+    // accepted edits before the next packet, and stale/structural requests
+    // must not overwrite accepted settings.
+    const std::string patch_base=R"({"schema":1,"nodes":[{"effect":"native:hyperdsp_time_filter:1","params":{"delay_ms":20,"feedback":0,"mix":1},"inputs":[{"source":-1,"weight":1}]},{"effect":"gain","inputs":[{"source":0,"weight":1}]}],"output":1})";
+    auto patch_one=patch_base;patch_one.replace(patch_one.find("\"feedback\":0"),std::strlen("\"feedback\":0"),"\"feedback\":0.5");
+    auto patch_two=patch_one;patch_two.replace(patch_two.find("\"effect\":\"gain\""),std::strlen("\"effect\":\"gain\""),"\"effect\":\"gain\",\"params\":{\"gain_db\":-6}");
+    auto patch=[&](const std::string& expected,const std::string& next){
+        calldata_t d{};calldata_set_string(&d,"expected_graph",expected.c_str());calldata_set_string(&d,"graph",next.c_str());
+        const bool called=proc_handler_call(obs_source_get_proc_handler(filter),"hyperdsp_graph_patch_v1",&d);
+        const bool accepted=called&&calldata_bool(&d,"ok");calldata_free(&d);return accepted;
+    };
+    obs_data_set_string(settings,"graph_json",patch_base.c_str());obs_source_update(filter,settings);
+    // A real libobs filter positioned after the graph observes packet output
+    // before any output mixing/resampling. Use the existing capture probe's
+    // deterministic input helper, but an impulse-specific probe.
+    struct EchoProbe {unsigned samples=0;float first=0,second=0;};
+    static EchoProbe probe{};
+    obs_source_info echo_info{.id="hyperdsp_patch_echo_probe",.type=OBS_SOURCE_TYPE_FILTER,.output_flags=OBS_SOURCE_AUDIO,
+        .get_name=[](void*)->const char*{return "Patch echo probe";},
+        .create=[](obs_data_t*,obs_source_t*)->void*{return &probe;},.destroy=[](void*){},
+        .filter_audio=[](void* ptr,obs_audio_data* audio)->obs_audio_data*{
+            auto& p=*static_cast<EchoProbe*>(ptr);auto* l=reinterpret_cast<float*>(audio->data[0]);
+            for(unsigned j=0;j<audio->frames;++j,++p.samples){if(p.samples==960)p.first=l[j];if(p.samples==1920)p.second=l[j];}
+            return audio;
+        }};
+    obs_register_source(&echo_info);
+    auto* echo=obs_source_create_private(echo_info.id,"echo probe",nullptr);
+    bool patch_ok=echo!=nullptr;
+    if(echo){
+        obs_source_filter_add(source,echo);obs_source_filter_set_order(source,filter,OBS_ORDER_MOVE_TOP);
+        auto start=os_gettime_ns();
+        for(unsigned k=0;k<10;++k){
+            std::array<float,240> l{},r{};if(k==0)l[0]=.5f;
+            obs_source_audio a{};a.data[0]=reinterpret_cast<uint8_t*>(l.data());a.data[1]=reinterpret_cast<uint8_t*>(r.data());
+            a.frames=240;a.speakers=SPEAKERS_STEREO;a.format=AUDIO_FORMAT_FLOAT_PLANAR;a.samples_per_sec=48000;
+            a.timestamp=start+k*5000000ULL;obs_source_output_audio(source,&a);
+            if(k==0){
+                patch_ok&=patch(patch_base,patch_one)&&patch(patch_one,patch_two);
+                patch_ok&=!patch(patch_base,patch_one)&&!patch(patch_two,serial);
+                auto* accepted_settings=obs_source_get_settings(filter);
+                patch_ok&=patch_two==obs_data_get_string(accepted_settings,"graph_json");obs_data_release(accepted_settings);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        float amp=std::pow(10.f,-6.f/20);
+        patch_ok&=probe.samples==2400&&std::abs(probe.first-.5f*amp)<1e-5f&&std::abs(probe.second-.25f*amp)<1e-5f;
+        obs_source_filter_remove(source,echo);obs_source_release(echo);
+    }
+    std::printf("GRAPH_PATCH_OBS samples=%u first=%g second=%g pass=%d\n",probe.samples,probe.first,probe.second,patch_ok);
+    ok&=patch_ok;
     obs_set_output_source(1,nullptr);obs_source_dec_active(source);obs_source_filter_remove(source,filter);
     obs_source_release(filter);obs_source_release(source);obs_data_release(settings);obs_shutdown();return ok?0:1;
 }

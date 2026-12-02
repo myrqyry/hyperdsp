@@ -2,6 +2,7 @@
 #include "ui/builder_graph_edit.hpp"
 #include <QApplication>
 #include <QComboBox>
+#include <QCheckBox>
 #include <QPushButton>
 #include <QLineEdit>
 #include <QListWidget>
@@ -1027,6 +1028,42 @@ int main(int argc,char** argv){
             undo->click();audio&=signalMatches(std::pow(10.f,-6.f/20.f));
             apply->click();audio&=signalMatches(1.f);
             std::printf("BUILDER_EDIT_AUDIO_PASS=%d\n",audio);edit&=audio;
+            // Live editing is explicitly armed against the applied draft.
+            auto* liveEdit=editor.findChild<QCheckBox*>("liveParameters");
+            bool live_ok=liveEdit&&!liveEdit->isChecked();
+            if(liveEdit){
+                liveEdit->setChecked(true);live_ok&=liveEdit->isChecked();
+                edit&=select(find("node",1));
+                auto* gain=editor.findChild<QDoubleSpinBox*>("param_gain_db");
+                if(gain){
+                    gain->setValue(-3);gain->setValue(-12);widget_events.qWait(180);
+                    live_ok&=liveEdit->isChecked()&&signalMatches(std::pow(10.f,-12.f/20));
+                    live_ok&=QJsonDocument::fromJson(live()).object()==editor.draft();
+                    undo->click();live_ok&=!liveEdit->isChecked()&&signalMatches(std::pow(10.f,-12.f/20));
+                    // A dirty draft cannot arm a live transaction.
+                    liveEdit->setChecked(true);live_ok&=!liveEdit->isChecked();
+                    apply->click();live_ok&=signalMatches(std::pow(10.f,-3.f/20));
+                    liveEdit->setChecked(true);live_ok&=liveEdit->isChecked();
+                    // External graph edit wins; stale live request must not
+                    // write over a change made in native OBS properties.
+                    auto external=editor.draft();auto nodes=external.value("nodes").toArray();
+                    auto node=nodes[1].toObject();node["params"]=QJsonObject{{"gain_db",-9}};nodes[1]=node;external["nodes"]=nodes;
+                    auto* settings=obs_source_get_settings(filter);
+                    auto bytes=QJsonDocument(external).toJson(QJsonDocument::Compact);
+                    obs_data_set_string(settings,"graph_json",bytes.constData());obs_source_update(filter,settings);obs_data_release(settings);
+                    edit&=select(find("node",1));gain=editor.findChild<QDoubleSpinBox*>("param_gain_db");
+                    if(gain)gain->setValue(-18);else live_ok=false;
+                    widget_events.qWait(180);
+                    live_ok&=!liveEdit->isChecked()&&QJsonDocument::fromJson(live()).object()==external&&signalMatches(std::pow(10.f,-9.f/20));
+                    editor.setDraft(external);liveEdit->setChecked(true);live_ok&=liveEdit->isChecked();
+                    edit&=select(find("node",1));gain=editor.findChild<QDoubleSpinBox*>("param_gain_db");
+                    if(gain)gain->setValue(-24);else live_ok=false;
+                    undo->click();widget_events.qWait(180);
+                    live_ok&=!liveEdit->isChecked()&&QJsonDocument::fromJson(live()).object()==external;
+                }else live_ok=false;
+            }
+            std::printf("BUILDER_LIVE_PARAMETER_PASS=%d\n",live_ok);edit&=live_ok;
+
             std::printf("BUILDER_LAYOUT=%d SPLICE=%d\n",ranks,splice);
         }
         std::printf("BUILDER_GRAPH_EDIT_PASS=%d\n",edit);ok&=edit;

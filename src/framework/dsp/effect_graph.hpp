@@ -10,11 +10,11 @@
 #include <charconv>
 #include <set>
 namespace hyperdsp {
-struct GraphEdge {int source=-1;double weight=1;};
+struct GraphEdge {int source=-1;double weight=1;bool operator==(const GraphEdge&)const=default;};
 struct GraphNode {std::string effect;Parameters params;std::vector<GraphEdge> inputs;};
-struct GraphBinding {int node;std::string parameter;double low,high;};
-struct GraphControl {std::string id,name;double initial=0;std::vector<GraphBinding> bindings;};
-struct GraphRoute {std::string control;RouteConfig config;std::string channel,category;};
+struct GraphBinding {int node;std::string parameter;double low,high;bool operator==(const GraphBinding&)const=default;};
+struct GraphControl {std::string id,name;double initial=0;std::vector<GraphBinding> bindings;bool operator==(const GraphControl&)const=default;};
+struct GraphRoute {std::string control;RouteConfig config;std::string channel,category;bool operator==(const GraphRoute&)const=default;};
 struct GraphSpec {std::vector<GraphNode> nodes;int output=-1;std::vector<GraphControl> controls;std::vector<GraphRoute> routes;};
 inline bool graph_control_id(std::string_view id){
     if(id.empty()||id.size()>32)return false;
@@ -56,9 +56,22 @@ class PreparedGraph {
             for(unsigned j=0;j<frames;++j){float v=gain.next();for(unsigned c=0;c<channels;++c)p[c][j]*=v;}
         }
     };
+public:
+    // All settings are plain fixed-size data. The control owner prepares a
+    // complete latest-wins target; audio alone modifies the running engines.
+    using BaseSettings=std::variant<std::monostate,float,ColorSettings,SpectralSettings,FilterSettings,DynamicsSettings,MultibandSettings,StereoSettings,TransientSettings,BandTransientSettings,DynamicEqSettings,TimeSettings,SpaceSettings,FormantSettings,MicSettings>;
+    struct ParameterEntry {BaseSettings base;uint64_t version=0;};
+    struct ParameterSnapshot {
+        std::array<ParameterEntry,16> nodes{};
+        uint64_t revision=0;
+    };
+    static_assert(std::is_trivially_copyable_v<ParameterSnapshot>);
+private:
     struct Node {
         std::variant<GainNode,std::unique_ptr<Color>,std::unique_ptr<Spectral>,std::unique_ptr<NativeFilter>,std::unique_ptr<Dynamics>,std::unique_ptr<Multiband>,std::unique_ptr<Stereo>,std::unique_ptr<Transient>,std::unique_ptr<BandTransient>,std::unique_ptr<DynamicEq>,std::unique_ptr<TimeEffect>,std::unique_ptr<Space>,std::unique_ptr<Formant>,std::unique_ptr<MicNode>,std::unique_ptr<LadspaEngine>> engine{GainNode{}};
         std::function<void(const Values&)> apply;
+        ParameterEntry parameters;
+        bool mapped=false;
         std::vector<Edge> inputs;
         std::vector<float> audio;
         unsigned latency=0;
@@ -76,30 +89,86 @@ class PreparedGraph {
     static constexpr unsigned control_quantum=64;
     unsigned quantum_position_=0;
     bool reactive_=false;
+    uint64_t parameter_revision_=0;
     void apply_effective(){
         auto next=current_;
         for(unsigned i=0;i<controls_.size();++i)next[i]=std::clamp(next[i]+offsets_[i],0.,1.);
-        if(next!=effective_){for(auto& n:nodes_)if(n.apply)n.apply(next);effective_=next;}
+        if(next!=effective_){for(auto& n:nodes_)if(n.mapped&&n.apply)n.apply(next);effective_=next;}
     }
 
     template<class S,class E,size_t N>
     static bool bind_native(Node& node,E* engine,S& settings,const FloatParameter<S>(&schema)[N],
         const std::vector<Mapping>& mappings,const Values& values,int short_mode=0){
-        if(mappings.empty())return true;
         for(auto& m:mappings){
             auto temp=settings;
             if(!assign_parameter(temp,schema,m.key,m.lo)||!assign_parameter(temp,schema,m.key,m.hi))return false;
             if(short_mode>=3&&m.key=="delay_ms"&&(std::min(m.lo,m.hi)<.1||std::max(m.lo,m.hi)>short_delay_max(short_mode)))return false;
         }
-        const auto base=settings;
-        auto resolve=[base,mappings,&schema](const Values& v){
-            auto out=base;
+        node.parameters.base=settings;
+        node.mapped=!mappings.empty();
+        auto resolve=[&node,mappings,&schema](const Values& v){
+            auto out=std::get<S>(node.parameters.base);
             for(auto& m:mappings)assign_parameter(out,schema,m.key,m.value(v));
             return out;
         };
         settings=resolve(values);
         node.apply=[engine,resolve](const Values& v){engine->set(resolve(v));};
         return true;
+    }
+
+    // Structural parameters are deliberately absent from these schemas.
+    // Rebuild only changed base fields, restoring mode-aware defaults when
+    // a JSON key disappears. Unchanged fixed configuration is copied.
+    template<class S,size_t N>
+    static bool patch_fields(S& base,const S& defaults,const FloatParameter<S>(&schema)[N],
+                             const Parameters& before,const Parameters& after){
+        for(auto& [key,value]:after){
+            auto old=before.find(key);
+            if(old!=before.end()&&old->second==value)continue;
+            if(!assign_parameter(base,schema,key,value))return false;
+        }
+        for(auto& [key,value]:before)if(!after.contains(key)){
+            bool found=false;
+            for(const auto& field:schema)if(key==field.key){field.get(base)=field.get(defaults);found=true;break;}
+            if(!found)return false;
+        }
+        return true;
+    }
+
+    static bool patch_node(BaseSettings& value,const Parameters& before,const Parameters& after){
+        return std::visit([&](auto& base)->bool{
+            using S=std::decay_t<decltype(base)>;
+            if constexpr(std::is_same_v<S,std::monostate>)return false;
+            else if constexpr(std::is_same_v<S,float>){
+                if(after.size()>1)return false;
+                if(after.empty()){base=0;return true;}
+                auto it=after.find(gain_key);
+                if(it==after.end()||!std::isfinite(it->second)||it->second<gain_min||it->second>gain_max)return false;
+                base=float(it->second);return true;
+            }
+            else if constexpr(std::is_same_v<S,ColorSettings>)return patch_fields(base,S{},color_parameters,before,after);
+            else if constexpr(std::is_same_v<S,SpectralSettings>)return patch_fields(base,S{},spectral_parameters,before,after);
+            else if constexpr(std::is_same_v<S,FilterSettings>)return patch_fields(base,S{},native_parameters,before,after);
+            else if constexpr(std::is_same_v<S,DynamicsSettings>)return patch_fields(base,S{},dynamics_parameters,before,after);
+            else if constexpr(std::is_same_v<S,MultibandSettings>)return patch_fields(base,S{},multiband_parameters,before,after);
+            else if constexpr(std::is_same_v<S,StereoSettings>)return patch_fields(base,S{},stereo_parameters,before,after);
+            else if constexpr(std::is_same_v<S,TransientSettings>)return patch_fields(base,S{},transient_parameters,before,after);
+            else if constexpr(std::is_same_v<S,BandTransientSettings>)return patch_fields(base,S{},band_transient_parameters,before,after);
+            else if constexpr(std::is_same_v<S,DynamicEqSettings>)return patch_fields(base,S{},dynamic_eq_parameters,before,after);
+            else if constexpr(std::is_same_v<S,SpaceSettings>)return patch_fields(base,S{},space_parameters,before,after);
+            else if constexpr(std::is_same_v<S,FormantSettings>)return patch_fields(base,S{},formant_parameters,before,after);
+            else if constexpr(std::is_same_v<S,MicSettings>)return patch_fields(base,S{},mic_parameters,before,after);
+            else if constexpr(std::is_same_v<S,TimeSettings>){
+                S defaults{};const auto mode=int(base.mode);
+                if(mode>=3)defaults.delay_ms=short_delay_default(mode);
+                if(mode>=3){
+                    auto center=after.find("delay_ms");
+                    if(center!=after.end()&&(center->second<.1||center->second>short_delay_max(mode)))return false;
+                }
+                return patch_fields(base,defaults,time_parameters,before,after);
+            }
+            else return false;
+        },value);
     }
 
     static bool mode(std::string_view id,std::string_view prefix,int& value,int maximum=5){
@@ -110,6 +179,46 @@ class PreparedGraph {
     }
 public:
     using ControlValues=Values;
+    // Initial snapshot is read only before publishing the prepared graph.
+    ParameterSnapshot parameter_snapshot()const{
+        ParameterSnapshot result;result.revision=parameter_revision_;
+        for(unsigned i=0;i<nodes_.size();++i)result.nodes[i]=nodes_[i].parameters;
+        return result;
+    }
+    static bool prepare_parameter_patch(const GraphSpec& before,const GraphSpec& after,
+                                        const ParameterSnapshot& current,ParameterSnapshot& result,std::string& error){
+        error.clear();
+        if(before.output!=after.output||before.nodes.size()!=after.nodes.size()||
+           before.controls!=after.controls||before.routes!=after.routes){
+            error="Graph structure or control mapping changed";return false;
+        }
+        auto next=current;
+        bool changed=false;
+        for(unsigned i=0;i<before.nodes.size();++i){
+            const auto& old=before.nodes[i];const auto& node=after.nodes[i];
+            if(old.effect!=node.effect||old.inputs!=node.inputs){
+                error="Graph topology changed";return false;
+            }
+            if(old.params==node.params)continue;
+            if(node.params.size()>24||!patch_node(next.nodes[i].base,old.params,node.params)){
+                error="Invalid or fixed parameter change on node "+std::to_string(i+1);return false;
+            }
+            ++next.nodes[i].version;changed=true;
+        }
+        if(changed)++next.revision;
+        result=next;return true;
+    }
+    void apply_validated_parameters(const ParameterSnapshot& next){
+        if(next.revision==parameter_revision_)return;
+        for(unsigned i=0;i<nodes_.size();++i){
+            auto& node=nodes_[i];
+            if(node.parameters.version==next.nodes[i].version)continue;
+            node.parameters=next.nodes[i];
+            if(node.apply)node.apply(effective_);
+        }
+        parameter_revision_=next.revision;
+    }
+
     // Only the audio owner applies a validated snapshot to mutable DSP.
     ControlValues control_snapshot()const{return values_;}
     void apply_validated_controls(const ControlValues& next,unsigned transition_samples=0){
@@ -196,10 +305,13 @@ public:
             if(spec.effect=="gain"){
                 float db=0;
                 for(auto& [k,v]:spec.params){if(k!=gain_key||!std::isfinite(v)||v<gain_min||v>gain_max)return fail("Invalid gain parameter");db=float(v);}
+                n.parameters.base=db;
+                n.apply=[&n](const Values&){std::get<GainNode>(n.engine).set(std::get<float>(n.parameters.base));};
                 if(!mappings[i].empty()){
                     auto b=mappings[i][0];
                     if(mappings[i].size()!=1||b.key!=gain_key||std::min(b.lo,b.hi)<gain_min||std::max(b.lo,b.hi)>gain_max)return fail("Invalid gain binding");
                     db=float(b.value(g->values_));
+                    n.mapped=true;
                     n.apply=[&n,b](const Values& v){std::get<GainNode>(n.engine).set(float(b.value(v)));};
                 }
                 auto& gain=std::get<GainNode>(n.engine);
@@ -359,7 +471,7 @@ public:
                         return MixSettings::from(w,in,out);
                     };
                     e.modulation.reset(rate,apply(g->values_));
-                    if(!ports.empty())n.apply=[engine=&e,apply](const Values& v){engine->modulation.set(apply(v),{});};
+                    if(!ports.empty()){n.mapped=true;n.apply=[engine=&e,apply](const Values& v){engine->modulation.set(apply(v),{});};}
                     return true;
                 }))return fail(parameter_error.empty()?"Cannot instantiate compatible LADSPA effect":"Invalid LADSPA parameter: "+parameter_error);
                 n.engine=std::move(engine);

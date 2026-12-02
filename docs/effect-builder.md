@@ -28,9 +28,36 @@ Choose an effect in the Effects tab, select a cable and use **Insert on cable** 
 
 Undo/Redo retain up to 64 in-memory draft snapshots each, including graph, layout, parameter/macro/route edits and document replacement. Dragging a node records one history step per gesture. Ctrl+Z and the platform redo shortcut work when the canvas has focus; text fields retain their own native editing shortcuts. New edits clear the redo branch. History never automatically updates an applied OBS filter, even when undoing after Apply. Undo can restore bindings and routes removed with a node. The existing autosave and previous-draft disk slot remain intact; the in-memory stack is not persisted across dock restarts.
 
-The user explicitly selects an existing Graph filter by parent/filter UUID; target refresh does not silently retarget a removed selection. Draft editing, import and load do not modify live settings. The versioned internal source procedure hyperdsp_graph_apply_v1 accepts graph and validate_only, returns ok/status, and prepares using the same runtime and admission checks as normal graph edits. Validation does not publish; apply publishes the prepared candidate once, updates settings and refreshes properties. Failed preparation leaves the target's draft, live graph and recovery unchanged. Existing macro values are retained by stable ID. External validation can instantiate trusted libraries and start subscriptions temporarily; no audio is routed or sandbox implied. Graph replacement uses the target filter’s optional graph crossfade and fixed output latency settings; see [structural transitions](effect-graph.md#structural-graph-crossfade-and-fixed-output-latency). Import rejects duplicate JSON keys and oversized files; export uses QSaveFile. Macros are editable in Controls; reactive routes are editable in Modulation. A rejected imported draft may be exported deliberately.
+The user explicitly selects an existing Graph filter by parent/filter UUID; target refresh does not silently retarget a removed selection. By default, draft editing, import and load do not modify live settings. The opt-in Live parameters mode is described below. The versioned internal source procedure hyperdsp_graph_apply_v1 accepts graph and validate_only, returns ok/status, and prepares using the same runtime and admission checks as normal graph edits. Validation does not publish; Apply publishes a compatible parameter patch or a prepared replacement candidate once, updates settings and refreshes properties when graph metadata changes. Failed preparation leaves the target's draft, live graph and recovery unchanged. Existing macro values are retained by stable ID. External validation can instantiate trusted libraries and start subscriptions temporarily; no audio is routed or sandbox implied. Graph replacement uses the target filter’s optional graph crossfade and fixed output latency settings; see [structural transitions](effect-graph.md#structural-graph-crossfade-and-fixed-output-latency). Import rejects duplicate JSON keys and oversized files; export uses QSaveFile. Macros are editable in Controls; reactive routes are editable in Modulation. A rejected imported draft may be exported deliberately.
 
 Verification: the Qt Widgets event-driver regression uses the actual widget and real libobs source/filter, searches and adds Hard clipping, edits drive, validates without publishing, applies via the production graph procedure, rejects invalid output without changing settings, and adds an actual weighted parallel edge to a second node. Rendered widget screenshot inspected at 880×620; isolated OBS startup with temporary config and staged installation logged successful dock registration. The real Qt viewport test also drags a node, verifies unchanged DSP JSON, deletes and reconnects a parallel cable, rejects duplicate/cyclic cables, reroutes output and rejects the disconnected draft on Apply, restores the output and protects the sole input cable. A rendered 880×620 screenshot after moving the node was inspected. The graph edit regression additionally exercises weighted interior deletion, fan-out, index/binding/position remapping, route cleanup, limit/cycle/malformed-reference rejection, output-cable insertion, undo/redo and redo invalidation, parameter changes and single-step drag undo, canvas shortcuts, and non-topological dependency layout. The 1000×720 layout render was inspected. A real libobs audio/monitor regression inserts a gain node on the output cable, edits it to -6 dB, verifies unity gain before Apply, the exact -6 dB amplitude after Apply, unchanged applied output after Undo, and unity restored only after a second Apply. The Linux Release suite passed 63/63; the extended audio regression passed separately on the same production binary. This does not prove full live desktop interaction, preview or every external effect. The user must add a Graph filter manually before selecting it. Community library integration remains future work.
+
+## Live parameters
+
+In Inspector, enable **Live parameters** only after applying or loading the exact
+accepted graph for the selected target. Arming is a read-only check through the
+production patch procedure. A dirty or rejected target/draft, disabled/removed
+target, or pending structural fade cannot arm. Compatible native numeric parameter
+changes coalesce for 75 ms, then publish the complete validated parameter target
+at an audio packet boundary. The engine retains its existing smoothing, buffers,
+detector and modulation state; a mapped parameter still uses its macro's current
+effective value rather than overriding that mapping. There is no guarantee that
+every intentionally audible parameter change is click-free.
+
+Changing targets, Undo/Redo, replacing the document, explicitly applying, or
+making a non-live draft edit (including routing, fixed settings, macros, or
+layout changes) cancels any queued edit and disarms Live parameters. An
+incompatible or stale transaction also disarms and leaves the edited draft
+available for inspection/Apply. The switch is off on startup and is not persisted.
+Undo remains draft-only even after successful live changes. The target's accepted
+graph text is compared with the expected previously accepted text before every
+live transaction; an intervening external edit is not overwritten. Ordinary
+explicit Apply also uses the in-place path when compatible. See
+[parameter patches](effect-graph.md#state-preserving-parameter-patches).
+
+The production widget regression checks coalesced gain edits, actual output
+amplitude, Undo/Apply, refusal to arm a dirty draft, rejection of stale edits
+following an external OBS update, and cancellation of an unsent edit by Undo.
 
 ## Proposed implementation order
 

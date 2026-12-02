@@ -201,6 +201,63 @@ int main(){
     bad=retime;bad.nodes[0].params["retime_mode"]=.5;retime_ok&=!PreparedGraph::prepare(bad,48000,1,error);
     bad=retime;bad.nodes[0].effect="native:hyperdsp_time_filter:3";retime_ok&=!PreparedGraph::prepare(bad,48000,1,error);
     bad=retime;bad.controls[0].bindings={{0,"retime_mode",0,2}};retime_ok&=!PreparedGraph::prepare(bad,48000,1,error);
+    // A skipped parameter packet must not lose changes on another node;
+    // the queued impulse and existing delay line must survive the update.
+    GraphSpec initial{{{"native:hyperdsp_time_filter:1",{{"delay_ms",20},{"feedback",0},{"mix",1}},{{-1,1}}},
+                       {"gain",{},{{0,1}}}},1};
+    auto patched=PreparedGraph::prepare(initial,48000,1,error);
+    bool patch_ok=bool(patched);
+    if(patched){
+        auto base=patched->parameter_snapshot();
+        auto first=initial;first.nodes[0].params["feedback"]=.5;
+        auto second=first;second.nodes[1].params["gain_db"]=-6;
+        PreparedGraph::ParameterSnapshot a{},b{},bad_patch{};
+        patch_ok&=PreparedGraph::prepare_parameter_patch(initial,first,base,a,error);
+        patch_ok&=PreparedGraph::prepare_parameter_patch(first,second,a,b,error);
+        auto invalid=second;invalid.nodes[0].params["tempo_division"]=1;
+        patch_ok&=!PreparedGraph::prepare_parameter_patch(second,invalid,b,bad_patch,error);
+        invalid=second;invalid.nodes[1].params["gain_db"]=99;
+        patch_ok&=!PreparedGraph::prepare_parameter_patch(second,invalid,b,bad_patch,error);
+        invalid=second;invalid.nodes[1].inputs[0].weight=.5;
+        patch_ok&=!PreparedGraph::prepare_parameter_patch(second,invalid,b,bad_patch,error);
+        float first_echo=0,second_echo=0;
+        for(unsigned i=0;i<2000;++i){
+            if(i==240)patched->apply_validated_parameters(b);
+            // Reapplying the same packet must not restart the ramps.
+            if(i>240)patched->apply_validated_parameters(b);
+            float x=i==0?.5f:0.f;float* ptr[]={&x};patched->process(ptr,1,1);
+            if(i==960)first_echo=x;
+            if(i==1920)second_echo=x;
+        }
+        const float gain=std::pow(10.f,-6.f/20);
+        patch_ok&=std::abs(first_echo-.5f*gain)<1e-5f&&std::abs(second_echo-.25f*gain)<1e-5f;
+        std::printf("GRAPH_PATCH_ECHO first=%g second=%g\n",first_echo,second_echo);
+        // Removing an explicit parameter restores its schema default.
+        auto restore=second;restore.nodes[1].params.clear();
+        PreparedGraph::ParameterSnapshot reset{};
+        patch_ok&=PreparedGraph::prepare_parameter_patch(second,restore,b,reset,error);
+    }
+    // Compare against an uninterrupted twin. Wet reverb and dry-aligned
+    // spectral history must survive a trim edit while the input goes silent.
+    for(const char* effect:{"native:hyperdsp_space_filter:2","native:hyperdsp_spectral_filter:1"}){
+        const bool spectral=std::string_view(effect).find("spectral")!=std::string_view::npos;
+        GraphSpec tail{{{effect,{{"mix",spectral?0.:1.}},{{-1,1}}}},0};
+        auto ref=PreparedGraph::prepare(tail,48000,1,error),live=PreparedGraph::prepare(tail,48000,1,error);
+        if(!ref||!live){patch_ok=false;continue;}
+        auto changed=tail;changed.nodes[0].params["output_db"]=-6;
+        PreparedGraph::ParameterSnapshot target{};
+        patch_ok&=PreparedGraph::prepare_parameter_patch(tail,changed,live->parameter_snapshot(),target,error);
+        double energy=0,delta=0;
+        for(unsigned i=0;i<12000;++i){
+            if(i==2200)live->apply_validated_parameters(target);
+            float a=i<2200?.2f*std::sin(.13f*i):0,b=a;float* pa[]={&a},*pb[]={&b};
+            ref->process(pa,1,1);live->process(pb,1,1);
+            if(i>=2680){energy+=double(a)*a;delta=std::max(delta,double(std::abs(b-a*std::pow(10.f,-6.f/20))));}
+        }
+        patch_ok&=energy>1e-7&&delta<2e-6;
+        std::printf("GRAPH_PATCH_TAIL effect=%s energy=%g error=%g\n",effect,energy,delta);
+    }
+    std::printf("GRAPH_PATCH_PASS=%d\n",patch_ok);ok&=patch_ok;
     std::printf("GRAPH_RETIME_PASS=%d\n",retime_ok);ok&=retime_ok;
     std::printf("GRAPH_TEMPO_PASS=%d\n",tempo_ok);ok&=tempo_ok;
     const double aligned_error=std::max(aligned(1),aligned(777));

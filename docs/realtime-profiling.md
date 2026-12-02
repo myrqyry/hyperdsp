@@ -244,3 +244,37 @@ Final candidate **without Color caching**, same three alternating repetitions:
 | graph_chain | 8.585% → 8.246% | 8.782% → 8.309% | 260.68 → 212.82 |
 
 Final matrix: 144,000 callbacks, zero within-build waveform mismatches, zero observed allocation/free calls, one wall-clock overrun and zero thread-CPU overruns across both builds. The routing workload checks its analytical gain independently; other workloads compare their own idle/edit output, not bitwise cross-build parity. CPU percentages are thread time divided by audio duration, not whole-PC CPU usage. No deadline or platform-wide guarantee. Final Linux Release suite: 63/63, exact CI inventory matched. Native platform and physical audio qualification remain outstanding.
+
+## State-preserving parameter patches, 2026-12-01
+
+Opt-in `--case graph_patch` uses an active spectral node with zero wet mix
+and a 1024-sample aligned dry path. The control thread alternates the bin
+threshold between -35 and -55 dB via ordinary OBS graph JSON updates. The
+harness checks every channel against the analytical delayed input as well
+as its uninterrupted reference. This deliberately isolates history reset
+from a changed audible processing target. Not included in the original
+default matrix; requires warmup and a single source.
+
+```sh
+LD_PRELOAD="$PWD/build/hyperdsp-benchmark-allocations.so" \
+  build/hyperdsp-benchmark-audio "$PWD/build/hyperdsp.so" "$PWD" \
+  --case graph_patch --frames 120 --rate 96000 --channels 8
+```
+
+Baseline installed module at `882ff8d` (reported with --allow-mismatch):
+2,807 graph updates at 96 kHz/7.1, 120 frames, 239,997 wrong positions out
+of 240,000 concurrent-phase sample positions. The low apparent CPU cost
+was not a successful processing result. Final candidate:
+
+| Rate / layout / packet | Concurrent writes | Wrong positions | Callback p99 | Thread CPU budget |
+|---|---:|---:|---:|---:|
+| 96 kHz / 7.1 / 120 | 36,198 | 0 / 240,000 | 181.52 µs | 6.626% |
+| 48 kHz / stereo / 480 | 37,081 | 0 / 960,000 | 114.02 µs | 0.842% |
+
+Both strict runs passed: 8,000 measured callbacks (including idle), zero
+observed allocation/free calls, zero waveform mismatches, zero observed
+wall/CPU budget exceedances. These are unpaced writes, not a measurement of
+typical human UI activity or the number of audio-adopted packets. Timing and
+allocation coverage are limited to this glibc callback audit and workloads.
+Core tests separately compare retained echo/reverb/spectral and LFO phase
+history, while actual OBS and Qt tests exercise the live patch procedure.

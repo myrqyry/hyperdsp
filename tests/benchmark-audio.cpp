@@ -48,7 +48,7 @@ struct Probe {
     std::array<double,blocks/segment_blocks> segment_difference{};
     double max_overrun_cpu=0;
     unsigned overrun_cpu=0;
-    bool clock=false,ladspa=false,graph_mixing=false;
+    bool clock=false,ladspa=false,graph_mixing=false,graph_patch=false;
     uint64_t samples=0,errors=0,allocations=0,releases=0,input_offset=0;
     double cpu_us=0,energy=0,difference=0;
     bool compare=false,record=false;
@@ -117,6 +117,10 @@ obs_audio_data* timed(void* ptr,obs_audio_data* data){
         for(unsigned c=0;c<channels;++c){
             sample[c]=output[c][j];
             if(!std::isfinite(sample[c])||(p.clock&&std::abs(sample[c]-channel_scale[c]*sample[0])>1e-5f))valid=false;
+            if(p.graph_patch){
+                const float expected=channel_scale[c]*latency_contention::sample(p.samples+warmup*frames-1024);
+                if(std::abs(sample[c]-expected)>1e-6f)valid=false;
+            }
             if(p.ladspa||p.graph_mixing){
                 const bool alternate=transitions&&(block/segment_blocks)%2;
                 const float gain=p.graph_mixing?(alternate?1.f:.4375f):(alternate?.5f:.25f);
@@ -182,6 +186,14 @@ const Case graph_mixing{"graph_filter","graph_mixing","hyperdsp_bench_graph_mixi
     json+=R"(],"output":15})";
     obs_data_set_string(s,"graph_json",json.c_str());
 }};
+const char* patch_graph(bool alternate){
+    return alternate
+        ?R"({"schema":1,"nodes":[{"effect":"native:hyperdsp_spectral_filter:1","params":{"mix":0,"threshold":-55},"inputs":[{"source":-1,"weight":1}]}],"output":0})"
+        :R"({"schema":1,"nodes":[{"effect":"native:hyperdsp_spectral_filter:1","params":{"mix":0,"threshold":-35},"inputs":[{"source":-1,"weight":1}]}],"output":0})";
+}
+const Case graph_patch{"graph_filter","graph_patch","hyperdsp_bench_graph_patch",[](obs_data_t* s){
+    obs_data_set_string(s,"graph_json",patch_graph(false));
+}};
 void structural_settings(const Case& c,obs_data_t* s,bool alternate){
     c.settings(s);
     if(!alternate)return;
@@ -225,7 +237,7 @@ bool run(void* module,obs_source_t* source,const Case& c,bool strict){
     if(std::string_view(c.symbol)=="ladspa_filter"&&!ladspa_path){std::printf("BENCH_SKIP effect=%s reason=no_ladspa_fixture\n",c.label);return true;}
     auto* original=static_cast<const obs_source_info*>(dlsym(module,c.symbol));
     if(!original||!original->filter_audio){std::fprintf(stderr,"missing %s\n",c.symbol);return false;}
-    Probe p;p.original=original;p.clock=std::string_view(c.symbol)=="clock_sync_filter";p.ladspa=std::string_view(c.symbol)=="ladspa_filter";p.graph_mixing=std::string_view(c.label)=="graph_mixing";p.reference.reserve(blocks*(frames+8));p.wall.reserve(blocks);p.packet_sizes.reserve(blocks);p.packet_offsets.reserve(blocks);
+    Probe p;p.original=original;p.clock=std::string_view(c.symbol)=="clock_sync_filter";p.ladspa=std::string_view(c.symbol)=="ladspa_filter";p.graph_mixing=std::string_view(c.label)=="graph_mixing";p.graph_patch=std::string_view(c.label)=="graph_patch";p.reference.reserve(blocks*(frames+8));p.wall.reserve(blocks);p.packet_sizes.reserve(blocks);p.packet_offsets.reserve(blocks);
     probe=&p;
     obs_source_info info=*original;info.id=c.id;info.filter_audio=timed;obs_register_source(&info);
     bool ok=true;
@@ -280,7 +292,8 @@ bool run(void* module,obs_source_t* source,const Case& c,bool strict){
                     return;
                 }
                 while(!stop.load()){
-                    obs_data_set_double(settings,"benchmark_unused",updates%2);
+                    if(p.graph_patch)obs_data_set_string(settings,"graph_json",patch_graph(updates%2==0));
+                    else obs_data_set_double(settings,"benchmark_unused",updates%2);
                     obs_source_update(filter,settings);++updates;ready=true;
                 }
             });
@@ -503,6 +516,7 @@ int main(int argc,char** argv){
     auto* source=obs_source_create(source_info.id,"Benchmark",nullptr,nullptr);
     if(!source)return 6;
     bool ok=true;unsigned ran=0;for(const auto& c:cases)if(selected.empty()||selected==c.label){ok=(source_count>1?paced(module,c,strict):run(module,source,c,strict))&&ok;++ran;}
+    if(selected==graph_patch.label&&source_count==1&&!transitions&&warmup*frames>=1024){ok=run(module,source,graph_patch,strict)&&ok;++ran;}
     if(selected==graph_mixing.label&&source_count==1){ok=run(module,source,graph_mixing,strict)&&ok;++ran;}
     ok=ok&&ran>0&&!(selected=="ladspa_amp"&&!ladspa_path);
     obs_source_release(source);dlclose(module);obs_shutdown();

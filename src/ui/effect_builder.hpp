@@ -8,7 +8,7 @@
 #include <QPointF>
 #include "builder_storage.hpp"
 #include <QTimer>
-class QPainterPath;class QVBoxLayout;class QDoubleSpinBox;class QPushButton;class QComboBox;class QLineEdit;class QListWidget;class QGraphicsView;class QGraphicsScene;class QLabel;class QFormLayout;class QTableWidget;class QScrollArea;
+class QCheckBox;class QPainterPath;class QVBoxLayout;class QDoubleSpinBox;class QPushButton;class QComboBox;class QLineEdit;class QListWidget;class QGraphicsView;class QGraphicsScene;class QLabel;class QFormLayout;class QTableWidget;class QScrollArea;
 namespace hyperdsp {
 class EffectBuilder final:public QWidget {
 public:
@@ -33,7 +33,14 @@ private:
     BuilderDocument document()const;
     std::vector<BuilderDocument> undoHistory_,redoHistory_;
     QPushButton *undoDraft_=nullptr,*redoDraft_=nullptr;
-    void rememberDraft();
+    QCheckBox* liveEdit_=nullptr;
+    QTimer liveEditTimer_;
+    QByteArray liveExpected_;
+    void disarmLiveEdit();
+    void armLiveEdit(bool checked);
+    void publishLiveEdit();
+    bool sendLiveEdit(const QByteArray& next,QString& status);
+    void rememberDraft(bool liveParameter=false);
     void refreshHistory();
     void stepHistory(bool redo);
     void insertNode();
@@ -111,7 +118,7 @@ private:
     void removeNode();
     void apply(bool validateOnly);
     void loadTarget();
-    void replaceNode(const QJsonObject&);
+    void replaceNode(const QJsonObject&,bool liveParameter=false);
     QJsonObject metadata(const QString&)const;
     void message(const QString&,bool error=false);
 };
