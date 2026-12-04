@@ -367,3 +367,34 @@ through repeated values, retargeting, and invalidation.
 These are local DSP results, not whole-host or worst-case timing claims.
 
 Full Linux regression: 75/75 CTest tests passed.
+
+## Shared peak scan investigation (2026-12-03; not adopted)
+
+A peak follower can theoretically reuse a linked input scan while keeping
+its independent attack/release state. Three implementations were tested:
+unconditional sharing when a peak route is present, a separate multi-peak
+dispatch path, and a sentinel argument to the existing reactive source.
+All preserved exact output in the new mixed-route 96,000-frame regression,
+including staggered activation, retargeting, source changes, resets,
+different envelopes, stereo/eight-channel inputs and NaNs. Independent
+phase, envelope, amount ramps and band history must not be merged.
+
+The optimization was rejected. Seven paired runs of the separate dispatch
+variant showed 24% less time for four eight-channel peak routes, but
+25.7% more time for one eight-channel peak route and 12.9% more time for
+four LFO routes. Eight alternating-order paired runs of the sentinel
+variant showed 33.9% less time for four eight-channel peak routes but
+48.3% more time for one eight-channel peak route and 23.7% more time for
+one LFO route. CPU contention made the estimates noisy; neither variant
+provided convincing no-regression evidence on the common paths.
+All workload checksums matched across candidates.
+
+The installed production implementation remains at the previous exact
+scalar-cache checkpoint. The new route-history regression and opt-in
+hyperdsp-benchmark-modulation-routes target remain for future work.
+Compile tests/benchmark-modulation-routes.cpp with -O3 -DNDEBUG -Isrc.
+Raw logs and the last experimental patch are retained locally under
+~/.cache/hyperdsp-opus/shared-peak-study-91a4ae0. Future sharing should
+target a prepared, configuration-specific execution path with measured
+benefits and no common-path regressions; do not pool stateful LFO or
+band-envelope histories solely because their current settings match.
