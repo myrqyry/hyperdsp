@@ -1,4 +1,5 @@
 #include "framework/dsp/modulation.hpp"
+#include "framework/dsp/reactive_source.hpp"
 #include <cmath>
 #include <cstdio>
 int main(){
@@ -48,6 +49,32 @@ int main(){
     for(int i=0;i<8;++i)ok&=check();
     ok&=calls==28;
     cache.invalidate();ok&=check();ok&=calls==29;
+    // Independent analytic reference on dense cycles, including quadrant,
+    // wrap and stereo phase-offset boundaries.
+    double peak=0,cos_peak=0;
+    for(unsigned i=0;i<=200000;++i){
+        const double phase=1.5*i/200000.;
+        peak=std::max(peak,std::abs(double(sine_cycle(phase))-std::sin(2*std::numbers::pi*phase)));
+        cos_peak=std::max(cos_peak,std::abs(double(cosine_cycle(phase))-std::cos(2*std::numbers::pi*phase)));
+    }
+    bool oscillator=peak<5e-6&&cos_peak<5e-6&&sine_cycle(0)==0&&sine_cycle(.25)==1&&
+        sine_cycle(.5)==0&&sine_cycle(.75)==-1&&sine_cycle(1)==0&&cosine_cycle(0)==1;
+    // Rate changes preserve the accumulated phase, not a rounded
+    // fixed-point frequency or a restarted cycle.
+    ReactiveSource source;
+    for(unsigned rate:{8000u,44100u,48000u,96000u,192000u}){
+        source=ReactiveSource{};
+        double phase=0;
+        for(unsigned i=0;i<rate/2;++i){
+            const double hz=i<rate/4?.73:19.71;
+            if(i==0||i==rate/4)source.configure(rate,1,0,hz,10,100,0);
+            const float actual=source.next(nullptr,0);
+            oscillator&=std::abs(actual-std::sin(2*std::numbers::pi*phase))<5e-6;
+            phase+=double(float(hz))/rate;phase-=std::floor(phase);
+        }
+    }
+    std::printf("OSCILLATOR_REFERENCE max_sin=%g max_cos=%g pass=%d\n",peak,cos_peak,oscillator);
+    ok&=oscillator;
     std::printf("MODULATION_CORE_PASS=%d\n",ok);
     return ok?0:1;
 }

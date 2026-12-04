@@ -34,7 +34,7 @@ public:
         if(source_!=1)return 0;
         float wave=0;
         switch(shape_){
-        case 0:wave=float(std::sin(2*std::numbers::pi*phase_));break;
+        case 0:wave=sine_cycle(phase_);break;
         case 1:wave=float(1-4*std::abs(phase_-.5));break;
         case 2:wave=phase_<.5?1.f:-1.f;break;
         case 3:wave=float(2*phase_-1);break;

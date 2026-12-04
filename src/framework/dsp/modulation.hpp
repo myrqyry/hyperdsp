@@ -1,5 +1,6 @@
 #pragma once
 #include "effect_mix.hpp"
+#include "oscillator.hpp"
 #include <cmath>
 #include <numbers>
 #include <limits>
@@ -60,7 +61,7 @@ public:
         MixSettings m{wet_.next(),in_.next(),out_.next()};
         const float wd=wet_depth_.next(),od=out_depth_.next();
         if(wd!=0.f||od!=0.f){
-            const float wave=float(std::sin(2.*std::numbers::pi*phase_));
+            const float wave=sine_cycle(phase_);
             m.wet=std::clamp(m.wet+wd*wave,0.f,1.f);
             m.output_gain*=1.f+od*wave;
             phase_+=hz_/double(rate_);

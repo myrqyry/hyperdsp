@@ -278,3 +278,51 @@ typical human UI activity or the number of audio-adopted packets. Timing and
 allocation coverage are limited to this glibc callback audit and workloads.
 Core tests separately compare retained echo/reverb/spectral and LFO phase
 history, while actual OBS and Qt tests exercise the live patch procedure.
+
+## Shared interpolated oscillator (2026-12-03)
+
+The AudioNoise investigation motivated an independent shared LFO lookup,
+without importing upstream code. The immutable compile-time 1024-interval
+float table occupies 4100 bytes including the wrap endpoint. Linear
+interpolation uses normalized double phase and periodic indices; no
+allocation, lazy initialization, locks, or per-sample trigonometric
+library call. Phase accumulation, frequency changes, reset and stereo
+offset semantics remain unchanged. Sine/cosine are used by MixModulator,
+ReactiveSource, Time (chorus/flanger/vibrato/retro pitch) and Space phaser.
+Other oscillators (including vocoder vibrato) and filter coefficient
+design are unchanged. The internal functions require finite phase in
+[0,1.5]; callers maintain this invariant. The dense analytic test
+measured maximum absolute sine and cosine error 4.74727e-6, and checks
+quadrant boundaries and rate changes from 8 to 192 kHz.
+
+Five paired runs of the same real engine workloads, GCC -O3 -DNDEBUG,
+pinned CPU 0 on Ryzen 7 7700, 2500 blocks of 480 frames each, stereo
+48 kHz (matrix benchmark uses four sine routes and no audio input).
+Median of per-run mean microseconds per block:
+
+| Workload | Before | After | Time reduction |
+|---|---:|---:|---:|
+| Chorus | 21.9487 | 14.6803 | 33.1% |
+| Flanger | 22.9022 | 12.9423 | 43.5% |
+| Retro pitch | 21.3978 | 20.7713 | 2.9% |
+| Phaser | 31.7458 | 26.2017 | 17.5% |
+| Four LFO routes | 17.5857 | 5.8799 | 66.6% |
+
+Concurrent desktop workloads produced timing outliers; the modest
+retro-pitch difference is not strong evidence of improvement for that
+mode. These are local core-only measurements, not whole-host deadlines
+or cross-platform speed guarantees. Reproduce using the opt-in
+`hyperdsp-benchmark-oscillator` target or compile
+`tests/benchmark-oscillator.cpp` with `-O3 -DNDEBUG -Isrc`, against
+the previous headers at deb4ba6 and the new headers.
+
+Comparison of two-second stereo processed signals (997 and 3721 Hz)
+against deb4ba6, at 44.1/48/96 kHz, with live rate/pitch/width changes,
+15 combinations across Chorus, Flanger, Vibrato, Retro Pitch and
+Phaser. Maximum absolute sample difference 0.0003864; worst relative
+RMS error 0.00024947 (high-feedback flanger). No invalid output or
+length differences. Numerical approximation is deliberate, not
+bit-identical or a listening-quality claim.
+
+Full Linux regression: 75/75 CTest tests passed, including actual OBS
+processing and Retro Speech.

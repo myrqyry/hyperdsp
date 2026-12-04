@@ -135,7 +135,7 @@ public:
                 const double span=std::max(1u,rate_/25u); // 40 ms
                 const double second_phase=phase_+.5-std::floor(phase_+.5);
                 const float a=float(1+span*phase_),b=float(1+span*second_phase);
-                const float w=float(.5-.5*std::cos(2*std::numbers::pi*phase_));
+                const float w=.5f-.5f*cosine_cycle(phase_);
                 // Continuous near-neutral transition to direct signal,
                 // avoiding comb filtering at exactly zero semitones.
                 const float active=std::min(1.f,std::abs(pitch)*4.f);
@@ -159,10 +159,10 @@ public:
             if(mode==TimeMode::Vibrato||mode==TimeMode::Chorus)fb=0;
             const float base=float(double(delay)*rate_/1000.0),excursion=float(double(depth)*rate_/1000.0);
             const float second_base=taps.blend>0?float(double(delay2)*rate_/1000.0):0.f;
-            const float wave=modulated?float(std::sin(2*std::numbers::pi*phase_)):0;
-            const float odd=modulated&&width!=0?float(std::sin(2*std::numbers::pi*(phase_+.5*width))):wave;
-            const float second=mode==TimeMode::Chorus?float(std::cos(2*std::numbers::pi*phase_)):0;
-            const float second_odd=mode==TimeMode::Chorus&&width!=0?float(std::cos(2*std::numbers::pi*(phase_+.5*width))):second;
+            const float wave=modulated?sine_cycle(phase_):0;
+            const float odd=modulated&&width!=0?sine_cycle(phase_+.5*width):wave;
+            const float second=mode==TimeMode::Chorus?cosine_cycle(phase_):0;
+            const float second_odd=mode==TimeMode::Chorus&&width!=0?cosine_cycle(phase_+.5*width):second;
             for(unsigned c=0;c<count;++c){
                 trimmed[c]=mix.input(dry[c]);
                 if(!std::isfinite(trimmed[c]))trimmed[c]=0;

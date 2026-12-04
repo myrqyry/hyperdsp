@@ -144,7 +144,7 @@ public:
             for(unsigned c=0;c<count;++c){in[c]=mix.input(dry[c]);if(!std::isfinite(in[c]))in[c]=0;in[c]=std::clamp(in[c],-128.f,128.f);}
             if(settings_.mode==SpaceMode::Phaser){
                 auto coefficient=[&](double offset){
-                    const float f=std::clamp(center*std::exp2(depth*float(std::sin(2*std::numbers::pi*(phase_+offset)))),20.f,.45f*rate_);
+                    const float f=std::clamp(center*std::exp2(depth*sine_cycle(phase_+offset)),20.f,.45f*rate_);
                     const float g=std::tan(float(std::numbers::pi)*f/rate_);return (g-1)/(g+1);
                 };
                 const float a=coefficient(0),b=width==0?a:coefficient(.5*width);
