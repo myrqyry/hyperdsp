@@ -50,7 +50,7 @@ bool visibility(obs_properties_t* p,obs_property_t* prop,obs_data_t* s){
     const bool moving=mode>=3&&mode<=5;
     const bool feedback=mode==1||mode==2||mode==4;
     show("tempo_division",mode==1||mode==2);show("retime_mode",mode==1||mode==2);
-    show("delay_ms",mode!=0&&mode!=6);show("pitch",mode==6);show("feedback",feedback);show("damping",feedback);
+    show("delay_ms",mode!=0&&mode!=6);show("pitch",mode==6);show("pitch_window_ms",mode==6);show("feedback",feedback);show("damping",feedback);
     show("depth_ms",moving);show("rate_hz",moving);show("stereo",moving);
     auto* delay=obs_properties_get(p,"delay_ms");
     if(delay){
@@ -81,6 +81,8 @@ obs_properties_t* properties(void*){
     obs_parameters::add(p,time_parameters[7]);
     obs_parameters::add(p,time_parameters[8]);
     obs_parameters::add(p,time_parameters[9]);
+    obs_parameters::add(p,time_parameters[10]);
+    obs_property_set_long_description(obs_properties_get(p,"pitch_window_ms"),"Short windows give faster, more granular color; long windows reduce modulation spacing but use more audio history. Changes crossfade over 10 ms.");
     obs_routes::add(p,{"Delay (ms)","Feedback","Depth (ms)","Rate (Hz)","Wet / dry","Output amplitude"},
         "Signed amount in destination units. Delay ±2000 ms, feedback ±0.95, depth ±30 ms, rate ±10 Hz, mix/output ±1. Short-delay modes clamp center and excursion.");
     obs_property_set_modified_callback(mode,visibility);return p;

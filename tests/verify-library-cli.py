@@ -44,7 +44,8 @@ for effect in result["effects"]:
         assert effect["parameters"] and len({p["key"] for p in effect["parameters"]})==len(effect["parameters"])
 pitch=next(e for e in result["effects"] if e["id"]=="native:hyperdsp_time_filter:6")
 pp={p["key"]:p for p in pitch["parameters"]}
-assert set(pp)=={"pitch","input_db","mix","output_db"}
+assert set(pp)=={"pitch","pitch_window_ms","input_db","mix","output_db"}
+assert pp["pitch_window_ms"]["min"]==10 and pp["pitch_window_ms"]["max"]==120 and pp["pitch_window_ms"]["default"]==40 and pp["pitch_window_ms"]["bindable"]
 assert pp["pitch"]["min"]==-24 and pp["pitch"]["max"]==24 and pp["pitch"]["bindable"]
 flanger=next(e for e in result["effects"] if e["id"]=="native:hyperdsp_time_filter:4")
 delay=next(p for p in flanger["parameters"] if p["key"]=="delay_ms")

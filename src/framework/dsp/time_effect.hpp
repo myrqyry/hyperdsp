@@ -15,7 +15,7 @@ struct TimeSettings {
     TimeMode mode=TimeMode::Echo;
     float delay_ms=250,feedback=.35f,damping=0,depth_ms=2,rate_hz=.5f,stereo=1;
     float wet=.5f,input_db=0,output_db=0;
-    float pitch=0;
+    float pitch=0,pitch_window_ms=40;
     unsigned retime_mode=0; // automatic: tempo sync fades, manual sweeps
     unsigned tempo_division=0; // 0 manual, 1–6 note fractions
     std::array<RouteConfig,modulation_slots> routes{};
@@ -30,6 +30,8 @@ class TimeEffect {
     std::array<float,8> damp_state_{};
     unsigned rate_=48000,channels_=0,ramp_=480;
     double phase_=0;
+    double pitch_next_phase_=0;
+    unsigned pitch_span_=1920,pitch_next_span_=1920,pitch_target_span_=1920,pitch_fade_left_=0;
     bool any_route_=false;
     float transport_bpm_=0;
     // One ring, two stationary read heads. A new request during a fade
@@ -75,8 +77,12 @@ class TimeEffect {
         s.depth_ms=bound(s.depth_ms,0,30,2);s.rate_hz=bound(s.rate_hz,.05,10,.5);
         s.damping=bound(s.damping,0,.99,0);s.stereo=bound(s.stereo,0,1,1);
         s.pitch=bound(s.pitch,-24,24,0);
+        s.pitch_window_ms=bound(s.pitch_window_ms,10,120,40);
+        pitch_target_span_=std::max(1u,unsigned(double(s.pitch_window_ms)*rate_/1000.));
         const bool topology=reset||s.mode!=settings_.mode;
-        if(topology){line_.clear();damp_state_={};phase_=0;}
+        if(topology){line_.clear();damp_state_={};phase_=0;
+            pitch_span_=pitch_next_span_=pitch_target_span_;
+            pitch_next_phase_=0;pitch_fade_left_=0;}
         if(s.retime_mode>=std::size(time_retime_labels))s.retime_mode=0;
         settings_=s;
         auto param=[&](LinearRamp& r,float v){if(topology)r.reset(v);else r.set(v,ramp_);};
@@ -133,22 +139,37 @@ public:
                 // Two phase-offset read heads with complementary raised-cosine
                 // windows. Each wraps when its own weight is zero. Delay
                 // slope 1-r gives read speed r; shared phase preserves stereo.
-                const double span=std::max(1u,rate_/25u); // 40 ms
-                const double second_phase=phase_+.5-std::floor(phase_+.5);
-                const float a=float(1+span*phase_),b=float(1+span*second_phase);
-                const float w=.5f-.5f*cosine_cycle(phase_);
-                // Continuous near-neutral transition to direct signal,
-                // avoiding comb filtering at exactly zero semitones.
+                if(!pitch_fade_left_&&pitch_target_span_!=pitch_span_){
+                    pitch_next_span_=pitch_target_span_;pitch_next_phase_=phase_;pitch_fade_left_=ramp_;
+                }
+                struct Heads {float a,b,w;};
+                auto heads=[](double phase,unsigned span){
+                    const double second=phase+.5-std::floor(phase+.5);
+                    return Heads{float(1+span*phase),float(1+span*second),.5f-.5f*cosine_cycle(phase)};
+                };
+                const auto h=heads(phase_,pitch_span_);
+                Heads h2{};float blend=0;
+                if(pitch_fade_left_){
+                    h2=heads(pitch_next_phase_,pitch_next_span_);
+                    const float u=float(ramp_-pitch_fade_left_+1)/float(ramp_);
+                    blend=u*u*(3-2*u);
+                }
                 const float active=std::min(1.f,std::abs(pitch)*4.f);
                 for(unsigned c=0;c<count;++c){
                     float in=mix.input(dry[c]);if(!std::isfinite(in))in=0;
-                    const float shifted=std::lerp(line_.read(c,b),line_.read(c,a),w);
+                    float shifted=std::lerp(line_.read(c,h.b),line_.read(c,h.a),h.w);
+                    if(pitch_fade_left_)
+                        shifted=std::lerp(shifted,std::lerp(line_.read(c,h2.b),line_.read(c,h2.a),h2.w),blend);
                     line_.write(c,std::clamp(in,-128.f,128.f));
                     if(p[c])p[c][i]=mix.output(dry[c],in,std::lerp(in,shifted,active));
                 }
                 line_.advance();
-                phase_+=(1.-pitch_ratio_.get(pitch,[](float p){return std::exp2(double(p)/12.); }))/span;
-                phase_-=std::floor(phase_);
+                const double step=1.-pitch_ratio_.get(pitch,[](float p){return std::exp2(double(p)/12.);});
+                phase_+=step/pitch_span_;phase_-=std::floor(phase_);
+                if(pitch_fade_left_){
+                    pitch_next_phase_+=step/pitch_next_span_;pitch_next_phase_-=std::floor(pitch_next_phase_);
+                    if(!--pitch_fade_left_){pitch_span_=pitch_next_span_;phase_=pitch_next_phase_;}
+                }
                 continue;
             }
             // Short-delay modes use an explicitly bounded center and excursion.

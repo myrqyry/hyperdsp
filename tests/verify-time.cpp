@@ -194,5 +194,40 @@ int main(){
         float x=.37f,z=0;float* q[]={&x,&z};a.process(q,2,1);pitch_ok&=x==.37f&&z==0;
     }
     std::printf("DELAY_PITCH_PASS=%d\n",pitch_ok);ok&=pitch_ok;
+    bool window_ok=true;
+    for(unsigned rate:{44100u,48000u,96000u}){
+        TimeSettings t;t.mode=TimeMode::Pitch;t.pitch=12;t.wet=1;t.pitch_window_ms=40;
+        TimeEffect live,old,next;live.reset(rate,2,t);old.reset(rate,2,t);
+        t.pitch_window_ms=80;next.reset(rate,2,t);
+        const unsigned edit=rate*4/25,fade=rate/100; // both phases wrap here
+        double maxerr=0;
+        for(unsigned i=0;i<edit+fade+rate/10;++i){
+            if(i==edit)live.set(t);
+            float x=.2f*std::sin(.113*i),y=-.4f*x,a=x,b=y,c=x,d=y;
+            float* p[]={&x,&y};float* q[]={&a,&b};float* r[]={&c,&d};
+            live.process(p,2,1);old.process(q,2,1);next.process(r,2,1);
+            const float u=i<edit?0:std::min(1.f,float(i-edit+1)/fade);
+            const float w=u*u*(3-2*u);
+            maxerr=std::max({maxerr,double(std::abs(x-std::lerp(a,c,w))),double(std::abs(y-std::lerp(b,d,w)))});
+        }
+        window_ok&=maxerr<.0002;
+        std::printf("PITCH_WINDOW_XFADE rate=%u error=%g\n",rate,maxerr);
+        // Repeated updates, including changes while a fade is in flight,
+        // must preserve block partition invariance and stereo isolation.
+        t.pitch=7;t.pitch_window_ms=10;
+        TimeEffect single,chunk;single.reset(rate,2,t);chunk.reset(rate,2,t);
+        for(unsigned k=0;k<120;++k){
+            t.pitch_window_ms=k%3==0?120:k%3==1?20:40;
+            single.set(t);chunk.set(t);
+            std::array<float,137> l{},r{};
+            for(unsigned j=0;j<l.size();++j)l[j]=.2f*std::sin(.117*(k*l.size()+j));
+            auto original=l;float* p[]={l.data(),r.data()};chunk.process(p,2,l.size());
+            for(unsigned j=0;j<l.size();++j){
+                float x=original[j],z=0;float* q[]={&x,&z};single.process(q,2,1);
+                window_ok&=x==l[j]&&z==0&&r[j]==0&&std::isfinite(x)&&std::abs(x)<=.20001f;
+            }
+        }
+    }
+    std::printf("PITCH_WINDOW_PASS=%d\n",window_ok);ok&=window_ok;
     std::printf("TIME_CORE_PASS=%d\n",ok);return ok?0:1;
 }

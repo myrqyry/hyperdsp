@@ -101,13 +101,22 @@ delay approach discussed in torvalds/AudioNoise, implemented using our
 existing FractionalDelay and complementary raised-cosine windows, without
 importing its code. Pitch is adjustable from -24 to +24 semitones with
 the existing 10 ms parameter ramp. Two 180-degree-separated heads sweep
-a fixed approximately 40 ms delay span at a rate proportional to
+an adjustable 10–120 ms delay span (default 40 ms) at a rate proportional to
 1 - 2^(pitch/12). The weights sum to one; each head wraps at zero weight.
 All channels share the same phase but keep separate audio history.
+The new pitch_window_ms parameter is exposed in OBS and Effect Builder.
+Window changes crossfade two independent head pairs sharing the existing
+delay history for 10 ms (smoothstep weights). The in-flight head pair
+is not retargeted; subsequent edits replace the pending target.
+Shorter windows increase the spacing of modulation sidebands and reduce
+the history required; longer windows narrow that spacing but retain more
+history and may smear transients. Neither guarantees a stronger target
+pitch for a given input. Existing scenes without this parameter retain
+the original 40 ms behavior.
 At zero shift the wet path is direct; the near-neutral region
 crossfades towards it. Wet/dry mixes intentionally unaligned copies.
 There is no constant compensation latency; the wet history varies
-between one sample and about 40 ms. No new allocation, FFT or worker
+between one sample and the chosen window plus one sample. No new allocation, FFT or worker
 in the processing path. This is a creative effect, not an accurate
 musical transposer, formant-preserving pitch shifter or pitch correction.
 Window cycling can cause amplitude/phase modulation, audible sidebands,
@@ -126,3 +135,16 @@ for 220 Hz down/up an octave (targets 110/440), 215/890 for 440
 for 1172 (targets 586/2344). The desired exact frequency can have
 negligible energy. Use Spectral Pitch for more accurate transposition.
 No listening or worst-case callback qualification claimed.
+
+### Adjustable window verification (2026-12-03)
+
+Default 40 ms output matches the previous checkpoint f10a022 byte for
+byte in a 9,028,800-byte mixed stereo parity render with live pitch and
+Color parameter changes at 44.1/48/96 kHz. Independent two-engine
+crossfade reference tests for 40-to-80 ms changes at those three rates
+matched exactly; rapid edits during a transition preserved partition
+invariance and channel isolation. Graph patch and parameter-range
+checks passed. Actual OBS capture of 440 Hz with +12 semitones gave
+RMS 0.209331 at 20 ms and 0.282843 at 100 ms with stereo coherence.
+This demonstrates a real audible transfer difference, not improved
+pitch accuracy. All 75 Linux CTest tests passed.

@@ -270,11 +270,11 @@ int main(){
         TimeEffect ref;TimeSettings settings;settings.mode=TimeMode::Pitch;settings.pitch=12;settings.wet=1;ref.reset(48000,2,settings);
         for(unsigned i=0;i<12000;++i){
             if(i==6000){
-                auto changed=pitch_graph;changed.nodes[0].params["pitch"]=-12;
+                auto changed=pitch_graph;changed.nodes[0].params["pitch"]=-12;changed.nodes[0].params["pitch_window_ms"]=80;
                 PreparedGraph::ParameterSnapshot next{};
                 pitch_ok&=PreparedGraph::prepare_parameter_patch(pitch_graph,changed,pitch->parameter_snapshot(),next,error);
                 if(pitch_ok)pitch->apply_validated_parameters(next);
-                settings.pitch=-12;ref.set(settings);
+                settings.pitch=-12;settings.pitch_window_ms=80;ref.set(settings);
             }
             float a=.2f*std::sin(.13f*i),b=-.3f*a,c=a,d=b;
             float* pa[]={&a,&b};float* pb[]={&c,&d};
@@ -283,6 +283,8 @@ int main(){
         }
     }
     pitch_graph.nodes[0].params["pitch"]=25;
+    pitch_ok&=!PreparedGraph::prepare(pitch_graph,48000,2,error);
+    pitch_graph.nodes[0].params["pitch"]=12;pitch_graph.nodes[0].params["pitch_window_ms"]=121;
     pitch_ok&=!PreparedGraph::prepare(pitch_graph,48000,2,error);
     std::printf("GRAPH_DELAY_PITCH_PASS=%d\n",pitch_ok);ok&=pitch_ok;
     GraphSpec fold_graph{{{"native:hyperdsp_color_filter:6",{{"drive",20},{"oversample",4}},{{-1,1}}}},0};

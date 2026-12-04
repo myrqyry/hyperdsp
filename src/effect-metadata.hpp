@@ -88,8 +88,8 @@ inline void graph_metadata(obs_data_t* item,const hyperdsp::EffectEntry& e,unsig
         }
         for(auto& p:time_parameters){
             const auto key=std::string_view(p.key);
-            if(e.mode==6&&key!="pitch"&&key!="input_db"&&key!="mix"&&key!="output_db")continue;
-            if(e.mode!=6&&key=="pitch")continue;
+            if(e.mode==6&&key!="pitch"&&key!="pitch_window_ms"&&key!="input_db"&&key!="mix"&&key!="output_db")continue;
+            if(e.mode!=6&&(key=="pitch"||key=="pitch_window_ms"))continue;
             if(key=="delay_ms"&&e.mode>=3&&e.mode<=5)
                 number_parameter(params,p.key,p.name,.1,short_delay_max(e.mode),.1,short_delay_default(e.mode),p.unit);
             else number_parameter(params,p.key,p.name,p.min,p.max,p.step,p.get(settings),p.unit);
