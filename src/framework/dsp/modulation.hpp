@@ -29,15 +29,17 @@ public:
 // Memoize an exact deterministic transform of the effective (post-route)
 // scalar. Invalidate when a captured dependency such as sample rate changes.
 // A NaN input never matches the cache and is evaluated normally.
-class DerivedScalar {
-    float key_=std::numeric_limits<float>::quiet_NaN(),value_=0;
+template<class Value> class DerivedScalarOf {
+    float key_=std::numeric_limits<float>::quiet_NaN();
+    Value value_=0;
 public:
     void invalidate(){key_=std::numeric_limits<float>::quiet_NaN();}
-    template<class Transform> float get(float key,Transform transform){
+    template<class Transform> Value get(float key,Transform transform){
         if(key!=key_){value_=transform(key);key_=key;}
         return value_;
     }
 };
+using DerivedScalar=DerivedScalarOf<float>;
 class MixModulator {
     LinearRamp wet_,in_,out_,wet_depth_,out_depth_;
     unsigned ramp_=480,rate_=48000;

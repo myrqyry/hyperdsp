@@ -326,3 +326,44 @@ bit-identical or a listening-quality claim.
 
 Full Linux regression: 75/75 CTest tests passed, including actual OBS
 processing and Retro Speech.
+
+## Exact derived scalar caching (2026-12-03)
+
+Color caches the effective post-route drive-to-gain transform; Time's
+retro pitch caches its pitch-to-ratio transform. The shared DerivedScalar
+helper now permits a double result (pitch), retaining the original float
+result type for existing callers. Each distinct ramp or modulation value
+is evaluated by the same original math expression; identical successive
+inputs reuse the result. Neither cached transform depends on sample rate
+or topology. No approximate exponentials, no phase rounding, and no
+changes to latency, saved settings, or effect IDs.
+
+Five alternating paired runs on the Ryzen 7 7700 (CPU 0, GCC -O3
+-DNDEBUG, 5000 stereo blocks of 480 samples at 48 kHz), median mean
+microseconds per block:
+
+| Workload | Before | After | Time reduction |
+|---|---:|---:|---:|
+| Damped fold steady | 5.9104 | 3.7100 | 37.2% |
+| Retro pitch steady | 19.6686 | 15.6093 | 20.6% |
+| Tanh saturation steady | 16.2915 | 13.8543 | 15.0% |
+| Damped fold continuous ramps | 5.7789 | 5.6174 | 2.8% |
+| Retro pitch continuous ramps | 21.8435 | 22.0220 | -0.8% |
+| Tanh saturation continuous ramps | 15.5558 | 15.6656 | -0.7% |
+
+The last three differences are small relative to timing variability.
+No benefit is claimed for continuously changing controls. Reproduce using
+the opt-in hyperdsp-benchmark-derived-scalar target or compile
+tests/benchmark-derived-scalar.cpp against 88916d1 and the new headers.
+
+An independent baseline/candidate comparison of rendered stereo float32
+audio at 44.1/48/96 kHz, including live pitch changes, saturation,
+triangle and damped folding, bitcrusher, 1x/4x oversampling, LFO drive,
+and drive edits/disabling the route, produced 9,028,800 bytes in each
+render. cmp and SHA-256 matched exactly
+(b0a9e7b80b7e7ecca223b89fdd8f6457a3e96c727eaed8dc1d782a499cdf4753).
+The double-cache regression checks exact ratio and evaluation count
+through repeated values, retargeting, and invalidation.
+These are local DSP results, not whole-host or worst-case timing claims.
+
+Full Linux regression: 75/75 CTest tests passed.

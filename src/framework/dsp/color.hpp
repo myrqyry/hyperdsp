@@ -27,6 +27,7 @@ class Color {
     unsigned factor_=1,tap_count_=1,rate_=48000,ramp_=480;
     ColorSettings settings_{};
     LinearRamp drive_,bits_,reduce_;
+    DerivedScalar drive_gain_;
     MixModulator mixer_;
     ModulationMatrix matrix_;
     bool any_route_=false;
@@ -131,7 +132,7 @@ public:
                 mix.output_gain*=std::max(0.f,1+f.sum(4));
             }
             if(settings_.mode==ColorMode::Bypass)continue;
-            const float gain=std::pow(10.f,drive/20.f);
+            const float gain=drive_gain_.get(drive,[](float db){return std::pow(10.f,db/20.f);});
             const bool crush=settings_.mode==ColorMode::Crush;
             const float scale=crush?float(1u<<(unsigned(std::round(bits))-1)):1.f;
             const unsigned period=crush?unsigned(std::round(reduce)):1;

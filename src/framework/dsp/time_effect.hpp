@@ -26,6 +26,7 @@ class TimeEffect {
     MixModulator mixer_;
     ModulationMatrix matrix_;
     LinearRamp delay_,feedback_,depth_,speed_,damping_,stereo_,pitch_;
+    DerivedScalarOf<double> pitch_ratio_;
     std::array<float,8> damp_state_{};
     unsigned rate_=48000,channels_=0,ramp_=480;
     double phase_=0;
@@ -146,7 +147,7 @@ public:
                     if(p[c])p[c][i]=mix.output(dry[c],in,std::lerp(in,shifted,active));
                 }
                 line_.advance();
-                phase_+=(1.-std::exp2(double(pitch)/12.))/span;
+                phase_+=(1.-pitch_ratio_.get(pitch,[](float p){return std::exp2(double(p)/12.); }))/span;
                 phase_-=std::floor(phase_);
                 continue;
             }

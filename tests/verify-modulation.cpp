@@ -75,6 +75,16 @@ int main(){
     }
     std::printf("OSCILLATOR_REFERENCE max_sin=%g max_cos=%g pass=%d\n",peak,cos_peak,oscillator);
     ok&=oscillator;
+    // Preserve double precision in pitch increments; a float cache
+    // would cause accumulated phase error over long renders.
+    DerivedScalarOf<double> precise;
+    unsigned evaluations=0;
+    auto ratio=[&](float p){++evaluations;return std::exp2(double(p)/12.);};
+    for(float p:{7.f,7.f,-7.f,-7.f,0.f,0.f,0.03125f,0.03125f}){
+        ok&=precise.get(p,ratio)==std::exp2(double(p)/12.);
+    }
+    ok&=evaluations==4;
+    precise.invalidate();ok&=precise.get(0.03125f,ratio)==std::exp2(double(0.03125f)/12.)&&evaluations==5;
     std::printf("MODULATION_CORE_PASS=%d\n",ok);
     return ok?0:1;
 }
