@@ -7,11 +7,15 @@ cli, catalog = sys.argv[1:]
 def run(*args):
     return json.loads(subprocess.check_output([cli, "--catalog", catalog, "--json", *args], text=True))
 result=run()
-assert result["schema"]==1 and len(result["effects"])==46
-assert sum(e["format"]=="native" for e in result["effects"])==44
-assert len({e["id"] for e in result["effects"]})==46
-assert sum(e["graph_supported"] for e in result["effects"])==46
+assert result["schema"]==1 and len(result["effects"])==47
+assert sum(e["format"]=="native" for e in result["effects"])==45
+assert len({e["id"] for e in result["effects"]})==47
+assert sum(e["graph_supported"] for e in result["effects"])==47
 color=next(e for e in result["effects"] if e["id"]=="native:hyperdsp_color_filter:3")
+damped=next(e for e in result["effects"] if e["id"]=="native:hyperdsp_color_filter:6")
+assert damped["graph_supported"] and damped["mode"]==6
+assert [c["value"] for c in next(p for p in damped["parameters"] if p["key"]=="oversample")["choices"]]==[1,2,4]
+
 params={p["key"]:p for p in color["parameters"]}
 assert params["drive"]["min"]==-24 and params["drive"]["max"]==36 and params["drive"]["default"]==0
 assert [c["value"] for c in params["oversample"]["choices"]]==[1,2,4]
@@ -58,9 +62,9 @@ with tempfile.TemporaryDirectory() as temp:
     data["effects"].append(data["effects"][0])
     path.write_text(json.dumps(data))
     stale=json.loads(subprocess.check_output([cli,"--catalog",str(path),"--json"],text=True))
-    assert len(stale["effects"])==46
+    assert len(stale["effects"])==47
     assert sum(not e["compatible"] for e in stale["effects"])==1
     missing=json.loads(subprocess.check_output([cli,"--catalog",str(Path(temp)/"absent.json"),"--json"],text=True))
-    assert len(missing["effects"])==44
+    assert len(missing["effects"])==45
 assert subprocess.run([cli,"--channels","0"],capture_output=True).returncode==2
 print("LIBRARY_CLI_PASS=1")

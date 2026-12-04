@@ -12,7 +12,7 @@ struct Source {
 };
 ColorSettings read(obs_data_t* s){
     ColorSettings f;
-    auto mode=obs_data_get_int(s,"mode");f.mode=mode>=0&&mode<=5?ColorMode(mode):ColorMode::Bypass;
+    auto mode=obs_data_get_int(s,"mode");f.mode=mode>=0&&mode<=6?ColorMode(mode):ColorMode::Bypass;
     obs_parameters::read(s,f,color_parameters);
     auto os=obs_data_get_int(s,"oversample");f.oversample=valid_oversampling(os)?unsigned(os):1;
     for(unsigned i=0;i<modulation_slots;++i)f.routes[i]=obs_routes::read(s,i,4);
@@ -43,7 +43,7 @@ bool visibility(obs_properties_t* p,obs_property_t* prop,obs_data_t* s){
     auto mode=obs_data_get_int(s,"mode");
     auto show=[&](const char* key,bool visible){obs_property_set_visible(obs_properties_get(p,key),visible);};
     show("drive",mode!=0);show("bits",mode==5);show("reduce",mode==5);
-    show("oversample",mode>=1&&mode<=4);
+    show("oversample",(mode>=1&&mode<=4)||mode==6);
     return obs_routes::visibility(p,prop,s);
 }
 obs_properties_t* properties(void*){

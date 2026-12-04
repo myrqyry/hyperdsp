@@ -5,7 +5,7 @@
 #include <numbers>
 
 namespace hyperdsp {
-enum class ColorMode { Bypass, Saturation, SoftClip, HardClip, Fold, Crush };
+enum class ColorMode { Bypass, Saturation, SoftClip, HardClip, Fold, Crush, DampedFold };
 struct ColorSettings {
     ColorMode mode=ColorMode::Saturation;
     float drive=0,bits=8,reduce=4,wet=1,input_db=0,output_db=0;
@@ -45,7 +45,7 @@ class Color {
         for(unsigned i=0;i<tap_count_;++i)taps_[i]=float(taps_[i]/sum);
     }
     void configure(ColorSettings s,bool reset){
-        if(unsigned(s.mode)>unsigned(ColorMode::Crush))s.mode=ColorMode::Bypass;
+        if(unsigned(s.mode)>unsigned(ColorMode::DampedFold))s.mode=ColorMode::Bypass;
         s.drive=bound(s.drive,-24,36,0);s.bits=bound(s.bits,2,16,8);s.reduce=bound(s.reduce,1,64,4);
         if(s.oversample!=2&&s.oversample!=4)s.oversample=1;
         const unsigned factor=s.mode==ColorMode::Crush||s.mode==ColorMode::Bypass?1:s.oversample;
@@ -99,6 +99,15 @@ public:
         case ColorMode::Fold:{
             float v=std::fmod(x+1.f,4.f);if(v<0)v+=4.f;
             return v<=2?v-1:3-v;
+        }
+        case ColorMode::DampedFold:{
+            // Reflect at either boundary, losing half the excess on
+            // each reflection. Finite float32 needs at most 128 halvings.
+            for(unsigned i=0;i<128&&std::abs(x)>1.f;++i){
+                const float edge=std::copysign(1.f,x);
+                x=edge-.5f*(x-edge);
+            }
+            return std::clamp(x,-1.f,1.f);
         }
         default:return x;
         }

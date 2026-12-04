@@ -285,6 +285,18 @@ int main(){
     pitch_graph.nodes[0].params["pitch"]=25;
     pitch_ok&=!PreparedGraph::prepare(pitch_graph,48000,2,error);
     std::printf("GRAPH_DELAY_PITCH_PASS=%d\n",pitch_ok);ok&=pitch_ok;
+    GraphSpec fold_graph{{{"native:hyperdsp_color_filter:6",{{"drive",20},{"oversample",4}},{{-1,1}}}},0};
+    auto fold=PreparedGraph::prepare(fold_graph,48000,2,error);
+    bool fold_ok=bool(fold)&&fold->latency()==24;
+    if(fold){
+        Color ref;ColorSettings f;f.mode=ColorMode::DampedFold;f.drive=20;f.oversample=4;ref.reset(48000,f);
+        for(unsigned i=0;i<4096;++i){
+            float a=.4f*std::sin(.13f*i),b=-.3f*a,c=a,d=b;float* pa[]={&a,&b};float* pb[]={&c,&d};
+            fold->process(pa,2,1);ref.process(pb,2,1);
+            fold_ok&=std::isfinite(a)&&std::abs(a-c)<1e-6&&std::abs(b-d)<1e-6;
+        }
+    }
+    std::printf("GRAPH_DAMPED_FOLD_PASS=%d\n",fold_ok);ok&=fold_ok;
     std::printf("GRAPH_CORE cancellation=%g latency=%u pass=%d\n",max_error,g.latency(),ok);
     return ok?0:1;
 }

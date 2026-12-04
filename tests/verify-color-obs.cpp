@@ -84,7 +84,7 @@ int main(int argc,char**argv){
     auto* filter=obs_source_create("hyperdsp_color_filter","color",settings,nullptr);
     if(!source||!filter)return 6;
     auto* props=obs_source_properties(filter);
-    bool controls=props&&obs_property_list_item_count(obs_properties_get(props,"mode"))==6&&
+    bool controls=props&&obs_property_list_item_count(obs_properties_get(props,"mode"))==7&&
         obs_properties_get(props,"oversample")&&obs_properties_get(props,"route4_source");
     if(props)obs_properties_destroy(props);
     obs_source_filter_add(source,filter);obs_set_output_source(1,source);
@@ -101,11 +101,21 @@ int main(int argc,char**argv){
     obs_data_set_double(settings,"mix",1);obs_data_set_int(settings,"mode",5);obs_data_set_double(settings,"drive",0);
     obs_data_set_int(settings,"bits",2);obs_data_set_double(settings,"reduce",4);obs_source_update(filter,settings);auto crush=measure();
     obs_data_set_int(settings,"mode",0);obs_source_update(filter,settings);auto bypass=measure();
+    obs_data_set_int(settings,"mode",6);obs_data_set_int(settings,"oversample",1);
+    obs_data_set_double(settings,"drive",20);obs_source_update(filter,settings);auto damped=measure();
+    double fold_ref[2]{};
+    for(unsigned i=0;i<48;++i)for(unsigned c=0;c<2;++c){
+        const double x=(c==0?4.:1.6)*std::sin(2*3.141592653589793*i/48);
+        const double y=std::abs(x)<=1?x:std::copysign(1.,x)*(1.-.5*(std::abs(x)-1.));
+        fold_ref[c]+=y*y/48;
+    }
+    const bool damped_ok=std::abs(damped[0]-std::sqrt(fold_ref[0]))<.003&&std::abs(damped[1]-std::sqrt(fold_ref[1]))<.003;
+    std::printf("DAMPED_FOLD_OBS rms=%g,%g expected=%g,%g pass=%d\n",damped[0],damped[1],std::sqrt(fold_ref[0]),std::sqrt(fold_ref[1]),damped_ok);
     obs_register_source(&sound_fixture::info);
     auto* producer=obs_source_create_private("lll.sound.yamnet_classifier_source","classifier",nullptr);
     obs_source_filter_add(source,producer);
     auto channel=std::string(obs_source_get_uuid(source))+"/"+obs_source_get_uuid(producer);
-    obs_data_set_int(settings,"mode",3);obs_data_set_int(settings,"oversample",1);
+    obs_data_set_int(settings,"mode",3);obs_data_set_int(settings,"oversample",1);obs_data_set_double(settings,"drive",0);
     obs_data_set_int(settings,"route1_source",6);obs_data_set_int(settings,"route1_target",0);
     obs_data_set_double(settings,"route1_amount",24);
     obs_data_set_string(settings,"route1_sound_channel",channel.c_str());
@@ -122,7 +132,7 @@ int main(int argc,char**argv){
     auto fallback=measure();
     sound_fixture::delay_ms=0;
     obs_source_filter_remove(source,producer);obs_source_release(producer);
-    bool ok=controls&&clip[0]>.9&&clip[1]>.8&&os[0]>.85&&os[0]<1.05&&
+    bool ok=damped_ok&&controls&&clip[0]>.9&&clip[1]>.8&&os[0]>.85&&os[0]<1.05&&
         std::abs(dry[0]-.282843)<.003&&std::abs(dry[1]-.113137)<.003&&
         crush[0]>.2&&crush[0]<.5&&crush[1]<.001&&
         std::abs(bypass[0]-.282843)<.003&&std::abs(fallback[0]-bypass[0])<.004&&reactive[0]>.5;

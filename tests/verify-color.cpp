@@ -77,6 +77,31 @@ int main(){
     for(unsigned i=0;i<48000;++i){x=.2f;e.process(ch,1,1);}
     ok=ok&&near(x,1);
     x=std::numeric_limits<float>::quiet_NaN();e.process(ch,1,1);ok=ok&&std::isfinite(x);
+    bool fold_ok=true;
+    for(auto [input,expected]:std::array<std::pair<float,float>,8>{{{0,0},{.5f,.5f},{1,1},{1.5f,.75f},{3,0},{5,-1},{7,-.5f},{9,0}}}){
+        fold_ok&=near(Color::shape(ColorMode::DampedFold,input),expected);
+        fold_ok&=near(Color::shape(ColorMode::DampedFold,-input),-expected);
+    }
+    for(float value:{std::numeric_limits<float>::max(),-std::numeric_limits<float>::max(),std::numeric_limits<float>::infinity(),std::numeric_limits<float>::quiet_NaN()}){
+        float y=Color::shape(ColorMode::DampedFold,value);
+        fold_ok&=std::isfinite(y)&&std::abs(y)<=1;
+    }
+    for(unsigned factor:{1u,2u,4u}){
+        ColorSettings f;f.mode=ColorMode::DampedFold;f.drive=12;f.oversample=factor;
+        Color a,b;a.reset(48000,f);b.reset(48000,f);
+        fold_ok&=a.latency_samples()==(factor==1?0:24);
+        for(unsigned k=0;k<50;++k){
+            std::array<float,137> l{},r{};
+            for(unsigned j=0;j<l.size();++j)l[j]=.7f*std::sin(.093*(k*l.size()+j));
+            auto original=l;float* block[]={l.data(),r.data()};b.process(block,2,l.size());
+            for(unsigned j=0;j<l.size();++j){
+                float v=original[j],z=0;float* one[]={&v,&z};a.process(one,2,1);
+                fold_ok&=std::isfinite(v)&&near(v,l[j])&&z==0&&r[j]==0;
+                if(factor==1)fold_ok&=near(v,Color::shape(ColorMode::DampedFold,original[j]*std::pow(10.f,.6f)));
+            }
+        }
+    }
+    std::printf("DAMPED_FOLD_PASS=%d\n",fold_ok);ok&=fold_ok;
     std::printf("COLOR_CORE alias1=%g alias2=%g alias4=%g pass=%d\n",a1,a2,a4,ok);
     return ok?0:1;
 }

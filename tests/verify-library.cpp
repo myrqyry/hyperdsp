@@ -58,7 +58,7 @@ int main(int argc,char** argv){
         ok=ok&&ids.insert(e.id).second&&!e.name.empty()&&!e.category.empty();
         if(e.format=="native")++native;else if(e.format=="ladspa")++external;
     }
-    ok=ok&&native==modes&&native==44&&external==2;
+    ok=ok&&native==modes&&native==45&&external==2;
     auto mono=hyperdsp::effect_library(hyperdsp::read_catalog(argv[3]),1);
     unsigned incompatible=0;for(auto& e:mono)if(!e.compatible)++incompatible;
     ok=ok&&incompatible==2;

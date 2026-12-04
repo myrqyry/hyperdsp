@@ -316,7 +316,7 @@ public:
                 }
                 auto& gain=std::get<GainNode>(n.engine);
                 gain.ramp=std::max(1u,rate/100);gain.gain.reset(std::pow(10.f,db/20));
-            }else if(mode(spec.effect,"native:hyperdsp_color_filter:",m)){
+            }else if(mode(spec.effect,"native:hyperdsp_color_filter:",m,6)){
                 ColorSettings settings;settings.mode=ColorMode(m);
                 for(auto& [k,v]:spec.params){
                     if(k=="oversample"){

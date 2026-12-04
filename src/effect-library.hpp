@@ -40,7 +40,8 @@ inline constexpr NativeMode color_modes[]={
     {2,"Cubic soft clipping","Distortion","Rounded clipping"},
     {3,"Hard clipping","Distortion","Bounded hard clipping"},
     {4,"Wavefolding","Distortion","Fold waveform peaks"},
-    {5,"Bitcrusher / sample hold","Distortion","Quantization and sample repetition"}};
+    {5,"Bitcrusher / sample hold","Distortion","Quantization and sample repetition"},
+    {6,"Damped wavefolding","Distortion","Reflect peaks with decreasing fold slope"}};
 inline constexpr NativeMode time_modes[]={
     {0,"Bypass","Utility","Unprocessed audio"},
     {1,"Echo / delay","Delay / Reverb","Fractional delay with feedback"},

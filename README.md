@@ -59,7 +59,7 @@ Drag node bodies to arrange the canvas, and drag an output port to an input port
 
 ## Effect graph runtime
 
-**HyperDSP Graph** is an initial executable serial/parallel effect graph filter. Its versioned JSON definition is editable in OBS filter properties; the graphical Effect Builder is available through the optional Qt dock. The graph supports all 44 native processing modes across twelve families, and a gain/weighted-sum utility. Scanned compatible LADSPA effects can also be used as graph nodes or standalone filters. External native code is trusted code, not sandboxed.
+**HyperDSP Graph** is an initial executable serial/parallel effect graph filter. Its versioned JSON definition is editable in OBS filter properties; the graphical Effect Builder is available through the optional Qt dock. The graph supports all 45 native processing modes across twelve families, and a gain/weighted-sum utility. Scanned compatible LADSPA effects can also be used as graph nodes or standalone filters. External native code is trusted code, not sandboxed.
 
 The graph has a single audio input (source index -1), up to 16 nodes and 32 weighted edges, and a selected output. It rejects cycles, disconnected nodes, unsupported effects, non-finite/out-of-range parameters and invalid connections. Parallel paths are aligned to the greatest fixed algorithmic latency at each merge, including Color oversampling and Spectral FFT buffering. Valid graphs are prepared off the audio callback and swapped in; an invalid edit retains the previous active graph; OBS saves its last accepted definition and base control values for recovery on reload. The callback processes bounded chunks with preallocated buffers. A structural replacement starts new graph state (optional latency-aligned crossfade); compatible native base-parameter edits and same-graph macro edits preserve the running DSP and modulation without a processing mutex. There is no scene-wide timestamp alignment.
 
@@ -169,7 +169,7 @@ See [surround design and tests](docs/surround.md).
 
 ## Native color and digital degradation
 
-Add **HyperDSP Color** for tanh saturation, cubic soft clipping, hard clipping, triangle wavefolding, bitcrushing/sample hold or unprocessed bypass. Drive spans −24 to +36 dB; the signed quantizer provides 2–16 bits and sample hold repeats each quantized value for 1–64 samples. No dithering is applied. Each channel has independent state.
+Add **HyperDSP Color** for tanh saturation, cubic soft clipping, hard clipping, triangle and damped wavefolding, bitcrushing/sample hold or unprocessed bypass. Drive spans −24 to +36 dB; the signed quantizer provides 2–16 bits and sample hold repeats each quantized value for 1–64 samples. No dithering is applied. Each channel has independent state.
 
 Nonlinear modes offer optional 2× or 4× filtered oversampling using windowed-sinc FIR interpolation and decimation. Both modes delay the signal by 24 base-rate samples; the parallel dry path is aligned internally. This is not OBS-wide latency compensation. Bitcrushing intentionally preserves aliasing and does not oversample. Changing effect type or oversampling resets state rather than crossfading.
 
@@ -241,7 +241,7 @@ The adapter validates procedure version, buffer size, sequence, dimensions, kind
 
 ### Unified effect inventory
 
-The shared native mode registry drives all twelve native OBS filter selectors and lists 44 processing modes (excluding bypass). The `hyperdsp-effects` tool combines this registry with the local scanned LADSPA catalog, without opening any plugin or starting OBS:
+The shared native mode registry drives all twelve native OBS filter selectors and lists 45 processing modes (excluding bypass). The `hyperdsp-effects` tool combines this registry with the local scanned LADSPA catalog, without opening any plugin or starting OBS:
 
 ```sh
 build/hyperdsp-effects --search "pitch"
