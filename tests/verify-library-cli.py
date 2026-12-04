@@ -7,10 +7,10 @@ cli, catalog = sys.argv[1:]
 def run(*args):
     return json.loads(subprocess.check_output([cli, "--catalog", catalog, "--json", *args], text=True))
 result=run()
-assert result["schema"]==1 and len(result["effects"])==45
-assert sum(e["format"]=="native" for e in result["effects"])==43
-assert len({e["id"] for e in result["effects"]})==45
-assert sum(e["graph_supported"] for e in result["effects"])==45
+assert result["schema"]==1 and len(result["effects"])==46
+assert sum(e["format"]=="native" for e in result["effects"])==44
+assert len({e["id"] for e in result["effects"]})==46
+assert sum(e["graph_supported"] for e in result["effects"])==46
 color=next(e for e in result["effects"] if e["id"]=="native:hyperdsp_color_filter:3")
 params={p["key"]:p for p in color["parameters"]}
 assert params["drive"]["min"]==-24 and params["drive"]["max"]==36 and params["drive"]["default"]==0
@@ -38,6 +38,10 @@ assert run("--rate","96000")["sample_rate"]==96000
 for effect in result["effects"]:
     if effect["graph_supported"]:
         assert effect["parameters"] and len({p["key"] for p in effect["parameters"]})==len(effect["parameters"])
+pitch=next(e for e in result["effects"] if e["id"]=="native:hyperdsp_time_filter:6")
+pp={p["key"]:p for p in pitch["parameters"]}
+assert set(pp)=={"pitch","input_db","mix","output_db"}
+assert pp["pitch"]["min"]==-24 and pp["pitch"]["max"]==24 and pp["pitch"]["bindable"]
 flanger=next(e for e in result["effects"] if e["id"]=="native:hyperdsp_time_filter:4")
 delay=next(p for p in flanger["parameters"] if p["key"]=="delay_ms")
 assert delay["min"]==.1 and delay["max"]==10 and delay["default"]==2
@@ -54,9 +58,9 @@ with tempfile.TemporaryDirectory() as temp:
     data["effects"].append(data["effects"][0])
     path.write_text(json.dumps(data))
     stale=json.loads(subprocess.check_output([cli,"--catalog",str(path),"--json"],text=True))
-    assert len(stale["effects"])==45
+    assert len(stale["effects"])==46
     assert sum(not e["compatible"] for e in stale["effects"])==1
     missing=json.loads(subprocess.check_output([cli,"--catalog",str(Path(temp)/"absent.json"),"--json"],text=True))
-    assert len(missing["effects"])==43
+    assert len(missing["effects"])==44
 assert subprocess.run([cli,"--channels","0"],capture_output=True).returncode==2
 print("LIBRARY_CLI_PASS=1")

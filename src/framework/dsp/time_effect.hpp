@@ -7,7 +7,7 @@
 #include <numbers>
 
 namespace hyperdsp {
-enum class TimeMode { Bypass, Echo, PingPong, Chorus, Flanger, Vibrato };
+enum class TimeMode { Bypass, Echo, PingPong, Chorus, Flanger, Vibrato, Pitch };
 inline constexpr const char* time_tempo_labels[]={"Manual milliseconds","Timeline · quarter note","Timeline · eighth note",
     "Timeline · sixteenth note","Timeline · dotted eighth","Timeline · quarter triplet","Timeline · half note"};
 inline constexpr const char* time_retime_labels[]={"Automatic (sync crossfade)","Tape-style glide","Crossfade taps"};
@@ -15,6 +15,7 @@ struct TimeSettings {
     TimeMode mode=TimeMode::Echo;
     float delay_ms=250,feedback=.35f,damping=0,depth_ms=2,rate_hz=.5f,stereo=1;
     float wet=.5f,input_db=0,output_db=0;
+    float pitch=0;
     unsigned retime_mode=0; // automatic: tempo sync fades, manual sweeps
     unsigned tempo_division=0; // 0 manual, 1–6 note fractions
     std::array<RouteConfig,modulation_slots> routes{};
@@ -24,7 +25,7 @@ class TimeEffect {
     FractionalDelay line_;
     MixModulator mixer_;
     ModulationMatrix matrix_;
-    LinearRamp delay_,feedback_,depth_,speed_,damping_,stereo_;
+    LinearRamp delay_,feedback_,depth_,speed_,damping_,stereo_,pitch_;
     std::array<float,8> damp_state_{};
     unsigned rate_=48000,channels_=0,ramp_=480;
     double phase_=0;
@@ -63,7 +64,7 @@ class TimeEffect {
     static float bound(double v,double lo,double hi,double fallback){return MixSettings::bounded(v,lo,hi,fallback);}
     static bool moving(TimeMode m){return m==TimeMode::Chorus||m==TimeMode::Flanger||m==TimeMode::Vibrato;}
     void configure(TimeSettings s,bool reset){
-        if(unsigned(s.mode)>5)s.mode=TimeMode::Bypass;
+        if(unsigned(s.mode)>6)s.mode=TimeMode::Bypass;
         s.delay_ms=bound(s.delay_ms,.001,2000,250);
         if(moving(s.mode)){
             const float maximum=s.mode==TimeMode::Flanger?10.f:40.f;
@@ -72,6 +73,7 @@ class TimeEffect {
         s.feedback=bound(s.feedback,-.95,.95,.35);
         s.depth_ms=bound(s.depth_ms,0,30,2);s.rate_hz=bound(s.rate_hz,.05,10,.5);
         s.damping=bound(s.damping,0,.99,0);s.stereo=bound(s.stereo,0,1,1);
+        s.pitch=bound(s.pitch,-24,24,0);
         const bool topology=reset||s.mode!=settings_.mode;
         if(topology){line_.clear();damp_state_={};phase_=0;}
         if(s.retime_mode>=std::size(time_retime_labels))s.retime_mode=0;
@@ -80,7 +82,7 @@ class TimeEffect {
         delay_target_=delayTarget(s,transport_bpm_);
         if(topology){delay_.reset(delay_target_);fade_left_=0;}
         param(feedback_,s.feedback);param(depth_,s.depth_ms);
-        param(speed_,s.rate_hz);param(damping_,s.damping);param(stereo_,s.stereo);
+        param(speed_,s.rate_hz);param(damping_,s.damping);param(stereo_,s.stereo);param(pitch_,s.pitch);
         auto mix=MixSettings::from(s.wet,s.input_db,s.output_db);
         if(reset)mixer_.reset(rate_,mix);else mixer_.set(mix,{});
         any_route_=false;
@@ -113,7 +115,7 @@ public:
             auto mix=mixer_.next();
             auto taps=next_delay();
             float delay=taps.first,delay2=taps.second,fb=feedback_.next(),depth=depth_.next(),hz=speed_.next();
-            const float damping=damping_.next(),width=stereo_.next();
+            const float damping=damping_.next(),width=stereo_.next(),pitch=pitch_.next();
             std::array<float,8> dry{},wet{},trimmed{};
             for(unsigned c=0;c<count;++c)if(p[c]&&std::isfinite(p[c][i]))dry[c]=p[c][i];
             if(any_route_){
@@ -126,6 +128,28 @@ public:
                 mix.output_gain*=std::max(0.f,1+f.sum(5));
             }
             if(mode==TimeMode::Bypass)continue;
+            if(mode==TimeMode::Pitch){
+                // Two phase-offset read heads with complementary raised-cosine
+                // windows. Each wraps when its own weight is zero. Delay
+                // slope 1-r gives read speed r; shared phase preserves stereo.
+                const double span=std::max(1u,rate_/25u); // 40 ms
+                const double second_phase=phase_+.5-std::floor(phase_+.5);
+                const float a=float(1+span*phase_),b=float(1+span*second_phase);
+                const float w=float(.5-.5*std::cos(2*std::numbers::pi*phase_));
+                // Continuous near-neutral transition to direct signal,
+                // avoiding comb filtering at exactly zero semitones.
+                const float active=std::min(1.f,std::abs(pitch)*4.f);
+                for(unsigned c=0;c<count;++c){
+                    float in=mix.input(dry[c]);if(!std::isfinite(in))in=0;
+                    const float shifted=std::lerp(line_.read(c,b),line_.read(c,a),w);
+                    line_.write(c,std::clamp(in,-128.f,128.f));
+                    if(p[c])p[c][i]=mix.output(dry[c],in,std::lerp(in,shifted,active));
+                }
+                line_.advance();
+                phase_+=(1.-std::exp2(double(pitch)/12.))/span;
+                phase_-=std::floor(phase_);
+                continue;
+            }
             // Short-delay modes use an explicitly bounded center and excursion.
             if(modulated){
                 const float maximum=mode==TimeMode::Flanger?10.f:40.f;

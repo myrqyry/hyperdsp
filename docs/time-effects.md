@@ -91,3 +91,38 @@ Reproduce with the existing HYPERDSP_BUILD_BENCHMARKS glibc build:
 c++ -std=c++20 -O2 -Isrc tests/benchmark-retime.cpp -ldl -o /tmp/hyperdsp-retime-audit
 LD_PRELOAD="$PWD/build/hyperdsp-benchmark-allocations.so" /tmp/hyperdsp-retime-audit
 ```
+
+## Retro pitch shifter
+
+Time mode 6 (Retro pitch shifter), also available as an Effect Builder
+node `native:hyperdsp_time_filter:6`, provides an independent time-domain
+alternative to the spectral pitch processor. Inspired by the dual moving
+delay approach discussed in torvalds/AudioNoise, implemented using our
+existing FractionalDelay and complementary raised-cosine windows, without
+importing its code. Pitch is adjustable from -24 to +24 semitones with
+the existing 10 ms parameter ramp. Two 180-degree-separated heads sweep
+a fixed approximately 40 ms delay span at a rate proportional to
+1 - 2^(pitch/12). The weights sum to one; each head wraps at zero weight.
+All channels share the same phase but keep separate audio history.
+At zero shift the wet path is direct; the near-neutral region
+crossfades towards it. Wet/dry mixes intentionally unaligned copies.
+There is no constant compensation latency; the wet history varies
+between one sample and about 40 ms. No new allocation, FFT or worker
+in the processing path. This is a creative effect, not an accurate
+musical transposer, formant-preserving pitch shifter or pitch correction.
+Window cycling can cause amplitude/phase modulation, audible sidebands,
+transient duplication, aliasing and pitch errors. Existing delay modes
+and parameter IDs are unchanged.
+
+Nine core tone tests (1200 Hz at 44.1/48/96 kHz and -12/0/+12
+semitones) verify expected output frequency, exact neutral, partition
+invariance and channel isolation. Actual libobs 1200 Hz to 2400 Hz
+capture gave 0.4 amplitude, 19200 samples, stereo error 2.98e-8.
+Graph live pitch edit matches the standalone core and rejects >24
+semitones; library/CLI and Qt Effect Builder checks passed.
+For perspective, off-grid 48 kHz probes gave dominant peaks 120/420 Hz
+for 220 Hz down/up an octave (targets 110/440), 215/890 for 440
+(targets 220/880), 497/1997 for 997 (targets 498.5/1994), 597/2322
+for 1172 (targets 586/2344). The desired exact frequency can have
+negligible energy. Use Spectral Pitch for more accurate transposition.
+No listening or worst-case callback qualification claimed.

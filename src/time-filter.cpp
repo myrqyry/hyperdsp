@@ -14,7 +14,7 @@ struct Source {
 };
 TimeSettings read(obs_data_t* s){
     TimeSettings f;
-    auto mode=obs_data_get_int(s,"mode");f.mode=mode>=0&&mode<=5?TimeMode(mode):TimeMode::Bypass;
+    auto mode=obs_data_get_int(s,"mode");f.mode=mode>=0&&mode<=6?TimeMode(mode):TimeMode::Bypass;
     obs_parameters::read(s,f,time_parameters);
     auto retime=obs_data_get_int(s,"retime_mode");f.retime_mode=retime>=0&&retime<=2?unsigned(retime):0;
     auto division=obs_data_get_int(s,"tempo_division");f.tempo_division=division>=1&&division<=6?unsigned(division):0;
@@ -50,7 +50,7 @@ bool visibility(obs_properties_t* p,obs_property_t* prop,obs_data_t* s){
     const bool moving=mode>=3&&mode<=5;
     const bool feedback=mode==1||mode==2||mode==4;
     show("tempo_division",mode==1||mode==2);show("retime_mode",mode==1||mode==2);
-    show("delay_ms",mode!=0);show("feedback",feedback);show("damping",feedback);
+    show("delay_ms",mode!=0&&mode!=6);show("pitch",mode==6);show("feedback",feedback);show("damping",feedback);
     show("depth_ms",moving);show("rate_hz",moving);show("stereo",moving);
     auto* delay=obs_properties_get(p,"delay_ms");
     if(delay){
@@ -80,6 +80,7 @@ obs_properties_t* properties(void*){
     obs_parameters::add(p,time_parameters[6]);
     obs_parameters::add(p,time_parameters[7]);
     obs_parameters::add(p,time_parameters[8]);
+    obs_parameters::add(p,time_parameters[9]);
     obs_routes::add(p,{"Delay (ms)","Feedback","Depth (ms)","Rate (Hz)","Wet / dry","Output amplitude"},
         "Signed amount in destination units. Delay ±2000 ms, feedback ±0.95, depth ±30 ms, rate ±10 Hz, mix/output ±1. Short-delay modes clamp center and excursion.");
     obs_property_set_modified_callback(mode,visibility);return p;

@@ -86,7 +86,7 @@ int main(int argc,char**argv){
     auto* filter=obs_source_create("hyperdsp_time_filter","time",settings,nullptr);
     if(!source||!filter)return 6;
     auto* props=obs_source_properties(filter);
-    bool controls=props&&obs_property_list_item_count(obs_properties_get(props,"mode"))==6&&
+    bool controls=props&&obs_property_list_item_count(obs_properties_get(props,"mode"))==7&&obs_properties_get(props,"pitch")&&
         obs_properties_get(props,"route4_source")&&obs_properties_get(props,"retime_mode")&&obs_property_list_item_count(obs_properties_get(props,"retime_mode"))==3;
     if(props)obs_properties_destroy(props);
     obs_source_filter_add(source,filter);obs_set_output_source(1,source);
@@ -162,7 +162,30 @@ int main(int argc,char**argv){
     }
     bool retime_ok=captured.count==captured.left.size()&&retime_error<.0002;
     std::printf("TIME_OBS_RETIME samples=%u error=%g pass=%d\n",captured.count,retime_error,retime_ok);
-    bool ok=retime_ok&&controls&&absent[0]<.002&&cancel[0]<.002&&std::abs(align[0]-.282843)<.003&&
+    obs_data_set_int(settings,"mode",6);obs_data_set_double(settings,"pitch",12);
+    obs_source_update(filter,settings);
+    stream(source,30,1200);
+    struct PitchCapture {
+        uint64_t n=0;double re=0,im=0,error=0;
+        static void receive(void* ptr,obs_source_t*,const audio_data* a,bool){
+            auto& s=*static_cast<PitchCapture*>(ptr);
+            auto* l=reinterpret_cast<const float*>(a->data[0]);
+            auto* r=reinterpret_cast<const float*>(a->data[1]);
+            if(!l||!r)return;
+            for(unsigned i=0;i<a->frames;++i,++s.n){
+                const double phase=2*3.141592653589793*2400*s.n/48000;
+                s.re+=l[i]*std::cos(phase);s.im+=l[i]*std::sin(phase);
+                s.error=std::max(s.error,double(std::abs(r[i]-.4f*l[i])));
+            }
+        }
+    } pitch;
+    obs_source_add_audio_capture_callback(source,PitchCapture::receive,&pitch);
+    stream(source,40,1200);obs_source_remove_audio_capture_callback(source,PitchCapture::receive,&pitch);
+    const double pitch_amp=2*std::hypot(pitch.re,pitch.im)/std::max<uint64_t>(1,pitch.n);
+    const bool pitch_ok=pitch.n==19200&&pitch_amp>.35&&pitch_amp<.45&&pitch.error<.0001;
+    std::printf("TIME_OBS_PITCH samples=%llu amplitude=%g stereo_error=%g pass=%d\n",
+        (unsigned long long)pitch.n,pitch_amp,pitch.error,pitch_ok);
+    bool ok=pitch_ok&&retime_ok&&controls&&absent[0]<.002&&cancel[0]<.002&&std::abs(align[0]-.282843)<.003&&
         std::abs(echo[0]-.565685)<.005&&std::abs(ping[0]-.452548)<.005&&std::abs(ping[1]-.339411)<.005&&flange[0]>.1&&vibrato[0]>.2&&vibrato[0]<.32&&chorus[0]>.1&&std::isfinite(chorus[1])&&
         std::abs(bypass[0]-.282843)<.003&&reactive[0]<.003&&std::abs(fallback[0]-bypass[0])<.004;
     std::printf("TIME_OBS cancel=%g align=%g echo=%g ping=%g,%g chorus=%g flange=%g vibrato=%g bypass=%g reactive=%g fallback=%g pass=%d\n",cancel[0],align[0],echo[0],ping[0],ping[1],chorus[0],flange[0],vibrato[0],bypass[0],reactive[0],fallback[0],ok);

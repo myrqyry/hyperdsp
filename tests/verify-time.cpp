@@ -170,5 +170,29 @@ int main(){
         retime&=peak<=.801;
     }
     std::printf("RETIME_PASS=%d\n",retime);ok&=retime;
+    bool pitch_ok=true;
+    for(unsigned rate:{44100u,48000u,96000u})for(float semitones:{-12.f,0.f,12.f}){
+        TimeSettings p;p.mode=TimeMode::Pitch;p.pitch=semitones;p.wet=1;
+        TimeEffect a,b;a.reset(rate,2,p);b.reset(rate,2,p);
+        const double hz=1200*std::exp2(semitones/12.);
+        double re=0,im=0,energy=0;unsigned n=0,measured=0;
+        for(unsigned k=0;k<rate/137+1;++k){
+            std::array<float,137> l{},r{};
+            for(unsigned j=0;j<l.size();++j)l[j]=.2f*std::sin(2*std::numbers::pi*1200*(n+j)/rate);
+            auto original=l;float* block[]={l.data(),r.data()};b.process(block,2,l.size());
+            for(unsigned j=0;j<l.size();++j,++n){
+                float x=original[j],silent=0;float* q[]={&x,&silent};a.process(q,2,1);
+                pitch_ok&=std::isfinite(x)&&x==l[j]&&silent==0&&r[j]==0;
+                if(semitones==0)pitch_ok&=x==original[j];
+                if(n>rate/4){const double angle=2*std::numbers::pi*hz*n/rate;re+=x*std::cos(angle);im+=x*std::sin(angle);energy+=x*x;++measured;}
+            }
+        }
+        const double amplitude=2*std::hypot(re,im)/measured;
+        pitch_ok&=amplitude>.15&&amplitude<.22&&std::sqrt(energy/measured)<.16;
+        std::printf("DELAY_PITCH rate=%u st=%g amplitude=%g\n",rate,semitones,amplitude);
+        p.pitch=12;p.wet=0;a.reset(rate,2,p);
+        float x=.37f,z=0;float* q[]={&x,&z};a.process(q,2,1);pitch_ok&=x==.37f&&z==0;
+    }
+    std::printf("DELAY_PITCH_PASS=%d\n",pitch_ok);ok&=pitch_ok;
     std::printf("TIME_CORE_PASS=%d\n",ok);return ok?0:1;
 }

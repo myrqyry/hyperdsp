@@ -263,6 +263,28 @@ int main(){
     const double aligned_error=std::max(aligned(1),aligned(777));
     ok=ok&&aligned_error<2e-6;
     std::printf("GRAPH_XFADE_ALIGNED error=%g pass=%d\n",aligned_error,int(aligned_error<2e-6));
+    GraphSpec pitch_graph{{{"native:hyperdsp_time_filter:6",{{"pitch",12},{"mix",1}},{{-1,1}}}},0};
+    auto pitch=PreparedGraph::prepare(pitch_graph,48000,2,error);
+    bool pitch_ok=bool(pitch)&&pitch->latency()==0;
+    if(pitch){
+        TimeEffect ref;TimeSettings settings;settings.mode=TimeMode::Pitch;settings.pitch=12;settings.wet=1;ref.reset(48000,2,settings);
+        for(unsigned i=0;i<12000;++i){
+            if(i==6000){
+                auto changed=pitch_graph;changed.nodes[0].params["pitch"]=-12;
+                PreparedGraph::ParameterSnapshot next{};
+                pitch_ok&=PreparedGraph::prepare_parameter_patch(pitch_graph,changed,pitch->parameter_snapshot(),next,error);
+                if(pitch_ok)pitch->apply_validated_parameters(next);
+                settings.pitch=-12;ref.set(settings);
+            }
+            float a=.2f*std::sin(.13f*i),b=-.3f*a,c=a,d=b;
+            float* pa[]={&a,&b};float* pb[]={&c,&d};
+            pitch->process(pa,2,1);ref.process(pb,2,1);
+            pitch_ok&=std::isfinite(a)&&std::abs(a-c)<1e-6&&std::abs(b-d)<1e-6;
+        }
+    }
+    pitch_graph.nodes[0].params["pitch"]=25;
+    pitch_ok&=!PreparedGraph::prepare(pitch_graph,48000,2,error);
+    std::printf("GRAPH_DELAY_PITCH_PASS=%d\n",pitch_ok);ok&=pitch_ok;
     std::printf("GRAPH_CORE cancellation=%g latency=%u pass=%d\n",max_error,g.latency(),ok);
     return ok?0:1;
 }

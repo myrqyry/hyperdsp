@@ -47,7 +47,8 @@ inline constexpr NativeMode time_modes[]={
     {2,"Ping-pong delay","Delay / Reverb","Cross-channel feedback repeats"},
     {3,"Chorus (two taps)","Modulation","Two modulated delay taps"},
     {4,"Flanger","Modulation","Short moving delay with feedback"},
-    {5,"Vibrato","Modulation","Moving delay for pitch modulation"}};
+    {5,"Vibrato","Modulation","Moving delay for pitch modulation"},
+    {6,"Retro pitch shifter","Modulation","Dual moving delay heads, 40 ms window"}};
 inline constexpr NativeMode space_modes[]={
     {0,"Bypass","Utility","Unprocessed audio"},
     {1,"Phaser","Modulation","Swept all-pass cascade"},

@@ -102,7 +102,7 @@ private:
         for(auto& m:mappings){
             auto temp=settings;
             if(!assign_parameter(temp,schema,m.key,m.lo)||!assign_parameter(temp,schema,m.key,m.hi))return false;
-            if(short_mode>=3&&m.key=="delay_ms"&&(std::min(m.lo,m.hi)<.1||std::max(m.lo,m.hi)>short_delay_max(short_mode)))return false;
+            if(short_mode>=3&&short_mode<=5&&m.key=="delay_ms"&&(std::min(m.lo,m.hi)<.1||std::max(m.lo,m.hi)>short_delay_max(short_mode)))return false;
         }
         node.parameters.base=settings;
         node.mapped=!mappings.empty();
@@ -160,8 +160,8 @@ private:
             else if constexpr(std::is_same_v<S,MicSettings>)return patch_fields(base,S{},mic_parameters,before,after);
             else if constexpr(std::is_same_v<S,TimeSettings>){
                 S defaults{};const auto mode=int(base.mode);
-                if(mode>=3)defaults.delay_ms=short_delay_default(mode);
-                if(mode>=3){
+                if(mode>=3&&mode<=5)defaults.delay_ms=short_delay_default(mode);
+                if(mode>=3&&mode<=5){
                     auto center=after.find("delay_ms");
                     if(center!=after.end()&&(center->second<.1||center->second>short_delay_max(mode)))return false;
                 }
@@ -388,9 +388,9 @@ public:
                 auto engine=std::make_unique<Multiband>();
                 if(!bind_native(n,engine.get(),settings,multiband_parameters,mappings[i],g->values_))return fail("Invalid Multiband binding (crossovers are fixed per graph): "+spec.effect);
                 engine->reset(rate,settings);n.engine=std::move(engine);
-            }else if(mode(spec.effect,"native:hyperdsp_time_filter:",m)){
+            }else if(mode(spec.effect,"native:hyperdsp_time_filter:",m,6)){
                 TimeSettings settings;settings.mode=TimeMode(m);
-                if(m>=3)settings.delay_ms=short_delay_default(m);
+                if(m>=3&&m<=5)settings.delay_ms=short_delay_default(m);
                 for(auto& [k,v]:spec.params){
                     if(k=="retime_mode"){
                         if(m>2||!std::isfinite(v)||v<0||v>=std::size(time_retime_labels)||std::floor(v)!=v)return fail("Invalid Time retime mode");
@@ -400,7 +400,7 @@ public:
                         if(m>2||!std::isfinite(v)||v<0||v>=std::size(time_tempo_labels)||std::floor(v)!=v)return fail("Invalid Time tempo division");
                         settings.tempo_division=unsigned(v);continue;
                     }
-                    if(k=="delay_ms"&&m>=3&&(v<.1||v>short_delay_max(m)))return fail("Invalid short-delay center");
+                    if(k=="delay_ms"&&m>=3&&m<=5&&(v<.1||v>short_delay_max(m)))return fail("Invalid short-delay center");
                     if(!assign_parameter(settings,time_parameters,k,v))return fail("Invalid Time parameter: "+k);
                 }
                 auto engine=std::make_unique<TimeEffect>();
