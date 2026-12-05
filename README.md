@@ -302,3 +302,7 @@ Build with the checksum-verified local source archive option described in
 [Opus Lab](docs/opus-lab.md), which also includes paired recorded-speech
 quality measurements. The default CI build does not include the optional
 codec. This is not a capture synchronization filter or a network receiver.
+
+### Shared CI candidate
+
+OBS32/33 candidate pins `47121f8`. The shared engine owns SDK, build, CTest and archive mechanics. HyperDSP retains its exact 68-case inventory, native loader/linked-DLL checks, portable dependency and speech runtime policy, and extracted-module/scanner/CLI tests. Hosted qualification remains required.

@@ -8,6 +8,9 @@ import tarfile
 
 import native_caller as caller
 import native_sdk as sdk
+import native_ctest
+
+SOURCE_PACKAGE = True
 
 MODULE = 'hyperdsp'
 DEPS = (
@@ -18,6 +21,17 @@ DEPS = (
 
 
 def configure(root, work, target, version):
+    if target == 'linux-x86_64':
+        prefix = Path(os.environ.get('OBS_CI_LOCAL_SDK') or work / 'obs-sdk/sdk')
+        args = [f'-DOBS_INCLUDE_DIR={prefix}/include/obs', f'-DOBS_LIBRARY={prefix}/lib/libobs.so',
+                f'-DOBS_FRONTEND_LIBRARY={prefix}/lib/libobs-frontend-api.so',
+                '-DBUILD_TESTING=ON', '-DHYPERDSP_BUILD_BUILDER=ON', '-DHYPERDSP_BUILD_CLOCK_SYNC=ON',
+                '-DHYPERDSP_REQUIRE_BUILDER=ON', '-DHYPERDSP_PACKAGE_LAYOUT=' + ('legacy' if version == '32.2.0' else 'modern')]
+        if archive := os.environ.get('HYPERDSP_LOCAL_RETRO_ARCHIVE'):
+            if os.environ.get('GITHUB_ACTIONS') == 'true':
+                raise ValueError('Local archive override prohibited on hosted runners')
+            args += [f'-DHYPERDSP_RETRO_RUNTIME_ARCHIVE={Path(archive).resolve(strict=True)}']
+        return args
     deps = work / 'hyperdsp-deps'
     deps.mkdir()
     for name, url, sha in DEPS:
@@ -60,6 +74,12 @@ def runtime_env(work, target, version):
 def stage(root, installed, stage_root, target, version):
     work = installed.parent
     build = work / 'build'
+    if target == 'linux-x86_64':
+        binary, _, _ = caller.layout(stage_root, MODULE, target, version)
+        shutil.copytree(installed, stage_root / MODULE, symlinks=True)
+        if not binary.is_file():
+            raise ValueError('Missing staged HyperDSP binary')
+        return binary
     env = runtime_env(work, target, version)
     if target == 'windows-x64':
         manifest = build / 'runtime-dlls-RelWithDebInfo.txt'
@@ -84,9 +104,9 @@ def stage(root, installed, stage_root, target, version):
         sdk.run(sys.executable, '-c',
                 'import ctypes,sys; ctypes.WinDLL(sys.argv[1], winmode=8); print("HYPERDSP_DLL_LOAD_PASS", flush=True)',
                 module_dir / 'hyperdsp.dll', env=env)
-    report = work / 'native.xml'
-    sdk.run('ctest', '--test-dir', build, '-C', 'RelWithDebInfo', '--output-on-failure', '--no-tests=error', '--output-junit', report, env=env)
-    sdk.run(sys.executable, root / 'tests/verify-ci-report.py', report, '63')
+    required = (root / 'tests/ci-test-inventory.txt').read_text().splitlines()
+    native_ctest.run(build, work / 'ctest-evidence', 'RelWithDebInfo', len(required), required=required, env=env)
+    sdk.run(sys.executable, root / 'tests/verify-ci-report.py', work / 'ctest-evidence/ctest.xml', str(len(required)))
     binary, data, notice = caller.layout(stage_root, MODULE, target, version)
     suffix = '.exe' if target == 'windows-x64' else ''
     module = installed / ('hyperdsp.dll' if suffix else 'hyperdsp.so')
@@ -151,5 +171,25 @@ def stage(root, installed, stage_root, target, version):
     catalog = work/'stage-catalog.json'
     sdk.run(sys.executable, tool_dir/'scan-ladspa.py', '--probe', tool_dir/tools[0], '--output', catalog, amp, env=env)
     sdk.run(sys.executable, root/'tests/verify-library-cli.py', tool_dir/tools[1], catalog, env=env)
-    print(f'Native package verified: {len([p for p in stage_root.rglob("*") if p.is_file()])} files; all 63 tests and installed tools')
+    print(f'Native package verified: {len([p for p in stage_root.rglob("*") if p.is_file()])} files; all {len(required)} tests and installed tools')
     return binary
+
+
+def linux_test(root, work, build, binary, prefix, env, minimum, config):
+    if not Path('/usr/lib/ladspa/amp.so').is_file():
+        raise ValueError('Missing required LADSPA amplifier fixture')
+    required = (root / 'tests/ci-test-inventory.txt').read_text().splitlines()
+    sdk.run('xvfb-run', '-a', sys.executable, Path(native_ctest.__file__), 'run',
+            '--build', build, '--output', work / 'ctest-evidence', '--config', config,
+            '--minimum-tests', max(minimum, len(required)), env=env)
+    sdk.run(sys.executable, root / 'tests/verify-ci-report.py', work / 'ctest-evidence/ctest.xml', str(minimum))
+
+
+def verify_archive(root, work, build, archive, version, env):
+    sdk.run(sys.executable, root / 'tests/verify-ci-package.py', archive, build, version,
+            work / 'extracted', env=env)
+
+
+def source_export(root, archive, public_name):
+    sdk.run('git', '-C', root, 'archive', '--format=tar.gz', '--prefix=' + public_name + '/',
+            '-o', archive, 'HEAD', '--', '.', ':!.meristem', ':!AGENTS.md')
