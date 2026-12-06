@@ -247,4 +247,69 @@ int main(){
         if(rms(render(a,48000,317),24000)<.003)return 61;
         a.panic();if(rms(render(a,48000,317),24000)>.001)return 62;
     }
+    // Register overrides must change actual synthesized audio, not merely UI.
+    for(unsigned i=0;i<chip_count;++i){
+        auto k=ChipKind(i);ChipSettings settings;
+        ChipSetting field=ChipSetting::FmFeedback;unsigned preset=3;int value=0;
+        if(chip_sid(k)){field=ChipSetting::SidPulse;value=512;preset=1;}
+        else if(chip_opll(k)){field=ChipSetting::Op2Multiple;value=2;preset=0;}
+        else if(chip_scc(k)||k==ChipKind::PCEngine||k==ChipKind::Namco163){field=ChipSetting::Wave;value=1;preset=0;}
+        else if(k==ChipKind::NES||k==ChipKind::GameBoy||k==ChipKind::VRC6){field=ChipSetting::Duty;value=0;preset=0;}
+        else if(k==ChipKind::YM2149){field=ChipSetting::SsgNoise;value=3;preset=2;}
+        else if(k==ChipKind::SN76489){field=ChipSetting::SnNoise;value=0;preset=0;}
+        else if(k==ChipKind::POKEY){field=ChipSetting::PokeyDistortion;value=12;preset=0;}
+        else if(k==ChipKind::Sunsoft5B){field=ChipSetting::FmeLevel;value=4;preset=0;}
+        else if(k==ChipKind::TIA){field=ChipSetting::TiaMode;value=1;preset=0;}
+        if(chip_setting_max(k,field)<value)return 63;
+        settings.set(field,value);
+        ChipInstrument a(k,48000,.6f,preset),b(k,48000,.6f,preset,settings),c(k,48000,.6f,preset,settings);
+        unsigned status=k==ChipKind::SN76489?0x99:0x90;
+        a.midi({status,69,110});b.midi({status,69,110});c.midi({status,69,110});
+        auto x=render(a,24000,317),y=render(b,24000,317),z=render(c,24000,1);
+        double diff=0;for(unsigned j=0;j<x.size();++j)diff+=(x[j]-y[j])*(x[j]-y[j]);
+        diff=std::sqrt(diff/x.size());
+        std::printf("CHIP_SETTINGS %u field=%u delta=%g rms=%g exact=%d\n",i,unsigned(field),diff,rms(y),y==z);
+        if(y!=z||diff<.0005||rms(y)<.001)return 64;
+        b.panic();if(rms(render(b,24000,317),12000)>.001)return 65;
+    }
+    {
+        ChipSettings octave;octave.set(ChipSetting::Op4Multiple,2);
+        ChipInstrument fm(ChipKind::YM2612,48000,.6f,0,octave);
+        fm.midi({0x90,69,110});double f=pitch(render(fm,48000,317),48000);
+        std::printf("CHIP_FM_MULTIPLE pitch=%g\n",f);if(std::abs(f-880)>5)return 66;
+        ChipSettings low,high;
+        low.set(ChipSetting::SidFilter,1);low.set(ChipSetting::SidCutoff,0);
+        high.set(ChipSetting::SidFilter,1);high.set(ChipSetting::SidCutoff,2047);
+        ChipInstrument a(ChipKind::SID8580,48000,.6f,0,low),b(ChipKind::SID8580,48000,.6f,0,high);
+        a.midi({0x90,69,110});b.midi({0x90,69,110});
+        double l=rms(render(a,48000,317),12000);
+        auto samples=render(b,48000,317);double h=rms(samples,12000);
+        ChipInstrument c(ChipKind::SID8580,48000,.6f,0,high);
+        c.midi({0x90,69,110});if(render(c,48000,1)!=samples)return 67;
+        std::printf("CHIP_SID_FILTER low=%g high=%g\n",l,h);if(h<.005||l>h*.5)return 67;
+        ChipSettings bounds;bounds.set(ChipSetting::Op1Attack,999);
+        if(bounds.get(ChipKind::YM2612,ChipSetting::Op1Attack,0)!=31||bounds.get(ChipKind::OPL3,ChipSetting::Op1Attack,0)!=15||bounds.get(ChipKind::SID6581,ChipSetting::Op1Attack,3)!=3)return 68;
+    }
+    unsigned entries=0;
+    for(unsigned i=0;i<chip_count;++i){
+        auto k=ChipKind(i);auto bank=chip_presets(k);
+        if(bank.size()<8||bank.size()>128)return 69;
+        entries+=bank.size();
+        std::vector<std::vector<float>> sounds;
+        for(unsigned program=0;program<bank.size();++program){
+            ChipInstrument a(k,48000,.6f,program),b(k,48000,.6f,0);
+            b.midi({0xc0,program,0});
+            a.midi({0x90,60,110});b.midi({0x90,60,110});
+            auto x=render(a,12000,317),y=render(b,12000,1);
+            if(x!=y||rms(x)<.0005){
+                std::printf("BANK_FAIL chip=%u program=%u label=%s rms=%g exact=%d\n",i,program,bank[program].name,rms(x),x==y);return 70;
+            }
+            if(program>=4)for(unsigned old=0;old<sounds.size();++old){
+                if(sounds[old]==x){std::printf("BANK_DUP chip=%u program=%u old=%u\n",i,program,old);return 71;}
+            }
+            sounds.push_back(std::move(x));
+        }
+        std::printf("CHIP_BANK %u programs=%zu\n",i,bank.size());
+    }
+    std::printf("CHIP_BANK_TOTAL %u\n",entries);
 }

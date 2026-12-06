@@ -24,6 +24,8 @@
 #include <memory>
 #include <mutex>
 #include <stdexcept>
+#include <span>
+#include <initializer_list>
 namespace hyperdsp {
 enum class ChipKind : unsigned {YM2612,YM2151,OPL3,YM3438,YMF276,YM2164,YM3526,YM3812,Y8950,YMF289B,YM2203,YM2608,YM2610,YM2610B,YMF288,YM2149,SN76489,NES,GameBoy,PCEngine,SID6581,SID8580,SID6581NTSC,SID8580NTSC,SCC,SCCPlus,YM2413,YM2423,YMF281,VRC7,YM2414,VRC6,POKEY,Namco163,Sunsoft5B,TIA};
 inline constexpr const char* chip_names[]={
@@ -43,6 +45,298 @@ inline constexpr bool chip_opll(ChipKind k){return k>=ChipKind::YM2413&&k<=ChipK
 inline constexpr bool chip_expansion(ChipKind k){return k==ChipKind::VRC6||k==ChipKind::POKEY||k==ChipKind::Namco163||k==ChipKind::Sunsoft5B||k==ChipKind::TIA;}
 inline constexpr bool chip_hardware_stereo(ChipKind k){
     return k==ChipKind::GameBoy||k==ChipKind::PCEngine||(!chip_psg(k)&&!chip_sid(k)&&!chip_scc(k)&&!chip_opll(k)&&!chip_expansion(k)&&k!=ChipKind::YM2414&&k!=ChipKind::YM3526&&k!=ChipKind::YM3812&&k!=ChipKind::Y8950&&k!=ChipKind::YM2203);
+}
+// -1 inherits the selected factory patch. Explicit values are hardware
+// register units, not universal time or frequency controls.
+enum class ChipSetting : unsigned {FmAlgorithm,FmFeedback,SidWave,SidPulse,SidAttack,SidDecay,SidSustain,SidRelease,SidCutoff,SidResonance,SidFilter,Duty,Wave,SsgNoise,SnNoise,ConsoleNoise,GbNoiseShift,GbNoiseWidth,VrcSaw,PokeyDistortion,FmeLevel,TiaMode,Op1Multiple,Op1Level,Op1Attack,Op1Decay,Op1Sustain,Op1Release,Op2Multiple,Op2Level,Op2Attack,Op2Decay,Op2Sustain,Op2Release,Op3Multiple,Op3Level,Op3Attack,Op3Decay,Op3Sustain,Op3Release,Op4Multiple,Op4Level,Op4Attack,Op4Decay,Op4Sustain,Op4Release,Count};
+struct ChipSettingSpec {const char* key;const char* label;int max;};
+inline constexpr ChipSettingSpec chip_setting_specs[]={
+    {"chip_fmalgorithm","FM algorithm / connection",7},
+    {"chip_fmfeedback","FM feedback",7},
+    {"chip_sidwave","SID waveform (1 triangle, 2 saw, 4 pulse, 8 noise)",15},
+    {"chip_sidpulse","SID pulse width",4095},
+    {"chip_sidattack","SID attack",15},
+    {"chip_siddecay","SID decay",15},
+    {"chip_sidsustain","SID sustain",15},
+    {"chip_sidrelease","SID release",15},
+    {"chip_sidcutoff","SID filter cutoff",2047},
+    {"chip_sidresonance","SID filter resonance",15},
+    {"chip_sidfilter","SID filter mode (1 LP, 2 BP, 4 HP)",7},
+    {"chip_duty","Pulse duty register",7},
+    {"chip_wave","Wave shape (0 square, 1 narrow, 2 triangle, 3 ramp)",3},
+    {"chip_ssgnoise","SSG noise period",31},
+    {"chip_snnoise","SN noise control (0–3 periodic, 4–7 white)",7},
+    {"chip_consolenoise","Noise period register",31},
+    {"chip_gbnoiseshift","Game Boy noise clock shift",15},
+    {"chip_gbnoisewidth","Game Boy noise width (0 long, 1 short)",1},
+    {"chip_vrcsaw","VRC6 saw accumulator rate",63},
+    {"chip_pokeydistortion","POKEY distortion nibble",15},
+    {"chip_fmelevel","Sunsoft tone attenuation (3 dB steps)",15},
+    {"chip_tiamode","TIA AUDC waveform mode",15},
+    {"chip_op1multiple","Operator slot 1 · frequency multiplier",15},
+    {"chip_op1level","Operator slot 1 · total level / attenuation",127},
+    {"chip_op1attack","Operator slot 1 · attack rate",31},
+    {"chip_op1decay","Operator slot 1 · decay rate",31},
+    {"chip_op1sustain","Operator slot 1 · sustain level (attenuation)",15},
+    {"chip_op1release","Operator slot 1 · release rate",15},
+    {"chip_op2multiple","Operator slot 2 · frequency multiplier",15},
+    {"chip_op2level","Operator slot 2 · total level / attenuation",127},
+    {"chip_op2attack","Operator slot 2 · attack rate",31},
+    {"chip_op2decay","Operator slot 2 · decay rate",31},
+    {"chip_op2sustain","Operator slot 2 · sustain level (attenuation)",15},
+    {"chip_op2release","Operator slot 2 · release rate",15},
+    {"chip_op3multiple","Operator slot 3 · frequency multiplier",15},
+    {"chip_op3level","Operator slot 3 · total level / attenuation",127},
+    {"chip_op3attack","Operator slot 3 · attack rate",31},
+    {"chip_op3decay","Operator slot 3 · decay rate",31},
+    {"chip_op3sustain","Operator slot 3 · sustain level (attenuation)",15},
+    {"chip_op3release","Operator slot 3 · release rate",15},
+    {"chip_op4multiple","Operator slot 4 · frequency multiplier",15},
+    {"chip_op4level","Operator slot 4 · total level / attenuation",127},
+    {"chip_op4attack","Operator slot 4 · attack rate",31},
+    {"chip_op4decay","Operator slot 4 · decay rate",31},
+    {"chip_op4sustain","Operator slot 4 · sustain level (attenuation)",15},
+    {"chip_op4release","Operator slot 4 · release rate",15},
+};
+inline constexpr bool chip_fm(ChipKind k){return unsigned(k)<=unsigned(ChipKind::YMF288)||k==ChipKind::YM2414;}
+inline constexpr bool chip_opl(ChipKind k){return k==ChipKind::OPL3||k==ChipKind::YM3526||k==ChipKind::YM3812||k==ChipKind::Y8950||k==ChipKind::YMF289B;}
+inline constexpr int chip_setting_max(ChipKind k,ChipSetting field){
+    const unsigned f=unsigned(field),first=unsigned(ChipSetting::Op1Multiple);
+    if(f>=unsigned(ChipSetting::Count))return -1;
+    if(f>=first){
+        unsigned op=(f-first)/6,parameter=(f-first)%6;
+        if(chip_opll(k)){
+            if(op>=2||(op==1&&parameter==1))return -1;
+            return parameter==1?63:15;
+        }
+        if(!chip_fm(k)||(chip_opl(k)&&op>=2))return -1;
+        if(chip_opl(k))return parameter==1?63:15;
+        return chip_setting_specs[f].max;
+    }
+    switch(field){
+    case ChipSetting::FmAlgorithm:return chip_fm(k)?(chip_opl(k)?1:7):-1;
+    case ChipSetting::FmFeedback:return chip_fm(k)||chip_opll(k)?7:-1;
+    case ChipSetting::SidWave:case ChipSetting::SidPulse:case ChipSetting::SidAttack:case ChipSetting::SidDecay:case ChipSetting::SidSustain:case ChipSetting::SidRelease:case ChipSetting::SidCutoff:case ChipSetting::SidResonance:case ChipSetting::SidFilter:return chip_sid(k)?chip_setting_specs[f].max:-1;
+    case ChipSetting::Duty:return k==ChipKind::VRC6?7:k==ChipKind::NES||k==ChipKind::GameBoy?3:-1;
+    case ChipSetting::Wave:return chip_scc(k)||k==ChipKind::GameBoy||k==ChipKind::PCEngine||k==ChipKind::Namco163?3:-1;
+    case ChipSetting::SsgNoise:return k==ChipKind::YM2149?31:-1;
+    case ChipSetting::SnNoise:return k==ChipKind::SN76489?7:-1;
+    case ChipSetting::ConsoleNoise:return k==ChipKind::NES?15:k==ChipKind::GameBoy?7:k==ChipKind::PCEngine?31:-1;
+    case ChipSetting::GbNoiseShift:return k==ChipKind::GameBoy?15:-1;
+    case ChipSetting::GbNoiseWidth:return k==ChipKind::GameBoy?1:-1;
+    case ChipSetting::VrcSaw:return k==ChipKind::VRC6?63:-1;
+    case ChipSetting::PokeyDistortion:return k==ChipKind::POKEY?15:-1;
+    case ChipSetting::FmeLevel:return k==ChipKind::Sunsoft5B?15:-1;
+    case ChipSetting::TiaMode:return k==ChipKind::TIA?15:-1;
+    default:return -1;
+    }
+}
+static_assert(std::size(chip_setting_specs)==unsigned(ChipSetting::Count));
+struct ChipSettings{
+    std::array<int,unsigned(ChipSetting::Count)> values{};
+    constexpr ChipSettings(){values.fill(-1);}
+    bool operator==(const ChipSettings&)const=default;
+    constexpr void set(ChipSetting field,int value){if(unsigned(field)<values.size())values[unsigned(field)]=value;}
+    unsigned get(ChipKind kind,ChipSetting field,unsigned fallback)const{
+        int max=chip_setting_max(kind,field);
+        if(max<0||values[unsigned(field)]<0)return fallback;
+        return unsigned(std::min(values[unsigned(field)],max));
+    }
+};
+struct ChipPreset {
+    const char* name;
+    unsigned base,level=100;
+    bool noise=false;
+    int opll=-1;
+    ChipSettings registers;
+};
+using CS=ChipSetting;
+constexpr ChipPreset chip_preset(const char* name,unsigned base,
+    std::initializer_list<std::pair<CS,int>> registers={},unsigned level=100,bool noise=false,int opll=-1){
+    ChipPreset p{name,base,level,noise,opll,{}};
+    for(auto [f,v]:registers)p.registers.set(f,v);
+    return p;
+}
+inline constexpr ChipPreset bank_fm4[]={
+    chip_preset("Sine",0,{},100,false,-1),
+    chip_preset("FM Bass",1,{},100,false,-1),
+    chip_preset("FM Bell",2,{},100,false,-1),
+    chip_preset("FM Lead",3,{},100,false,-1),
+    chip_preset("Rubber Bass",1,{{CS::FmFeedback,3},{CS::Op1Multiple,2},{CS::Op1Level,18},{CS::Op2Level,34},{CS::Op3Level,48},{CS::Op4Attack,27},{CS::Op4Decay,6},{CS::Op4Sustain,3},{CS::Op4Release,9}},100,false,-1),
+    chip_preset("Glass Keys",2,{{CS::Op1Multiple,7},{CS::Op2Multiple,3},{CS::Op1Level,36},{CS::Op2Level,32},{CS::Op4Decay,14},{CS::Op4Sustain,10},{CS::Op4Release,7}},100,false,-1),
+    chip_preset("Electric Piano",2,{{CS::Op1Multiple,1},{CS::Op2Multiple,5},{CS::Op1Level,29},{CS::Op2Level,43},{CS::Op4Decay,9},{CS::Op4Sustain,7},{CS::Op4Release,8}},100,false,-1),
+    chip_preset("Arcade Brass",3,{{CS::FmFeedback,4},{CS::Op1Multiple,1},{CS::Op1Level,13},{CS::Op2Attack,15},{CS::Op4Attack,19},{CS::Op4Release,11}},100,false,-1),
+    chip_preset("Digital Organ",0,{{CS::Op1Level,23},{CS::Op2Level,38},{CS::Op3Level,44},{CS::Op1Multiple,1},{CS::Op2Multiple,2},{CS::Op3Multiple,3}},100,false,-1),
+    chip_preset("Soft Pad",0,{{CS::Op1Level,38},{CS::Op2Level,48},{CS::Op3Level,58},{CS::Op2Multiple,2},{CS::Op3Multiple,4},{CS::Op1Attack,13},{CS::Op2Attack,12},{CS::Op3Attack,12},{CS::Op4Attack,15},{CS::Op4Release,5}},100,false,-1),
+    chip_preset("Metal Pluck",2,{{CS::FmFeedback,5},{CS::Op1Multiple,11},{CS::Op2Multiple,7},{CS::Op1Level,22},{CS::Op4Decay,22},{CS::Op4Sustain,12},{CS::Op4Release,13}},100,false,-1),
+    chip_preset("Hollow Lead",3,{{CS::FmFeedback,1},{CS::Op1Multiple,3},{CS::Op1Level,24},{CS::Op2Level,16},{CS::Op4Release,8}},100,false,-1),
+};
+inline constexpr ChipPreset bank_opl[]={
+    chip_preset("Sine",0,{},100,false,-1),
+    chip_preset("FM Bass",1,{},100,false,-1),
+    chip_preset("FM Bell",2,{},100,false,-1),
+    chip_preset("FM Lead",3,{},100,false,-1),
+    chip_preset("DOS Keys",2,{{CS::Op1Multiple,2},{CS::Op1Level,22},{CS::Op2Decay,6},{CS::Op2Sustain,6},{CS::Op2Release,7}},100,false,-1),
+    chip_preset("Arcade Organ",0,{{CS::Op1Level,12},{CS::Op1Multiple,2},{CS::Op2Level,9}},100,false,-1),
+    chip_preset("FM Guitar",2,{{CS::FmFeedback,5},{CS::Op1Multiple,3},{CS::Op1Level,14},{CS::Op2Decay,10},{CS::Op2Sustain,8},{CS::Op2Release,10}},100,false,-1),
+    chip_preset("Analog Brass",3,{{CS::FmFeedback,3},{CS::Op1Multiple,1},{CS::Op1Level,13},{CS::Op2Attack,10},{CS::Op2Release,8}},100,false,-1),
+    chip_preset("Glass Bell",2,{{CS::Op1Multiple,7},{CS::Op1Level,19},{CS::Op2Decay,7},{CS::Op2Sustain,10}},100,false,-1),
+    chip_preset("Reed Lead",1,{{CS::FmFeedback,4},{CS::Op1Multiple,3},{CS::Op1Level,22}},100,false,-1),
+    chip_preset("Soft Organ",0,{{CS::Op1Level,24},{CS::Op1Multiple,3},{CS::Op2Level,14}},100,false,-1),
+    chip_preset("Crunch Bass",3,{{CS::FmFeedback,7},{CS::Op1Multiple,1},{CS::Op1Level,7},{CS::Op2Level,9}},100,false,-1),
+};
+inline constexpr ChipPreset bank_sid[]={
+    chip_preset("Sawtooth",0,{},100,false,-1),
+    chip_preset("Pulse",1,{},100,false,-1),
+    chip_preset("Triangle",2,{},100,false,-1),
+    chip_preset("Noise",3,{},100,false,-1),
+    chip_preset("Narrow Pulse Bass",1,{{CS::SidPulse,512},{CS::SidRelease,4}},100,false,-1),
+    chip_preset("Wide Pulse Lead",1,{{CS::SidPulse,3000},{CS::SidAttack,2},{CS::SidRelease,5}},100,false,-1),
+    chip_preset("Triangle Pluck",2,{{CS::SidDecay,5},{CS::SidSustain,3},{CS::SidRelease,5}},100,false,-1),
+    chip_preset("Slow Saw Pad",0,{{CS::SidAttack,7},{CS::SidDecay,6},{CS::SidSustain,9},{CS::SidRelease,8}},100,false,-1),
+    chip_preset("Pulse Keys",1,{{CS::SidPulse,1300},{CS::SidDecay,4},{CS::SidSustain,7},{CS::SidRelease,4}},100,false,-1),
+    chip_preset("Noise Burst",3,{{CS::SidDecay,3},{CS::SidSustain,2},{CS::SidRelease,2}},100,false,-1),
+    chip_preset("Soft Triangle",2,{{CS::SidAttack,4},{CS::SidRelease,7}},65,false,-1),
+    chip_preset("Bright Saw Bass",0,{{CS::SidAttack,1},{CS::SidSustain,12},{CS::SidRelease,4}},100,false,-1),
+};
+inline constexpr ChipPreset bank_opll[]={
+    chip_preset("Shared user sine",0,{},100,false,0),
+    chip_preset("Instrument 13",1,{},100,false,13),
+    chip_preset("Instrument 1",2,{},100,false,1),
+    chip_preset("Instrument 8",3,{},100,false,8),
+    chip_preset("Chip instrument 02",0,{},100,false,2),
+    chip_preset("Chip instrument 03",0,{},100,false,3),
+    chip_preset("Chip instrument 04",0,{},100,false,4),
+    chip_preset("Chip instrument 05",0,{},100,false,5),
+    chip_preset("Chip instrument 06",0,{},100,false,6),
+    chip_preset("Chip instrument 07",0,{},100,false,7),
+    chip_preset("Chip instrument 09",0,{},100,false,9),
+    chip_preset("Chip instrument 10",0,{},100,false,10),
+    chip_preset("Chip instrument 11",0,{},100,false,11),
+    chip_preset("Chip instrument 12",0,{},100,false,12),
+    chip_preset("Chip instrument 14",0,{},100,false,14),
+    chip_preset("Chip instrument 15",0,{},100,false,15),
+};
+inline constexpr ChipPreset bank_nes[]={
+    chip_preset("50% pulse / triangle",0,{},100,false,-1),
+    chip_preset("25% pulse / triangle",1,{},100,false,-1),
+    chip_preset("12.5% pulse / triangle",2,{},100,false,-1),
+    chip_preset("Inverted 25% pulse / triangle",3,{},100,false,-1),
+    chip_preset("Soft square",0,{},50,false,-1),
+    chip_preset("Soft narrow pulse",2,{},60,false,-1),
+    chip_preset("Low noise",0,{{CS::ConsoleNoise,12}},100,true,-1),
+    chip_preset("Bright noise",0,{{CS::ConsoleNoise,2}},100,true,-1),
+};
+inline constexpr ChipPreset bank_gb[]={
+    chip_preset("50% pulse / square",0,{},100,false,-1),
+    chip_preset("25% pulse / narrow",1,{},100,false,-1),
+    chip_preset("12.5% pulse / triangle",2,{},100,false,-1),
+    chip_preset("75% pulse / ramp",3,{},100,false,-1),
+    chip_preset("Pocket Bass",0,{{CS::Duty,1},{CS::Wave,2}},65,false,-1),
+    chip_preset("Bubbly Lead",1,{{CS::Duty,3},{CS::Wave,3}},80,false,-1),
+    chip_preset("Short polynomial noise",0,{{CS::GbNoiseWidth,1},{CS::GbNoiseShift,4},{CS::ConsoleNoise,2}},100,true,-1),
+    chip_preset("Long polynomial noise",0,{{CS::GbNoiseShift,6},{CS::ConsoleNoise,5}},100,true,-1),
+};
+inline constexpr ChipPreset bank_waves[]={
+    chip_preset("Square wave",0,{},100,false,-1),
+    chip_preset("Narrow pulse",1,{},100,false,-1),
+    chip_preset("Triangle wave",2,{},100,false,-1),
+    chip_preset("Ramp wave",3,{},100,false,-1),
+    chip_preset("Soft Square",0,{},60,false,-1),
+    chip_preset("Soft Narrow",1,{},65,false,-1),
+    chip_preset("Soft Triangle",2,{},55,false,-1),
+    chip_preset("Soft Ramp",3,{},70,false,-1),
+};
+inline constexpr ChipPreset bank_hes[]={
+    chip_preset("Square wave",0,{},100,false,-1),
+    chip_preset("Narrow pulse",1,{},100,false,-1),
+    chip_preset("Triangle wave",2,{},100,false,-1),
+    chip_preset("Ramp wave",3,{},100,false,-1),
+    chip_preset("Soft Square",0,{},60,false,-1),
+    chip_preset("Soft Narrow",1,{},65,false,-1),
+    chip_preset("Soft Triangle",2,{},55,false,-1),
+    chip_preset("Soft Ramp",3,{},70,false,-1),
+    chip_preset("Low noise",0,{{CS::ConsoleNoise,7}},100,true,-1),
+    chip_preset("Bright noise",0,{{CS::ConsoleNoise,27}},100,true,-1),
+};
+inline constexpr ChipPreset bank_ssg[]={
+    chip_preset("Pulse",0,{},100,false,-1),
+    chip_preset("Soft pulse",1,{},100,false,-1),
+    chip_preset("Tone + noise",2,{},100,false,-1),
+    chip_preset("Noise",3,{},100,false,-1),
+    chip_preset("Grainy lead",2,{{CS::SsgNoise,4}},100,false,-1),
+    chip_preset("Rusty pulse",2,{{CS::SsgNoise,26}},100,false,-1),
+    chip_preset("Bright noise",3,{{CS::SsgNoise,2}},100,false,-1),
+    chip_preset("Low noise",3,{{CS::SsgNoise,25}},100,false,-1),
+};
+inline constexpr ChipPreset bank_sn[]={
+    chip_preset("Pulse",0,{},100,false,-1),
+    chip_preset("Soft pulse",1,{},100,false,-1),
+    chip_preset("Medium pulse",2,{},100,false,-1),
+    chip_preset("Muted pulse",3,{},100,false,-1),
+    chip_preset("White noise fast",0,{{CS::SnNoise,4}},100,true,-1),
+    chip_preset("White noise slow",0,{{CS::SnNoise,6}},100,true,-1),
+    chip_preset("Periodic noise fast",0,{{CS::SnNoise,0}},100,true,-1),
+    chip_preset("Periodic noise slow",0,{{CS::SnNoise,2}},100,true,-1),
+};
+inline constexpr ChipPreset bank_vrc6[]={
+    chip_preset("50% pulse",0,{},100,false,-1),
+    chip_preset("25% pulse",1,{},100,false,-1),
+    chip_preset("12.5% pulse",2,{},100,false,-1),
+    chip_preset("37.5% pulse",3,{},100,false,-1),
+    chip_preset("18.75% pulse",0,{{CS::Duty,2},{CS::VrcSaw,28}},100,false,-1),
+    chip_preset("31.25% pulse",0,{{CS::Duty,4},{CS::VrcSaw,54}},100,false,-1),
+    chip_preset("43.75% pulse",0,{{CS::Duty,6},{CS::VrcSaw,20}},100,false,-1),
+    chip_preset("Soft narrow pulse",2,{{CS::VrcSaw,16}},50,false,-1),
+};
+inline constexpr ChipPreset bank_pokey[]={
+    chip_preset("Pure tone",0,{},100,false,-1),
+    chip_preset("4-bit polynomial",1,{},100,false,-1),
+    chip_preset("17-bit polynomial",2,{},100,false,-1),
+    chip_preset("Poly5-gated tone",3,{},100,false,-1),
+    chip_preset("Poly5-gated Poly4",0,{{CS::PokeyDistortion,4}},100,false,-1),
+    chip_preset("Poly5-gated Poly17",0,{{CS::PokeyDistortion,0}},100,false,-1),
+    chip_preset("Soft tone",0,{},55,false,-1),
+    chip_preset("Soft poly4",1,{},60,false,-1),
+};
+inline constexpr ChipPreset bank_fme[]={
+    chip_preset("Full level tone",0,{},100,false,-1),
+    chip_preset("Soft tone (-6 dB)",1,{},100,false,-1),
+    chip_preset("Quiet tone (-12 dB)",2,{},100,false,-1),
+    chip_preset("Muted tone (-18 dB)",3,{},100,false,-1),
+    chip_preset("Tone -3 dB",0,{{CS::FmeLevel,1}},100,false,-1),
+    chip_preset("Tone -9 dB",0,{{CS::FmeLevel,3}},100,false,-1),
+    chip_preset("Tone -15 dB",0,{{CS::FmeLevel,5}},100,false,-1),
+    chip_preset("Tone -21 dB",0,{{CS::FmeLevel,7}},100,false,-1),
+};
+inline constexpr ChipPreset bank_tia[]={
+    chip_preset("Pure tone (auto divider)",0,{},100,false,-1),
+    chip_preset("Poly4",1,{},100,false,-1),
+    chip_preset("Poly5-gated Poly4",2,{},100,false,-1),
+    chip_preset("Poly9",3,{},100,false,-1),
+    chip_preset("Poly5",0,{{CS::TiaMode,9}},100,false,-1),
+    chip_preset("Divide 31 tone",0,{{CS::TiaMode,6}},100,false,-1),
+    chip_preset("Poly5-gated tone",0,{{CS::TiaMode,7}},100,false,-1),
+    chip_preset("Poly5 divide 3",0,{{CS::TiaMode,15}},100,false,-1),
+};
+inline constexpr std::span<const ChipPreset> chip_presets(ChipKind k){
+    if(chip_opll(k))return bank_opll;
+    if(chip_opl(k))return bank_opl;
+    if(chip_fm(k))return bank_fm4;
+    if(chip_sid(k))return bank_sid;
+    if(chip_scc(k)||k==ChipKind::Namco163)return bank_waves;
+    switch(k){
+    case ChipKind::NES:return bank_nes;
+    case ChipKind::GameBoy:return bank_gb;
+    case ChipKind::PCEngine:return bank_hes;
+    case ChipKind::YM2149:return bank_ssg;
+    case ChipKind::SN76489:return bank_sn;
+    case ChipKind::VRC6:return bank_vrc6;
+    case ChipKind::POKEY:return bank_pokey;
+    case ChipKind::Sunsoft5B:return bank_fme;
+    case ChipKind::TIA:return bank_tia;
+    default:return bank_fm4;
+    }
 }
 class ChipInstrument final:public Instrument {
     // The host deliberately implements MIDI note control, not a complete
@@ -262,13 +556,25 @@ class ChipInstrument final:public Instrument {
         native_rate_=core_->rate(clock);pitch_rate_=fm_divisor?clock/fm_divisor:native_rate_;
         key_delay_=std::max(1u,(native_rate_+pitch_rate_-1)/pitch_rate_);
     }
-    struct Voice{int note=-1;unsigned channel=0,velocity=0,patch=0;bool held=false,sustained=false;unsigned pending=0;uint64_t age=0;};
+    struct Voice{int note=-1;unsigned channel=0,velocity=0,patch=0;bool held=false,sustained=false;unsigned pending=0;uint64_t age=0;unsigned program=0;};
     struct Channel{unsigned patch=0,volume=127,expression=127,pan=64,bend=8192;bool sustain=false;};
     std::array<Voice,18> voices_{};
     std::array<Channel,16> channels_{};
     ChipKind kind_;
     unsigned rate_,native_rate_=0,count_=0,initial_patch_;
     float gain_;
+    ChipSettings settings_;
+    unsigned param(ChipSetting f,unsigned fallback)const{return settings_.get(kind_,f,fallback);}
+    unsigned op_param(unsigned op,unsigned field,unsigned fallback)const{return param(ChipSetting(unsigned(ChipSetting::Op1Multiple)+op*6+field),fallback);}
+    const ChipPreset& preset(unsigned program)const{return chip_presets(kind_)[program%chip_presets(kind_).size()];}
+    unsigned voice_param(unsigned v,ChipSetting f,unsigned fallback)const{
+        return param(f,preset(voices_[v].program).registers.get(kind_,f,fallback));
+    }
+    bool voice_override(unsigned v,ChipSetting f)const{
+        return settings_.values[unsigned(f)]>=0||preset(voices_[v].program).registers.values[unsigned(f)]>=0;
+    }
+    unsigned voice_op(unsigned v,unsigned op,unsigned field,unsigned fallback)const{return voice_param(v,ChipSetting(unsigned(ChipSetting::Op1Multiple)+op*6+field),fallback);}
+    double voice_level(unsigned v)const{return preset(voices_[v].program).level/100.;}
     uint64_t age_=0;
     int64_t host_=0,native_=0;
     RetroSinc<32> sinc_;
@@ -282,7 +588,7 @@ class ChipInstrument final:public Instrument {
     unsigned opl_slot(unsigned v,unsigned op)const{unsigned p=physical_[v];return (p/9)*256+((p%9)/3)*8+p%3+op*3;}
     void psg_volume(unsigned v,bool on){
         auto& voice=voices_[v];const auto& c=channels_[voice.channel];
-        double level=on?voice.velocity/127.*c.volume/127.*c.expression/127.:0.;
+        double level=on?voice.velocity/127.*c.volume/127.*c.expression/127.*voice_level(v):0.;
         level*=std::array<double,4>{1.,.5,.8,.65}[voice.patch];
         if(layout_==Layout::SSG){
             unsigned vol=level>0?unsigned(std::clamp(std::lround(15+20*std::log10(level)/3),1l,15l)):0;
@@ -293,7 +599,7 @@ class ChipInstrument final:public Instrument {
                 bool noise=voice.channel==9||voice.patch>=2;
                 bool tone=voice.channel!=9&&voice.patch!=3;
                 if(tone)ssg_mixer_&=~(1u<<v);
-                if(noise){ssg_mixer_&=~(8u<<v);write(6,voice.channel==9?1+voice.note%31:12);}
+                if(noise){ssg_mixer_&=~(8u<<v);write(6,voice_param(v,ChipSetting::SsgNoise,voice.channel==9?1+voice.note%31:12));}
             }
             write(7,ssg_mixer_);
         }else{
@@ -305,15 +611,15 @@ class ChipInstrument final:public Instrument {
     // pulse, the third is triangle/wave, the fourth is dedicated noise.
     void console_controls(unsigned v,bool on,bool trigger){
         auto& voice=voices_[v];auto& c=channels_[voice.channel];
-        double level=on?voice.velocity/127.*c.volume/127.*c.expression/127.:0.;
+        double level=on?voice.velocity/127.*c.volume/127.*c.expression/127.*voice_level(v):0.;
         unsigned vol=unsigned(std::clamp(std::lround(level*15),0l,15l));
-        unsigned duty=std::array<unsigned,4>{2,1,0,3}[voice.patch];
+        unsigned duty=voice_param(v,ChipSetting::Duty,std::array<unsigned,4>{2,1,0,3}[voice.patch]);
         const auto old_vol=console_volume_[v];console_volume_[v]=vol;
         if(layout_==Layout::NES){
             unsigned base=0x4000+4*v;
             if(v<2){write(base,(duty<<6)|0x30|vol);write(base+1,0);}
             else if(v==2)write(base,0xff);
-            else{write(base,0x30|vol);write(base+2,voice.note%16);}
+            else{write(base,0x30|vol);write(base+2,voice_param(v,ChipSetting::ConsoleNoise,voice.note%16));}
             if(on&&vol)nes_enable_|=1u<<v;else nes_enable_&=~(1u<<v);
             write(0x4015,nes_enable_);
             if(on&&vol&&(trigger||!old_vol))write(base+3,0xf8|(v<3?periods_[v]>>8:0));
@@ -321,7 +627,7 @@ class ChipInstrument final:public Instrument {
             unsigned base=0xff10+5*v;
             if(v<2){write(base,0);write(base+1,duty<<6);write(base+2,vol<<4);}
             else if(v==2){write(base,on&&vol?0x80:0);write(base+2,vol?((vol>=10?1:vol>=5?2:3)<<5):0);}
-            else{write(base+2,vol<<4);write(base+3,((voice.note%5+3)<<4)|(voice.note%8));}
+            else{write(base+2,vol<<4);write(base+3,(voice_param(v,ChipSetting::GbNoiseShift,voice.note%5+3)<<4)|(voice_param(v,ChipSetting::GbNoiseWidth,0)<<3)|voice_param(v,ChipSetting::ConsoleNoise,voice.note%8));}
             unsigned mask=(1u<<v)|(16u<<v);
             gb_pan_&=~mask;
             if(c.pan<=95)gb_pan_|=16u<<v;
@@ -333,46 +639,47 @@ class ChipInstrument final:public Instrument {
             unsigned pan=(c.pan<=95?0xf0:0)|(c.pan>=32?0x0f:0);
             write(0x805,pan);
             write(0x804,on&&vol?(0x80|unsigned(std::clamp(std::lround(level*31),1l,31l))):0);
-            if(v>=4)write(0x807,v==5?0x80|(voice.note%32):0);
+            if(v>=4)write(0x807,v==5?0x80|voice_param(v,ChipSetting::ConsoleNoise,voice.note%32):0);
         }
     }
     void console_wave(unsigned v){
         if(layout_==Layout::GB&&v==2){
             write(0xff1a,0);
             for(unsigned i=0;i<16;++i){
-                auto shape=[&](unsigned x){return voices_[v].patch==0?(x<16?15u:0u):voices_[v].patch==1?(x<8?15u:0u):voices_[v].patch==2?(x<16?x:31-x):x/2;};
+                auto shape=[&](unsigned x){unsigned p=voice_param(v,ChipSetting::Wave,voices_[v].patch);return p==0?(x<16?15u:0u):p==1?(x<8?15u:0u):p==2?(x<16?x:31-x):x/2;};
                 write(0xff30+i,(shape(i*2)<<4)|shape(i*2+1));
             }
         }else if(layout_==Layout::HES&&v<5){
             write(0x800,v);write(0x804,0x40);write(0x804,0);
             for(unsigned i=0;i<32;++i){
-                unsigned val=voices_[v].patch==0?(i<16?31:0):voices_[v].patch==1?(i<8?31:0):voices_[v].patch==2?(i<16?i*2:(31-i)*2):i;
+                unsigned p=voice_param(v,ChipSetting::Wave,voices_[v].patch);unsigned val=p==0?(i<16?31:0):p==1?(i<8?31:0):p==2?(i<16?i*2:(31-i)*2):i;
                 write(0x806,val);
             }
         }
     }
     unsigned sid_wave(unsigned v)const{
         const auto& voice=voices_[v];
-        return voice.channel==9?0x80:std::array<unsigned,4>{0x20,0x40,0x10,0x80}[voice.patch];
+        return voice.channel==9?0x80:voice_param(v,ChipSetting::SidWave,std::array<unsigned,4>{2,4,1,8}[voice.patch])<<4;
     }
     void sid_controls(unsigned v,bool on){
         const auto& voice=voices_[v];const auto& c=channels_[voice.channel];
-        double level=voice.velocity/127.*c.volume/127.*c.expression/127.;
-        unsigned vol=unsigned(std::clamp(std::lround(level*15),0l,15l));
-        unsigned base=v*7;
-        write(base+2,0);write(base+3,8);
-        write(base+5,0x00);write(base+6,(vol<<4)|2);
-        write(base+4,sid_wave(v)|(on&&vol?1:0));
+        double level=voice.velocity/127.*c.volume/127.*c.expression/127.*voice_level(v);
+        unsigned vol=unsigned(std::clamp(std::lround(level*voice_param(v,ChipSetting::SidSustain,15)),0l,15l));
+        unsigned base=v*7,pw=voice_param(v,ChipSetting::SidPulse,2048);
+        write(base+2,pw&255);write(base+3,pw>>8);
+        write(base+5,(voice_param(v,ChipSetting::SidAttack,0)<<4)|voice_param(v,ChipSetting::SidDecay,0));
+        write(base+6,(vol<<4)|voice_param(v,ChipSetting::SidRelease,2));
+        write(base+4,sid_wave(v)|(on&&(vol||(!voice_param(v,ChipSetting::SidSustain,15)&&level>0))?1:0));
     }
     void scc_controls(unsigned v,bool on){
         const auto& voice=voices_[v];const auto& c=channels_[voice.channel];
-        double level=on?voice.velocity/127.*c.volume/127.*c.expression/127.:0.;
+        double level=on?voice.velocity/127.*c.volume/127.*c.expression/127.*voice_level(v):0.;
         write(0xd0+v,unsigned(std::clamp(std::lround(level*15),0l,15l)));
     }
     void scc_wave(unsigned v){
         // SCC D/E share wave RAM. Use a fixed shared wave in standard
         // mode so changing one voice never silently rewrites its neighbor.
-        unsigned p=kind_==ChipKind::SCC&&v>=3?0:voices_[v].patch;
+        unsigned p=kind_==ChipKind::SCC&&v>=3?0:voice_param(v,ChipSetting::Wave,voices_[v].patch);
         unsigned bank=kind_==ChipKind::SCC&&v==4?3:v;
         for(unsigned i=0;i<32;++i){
             int val=p==0?(i<16?100:-100):p==1?(i<8?100:-100):p==2?(i<16?int(i)*12-96:276-int(i)*12):int(i)*6-96;
@@ -381,16 +688,16 @@ class ChipInstrument final:public Instrument {
     }
     void opz_key(unsigned v,bool on){
         unsigned p=voices_[v].patch;
-        unsigned alg=p==0?7:p==3?4:0,fb=p==3?5:0;
+        unsigned alg=voice_param(v,ChipSetting::FmAlgorithm,p==0?7:p==3?4:0),fb=voice_param(v,ChipSetting::FmFeedback,p==3?5:0);
         // The core treats register 8 as channel/preset select. It
         // restores envelope parameters, so reapply them before keying.
         write(8,v);
-        for(unsigned op=0;op<4;++op)write(0xe0+v+8*op,p==2?0x8a:0x0a);
+        for(unsigned op=0;op<4;++op)write(0xe0+v+8*op,(voice_op(v,op,4,p==2?8:0)<<4)|voice_op(v,op,5,10));
         write(0x20+v,(on?0x40:0)|(fb<<3)|alg);
     }
     void expansion_controls(unsigned v,bool on){
         auto& voice=voices_[v];auto& c=channels_[voice.channel];
-        double level=on?voice.velocity/127.*c.volume/127.*c.expression/127.:0.;
+        double level=on?voice.velocity/127.*c.volume/127.*c.expression/127.*voice_level(v):0.;
         unsigned vol=unsigned(std::clamp(std::lround(level*15),0l,15l));
         if(layout_==Layout::TIA){write(v*3+2,vol);}
         else if(layout_==Layout::N163){
@@ -399,14 +706,14 @@ class ChipInstrument final:public Instrument {
             // The selected GME core implements tone and logarithmic
             // volume, not envelope/noise. Four level variants.
             unsigned attenuation=unsigned(std::clamp(std::lround(-20*std::log10(std::max(level,1e-8))/3),0l,15l));
-            unsigned variant=std::array<unsigned,4>{0,2,4,6}[voice.patch];
+            unsigned variant=voice_param(v,ChipSetting::FmeLevel,std::array<unsigned,4>{0,2,4,6}[voice.patch]);
             write(8+v,on&&vol?15-std::min(15u,attenuation+variant):0);
         }else if(layout_==Layout::VRC6){
-            unsigned duty=std::array<unsigned,4>{7,3,1,5}[voice.patch];
-            write(v*3,v==2?unsigned(std::lround(level*40)):(duty<<4)|vol);
+            unsigned duty=voice_param(v,ChipSetting::Duty,std::array<unsigned,4>{7,3,1,5}[voice.patch]);
+            write(v*3,v==2?unsigned(std::lround(level*voice_param(v,ChipSetting::VrcSaw,40))):(duty<<4)|vol);
             write(v*3+2,(on?0x80:0)|(periods_[v]>>8));
         }else{
-            unsigned distortion=voice.channel==9?0x80:std::array<unsigned,4>{0xa0,0xc0,0x80,0x20}[voice.patch];
+            unsigned distortion=voice.channel==9?0x80:voice_param(v,ChipSetting::PokeyDistortion,std::array<unsigned,4>{10,12,8,2}[voice.patch])<<4;
             write(0xd201+2*v,distortion|vol);
         }
     }
@@ -431,10 +738,11 @@ class ChipInstrument final:public Instrument {
             // Pure tone can select the divide-by-three mode for lower
             // pitches; no correction after hardware divider quantization.
             double base=3579545./228;
-            unsigned mode=std::array<unsigned,4>{4,1,3,8}[voice.patch];
+            unsigned mode=voice_param(v,ChipSetting::TiaMode,std::array<unsigned,4>{4,1,3,8}[voice.patch]);
             unsigned div=unsigned(std::clamp(std::lround(base/hz),1l,32l));
-            if(voice.channel==9)mode=8;
-            if(mode==4){
+            if(voice.channel==9)mode=voice_param(v,ChipSetting::TiaMode,8);
+            if((mode==12||mode==13)&&voice_override(v,ChipSetting::TiaMode))div=unsigned(std::clamp(std::lround(base/(3*hz)),1l,32l));
+            if(mode==4&&!voice_override(v,ChipSetting::TiaMode)){
                 unsigned alt=unsigned(std::clamp(std::lround(base/(3*hz)),1l,32l));
                 if(std::abs(base/(3*alt)-hz)<std::abs(base/div-hz)){mode=12;div=alt;}
             }
@@ -444,7 +752,7 @@ class ChipInstrument final:public Instrument {
             unsigned n=unsigned(std::clamp(std::lround(hz*15*65536*8*32/1789773.),512l,262143l));
             unsigned base=0x40+v*8;
             write(base,n&255);write(base+2,(n>>8)&255);write(base+4,0xe0|(n>>16));
-            write(base+6,voice.patch*32);return;
+            write(base+6,voice_param(v,ChipSetting::Wave,voice.patch)*32);return;
         }
         if(layout_==Layout::FME7){
             unsigned n=unsigned(std::clamp(std::lround(1789773./(32*hz)),4l,4095l));
@@ -489,7 +797,7 @@ class ChipInstrument final:public Instrument {
         if(is_psg()){
             if(layout_==Layout::SSG){unsigned n=unsigned(std::clamp(std::lround(native_rate_/(2*hz)),1l,4095l));write(v*2,n&255);write(v*2+1,n>>8);}
             else if(v<3){unsigned n=unsigned(std::clamp(std::lround(native_rate_/(2*hz)),1l,1023l));write(0,0x80|(v<<5)|(n&15));write(0,n>>4);}
-            else write(0,0xe4|(voice.note%3));
+            else write(0,0xe0|voice_param(v,ChipSetting::SnNoise,4|(voice.note%3)));
             return;
         }
         if(is_opm()){
@@ -509,7 +817,7 @@ class ChipInstrument final:public Instrument {
     void patch(unsigned v){
         auto& voice=voices_[v];const auto& c=channels_[voice.channel];unsigned p=voice.patch;
         unsigned reg=reg_channel(v);
-        double level=std::max(1e-6,voice.velocity/127.*c.volume/127.*c.expression/127.);
+        double level=std::max(1e-6,voice.velocity/127.*c.volume/127.*c.expression/127.*voice_level(v));
         unsigned attenuation=unsigned(std::clamp(std::lround(-20*std::log10(level)/.75),0l,127l));
         unsigned pan=c.pan<32?2:c.pan>95?1:3;
         // Original factory patches: sine, bass, bell, lead. Only register
@@ -520,22 +828,23 @@ class ChipInstrument final:public Instrument {
             // built-in instrument selections. OPLL volume is 3 dB/step.
             const unsigned inst[]={0,13,1,8};
             unsigned vol=unsigned(std::clamp(std::lround(-20*std::log10(level)/3),0l,15l));
-            write(0x30+v,(inst[p]<<4)|vol);return;
+            unsigned instrument=preset(voice.program).opll>=0?unsigned(preset(voice.program).opll):inst[p];
+            write(0x30+v,(instrument<<4)|vol);return;
         }
         if(layout_==Layout::SID){sid_controls(v,!voice.pending&&(voice.held||voice.sustained));return;}
         if(layout_==Layout::SCC){scc_controls(v,!voice.pending&&(voice.held||voice.sustained));return;}
         if(is_console()){console_controls(v,!voice.pending&&(voice.held||voice.sustained),false);return;}
         if(is_psg()){psg_volume(v,!voice.pending&&(voice.held||voice.sustained));return;}
         if(is_opl()){
-            write(0xc0+reg,((pan&2)?0x10:0)|((pan&1)?0x20:0)|(p==3?6:2)<<1|(p==0?1:0));
+            write(0xc0+reg,((pan&2)?0x10:0)|((pan&1)?0x20:0)|(voice_param(v,ChipSetting::FmFeedback,p==3?6:2)<<1)|voice_param(v,ChipSetting::FmAlgorithm,p==0?1:0));
             for(unsigned op=0;op<2;++op){auto s=opl_slot(v,op);
-                write(0x20+s,0x20|(op==0&&p==2?3:1));
+                write(0x20+s,0x20|voice_op(v,op,0,op==0&&p==2?3:1));
                 unsigned tl=op==0?(p==0?63:p==1?12:p==2?18:4):6+attenuation;
-                write(0x40+s,std::min(tl,63u));write(0x60+s,p==2?0xf5:0xf0);
-                write(0x80+s,p==2?0x88:0x08);write(0xe0+s,0);
+                write(0x40+s,std::min(voice_op(v,op,1,tl)+(voice_override(v,ChipSetting(unsigned(ChipSetting::Op1Level)+op*6))?attenuation:0),63u));write(0x60+s,(voice_op(v,op,2,15)<<4)|voice_op(v,op,3,p==2?5:0));
+                write(0x80+s,(voice_op(v,op,4,p==2?8:0)<<4)|voice_op(v,op,5,8));write(0xe0+s,0);
             }
         }else{
-            unsigned algorithm=p==0?7:p==3?4:0,feedback=p==3?5:0;
+            unsigned algorithm=voice_param(v,ChipSetting::FmAlgorithm,p==0?7:p==3?4:0),feedback=voice_param(v,ChipSetting::FmFeedback,p==3?5:0);
             if(is_opn()){write(0xb0+reg,algorithm|(feedback<<3));write(0xb4+reg,pan<<6);}
             else if(layout_!=Layout::OPZ)write(0x20+v,algorithm|(feedback<<3)|((pan&2)?0x40:0)|((pan&1)?0x80:0));
             for(unsigned op=0;op<4;++op){
@@ -543,15 +852,17 @@ class ChipInstrument final:public Instrument {
                 unsigned tl=p==0?(op==3?8+attenuation:127):op==3?8+attenuation:p==1?28+op*8:p==2?24+op*6:20+op*8;
                 if(p==3&&op==1)tl=12+attenuation;
                 unsigned multiple=p==2?(op==0?3:op==1?2:1):p==3&&op==0?2:1;
-                if(is_opn()){write(0x30+slot,multiple);write(0x40+slot,std::min(tl,127u));write(0x50+slot,31);write(0x60+slot,p==2?10:0);write(0x70+slot,0);write(0x80+slot,p==2?0x8a:0x0a);}
-                else{write(0x40+slot,multiple);write(0x60+slot,std::min(tl,127u));write(0x80+slot,31);write(0xa0+slot,p==2?10:0);write(0xc0+slot,0);write(0xe0+slot,p==2?0x8a:0x0a);}
+                unsigned mul=voice_op(v,op,0,multiple),level_reg=voice_op(v,op,1,tl)+(voice_override(v,ChipSetting(unsigned(ChipSetting::Op1Level)+op*6))?attenuation:0);
+                unsigned ar=voice_op(v,op,2,31),dr=voice_op(v,op,3,p==2?10:0),sr=(voice_op(v,op,4,p==2?8:0)<<4)|voice_op(v,op,5,10);
+                if(is_opn()){write(0x30+slot,mul);write(0x40+slot,std::min(level_reg,127u));write(0x50+slot,ar);write(0x60+slot,dr);write(0x70+slot,0);write(0x80+slot,sr);}
+                else{write(0x40+slot,mul);write(0x60+slot,std::min(level_reg,127u));write(0x80+slot,ar);write(0xa0+slot,dr);write(0xc0+slot,0);write(0xe0+slot,sr);}
             }
         }
     }
     void off(unsigned v){key(v,false);voices_[v].held=voices_[v].sustained=voices_[v].pending=false;}
     void note_on(unsigned ch,unsigned note,unsigned velocity){
         unsigned v=0;
-        if((layout_==Layout::SN||is_console())&&ch==9){v=count_-1;goto chosen;}
+        if((layout_==Layout::SN||is_console())&&(ch==9||preset(channels_[ch].patch).noise)){v=count_-1;goto chosen;}
         for(unsigned i=0;i<tone_count_;++i)if(voices_[i].note==int(note)&&voices_[i].channel==ch&&(voices_[i].held||voices_[i].sustained)){v=i;goto chosen;}
         for(unsigned i=0;i<tone_count_;++i)if(voices_[i].note<0){v=i;goto chosen;}
         for(unsigned i=1;i<tone_count_;++i){
@@ -560,7 +871,7 @@ class ChipInstrument final:public Instrument {
         }
         chosen:
         if(voices_[v].note>=0)off(v);
-        voices_[v]={int(note),ch,velocity,channels_[ch].patch,true,false,key_delay_,++age_};
+        voices_[v]={int(note),ch,velocity,preset(channels_[ch].patch).base,true,false,key_delay_,++age_,channels_[ch].patch};
         if(layout_==Layout::SCC)scc_wave(v);
         console_wave(v);patch(v);frequency(v,false);key(v,false);
     }
@@ -576,7 +887,7 @@ class ChipInstrument final:public Instrument {
         for(unsigned i=0;i<count_;++i)if(voices_[i].pending&&!--voices_[i].pending)key(i,true);
     }
 public:
-    ChipInstrument(ChipKind kind,unsigned rate,float gain,unsigned preset=0):kind_(kind),rate_(rate),initial_patch_(std::min(preset,3u)),gain_(gain){
+    ChipInstrument(ChipKind kind,unsigned rate,float gain,unsigned preset=0,ChipSettings settings={}):kind_(kind),rate_(rate),initial_patch_(std::min<unsigned>(preset,chip_presets(kind).size()-1)),gain_(gain),settings_(settings){
         if(rate<8000||rate>96000||!std::isfinite(gain)||gain<0||gain>1)throw std::invalid_argument("Invalid chip rate or gain");
         for(unsigned i=0;i<physical_.size();++i)physical_[i]=i;
         switch(kind){
@@ -633,7 +944,12 @@ public:
         if(layout_==Layout::NES){nes_enable_=0;write(0x4015,0);write(0x4017,0x40);}
         if(layout_==Layout::GB){gb_pan_=0xff;write(0xff26,0x80);write(0xff24,0x77);write(0xff25,gb_pan_);}
         if(layout_==Layout::HES)write(0x801,0xff);
-        if(layout_==Layout::SID)write(0x18,15);
+        if(layout_==Layout::SID){
+            unsigned mode=param(ChipSetting::SidFilter,0),cutoff=param(ChipSetting::SidCutoff,mode?1024:0);
+            write(0x15,cutoff&7);write(0x16,cutoff>>3);
+            write(0x17,(param(ChipSetting::SidResonance,0)<<4)|(mode?7:0));
+            write(0x18,(mode<<4)|15);
+        }
         if(layout_==Layout::POKEY)write(0xd208,0);
         if(layout_==Layout::FME7)write(7,0x38);
         if(layout_==Layout::N163){
@@ -648,7 +964,9 @@ public:
         if(layout_==Layout::OPLL){
             // Original sustained sine patch: quiet modulator, carrier
             // full sine, fast attack/release and held envelope.
-            constexpr unsigned data[]={0x21,0x21,0x3f,0,0xf0,0xf0,0x0a,0x0a};
+            const unsigned data[]={0x20|op_param(0,0,1),0x20|op_param(1,0,1),op_param(0,1,63),param(ChipSetting::FmFeedback,0),
+                (op_param(0,2,15)<<4)|op_param(0,3,0),(op_param(1,2,15)<<4)|op_param(1,3,0),
+                (op_param(0,4,0)<<4)|op_param(0,5,10),(op_param(1,4,0)<<4)|op_param(1,5,10)};
             for(unsigned i=0;i<8;++i)write(i,data[i]);
         }
         voices_={};console_volume_={};for(auto& c:channels_)c.sustain=false;
@@ -663,7 +981,7 @@ public:
         case 0x90:if(m.data2){note_on(ch,m.data1,m.data2);return true;}[[fallthrough]];
         case 0x80:
             for(unsigned i=0;i<count_;++i){auto& v=voices_[i];if(v.note==int(m.data1)&&v.channel==ch&&v.held){v.held=false;if(c.sustain)v.sustained=true;else off(i);}}return true;
-        case 0xc0:c.patch=m.data1%4;return true;
+        case 0xc0:c.patch=m.data1%chip_presets(kind_).size();return true;
         case 0xe0:c.bend=m.data1|(m.data2<<7);for(unsigned i=0;i<count_;++i)if(voices_[i].channel==ch&&(voices_[i].held||voices_[i].sustained))frequency(i,!voices_[i].pending);return true;
         case 0xb0:
             if(m.data1==64){c.sustain=m.data2>=64;if(!c.sustain)for(unsigned i=0;i<count_;++i)if(voices_[i].channel==ch&&voices_[i].sustained)off(i);return true;}

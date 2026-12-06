@@ -69,14 +69,17 @@ measurement of physical chip output or exact bus-cycle timing.
 
 ## Playing
 
-Select Sine, FM Bass, FM Bell or FM Lead on FM engines. PSG modes use
-pulse, level variants and (YM2149) tone/noise combination presets.
+Select an instrument from the chip-specific library. FM engines retain
+Sine, FM Bass, FM Bell and FM Lead and add original register patches.
+PSG modes offer pulse, level and hardware noise variations.
 MIDI channel 10 triggers shared noise on YM2149 or the separate noise
 voice on SN76489; other channels use the tone voices. Noise rate is
 register-quantized, not a melodic oscillator. YM2149 noise period is shared
 across its channels; SN76489 has three tone voices and one noise voice. These are original register
-patches, not commercial preset banks. MIDI program changes map modulo
-four; the initial preset applies to all 16 logical MIDI channels.
+patches, not commercial preset banks. MIDI program changes map modulo the selected chip bank size; the initial
+preset applies to all 16 logical MIDI channels. Existing preset IDs 0–3
+remain compatible. Programs are stored with each allocated voice so a
+program change on a channel affects subsequent notes, not held notes.
 Use the existing OBS MIDI procedures, Audition, Panic and optional ALSA
 input. Note-on/off, velocity, 2-semitone pitch bend, sustain, volume,
 expression, coarse hardware pan (left/both/right), and channel note-off
@@ -87,14 +90,97 @@ Chip pitch range is hardware-limited; out-of-range pitches clamp to
 the representable register range.
 
 The same worker-owned lifecycle, bounded MIDI FIFO and 10 ms event
-quantization as SoundFont mode apply. Engine/preset/gain changes currently
-rebuild the instrument; automation of individual operators is not yet
-implemented. The adapter does not emulate the complete console or board:
+quantization as SoundFont mode apply. Engine/preset/gain/register edits currently rebuild the instrument,
+releasing held notes. A healthy enabled ALSA port stays open across successful
+replacements, preserving subscriptions. Live in-place automation of operators
+is not yet implemented. The adapter does not emulate the complete console or board:
 no external PCM/DAC data, OPNA/OPNB SSG or ADPCM sections exposed in
 those FM modes, timer-driven CSM/IRQ, OPL3 four-operator pair
 mode, percussion mode, custom register editor or Furnace module loader.
 The chip cores provide those lower-level capabilities where applicable,
 but they are not exposed as supported features yet.
+
+## Instrument libraries
+
+36 selectable modes expose 402 chip/preset combinations (258 new entries
+beyond the original four per mode). These are not 402 unique
+patch designs: compatible chips share register recipes; OPLL variants
+use their own existing instrument tables.
+
+| Family | Entries per mode | New examples |
+|---|---:|---|
+| OPN/OPM/OPZ | 12 | Rubber Bass, Glass Keys, Electric Piano, Arcade Brass, Digital Organ, Soft Pad, Metal Pluck, Hollow Lead |
+| OPL | 12 | DOS Keys, Arcade Organ, FM Guitar, Analog Brass, Glass Bell, Reed Lead, Soft Organ, Crunch Bass |
+| OPLL/VRC7 | 16 | Shared custom instrument plus all 15 core-specific instrument table selections |
+| SID | 12 | Narrow Pulse Bass, Wide Pulse Lead, Triangle Pluck, Slow Saw Pad, Pulse Keys, Noise Burst, Soft Triangle, Bright Saw Bass |
+| NES/GB | 8 | Pulse/level/wave combinations and dedicated noise-channel selections |
+| PC Engine | 10 | Wave/level variations and two noise selections |
+| SCC/N163 | 8 | Four original wave shapes and four quieter variations |
+| YM2149/SN76489 | 8 | Shared tone/noise period, white and periodic noise |
+| VRC6 | 8 | Additional native pulse duties and saw-rate variations |
+| POKEY/TIA | 8 | Additional polynomial modes or quieter variants |
+| Sunsoft 5B | 8 | Tone attenuation variants; no noise/envelope support |
+
+Preset register defaults are applied before explicit user overrides.
+A value of -1 inherits the selected program. User overrides are shared
+across logical channels, not a per-program stored edit bank. OPLL
+factory instrument data is not changed by shared user-patch edits.
+Noise presets on NES/GB/HuC6280/SN76489 use the dedicated noise voice
+without requiring MIDI channel 10. The noise settings are sustained
+hardware sounds, not drum samples or synthesized drum envelopes.
+SID patches use static pulse widths, not PWM or filter modulation.
+Names describe intended timbral character; no claim of exact
+instrument likeness or physical listening qualification.
+
+## Native chip controls
+
+Select an engine in the OBS source properties. The native FM routing,
+operator and hardware groups appear only where the selected engine
+supports their fields. Each register slider has a -1 position meaning
+inherit the current preset, and a hardware-specific upper bound.
+Overrides are persisted in the source settings. Related families
+share common override keys (e.g. FM operator slots across FM engines);
+they are not independent per-engine preset banks. Hidden fields are
+not applied to unsupported engines. Existing scenes retain their
+factory behavior.
+
+| Family | Register overrides |
+|---|---|
+| OPN/OPM/OPZ | Algorithm 0–7, feedback 0–7, per-register-slot multiplier 0–15, base TL 0–127, AR/DR 0–31, SL/RR 0–15 |
+| OPL | Connection 0–1, feedback 0–7, two operator slots with multiplier, TL 0–63, AR/DR/SL/RR 0–15 |
+| OPLL/VRC7 | Shared custom instrument 0 only: feedback, two operator multipliers and envelope rates, modulator TL; fixed instrument ROM tables remain unchanged |
+| SID | Waveform bits, pulse width 0–4095, ADSR 0–15, shared filter cutoff 0–2047, resonance 0–15, filter mode bits 0–7 |
+| NES/Game Boy | Pulse duty register 0–3, noise divider; GB wave shape, shift and width |
+| PC Engine/SCC/N163 | Four original wave shapes, HuC6280 noise divider |
+| YM2149/SN76489 | Shared SSG noise period / SN noise control register |
+| VRC6 | Pulse duty 0–7, saw accumulator rate 0–63 |
+| POKEY | Distortion nibble 0–15 |
+| TIA | AUDC 0–15 |
+| Sunsoft 5B | Tone attenuation in 3 dB steps |
+
+These are raw chip-specific register values rather than common units
+like milliseconds or Hertz. FM slot labels follow register order,
+not necessarily the printed operator order in a particular hardware
+manual. Explicit FM total-level overrides are base attenuation plus
+the adapter's MIDI attenuation; OPLL modulator TL is shared and
+does not include that additional per-voice attenuation. SID sustain
+scales by MIDI velocity/volume/expression. The SID filter is shared
+and routes all three voices when a nonzero mode is selected; filter
+mode -1 or 0 bypasses it. Modes 1, 2, 4 are LP/BP/HP and may be
+combined. Certain extreme register values, oscillator combinations,
+envelopes and raw TIA modes can be silent; this is intentional.
+Standard SCC D/E retain their fixed shared square wave. No generic
+waveform synthesis substitutes for a chip's registers.
+
+Sound edits replace the worker-owned instrument; they are not
+gapless automation and require retriggering a held note. A healthy
+ALSA input endpoint survives successful patch/engine/gain edits when
+local ALSA input stays enabled. Pending MIDI is drained around
+replacement. Disable local ALSA when also routing the same controller
+through Aftermarket to avoid double note delivery. Raw bus access,
+operator detune/LFO and waveform controls, full custom waveform
+editing, preset banks, independent engine profiles and in-place
+parameter automation remain follow-up work.
 
 ## Evidence
 
@@ -329,3 +415,31 @@ Final qualification: 84/84 registered Linux tests passed, including
 actual libobs audio capture for all 36 selectable modes. Targeted
 ASan/UBSan passed with the new N163, FME7, Stella TIA and Blip
 kernels instrumented and unchanged core objects reused.
+
+
+### Register editor and instrument bank qualification
+
+The standalone fixture renders all 402 chip/program pairs, verifies
+identical constructor-selected and MIDI-program-selected audio across
+1/317-sample blocks, nonzero RMS, and rejects exact duplicate new entries
+at the test note. This is numerical distinction, not listening-based
+patch quality or uniqueness across different chip models. One duplicate
+GB recipe was corrected. Each of the 36 modes also has a measured
+register-override audio difference. A real libobs properties fixture
+checks bank counts, applicable controls and ranges, measures FM level
+edits and distinct Digital Organ/Glass Keys output, and invokes MIDI
+program selection. A real ALSA subscription survives a patch edit.
+The reSID filter regression exposed uninitialized per-instance bias and
+8580 gate voltage in upstream initialization. Initialize fields before
+setters read them and apply zero bias to each instance after shared table
+initialization. The complete preset fixture passed targeted ASan/UBSan
+with all reSID sources instrumented (unchanged other core objects reused);
+the low/high 8580 cutoff comparison passed with repeated-instance
+sample equality. See reSID provenance for the local correction.
+
+Final Linux regression suite after SID initialization correction:
+84/84 passed. The final actual module passed the separate SoundFont and
+ALSA subscription/replacement test. Staged license/provenance and
+runtime dependency checks passed. The tested binary was installed
+without interrupting the existing OBS process, preserving speech assets
+and a rollback copy; the running OBS session needs restart.

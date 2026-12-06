@@ -21,6 +21,7 @@ struct Config{
     float gain=.3f;
     unsigned rate=48000,engine=0,chip_preset=0;
     bool alsa=false;
+    ChipSettings chip_settings;
     bool operator==(const Config&)const=default;
 };
 class MidiPort{
@@ -150,17 +151,23 @@ struct State{
                 }
             }
             if(generation){
-                engine.reset();input.reset();audition_remaining=0;was_active=false;
+                engine.reset();audition_remaining=0;was_active=false;
+                // Keep a successfully opened ALSA endpoint across sound
+                // edits: replacing the synth must not drop subscriptions.
+                if(!change.alsa)input.reset();
+                if(input){MidiQueue ignored;input->drain(ignored);}
                 std::string result="Select a SoundFont";
                 try{
                     if(change.engine){
-                        engine=std::make_unique<ChipInstrument>(ChipKind(change.engine-1),change.rate,change.gain,change.chip_preset);
+                        engine=std::make_unique<ChipInstrument>(ChipKind(change.engine-1),change.rate,change.gain,change.chip_preset,change.chip_settings);
                         result=std::string(chip_names[change.engine-1])+" ready";
                     }else if(!change.path.empty()){
                         engine=std::make_unique<FluidInstrument>(change.path,change.rate,change.gain);
                         result="SoundFont ready";
                     }
-                    if(engine&&change.alsa){input=std::make_unique<MidiPort>();if(!input->open()){input.reset();result+="; ALSA MIDI unavailable";}}
+                    if(engine&&change.alsa&&!input){input=std::make_unique<MidiPort>();if(!input->open()){input.reset();result+="; ALSA MIDI unavailable";}}
+                    if(!engine)input.reset();
+                    if(input){MidiQueue ignored;input->drain(ignored);}
                 }catch(const std::exception& e){result=e.what();engine.reset();input.reset();}
                 cfg=std::move(change);applied=generation;
                 std::lock_guard lock(mutex);
@@ -190,11 +197,15 @@ struct State{
         }
     }
 };
-void defaults(obs_data_t* s){obs_data_set_default_int(s,"engine",0);obs_data_set_default_int(s,"chip_preset",0);obs_data_set_default_double(s,"gain",.3);obs_data_set_default_bool(s,"alsa_midi",false);}
+void defaults(obs_data_t* s){obs_data_set_default_int(s,"engine",0);obs_data_set_default_int(s,"chip_preset",0);obs_data_set_default_double(s,"gain",.3);obs_data_set_default_bool(s,"alsa_midi",false);for(const auto& spec:chip_setting_specs)obs_data_set_default_int(s,spec.key,-1);}
 void update(void* p,obs_data_t* s){
     Config c;c.path=obs_data_get_string(s,"soundfont");double gain=obs_data_get_double(s,"gain");c.gain=float(std::isfinite(gain)?std::clamp(gain,0.,1.):.3);
     c.engine=unsigned(std::clamp<int64_t>(obs_data_get_int(s,"engine"),0,chip_count));
-    c.chip_preset=unsigned(std::clamp<int64_t>(obs_data_get_int(s,"chip_preset"),0,3));
+    c.chip_preset=unsigned(std::clamp<int64_t>(obs_data_get_int(s,"chip_preset"),0,c.engine?chip_presets(ChipKind(c.engine-1)).size()-1:0));
+    if(c.engine)for(unsigned f=0;f<unsigned(ChipSetting::Count);++f){
+        auto field=ChipSetting(f);int max=chip_setting_max(ChipKind(c.engine-1),field);
+        if(max>=0)c.chip_settings.set(field,int(std::clamp<int64_t>(obs_data_get_int(s,chip_setting_specs[f].key),-1,max)));
+    }
     c.alsa=obs_data_get_bool(s,"alsa_midi");obs_audio_info ai{};if(obs_get_audio_info(&ai))c.rate=ai.samples_per_sec;
     static_cast<State*>(p)->update(std::move(c));
 }
@@ -225,6 +236,47 @@ void destroy(void* p){delete static_cast<State*>(p);}
 void activate(void* p){static_cast<State*>(p)->activate(true);}
 void deactivate(void* p){static_cast<State*>(p)->activate(false);}
 const char* name(void*){return "HyperDSP MIDI Instrument / Chip Lab";}
+constexpr const char* control_groups[]={"chip_fm_controls","chip_op1_controls","chip_op2_controls","chip_op3_controls","chip_op4_controls","chip_hardware_controls"};
+unsigned control_group(unsigned f){
+    if(f<=unsigned(ChipSetting::FmFeedback))return 0;
+    if(f>=unsigned(ChipSetting::Op1Multiple))return 1+(f-unsigned(ChipSetting::Op1Multiple))/6;
+    return 5;
+}
+void update_chip_controls(obs_properties_t* props,int64_t engine){
+    bool any[6]{};
+    for(unsigned f=0;f<unsigned(ChipSetting::Count);++f){
+        const auto& spec=chip_setting_specs[f];
+        int max=engine>0&&engine<=chip_count?chip_setting_max(ChipKind(engine-1),ChipSetting(f)):-1;
+        auto* prop=obs_properties_get(props,spec.key);
+        if(!prop)continue;
+        obs_property_set_visible(prop,max>=0);
+        if(max>=0){obs_property_int_set_limits(prop,-1,max,1);any[control_group(f)]=true;}
+    }
+    for(unsigned i=0;i<6;++i)if(auto* group=obs_properties_get(props,control_groups[i]))obs_property_set_visible(group,any[i]);
+}
+void add_chip_controls(obs_properties_t* props){
+    constexpr const char* labels[]={"FM routing","Operator slot 1","Operator slot 2","Operator slot 3","Operator slot 4","Chip hardware"};
+    obs_properties_t* groups[6];
+    for(unsigned i=0;i<6;++i){
+        groups[i]=obs_properties_create();
+        auto* p=obs_properties_add_group(props,control_groups[i],labels[i],OBS_GROUP_NORMAL,groups[i]);
+        if(i<5)obs_property_set_long_description(p,"Hardware register overrides. OPLL edits affect the shared user patch only; factory instruments are unchanged.");
+    }
+    for(unsigned f=0;f<unsigned(ChipSetting::Count);++f){
+        const auto& spec=chip_setting_specs[f];
+        auto* p=obs_properties_add_int_slider(groups[control_group(f)],spec.key,spec.label,-1,spec.max,1);
+        const char* hint="−1 = inherit the selected preset. Other values are native register units. Changes reload the synth and release held notes.";
+        if(f==unsigned(ChipSetting::SidFilter))hint="−1 / 0 = bypass. 1 low-pass, 2 band-pass, 4 high-pass; add modes to combine. All voices share this hardware filter.";
+        else if(f==unsigned(ChipSetting::SidCutoff)||f==unsigned(ChipSetting::SidResonance))hint="−1 = default. Enable SID filter mode to route voices through the shared analog filter model.";
+        else if(f==unsigned(ChipSetting::SidWave))hint="−1 = preset; bitmask 1 triangle, 2 saw, 4 pulse, 8 noise. Some combinations can be silent or lock the noise generator, as on hardware.";
+        else if(f==unsigned(ChipSetting::Wave))hint="−1 = preset. 0 square, 1 narrow pulse, 2 triangle, 3 ramp. Standard SCC voices D/E retain their fixed shared square wave.";
+        else if(f==unsigned(ChipSetting::Duty))hint="−1 = preset. Native duty register, not percentage; NES/GB pulse voices 0–3, VRC6 0–7.";
+        else if(f==unsigned(ChipSetting::TiaMode))hint="−1 = automatic preset. Raw AUDC 0–15; modes 0 and 11 can be DC/silent. Noise modes do not promise chromatic pitch.";
+        else if(f>=unsigned(ChipSetting::Op1Multiple)&&(f-unsigned(ChipSetting::Op1Multiple))%6==1)hint="−1 = preset. Base hardware attenuation (higher is quieter), with MIDI volume/velocity attenuation added on FM chips. OPLL uses a shared modulator level.";
+        obs_property_set_long_description(p,hint);
+    }
+    update_chip_controls(props,0);
+}
 obs_properties_t* properties(void* p){
     auto* props=obs_properties_create();
     auto* engine=obs_properties_add_list(props,"engine","Synthesis engine",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
@@ -235,7 +287,7 @@ obs_properties_t* properties(void* p){
     auto* preset=obs_properties_add_list(props,"chip_preset","Chip instrument preset",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
     const char* labels[]={"Sine","FM Bass","FM Bell","FM Lead"};
     for(unsigned i=0;i<4;++i)obs_property_list_add_int(preset,labels[i],i);
-    obs_property_set_long_description(preset,"MIDI program changes select these four original register patches (program modulo 4).");
+    obs_property_set_long_description(preset,"MIDI program changes select the chip-specific instrument library.");
     obs_property_set_modified_callback(engine,[](obs_properties_t* props,obs_property_t*,obs_data_t* settings){
         const bool chip=obs_data_get_int(settings,"engine")!=0;
         for(auto key:{"runtime_location","runtime_download","runtime_folder","runtime_import","soundfont"})
@@ -244,30 +296,16 @@ obs_properties_t* properties(void* p){
         obs_property_set_visible(preset,chip);
         obs_property_list_clear(preset);
         const auto k=obs_data_get_int(settings,"engine");
-        const bool psg=k>0&&k<=chip_count&&chip_psg(ChipKind(k-1));
-        const char* fm[]={"Sine","FM Bass","FM Bell","FM Lead"};
-        const char* ssg[]={"Pulse","Soft pulse","Tone + noise","Noise"};
-        const char* sn[]={"Pulse","Soft pulse","Medium pulse","Muted pulse"};
-        const char* console[]={"50% pulse / square wave","25% pulse / narrow wave","12.5% pulse / triangle wave","75% pulse / ramp wave"};
-        const bool console_chip=k>=int(ChipKind::NES)+1&&k<=int(ChipKind::PCEngine)+1;
-        const char* sid[]={"Sawtooth","Pulse","Triangle","Noise"};
-        const char* scc[]={"Square wave","Narrow pulse","Triangle wave","Ramp wave"};
-        const bool sid_chip=k>0&&k<=chip_count&&chip_sid(ChipKind(k-1));
-        const bool scc_chip=k>0&&k<=chip_count&&chip_scc(ChipKind(k-1));
-        const char* opll[]={"Shared user sine","Instrument 13","Instrument 1","Instrument 8"};
-        const bool opll_chip=k>0&&k<=chip_count&&chip_opll(ChipKind(k-1));
-        const char* vrc6[]={"50% pulse","25% pulse","12.5% pulse","37.5% pulse"};
-        const char* pokey[]={"Pure tone","4-bit polynomial","17-bit polynomial","Poly5-gated tone"};
-        const bool vrc6_chip=k==int(ChipKind::VRC6)+1,pokey_chip=k==int(ChipKind::POKEY)+1;
-        const char* n163[]={"Square wave","Narrow pulse","Triangle wave","Ramp wave"};
-        const char* fme7[]={"Full level tone","Soft tone (-6 dB)","Quiet tone (-12 dB)","Muted tone (-18 dB)"};
-        const char* tia[]={"Pure tone (auto divider)","Poly4","Poly5-gated Poly4","Poly9"};
-        const bool n163_chip=k==int(ChipKind::Namco163)+1,fme7_chip=k==int(ChipKind::Sunsoft5B)+1,tia_chip=k==int(ChipKind::TIA)+1;
-        const auto* labels=tia_chip?tia:n163_chip?n163:fme7_chip?fme7:vrc6_chip?vrc6:pokey_chip?pokey:opll_chip?opll:sid_chip?sid:scc_chip?scc:console_chip?console:psg?(k==int(ChipKind::SN76489)+1?sn:ssg):fm;
-        for(unsigned i=0;i<4;++i)obs_property_list_add_int(preset,labels[i],i);
-        obs_property_set_long_description(preset,tia_chip?"Two hardware channels; pure tone picks the closest representable divider. Noise patches use actual polynomial modes.":n163_chip?"Eight wavetable channels share 128 bytes of hardware RAM. Four factory waves coexist; the core approximates channel multiplexing.":fme7_chip?"Three tone channels with logarithmic volume. This core does not implement noise or envelope registers.":vrc6_chip?"Two hardware pulse channels and one fixed saw accumulator. Presets select pulse duty.":pokey_chip?"Four 8-bit divider channels with polynomial distortion modes. MIDI channel 10 selects noise.":opll_chip?"One shared original user patch and three chip-specific instrument table entries. Four-bit volume; mono output.":sid_chip?"Three hardware oscillators with SID envelopes. Channel 10 selects noise. Volume/expression quantized to the sustain register.":scc_chip?"Five hardware wavetable voices. Standard SCC voices D/E share a fixed square wave; SCC+ has independent waves.":console_chip?"Hardware pulse duty / wave shape depends on the allocated channel; NES triangle is fixed. MIDI channel 10 triggers noise.":psg?"MIDI channel 10 triggers chip noise. Program changes select the four patches (program modulo 4).":"MIDI program changes select four original register patches (program modulo 4).");
+        if(chip&&k>0&&k<=chip_count){
+            auto bank=chip_presets(ChipKind(k-1));
+            for(unsigned i=0;i<bank.size();++i)obs_property_list_add_int(preset,bank[i].name,i);
+            if(obs_data_get_int(settings,"chip_preset")>=int64_t(bank.size()))obs_data_set_int(settings,"chip_preset",0);
+        }
+        obs_property_set_long_description(preset,"Hardware-specific instrument library. MIDI Program Change selects a program per channel (modulo bank size). Manual register overrides take priority. OPLL factory instruments cannot be edited through the shared user patch.");
+        update_chip_controls(props,k);
         return true;
     });
+    add_chip_controls(props);
     obs_properties_add_float_slider(props,"gain","Synth gain",0,1,.01);
 #ifdef HYPERDSP_WITH_ALSA_MIDI
     obs_properties_add_bool(props,"alsa_midi","Enable local ALSA MIDI input");

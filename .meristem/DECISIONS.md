@@ -99,3 +99,21 @@ Use entries like:
   and nonlinear mono DAC sum. No ROM or CPU dependency.
 - 36 selectable modes / 34 distinct chip models. Hardware-divider
   quantization and explicit limits are part of the instrument.
+
+## 2026-12-06 — Register controls and chip program banks
+
+- Preserve stable engine IDs and factory program IDs 0–3; provide
+  46 bounded register overrides and 402 chip/program entries across
+  36 modes. User overrides inherit with -1 and otherwise win over the
+  per-voice captured program recipe. OPLL shares one custom patch and
+  exposes all 15 existing core instrument tables; no fake per-voice
+  patch RAM. Dedicated noise presets use the reserved hardware voice.
+- Preserve successfully opened ALSA input across synth replacements.
+  Sound edits currently release notes; do not claim gapless automation.
+- Correct reSID instance-local voltage initialization before enabling
+  filter use. Earlier mixed-instrumentation test failed output threshold;
+  targeted sanitizer build with all reSID sources passed after correction.
+- Evidence and limits in docs/chip-lab.md. Tests compare exact program
+  render and native properties/OBS capture, not physical hardware or
+  listening quality. Manual override keys are shared within chip families;
+  named user patch banks and in-place editing remain follow-up.

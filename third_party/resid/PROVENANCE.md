@@ -7,3 +7,5 @@ tables via upstream samp2src.pl. No ROM, music or commercial presets.
 HyperDSP changes: deterministic instance-local xorshift dither (19-bit
 noise preserved; reset index on reset), whitespace normalization.
 The original .dat tables are included with the generated headers.
+
+HyperDSP filter initialization correction: initialize per-instance filter fields before calling upstream setters; apply zero DAC bias for every instance after one-time table generation. This initializes both MOS6581 bias and MOS8580 gate voltage consistently instead of only initializing the first instance. No filter algorithm replacement.

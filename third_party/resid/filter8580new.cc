@@ -249,6 +249,11 @@ static const double Vref = 4.7975; // 4.75V +1%
 // Constructor.
 // ----------------------------------------------------------------------------
 Filter::Filter()
+  : enabled(false), fc(0), res(0), filt(0), mode(0), vol(0),
+    voice_mask(0), sum(0), mix(0), Vhp(0), Vbp(0), Vbp_x(0),
+    Vbp_vc(0), Vlp(0), Vlp_x(0), Vlp_vc(0), ve(0), v3(0),
+    v2(0), v1(0), sid_model(MOS6581), Vddt_Vw_2(0),
+    Vw_bias(0), n_dac(0), nVgt(0)
 {
   static bool class_init;
 
@@ -628,6 +633,9 @@ Filter::Filter()
     class_init = true;
   }
 
+  // The voltage tables are shared, but bias and gate voltage are per
+  // instance. Initialize them for every Filter, not just the first.
+  adjust_filter_bias(0.0);
   enable_filter(true);
   set_chip_model(MOS6581);
   set_voice_mask(0x07);
