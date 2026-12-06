@@ -8,6 +8,10 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#ifdef HYPERDSP_EXPECT_RUNTIME_BUTTONS
+#include "framework/obs/runtime_import.hpp"
+#include <QTemporaryDir>
+#endif
 // The test runner provides an empty, exclusive runtime directory.
 // Every source must still be present without any third-party binaries.
 int main(int argc,char** argv){
@@ -38,7 +42,7 @@ int main(int argc,char** argv){
             auto* note=props?obs_properties_get(props,"runtime_location"):nullptr;
             if(!note||!obs_property_description(note)||!std::strstr(obs_property_description(note),"Runtime"))ok=false;
 #ifdef HYPERDSP_EXPECT_RUNTIME_BUTTONS
-            if(!obs_properties_get(props,"runtime_download")||!obs_properties_get(props,"runtime_folder"))ok=false;
+            if(!obs_properties_get(props,"runtime_download")||!obs_properties_get(props,"runtime_folder")||!obs_properties_get(props,"runtime_import"))ok=false;
 #endif
         }
         if(std::strcmp(id,"hyperdsp_faust_filter")==0||std::strcmp(id,"hyperdsp_csound_filter")==0){
@@ -60,6 +64,42 @@ int main(int argc,char** argv){
         if(props)obs_properties_destroy(props);
         obs_source_release(source);
     }
+#ifdef HYPERDSP_EXPECT_RUNTIME_BUTTONS
+    using namespace hyperdsp::obs_runtime;
+    QTemporaryDir files;
+    auto input=files.filePath(runtime_filenames("sam").first());
+    QFile fixture(input);
+    ok=ok&&files.isValid()&&fixture.open(QIODevice::WriteOnly)&&fixture.write("fixture",7)==7;
+    fixture.close();
+    const auto install=files.filePath("runtimes");
+    ok=ok&&import_runtime_file(install,"sam",input).isEmpty();
+    QFile result(QDir(install).filePath("sam/"+runtime_filenames("sam").first()));
+    ok=ok&&result.open(QIODevice::ReadOnly)&&result.readAll()=="fixture";
+    result.close();
+    ok=ok&&fixture.open(QIODevice::WriteOnly|QIODevice::Truncate)&&fixture.write("replacement",11)==11;
+    fixture.close();
+    ok=ok&&!import_runtime_file(install,"sam",input).isEmpty();
+    ok=ok&&result.open(QIODevice::ReadOnly)&&result.readAll()=="fixture";
+    result.close();
+    ok=ok&&!import_runtime_file(install,"faust",input).isEmpty();
+    ok=ok&&!import_runtime_file(install,"../outside",input).isEmpty();
+    ok=ok&&!import_runtime_file("relative","sam",input).isEmpty();
+    QFile disk(files.filePath("textalker.dsk"));
+    ok=ok&&disk.open(QIODevice::WriteOnly)&&disk.resize(4ll*1024*1024+1);
+    disk.close();
+    ok=ok&&!import_runtime_file(install,"echotalk",disk.fileName()).isEmpty();
+    ok=ok&&disk.open(QIODevice::WriteOnly|QIODevice::Truncate)&&disk.write("disk",4)==4;
+    disk.close();
+    ok=ok&&import_runtime_file(install,"echotalk",disk.fileName()).isEmpty();
+    QFile helper(files.filePath(runtime_filenames("echotalk").first()));
+    ok=ok&&helper.open(QIODevice::WriteOnly)&&helper.write("test",4)==4;
+    helper.close();
+    ok=ok&&import_runtime_file(install,"echotalk",helper.fileName()).isEmpty();
+#ifndef _WIN32
+    ok=ok&&QFileInfo(QDir(install).filePath("echotalk/say")).isExecutable();
+#endif
+    std::printf("RUNTIME_IMPORT copy, duplicate refusal, backend validation, absolute root and disk size cap=%d\n",ok);
+#endif
     obs_shutdown();
     std::printf("RUNTIME_MISSING_OBS all source IDs visible without external runtimes=%d\n",ok);
     return ok?0:4;

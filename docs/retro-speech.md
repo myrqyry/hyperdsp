@@ -450,7 +450,7 @@ render/playback state. A missing backend is explicitly unavailable; no
 substitute voice is generated.
 
 The experimental SAM v1 library is separately supplied, never compiled
-into HyperDSP. Use **Open runtime folder** in Retro Speech and place the
+into HyperDSP. Use **Add SAM v1 historical bridge file…** or its folder button in Retro Speech and place the
 trusted local bridge under runtimes/sam, named libvoice_sam_experimental.so
 (Linux), voice_sam_experimental.dll (Windows), or
 libvoice_sam_experimental.dylib (macOS). Restart OBS. It must export
@@ -658,8 +658,8 @@ separately built BSD-licensed EchoTalk `say` helper:
 https://github.com/dengopaiv/echotalk-gui .
 The local reference checkout used for qualification is fcfa728. Its native
 helper and firmware-independent text preparation, chunker and disk tests
-built and passed. Click **Download runtime** to visit upstream and
-**Open runtime folder** to locate runtimes/echotalk. Place the compatible
+built and passed. Click **Download EchoTalk / Textalker** to visit upstream and
+**Add EchoTalk / Textalker file…** to import into runtimes/echotalk. Place the compatible
 say helper (say.exe on Windows), its LICENSE and THIRD_PARTY_LICENSES.md,
 and your legally obtained original textalker.dsk there. Linux is the only
 platform exercised here. Existing legacy package helper and module-config

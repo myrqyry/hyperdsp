@@ -84,6 +84,10 @@ int main(int argc,char** argv){
     for(auto key:{"engine","text","pitch","speed","mouth","throat","sing","phonetic","speak","stop","replay","status","repeat_count","repeat_gap","tract_expression","espeak_range","espeak_gap","dac_bits","sample_hold","volume","sequence_mode","sequence"})CHECK(obs_properties_get(p,key));
     CHECK(obs_properties_get(p,"sam_runtime_location"));
     CHECK(obs_properties_get(p,"echo_runtime_location"));
+#ifdef HYPERDSP_EXPECT_RUNTIME_BUTTONS
+    CHECK(obs_properties_get(p,"sam_runtime_import")&&obs_properties_get(p,"echo_runtime_import"));
+    CHECK(!obs_properties_get(p,"sam_runtime_download")&&obs_properties_get(p,"echo_runtime_download"));
+#endif
     auto* engineList=obs_properties_get(p,"engine");
     bool echoListed=false;
     for(size_t i=0;i<obs_property_list_item_count(engineList);++i)

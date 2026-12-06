@@ -16,12 +16,16 @@ boundary, not a claim that those libraries have incompatible licenses.
 
 1. Add the desired filter or source in OBS. The Runtime section includes
    its requirements and the official download URL.
-2. Click **Download runtime** (standard Qt-enabled build) to open the
+2. Click **Download [engine]** (standard Qt-enabled build) to open the
    upstream release page. Use a matching OS/architecture package and version.
 3. Prefer your OS package manager or upstream installer for complete
-   dependency/opcode/library support. Alternatively click **Open runtime
-   folder** and place the compatible native library and required files
-   into that backend's folder. Extract downloaded archives yourself.
+   dependency/opcode/library support. Alternatively click **Add [engine]
+   file…**, select the downloaded/extracted compatible local library and
+   confirm the copy. The installer accepts only supported filenames for
+   the chosen backend and refuses to overwrite an existing file. Use
+   **Open [engine] folder** for additional dependencies, notices and manual
+   replacement after closing OBS. No archive extraction or execution is
+   performed by the import action.
 4. Restart OBS, select the trusted local script or SoundFont and use it.
    Missing runtimes leave the two script filters dry and the instrument
    silent, with errors in source properties; saved IDs do not disappear.
@@ -79,8 +83,27 @@ developer/export targets, not alternate required HyperDSP builds.
 Retro Speech includes SAM and Echo II in the same engine selector.
 SAM uses a separately supplied ABI-v1 bridge in runtimes/sam; no authorized
 redistributable binary download is established. The properties identify the
-required library and open its folder. EchoTalk has an upstream download
-link and a runtimes/echotalk folder for say (say.exe on Windows), its
+required library, provide an Add file action and open its folder. EchoTalk has an upstream download
+link and Add file action for the runtimes/echotalk folder: say (say.exe on Windows), its
 notices and a legally obtained Textalker disk. No original firmware is
 provided. The older EchoTalk locations are still recognized outside
 exclusive runtime-root mode. See [Retro Speech](retro-speech.md).
+
+The import action checks filename, file type, readability and size (4 MiB
+for Textalker disks, 512 MiB for other accepted files). It does not
+authenticate binaries, establish licensing or prove ABI compatibility.
+The normal runtime checks still apply when the user selects the engine.
+On Unix, an imported EchoTalk say helper receives owner execute permission.
+
+### Import qualification
+
+Linux Qt-enabled OBS build: property registration, correct target copy,
+duplicate refusal with original bytes preserved, rejected wrong backend
+and relative roots, bounded disk size and helper execute permission.
+The same import implementation copied real Faust 2.70.3, Csound 6.18.1,
+FluidSynth 2.3.4 and the existing private SAM v1 bridge into an isolated
+exclusive runtime directory. Actual libobs audio tests passed for each
+copied library (including real ALSA sequencer input for FluidSynth).
+No historical binary or ROM was added to the repository. The import
+dialog was not manually exercised in the installed desktop OBS; the
+shared import implementation and OBS property registration were tested.

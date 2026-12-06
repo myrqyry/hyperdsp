@@ -315,5 +315,5 @@ upstream kernels. Included in the standard build. See [Retro Space](docs/retro-s
 Worker-owned SoundFont instrument, Faust interpreter and Csound/Cabbage
 filters are included in the same HyperDSP module. Third-party executable
 runtimes are separately installed, not built into or bundled with HyperDSP.
-Use **Download runtime** and **Open runtime folder** in the source properties.
+Use the engine-specific **Download**, **Add file** and **Open folder** controls in the source properties.
 See [Runtime setup](docs/runtime-setup.md) and [MIDI instrument](docs/midi-instrument.md).
