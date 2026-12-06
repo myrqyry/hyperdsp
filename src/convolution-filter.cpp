@@ -14,7 +14,8 @@ struct Source {
     std::mutex control;
     obs_source_t* source=nullptr;
     std::string accepted_path;
-    bool accepted_normalize=false;
+    bool accepted_normalize=false,accepted_matrix=false;
+    unsigned accepted_predelay=0;
     Packet accepted;
     RealtimeHandoff<Packet> handoff;
 };
@@ -22,6 +23,8 @@ const char* name(void*){return "HyperDSP Convolution";}
 void defaults(obs_data_t* s){
     obs_data_set_default_string(s,"ir_path","");
     obs_data_set_default_bool(s,"normalize",false);
+    obs_data_set_default_bool(s,"true_stereo",false);
+    obs_data_set_default_int(s,"predelay_ms",0);
     obs_data_set_default_double(s,"mix",1);
     obs_data_set_default_double(s,"gain_db",0);
 }
@@ -34,15 +37,17 @@ void apply(void* p,obs_data_t* s,bool force_reload){
     try{
         std::string path=obs_data_get_string(s,"ir_path");
         const bool normalize=obs_data_get_bool(s,"normalize");
+        const bool matrix=obs_data_get_bool(s,"true_stereo");
+        const auto predelay=unsigned(std::clamp<long long>(obs_data_get_int(s,"predelay_ms"),0,200));
         Packet next=f->accepted;
-        if(force_reload||normalize!=f->accepted_normalize||path!=f->accepted_path||next.rate!=ai.samples_per_sec||next.channels!=channels){
+        if(force_reload||matrix!=f->accepted_matrix||predelay!=f->accepted_predelay||normalize!=f->accepted_normalize||path!=f->accepted_path||next.rate!=ai.samples_per_sec||next.channels!=channels){
             next.engine.reset();
             if(!path.empty()){
                 auto native=platform::native_path(path);
                 if(!native.is_absolute())throw std::runtime_error("Select an absolute WAV path");
-                auto ir=load_convolution_wav(native,ai.samples_per_sec,channels,normalize);
+                auto ir=load_convolution_wav(native,ai.samples_per_sec,channels,normalize,matrix);
                 next.engine=std::make_shared<Convolution>();
-                next.engine->prepare(ai.samples_per_sec,channels,ir);
+                next.engine->prepare(ai.samples_per_sec,channels,ir,matrix,predelay);
             }
         }
         next.rate=ai.samples_per_sec;next.channels=channels;
@@ -50,7 +55,7 @@ void apply(void* p,obs_data_t* s,bool force_reload){
         next.mix=std::isfinite(mix)?float(std::clamp(mix,0.0,1.0)):1;
         next.gain=std::isfinite(db)?float(std::pow(10.0,std::clamp(db,-60.0,12.0)/20)):1;
         auto packet=std::make_unique<Packet>(next);
-        f->accepted=std::move(next);f->accepted_path=std::move(path);f->accepted_normalize=normalize;
+        f->accepted=std::move(next);f->accepted_path=std::move(path);f->accepted_normalize=normalize;f->accepted_matrix=matrix;f->accepted_predelay=predelay;
         f->handoff.publish(std::move(packet));
     }catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP Convolution] IR rejected; preserving last valid processor: %s",e.what());}
 }
@@ -69,6 +74,11 @@ obs_properties_t* properties(void* ptr){
     obs_property_set_long_description(ir,"Mono or matching channel count; 8–192 kHz automatically resampled to OBS rate; PCM16/24/32 or float32; up to four seconds. Empty path bypasses.");
     auto* normalize=obs_properties_add_bool(p,"normalize","Normalize IR peak");
     obs_property_set_long_description(normalize,"Scale all IR channels together to a peak of 1; preserves relative channel levels, not loudness. Off preserves the source coefficients.");
+    auto* matrix=obs_properties_add_bool(p,"true_stereo","True stereo (four-channel IR)");
+    obs_property_set_long_description(matrix,"Stereo stream only. WAV channel order: L to L, L to R, R to L, R to R. Off uses independent channels.");
+    auto* predelay=obs_properties_add_int_slider(p,"predelay_ms","Pre-delay",0,200,1);
+    obs_property_int_set_suffix(predelay," ms");
+    obs_property_set_long_description(predelay,"Wet path only. Changing this value rebuilds the IR and resets its tail.");
     if(ptr)obs_properties_add_button2(p,"reload_ir","Reload impulse response",reload,ptr);
     obs_properties_add_float_slider(p,"mix","Wet / dry",0,1,.01);
     auto* gain=obs_properties_add_float_slider(p,"gain_db","Output gain",-60,12,.1);

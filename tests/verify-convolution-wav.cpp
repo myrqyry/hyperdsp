@@ -38,5 +38,17 @@ int main(){
     }
     std::swap(wav,longwav);
     wav.pop_back();write();if(!reject(48000,2))return 3;
+    // WAVE_FORMAT_EXTENSIBLE PCM, explicit four-channel matrix order.
+    wav={'R','I','F','F',68,0,0,0,'W','A','V','E',
+         'f','m','t',' ',40,0,0,0,254,255,4,0,128,187,0,0,0,220,5,0,8,0,16,0,
+         22,0,16,0,0,0,0,0,1,0,0,0,0,0,16,0,128,0,0,170,0,56,155,113,
+         'd','a','t','a',8,0,0,0,0,64,0,32,0,240,0,96};
+    write();
+    auto matrix=load_convolution_wav(path,48000,2,false,true);
+    if(matrix.size()!=4||matrix[0][0]!=.5f||matrix[1][0]!=.25f||matrix[2][0]!=-.125f||matrix[3][0]!=.75f)return 9;
+    if(!reject(48000,2))return 10;
+    // Wrong subformat GUID must not be interpreted as PCM.
+    wav[59]=0;write();
+    try{load_convolution_wav(path,48000,2,false,true);return 11;}catch(const std::exception&){}
     std::filesystem::remove(path);std::puts("CONVOLUTION_WAV passed");
 }

@@ -18,10 +18,15 @@ runtime SDKs. Tests include real libobs audio routing; DPF exports compile all
 four formats and LADSPA processing matches the native engine sample-for-sample.
 RtAudio device enumeration and offline callback pass; physical duplex not run.
 
+## Follow-up convolution upgrades
+
+Offline bandlimited IR rate conversion, linked peak normalization, same-path reload,
+true-stereo matrix processing, wet pre-delay, and extensible WAV support are now
+implemented. Focused core, WAV, real OBS and RtAudio callback regressions pass.
+
 ## Continuation boundaries
 
-- Convolution: pre-delay, true-stereo matrix,
-  crossfade on replacement, graph integration, preview and worst-case profiling.
+- Convolution: crossfade on replacement, graph integration, preview and worst-case profiling.
 - Soundpipe: inspect other distinct algorithms and provenance before importing;
   prioritize granular effects, talkbox and physical resonators, rather than
   duplicate effects already present in HyperDSP.

@@ -6,45 +6,65 @@
 #include <stdexcept>
 #include <vector>
 #include <array>
+#include <cstdint>
 namespace hyperdsp {
 class Convolution {
     static constexpr unsigned chunk=256;
     std::vector<std::unique_ptr<fftconvolver::TwoStageFFTConvolver>> engines_;
-    std::array<float,chunk> dry_{},wet_{};
+    std::array<std::array<float,chunk>,8> dry_{},wet_{};
+    std::array<float,chunk> cross_{};
+    unsigned channels_=0;
+    bool matrix_=false;
 public:
     static constexpr unsigned max_seconds=4;
-    void prepare(unsigned rate,unsigned channels,const std::vector<std::vector<float>>& ir){
-        if(rate<8000||rate>192000||channels<1||channels>8||(ir.size()!=1&&ir.size()!=channels))
+    void prepare(unsigned rate,unsigned channels,const std::vector<std::vector<float>>& ir,bool matrix=false,unsigned predelay_ms=0){
+        if(rate<8000||rate>192000||channels<1||channels>8||predelay_ms>200||(matrix?(channels!=2||ir.size()!=4):(ir.size()!=1&&ir.size()!=channels)))
             throw std::invalid_argument("Unsupported impulse response layout");
         std::vector<std::unique_ptr<fftconvolver::TwoStageFFTConvolver>> next;
-        for(unsigned c=0;c<channels;++c){
+        for(unsigned c=0;c<(matrix?4u:channels);++c){
             const auto& h=ir[ir.size()==1?0:c];
             if(h.empty()||h.size()>size_t(rate)*max_seconds||
                 !std::all_of(h.begin(),h.end(),[](float v){return std::isfinite(v)&&std::abs(v)<=16;}))
                 throw std::invalid_argument("Invalid or oversized impulse response");
             auto engine=std::make_unique<fftconvolver::TwoStageFFTConvolver>();
-            if(!engine->init(128,1024,h.data(),h.size()))throw std::runtime_error("Convolver initialization failed");
+            const auto delay=size_t((uint64_t(rate)*predelay_ms+500)/1000);
+            std::vector<float> delayed;
+            if(delay){delayed.resize(delay,0);delayed.insert(delayed.end(),h.begin(),h.end());}
+            const auto& response=delay?delayed:h;
+            if(!engine->init(128,1024,response.data(),response.size()))throw std::runtime_error("Convolver initialization failed");
             next.push_back(std::move(engine));
         }
-        engines_.swap(next);
+        engines_.swap(next);channels_=channels;matrix_=matrix;
     }
     void process(float* const* planes,unsigned channels,unsigned frames,float mix,float gain) noexcept {
         mix=std::isfinite(mix)?std::clamp(mix,0.f,1.f):0.f;
         gain=std::isfinite(gain)?std::clamp(gain,0.f,4.f):1.f;
-        for(unsigned c=0;c<std::min(size_t(channels),engines_.size());++c){
-            auto* p=planes[c];
-            if(!p)continue;
-            for(unsigned i=0;i<frames;){
-                unsigned count=std::min(chunk,frames-i);
-                for(unsigned j=0;j<count;++j)dry_[j]=std::isfinite(p[i+j])?std::clamp(p[i+j],-16.f,16.f):0.f;
-                engines_[c]->process(dry_.data(),wet_.data(),count);
+        if(!planes||channels!=channels_)return;
+        for(unsigned i=0;i<frames;){
+            const unsigned count=std::min(chunk,frames-i);
+            for(unsigned c=0;c<channels;++c)
+                for(unsigned j=0;j<count;++j){
+                    const float x=planes[c]?planes[c][i+j]:0;
+                    dry_[c][j]=std::isfinite(x)?std::clamp(x,-16.f,16.f):0.f;
+                }
+            if(matrix_){
+                engines_[0]->process(dry_[0].data(),wet_[0].data(),count);
+                engines_[1]->process(dry_[0].data(),wet_[1].data(),count);
+                engines_[2]->process(dry_[1].data(),cross_.data(),count);
+                for(unsigned j=0;j<count;++j)wet_[0][j]+=cross_[j];
+                engines_[3]->process(dry_[1].data(),cross_.data(),count);
+                for(unsigned j=0;j<count;++j)wet_[1][j]+=cross_[j];
+            }else{
+                for(unsigned c=0;c<channels;++c)
+                    engines_[c]->process(dry_[c].data(),wet_[c].data(),count);
+            }
+            for(unsigned c=0;c<channels;++c)if(auto* p=planes[c])
                 for(unsigned j=0;j<count;++j){
                     if(mix==0&&gain==1&&std::isfinite(p[i+j]))continue;
-                    float v=gain*((1-mix)*dry_[j]+mix*wet_[j]);
+                    const float v=gain*((1-mix)*dry_[c][j]+mix*wet_[c][j]);
                     p[i+j]=std::isfinite(v)?v:0.f;
                 }
-                i+=count;
-            }
+            i+=count;
         }
     }
 };

@@ -13,6 +13,7 @@
 #include <array>
 #include <filesystem>
 #include <fstream>
+#include <vector>
 
 
 struct Stats {
@@ -87,7 +88,7 @@ int main(int argc,char**argv){
     auto* filter=obs_source_create("hyperdsp_convolution_filter","convolution",settings,nullptr);
     if(!source||!filter)return 6;
     auto* props=obs_source_properties(filter);
-    bool controls=props&&obs_properties_get(props,"ir_path")&&obs_properties_get(props,"mix")&&obs_properties_get(props,"gain_db")&&obs_properties_get(props,"normalize")&&obs_properties_get(props,"reload_ir");
+    bool controls=props&&obs_properties_get(props,"ir_path")&&obs_properties_get(props,"mix")&&obs_properties_get(props,"gain_db")&&obs_properties_get(props,"normalize")&&obs_properties_get(props,"reload_ir")&&obs_properties_get(props,"true_stereo")&&obs_properties_get(props,"predelay_ms");
     if(props)obs_properties_destroy(props);
     obs_source_filter_add(source,filter);obs_set_output_source(1,source);
     obs_source_set_audio_mixers(source,1);obs_source_inc_active(source);obs_source_set_audio_active(source,true);
@@ -120,7 +121,13 @@ int main(int argc,char**argv){
     auto dry=measure();
     obs_data_set_string(settings,"ir_path","");obs_data_set_double(settings,"mix",1);obs_source_update(filter,settings);
     auto empty=measure();
-    bool ok=controls&&std::abs(normalized[0]-.282843)<.003&&std::abs(reloaded[0]-.0707107)<.003&&std::abs(restored[0]-wet[0])<.003&&std::abs(wet[0]-.141421)<.003&&std::abs(wet[1]-.0565685)<.003&&
+    // Four-channel WAV, with independently measurable cross terms.
+    const unsigned char matrix_wav[]={'R','I','F','F',44,0,0,0,'W','A','V','E','f','m','t',' ',16,0,0,0,1,0,4,0,128,187,0,0,0,220,5,0,8,0,16,0,'d','a','t','a',8,0,0,0,0,64,0,32,0,240,0,96};
+    {std::ofstream f(path,std::ios::binary);f.write(reinterpret_cast<const char*>(matrix_wav),sizeof(matrix_wav));}
+    obs_data_set_string(settings,"ir_path",file);obs_data_set_bool(settings,"true_stereo",true);obs_data_set_int(settings,"predelay_ms",1);obs_source_update(filter,settings);
+    auto stereo=measure();
+    std::printf("CONVOLUTION_OBS_MATRIX left=%g right=%g\n",stereo[0],stereo[1]);
+    bool ok=controls&&std::abs(stereo[0]-.127279)<.003&&std::abs(stereo[1]-.155563)<.003&&std::abs(normalized[0]-.282843)<.003&&std::abs(reloaded[0]-.0707107)<.003&&std::abs(restored[0]-wet[0])<.003&&std::abs(wet[0]-.141421)<.003&&std::abs(wet[1]-.0565685)<.003&&
         std::abs(retained[0]-wet[0])<.003&&std::abs(dry[0]-.282843)<.003&&std::abs(empty[0]-dry[0])<.003;
     std::printf("CONVOLUTION_OBS_CONTROLS normalized=%g reload=%g restored=%g\n",normalized[0],reloaded[0],restored[0]);
     std::printf("CONVOLUTION_OBS wet=%g,%g retained=%g dry=%g empty=%g pass=%d\n",wet[0],wet[1],retained[0],dry[0],empty[0],ok);

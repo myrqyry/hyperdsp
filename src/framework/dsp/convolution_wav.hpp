@@ -10,7 +10,7 @@
 namespace hyperdsp {
 // Bounded RIFF/WAVE reader. No file I/O or decoding on audio thread.
 // Accept PCM16/24/32 and IEEE float32, with offline bandlimited conversion to the stream rate.
-inline std::vector<std::vector<float>> load_convolution_wav(const std::filesystem::path& path,unsigned rate,unsigned channels,bool normalize=false){
+inline std::vector<std::vector<float>> load_convolution_wav(const std::filesystem::path& path,unsigned rate,unsigned channels,bool normalize=false,bool matrix=false){
     if(rate<8000||rate>192000||channels<1||channels>8)throw std::invalid_argument("Invalid stream format");
     constexpr size_t max_file=32*1024*1024;
     std::ifstream file(path,std::ios::binary|std::ios::ate);
@@ -32,10 +32,18 @@ inline std::vector<std::vector<float>> load_convolution_wav(const std::filesyste
     }
     if(!fmt||fmt_size<16||!data||!data_size)throw std::runtime_error("Missing WAV format or samples");
     unsigned type=u16(fmt),count=u16(fmt+2),sr=u32(fmt+4),align=u16(fmt+12),bits=u16(fmt+14);
+    if(type==0xfffe){
+        // KSDATAFORMAT_SUBTYPE_PCM / IEEE_FLOAT share the same GUID tail.
+        static constexpr unsigned char guid_tail[]={0,0,0,0,16,0,128,0,0,170,0,56,155,113};
+        if(fmt_size<40||u16(fmt+16)<22||size_t(u16(fmt+16))+18>fmt_size||
+            u16(fmt+18)!=bits||std::memcmp(b.data()+fmt+26,guid_tail,sizeof(guid_tail))!=0)
+            throw std::runtime_error("Unsupported extensible WAV subformat or valid bits");
+        type=u16(fmt+24);
+    }
     if(!((type==1&&(bits==16||bits==24||bits==32))||(type==3&&bits==32)))
         throw std::runtime_error("Use PCM16/24/32 or float32 WAV");
-    if(sr<8000||sr>192000||(count!=1&&count!=channels)||align!=count*(bits/8)||data_size%align)
-        throw std::runtime_error("WAV rate must be 8–192 kHz and layout mono or match stream channel count");
+    if(sr<8000||sr>192000||(matrix?(channels!=2||count!=4):(count!=1&&count!=channels))||align!=count*(bits/8)||data_size%align)
+        throw std::runtime_error("WAV rate must be 8–192 kHz and layout mono/matching channels, or four-channel true stereo for a stereo stream");
     size_t frames=data_size/align;
     if(!frames||frames>size_t(sr)*Convolution::max_seconds)throw std::runtime_error("IR exceeds four seconds");
     std::vector<std::vector<float>> result(count,std::vector<float>(frames));

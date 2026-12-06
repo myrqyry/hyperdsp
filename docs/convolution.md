@@ -3,14 +3,19 @@
 Add **HyperDSP Convolution** as an OBS audio filter. Choose a local WAV
 impulse response, set wet/dry and output gain. A mono IR is applied to
 each channel independently; a matching multichannel IR maps by channel,
-without cross-channel mixing. Empty path bypasses. PCM16/24/32 and IEEE
-float32 RIFF WAV are supported at 8–192 kHz. Maximum IR duration is four
+without cross-channel mixing in the default mode. True stereo is available
+for stereo OBS streams using four-channel IRs in explicit order:
+L→L, L→R, R→L, R→R. Empty path bypasses. PCM16/24/32 and IEEE
+float32 RIFF WAV are supported at 8–192 kHz, including WAVE_FORMAT_EXTENSIBLE
+with standard PCM/float subformat GUID and matching valid/container bits.
+Channel masks do not reorder the explicit matrix routes. Maximum IR duration is four
 seconds and file size 32 MiB. Offline libsamplerate best-quality sinc
 conversion matches the OBS rate; coefficient amplitude is scaled by the
 inverse rate ratio (finite boundary truncation may affect gain). Optional
 peak normalization scales every channel by the same factor; it is not a
-loudness measurement. Predelay, true-stereo matrix, graph nodes and IR
-preview are not yet provided.
+loudness measurement. Wet-only pre-delay adds 0–200 ms (rounded to the
+nearest sample); changing it or matrix mode rebuilds the processor.
+Graph nodes and IR preview are not yet provided.
 
 Pinned MIT FFTConvolver uses 128/1024-sample partitions with its built-in
 Ooura FFT. It accepts variable callback sizes. The default two-stage
@@ -28,4 +33,6 @@ Verification: core compares a 4097-tap IR against direct convolution,
 including arbitrary partitions and stereo isolation. WAV fixtures verify
 channel mapping, malformed rejection, normalization, resampled delay and
 coefficient gain. Real libobs capture checks wet gain, missing-file retention,
-dry mix, empty-path bypass, peak normalization and same-path reload.
+dry mix, empty-path bypass, peak normalization, same-path reload and true
+stereo cross-channel routing. Additional core tests cover exact pre-delay,
+null input planes and extensible WAV GUID validation.
