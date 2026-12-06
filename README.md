@@ -183,13 +183,13 @@ Four shared modulation routes target delay, feedback, depth, rate, wet/dry and o
 
 ## Native spatial effects
 
-Optional **HyperDSP Faust (trusted DSP)** compiles local Faust scripts with the system libfaust interpreter and exposes their declared controls. Enable the optional build and only load reviewed code; see [Faust setup and limits](docs/faust.md).
+Optional **HyperDSP Faust (trusted DSP)** compiles local Faust scripts with the system libfaust interpreter and exposes their declared controls. Enable the optional build and only load reviewed code; see [Faust setup and limits](docs/faust.md). **HyperDSP Csound / Cabbage (trusted DSP)** optionally runs Csound 6 effects with supported Cabbage 3 JSON slider metadata and native control-channel hints; see [Csound setup and limits](docs/csound.md).
 
 Add **HyperDSP Convolution** to apply a local WAV impulse response (mono or matching channel layout, matching OBS rate, up to four seconds). Wet/dry and output gain are adjustable; a rejected replacement leaves the last valid processor active. See [convolution setup and limitations](docs/convolution.md).
 
 Add **HyperDSP Space** for a swept 2–12-stage all-pass phaser or stereo algorithmic reverb. The phaser has adjustable center, octave sweep depth, rate, signed feedback and stereo phase spread. Use a parallel wet/dry blend for the characteristic notches. Reverb uses independent input diffusion and a normalized four-line Hadamard feedback delay network for each channel pair, with pre-delay, nominal decay (0.1–10 s), damping, room size and stereo width. The nominal decay is a per-line attenuation target before damping, not a calibrated acoustic measurement. Width zero gives a common wet signal for each pair; mono uses the common projection.
 
-Both modes support the four shared reactive routes, input/output gain and wet/dry mixing. Modulation destinations include phaser center/depth/rate/feedback and reverb decay/damping/pre-delay/size, plus width, mix and output amplitude. Only destinations applicable to the selected mode affect processing. Changing mode or stage count clears state; room-size changes retime integer taps and can produce audible discontinuities. Continuous base controls ramp over 10 ms. No convolution, measured room presets, tail-preserving bypass or live CPU qualification yet. See [space effects verification](docs/space-effects.md).
+Both modes support the four shared reactive routes, input/output gain and wet/dry mixing. Modulation destinations include phaser center/depth/rate/feedback and reverb decay/damping/pre-delay/size, plus width, mix and output amplitude. Only destinations applicable to the selected mode affect processing. Changing mode or stage count clears state; room-size changes retime integer taps and can produce audible discontinuities. Continuous base controls ramp over 10 ms. A separate convolution filter is available; measured room presets, tail-preserving bypass and live CPU qualification remain open. See [space effects verification](docs/space-effects.md).
 
 ## Native spectral effects
 
@@ -289,7 +289,7 @@ Removing the old Mic DSP implementation from Sound still requires coordinated sc
 
 ## Direction
 
-A standalone OBS DSP host with programmable effects (JSFX/Faust candidates) and native audio plugin hosting (LADSPA implemented; CLAP/LV2 candidates). JSFX integration needs a license compatibility review before linking YSFX (Apache-2.0) to the inherited GPL-2.0 code. Faust, CLAP and LV2 are not implemented. See [the development roadmap](docs/roadmap.md) for the agreed broader direction and current implementation boundary.
+An OBS DSP host with optional Faust and Csound programmable filters and native audio plugin hosting (LADSPA implemented; CLAP/LV2 hosting candidates). JSFX integration needs a license compatibility review before linking YSFX (Apache-2.0) to the inherited GPL-2.0 code. Separate [DPF exports](exports/dpf/README.md) expose the Time engine in LADSPA, LV2, CLAP and VST3 formats; export does not imply hosting support. The optional [RtAudio audition tool](docs/rtaudio.md) reuses convolution outside OBS. See [the development roadmap](docs/roadmap.md) for the agreed broader direction and current implementation boundary.
 
 ## Provenance
 
