@@ -6,3 +6,5 @@ included; whitespace normalized only. No emulator CPU, music, BIOS or ROMs.
 HyperDSP clock-precision adjustment: BLIP_BUFFER_ACCURACY 16 -> 20;
 the adapter's fixed 50 ms buffer fits within the 32-bit time capacity.
 No chip waveform, register or oscillator algorithms changed.
+
+Added Nes_Vrc6_Apu and Sap_Apu from the same pinned revision, LGPL-2.1-or-later per source notices; whitespace normalized only.

@@ -70,12 +70,13 @@ endif()
 # Authentic native sound-chip synthesis, BSD-3-Clause ymfm.
 add_library(hyperdsp_ymfm STATIC
     third_party/ymfm/src/ymfm_opn.cpp third_party/ymfm/src/ymfm_opm.cpp
-    third_party/ymfm/src/ymfm_opl.cpp third_party/ymfm/src/ymfm_adpcm.cpp
+    third_party/ymfm/src/ymfm_opl.cpp third_party/ymfm/src/ymfm_opz.cpp third_party/ymfm/src/ymfm_adpcm.cpp
     third_party/ymfm/src/ymfm_pcm.cpp third_party/ymfm/src/ymfm_ssg.cpp
     third_party/emu76489/emu76489.c
     third_party/gme-chip/Nes_Apu.cpp third_party/gme-chip/Nes_Oscs.cpp
     third_party/gme-chip/Gb_Apu.cpp third_party/gme-chip/Gb_Oscs.cpp
     third_party/gme-chip/Hes_Apu.cpp third_party/gme-chip/Blip_Buffer.cpp
+    third_party/gme-chip/Nes_Vrc6_Apu.cpp third_party/gme-chip/Sap_Apu.cpp
     third_party/emu2212/emu2212.c
     third_party/resid/sid.cc third_party/resid/voice.cc third_party/resid/wave.cc
     third_party/resid/envelope.cc third_party/resid/filter8580new.cc third_party/resid/dac.cc

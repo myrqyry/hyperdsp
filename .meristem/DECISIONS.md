@@ -74,3 +74,16 @@ Use entries like:
 - Interpolated pitch measurement exposed Blip_Buffer clock-ratio error.
   Use 20-bit fractional precision within the bounded 50 ms buffer.
   See docs/chip-lab.md for measured tuning and remaining controls.
+
+## 2026-12-06 — OPLL/OPZ and expansion audio
+
+- Append YM2413, YM2423, YMF281, VRC7, YM2414, VRC6 and POKEY.
+  The OPLL user patch is shared; VRC7 has six melodic voices.
+  OPZ uses the upstream channel select/preset reload semantics.
+  Mono duplication is explicit where upstream routing is uncertain.
+- Use the existing pinned ymfm/GME sources and worker. No new runtime
+  downloads or product flags. VRC6/POKEY clock at 1789773 Hz with the
+  existing 20-bit Blip conversion. Preserve register-quantized pitch.
+- 33 selectable modes / 31 distinct models; chip-lab.md records
+  supported sections and limitations. Namco 163, TIA, Sunsoft 5B and
+  sample-based hardware remain unimplemented.

@@ -254,9 +254,14 @@ obs_properties_t* properties(void* p){
         const char* scc[]={"Square wave","Narrow pulse","Triangle wave","Ramp wave"};
         const bool sid_chip=k>0&&k<=chip_count&&chip_sid(ChipKind(k-1));
         const bool scc_chip=k>0&&k<=chip_count&&chip_scc(ChipKind(k-1));
-        const auto* labels=sid_chip?sid:scc_chip?scc:console_chip?console:psg?(k==int(ChipKind::SN76489)+1?sn:ssg):fm;
+        const char* opll[]={"Shared user sine","Instrument 13","Instrument 1","Instrument 8"};
+        const bool opll_chip=k>0&&k<=chip_count&&chip_opll(ChipKind(k-1));
+        const char* vrc6[]={"50% pulse","25% pulse","12.5% pulse","37.5% pulse"};
+        const char* pokey[]={"Pure tone","4-bit polynomial","17-bit polynomial","Poly5-gated tone"};
+        const bool vrc6_chip=k==int(ChipKind::VRC6)+1,pokey_chip=k==int(ChipKind::POKEY)+1;
+        const auto* labels=vrc6_chip?vrc6:pokey_chip?pokey:opll_chip?opll:sid_chip?sid:scc_chip?scc:console_chip?console:psg?(k==int(ChipKind::SN76489)+1?sn:ssg):fm;
         for(unsigned i=0;i<4;++i)obs_property_list_add_int(preset,labels[i],i);
-        obs_property_set_long_description(preset,sid_chip?"Three hardware oscillators with SID envelopes. Channel 10 selects noise. Volume/expression quantized to the sustain register.":scc_chip?"Five hardware wavetable voices. Standard SCC voices D/E share a fixed square wave; SCC+ has independent waves.":console_chip?"Hardware pulse duty / wave shape depends on the allocated channel; NES triangle is fixed. MIDI channel 10 triggers noise.":psg?"MIDI channel 10 triggers chip noise. Program changes select the four patches (program modulo 4).":"MIDI program changes select four original register patches (program modulo 4).");
+        obs_property_set_long_description(preset,vrc6_chip?"Two hardware pulse channels and one fixed saw accumulator. Presets select pulse duty.":pokey_chip?"Four 8-bit divider channels with polynomial distortion modes. MIDI channel 10 selects noise.":opll_chip?"One shared original user patch and three chip-specific instrument table entries. Four-bit volume; mono output.":sid_chip?"Three hardware oscillators with SID envelopes. Channel 10 selects noise. Volume/expression quantized to the sustain register.":scc_chip?"Five hardware wavetable voices. Standard SCC voices D/E share a fixed square wave; SCC+ has independent waves.":console_chip?"Hardware pulse duty / wave shape depends on the allocated channel; NES triangle is fixed. MIDI channel 10 triggers noise.":psg?"MIDI channel 10 triggers chip noise. Program changes select the four patches (program modulo 4).":"MIDI program changes select four original register patches (program modulo 4).");
         return true;
     });
     obs_properties_add_float_slider(props,"gain","Synth gain",0,1,.01);

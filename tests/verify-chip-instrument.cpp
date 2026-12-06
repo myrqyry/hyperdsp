@@ -151,4 +151,56 @@ int main(){
         for(unsigned v=0;v+1<a.polyphony();++v)a.midi({0x80+v,60+v,0});
         if(rms(render(a,48000,317),12000)<.003)return 33;
     }
+    for(auto chip:{ChipKind::YM2413,ChipKind::YM2423,ChipKind::YMF281,ChipKind::VRC7,ChipKind::YM2414}){
+        ChipInstrument a(chip,48000,.6f),b(chip,48000,.6f);
+        a.midi({0x90,69,110});b.midi({0x90,69,110});
+        auto x=render(a,48000,317),y=render(b,48000,1);
+        double f=pitch(x,48000);
+        std::printf("OPLL_OPZ %u voices=%u rms=%g pitch=%.6f exact=%d\n",unsigned(chip),a.polyphony(),rms(x,12000),f,x==y);
+        if(x!=y||rms(x,12000)<.003||std::abs(f-440)>4)return 34;
+        a.midi({0xe0,127,127});
+        if(std::abs(pitch(render(a,48000,480),48000)-493.87)>5)return 35;
+        a.midi({0xb0,64,127});a.midi({0x80,69,0});
+        if(rms(render(a,48000,317),12000)<.003)return 36;
+        a.midi({0xb0,64,0});if(rms(render(a,96000,317),72000)>.001)return 37;
+        a.panic();if(rms(render(a,48000,317),24000)>.001)return 38;
+        for(unsigned p=0;p<4;++p){
+            ChipInstrument c(chip,48000,.6f,p);c.midi({0x90,60,110});
+            if(rms(render(c,24000,317))<.002)return 39;
+        }
+        a.panic();for(unsigned v=0;v<a.polyphony();++v)a.midi({0x90+v,60+v,110});
+        for(unsigned v=0;v+1<a.polyphony();++v)a.midi({0x80+v,60+v,0});
+        if(rms(render(a,48000,317),24000)<.003)return 40;
+    }
+    for(auto chip:{ChipKind::VRC6,ChipKind::POKEY}){
+        ChipInstrument a(chip,48000,.6f),b(chip,48000,.6f);
+        a.midi({0x90,69,110});b.midi({0x90,69,110});
+        auto x=render(a,48000,317),y=render(b,48000,1);
+        double divisor=chip==ChipKind::VRC6?16:56;
+        double expected=1789773./(divisor*std::round(1789773./(divisor*440)));
+        double f=pitch(x,48000);
+        std::printf("EXPANSION %u voices=%u rms=%g pitch=%.6f expected=%.6f exact=%d\n",unsigned(chip),a.polyphony(),rms(x,12000),f,expected,x==y);
+        if(x!=y||rms(x,12000)<.003||std::abs(f-expected)>.1)return 41;
+        a.midi({0xe0,127,127});
+        double hz=440*std::exp2((8191./4096)/12);
+        double bend=1789773./(divisor*std::round(1789773./(divisor*hz)));
+        if(std::abs(pitch(render(a,48000,317),48000)-bend)>.2)return 42;
+        a.midi({0xb0,64,127});a.midi({0x80,69,0});
+        if(rms(render(a,48000,317),12000)<.003)return 43;
+        a.midi({0xb0,64,0});if(rms(render(a,48000,317),24000)>.001)return 44;
+        a.panic();if(rms(render(a,48000,317),24000)>.001)return 45;
+        for(unsigned p=0;p<4;++p){
+            ChipInstrument c(chip,48000,.6f,p);c.midi({0x90,60,110});
+            if(rms(render(c,24000,317),12000)<.002)return 46;
+        }
+        a.panic();for(unsigned v=0;v<a.polyphony();++v)a.midi({0x90+v,60+v,110});
+        for(unsigned v=0;v+1<a.polyphony();++v)a.midi({0x80+v,60+v,0});
+        double last=rms(render(a,48000,317),24000);
+        std::printf("EXPANSION_LAST %u rms=%g\n",unsigned(chip),last);
+        if(last<.003)return 47;
+        if(chip==ChipKind::POKEY){
+            a.panic();a.midi({0x99,36,110});
+            if(rms(render(a,48000,317),24000)<.003)return 48;
+        }
+    }
 }

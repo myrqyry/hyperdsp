@@ -3,7 +3,7 @@
 Built into the existing **HyperDSP MIDI Instrument / Chip Lab** source.
 Choose a synthesis engine in its OBS properties. Existing saved source ID
 `hyperdsp_midi_instrument` and default SoundFont behavior are unchanged.
-The twenty-six selectable chip engines and clock variants need no external runtime, ROM, network or SoundFont.
+The thirty-three selectable chip engines and clock variants need no external runtime, ROM, network or SoundFont.
 
 | Engine | Hardware model / exposed section | Native output rate | Voices |
 |---|---|---:|---:|
@@ -31,6 +31,13 @@ The twenty-six selectable chip engines and clock variants need no external runti
 | SID 8580 PAL / NTSC | reSID, 3 oscillators and ADSR, mono | 48 kHz SID intermediate | 3 |
 | Konami SCC | 32-sample 8-bit waves, shared D/E wave RAM, mono | 223,721 Hz | 5 |
 | Konami SCC+ | 32-sample 8-bit independent waves, mono | 223,721 Hz | 5 |
+| YM2413 | OPLL FM, mono | 49,715 Hz | 9 |
+| YM2423 | OPLL FM variant, mono | 49,715 Hz | 9 |
+| YMF281 | OPLL FM variant, mono | 49,715 Hz | 9 |
+| Konami VRC7 | DS1001 FM, mono | 49,715 Hz | 6 |
+| YM2414 | OPZ four-operator FM, mono adapter | 55,930 Hz | 8 |
+| Konami VRC6 | Two pulse voices, saw accumulator, mono | 48 kHz Blip intermediate | 3 |
+| Atari POKEY | Four tone/polynomial channels, mono | 48 kHz Blip intermediate | 4 |
 
 OPN2-family models use 7,670,454 Hz master clock; OPM/OPP and
 OPL/OPL2/Y8950 use 3,579,545 Hz; OPL3/OPL3-L use 14,318,180 Hz;
@@ -216,3 +223,54 @@ for all 26 modes after the clock adjustment. The updated adapter and GME
 cores passed the targeted ASan/UBSan run. Existing SoundFont/ALSA
 lifecycle regression also passed. Staged install verified both new
 upstream license/notice pairs. No desktop install or hardware comparison.
+
+## OPLL, OPZ, VRC6 and POKEY expansion
+
+Append seven modes without renumbering saved engine selections.
+YM2413, YM2423, YMF281 and DS1001 (VRC7) use the pinned ymfm OPLL
+cores at 3,579,545 Hz. The VRC7 adapter limits allocation to six
+voices. The original shared user sine patch uses instrument 0;
+the other presets select chip-specific upstream instrument-table
+entries 13, 1 and 8. These upstream tables are copyright-free
+reconstructions, not extracted commercial ROMs. They do not promise
+bit-for-bit equivalence with every original instrument ROM. The
+hardware shares one user patch and has 4-bit logarithmic volume;
+individual custom patches per voice are not available.
+Rhythm mode, raw registers and a full user-patch editor are not exposed.
+
+YM2414 uses the real ymfm OPZ core with a 3,579,545 Hz integration
+clock. The adapter selects the channel before keying and restores
+its envelope settings because the upstream core's register 8
+preset-load behavior can overwrite them. It uses the existing
+four-operator original patches and the OPM-like keycode encoding.
+The upstream model itself notes uncertainty about output routing,
+so the current adapter duplicates output 0 to both OBS channels
+and does not expose hardware pan. OPZ alternate operator waveforms,
+fixed frequency, fine multiplier, dual LFO and envelope shift
+are not yet user-editable. This is not full TX81Z patch compatibility.
+
+VRC6 and POKEY use selected LGPL-2.1-or-later GME kernels at
+1,789,773 Hz, with 48 kHz Blip intermediate output and the same
+20-bit clock precision. VRC6 has two independently programmable
+pulse duties and a fixed saw accumulator voice. Its saw rate
+register controls amplitude/slope, not a general-purpose waveform.
+POKEY exposes four independent 8-bit tone dividers at the 64 kHz
+clock selection, with pure, poly4, poly17 and poly5-gated tone
+patches; MIDI channel 10 selects noise. The 16-bit linked channel
+and alternate clock/high-pass modes are not exposed. Both adapters
+retain hardware frequency quantization rather than pitch correcting.
+
+Core tests: all seven modes render exact output across 1/317-sample
+partitioning, sustain, note-off, pitch bend, four presets, panic and
+last hardware voice allocation. POKEY noise and VRC6 saw are also
+exercised. Measured A4: OPLL 439.983167 Hz, OPZ 439.940929 Hz,
+VRC6 440.394504 Hz (expected 440.396900), POKEY 437.808745 Hz
+(expected 437.811399). No physical chip comparisons performed.
+
+Final qualification: 84/84 registered Linux tests passed, including
+actual libobs audio capture for all 33 modes using an empty external
+runtime root. Existing FluidSynth/ALSA procedure and lifecycle tests
+passed on the same module. The new OPZ, VRC6 and POKEY kernels and
+adapter passed targeted ASan/UBSan with unchanged core objects reused.
+Staged installation contains updated GME provenance. No live desktop
+installation, cross-platform qualification or hardware listening test.
