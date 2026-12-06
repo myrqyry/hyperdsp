@@ -313,3 +313,9 @@ ROM-free EmuSC chorus and eight reverb characters using the actual 32 kHz
 upstream kernels. Opt in with `HYPERDSP_EMUSC_SOURCE_DIR` pointing at a local
 pinned EmuSC checkout. See [Retro Space](docs/retro-space.md) for controls,
 build and qualification.
+
+### Optional MIDI Instrument (SoundFont)
+
+Worker-owned FluidSynth instrument source with local SF2/SF3 selection,
+16-channel MIDI, optional Linux ALSA input, audition and panic. Build with
+`HYPERDSP_BUILD_FLUIDSYNTH=ON`; see [MIDI instrument](docs/midi-instrument.md).

@@ -1,0 +1,101 @@
+# HyperDSP MIDI Instrument (SoundFont)
+
+Optional native OBS audio source, separate from Retro Speech, Retro Space
+and filters. The first backend is the real FluidSynth 2.x library. The
+backend interface owns MIDI dispatch, stereo rendering and panic; a single
+source worker owns each synthesizer and its local input port. Future
+hardware and spectral instrument adapters can implement the same interface
+without adding ROM dependencies to existing effects.
+
+## Build
+
+Requires local FluidSynth 2.x development headers and matching library.
+On Linux, ALSA development headers/library enable the optional sequencer
+input port. The default build remains independent of FluidSynth.
+
+    cmake -S . -B build -DHYPERDSP_BUILD_FLUIDSYNTH=ON \
+        -DHYPERDSP_TEST_SOUNDFONT=/path/to/local/GM.sf2
+    cmake --build build -j
+    xvfb-run -a ctest --test-dir build -R '^instrument-' --output-on-failure
+
+HYPERDSP_TEST_SOUNDFONT enables actual rendering tests and should name a
+General MIDI bank with piano, lead and percussion patches. No SoundFonts,
+ROMs or runtime libraries are downloaded or bundled by this integration.
+For local tests with a runtime but no development package, matching
+headers from the upstream v2.3.4 tag were used with libfluidsynth.so.3;
+the generated fluidsynth.h and version.h came from its CMake templates.
+This is not a public binary packaging qualification.
+
+## Use
+
+Add **HyperDSP MIDI Instrument (SoundFont)** to an active OBS scene.
+Select a trusted local SF2/SF3 bank; the worker loads it with a 512 MiB
+file-size cap, 16 MIDI channels, 128 voices, stereo output and one
+FluidSynth CPU core. Supported host sample rates are 8–96 kHz. The
+Audition button plays middle C on the current channel-1 program for
+approximately 400 ms; All sounds off releases all channels and sustain.
+Use Refresh status to see the loaded/failed state.
+
+On Linux, enable local ALSA MIDI input explicitly. The source creates
+its own writable sequencer port, named HyperDSP MIDI Instrument: MIDI In.
+No existing clients, system routing or sound devices are changed. Connect
+a controller or sequencer to that port via the user's preferred patchbay
+or aconnect. Port numbers are session-local and change on reload; use
+the displayed client:port. No automatic connection, audio-device playback,
+or external network connection is created. Input is discarded while
+inactive or disabled. Removal closes the port. Only the source worker
+calls the backend or emits stereo audio to OBS.
+
+## Shared control contract
+
+The source procedure handler exposes:
+- hyperdsp_instrument_status_v1(out bool ready, out string status,
+  out int midi_client, out int midi_port). -1 denotes no ALSA port.
+- hyperdsp_instrument_midi_v1(int status, int data1, int data2,
+  out bool accepted). Raw MIDI channel-voice messages only: note on/off
+  (including velocity-zero off), poly/channel pressure, controller,
+  program, and pitch bend. Bank select uses CC0/32. 0–127 data bytes;
+  status 0x80–0xEF. Accepted means enqueued, not successful synthesis.
+- mqr_source_actions_v1 / mqr_source_action_v1 with audition and panic
+  actions, matching the existing Aftermarket/Timeline discovery contract.
+
+The bounded, externally serialized 512-message queue discards pending
+events and requests panic on overflow. No arbitrary SysEx, system-common
+or MIDI-file parsing in this version. Events are applied on worker
+render-block boundaries (nominal 10 ms), not a sample-accurate scheduler.
+The output timestamp advances by rendered sample count; late worker
+stalls re-anchor and request panic rather than emitting a backlog.
+Stereo output is finite checked and clipped to ±1. Disabled/inactive
+sources reject control-note admissions and clear pending notes. Synth
+gain or bank/port settings changes reload the engine; a failed load
+stops the old engine, clears readiness and requires a valid new selection.
+Panic silences voices but existing effect tails may decay briefly.
+Audition uses channel 1 / note 60 and can interrupt that same note.
+
+## Evidence — 2026-12-05
+
+Linux Mint, OBS 32 local SDK, FluidSynth 2.3.4, TimGM6mb.sf2:
+- Actual backend rendering energies: piano 6.18027, lead 29.7098,
+  percussion 7.92025. Post-panic steady tail energy 2.8512e-9.
+  Valid channel messages, invalid data/SysEx rejection, missing file,
+  bounded FIFO and overflow panic verified.
+- Real OBS source capture: procedure-driven note RMS .0266491,
+  actual ALSA sequencer event RMS .0245676, audition .0266659,
+  post-panic silence 4.66e-7.
+- Disable rejects notes and audition; re-enable has no stuck voice
+  (RMS 4.17e-7), subsequent audition .0265597. Invalid SoundFont
+  replacement yields no audio; valid replacement restores .0119767.
+- Initial real OBS regression failed because activation callbacks did
+  not run in the headless fixture. Source now checks actual active,
+  enabled and removed state, following Retro Speech's lifecycle pattern.
+
+These are synthetic note tests, not a physical keyboard, timing/latency
+audit, arbitrary SoundFont parser safety, concurrent-source stress or
+cross-platform qualification. No system installation or live desktop
+OBS changes. FluidSynth is LGPL-2.1-or-later; SoundFont asset licensing
+and binary distribution requirements need review before release.
+
+Next: live gain changes without resetting notes, patch/bank browser,
+sample-offset scheduling, MIDI files, transport abstraction and physical
+controller qualification. Then add EmuSC (user-supplied ROM), other
+hardware backends and SpectMorph independently.

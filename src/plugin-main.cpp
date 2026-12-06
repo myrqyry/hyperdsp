@@ -8,6 +8,9 @@
 #endif
 
 extern "C" struct obs_source_info retro_speech_source;
+#ifdef HYPERDSP_WITH_FLUIDSYNTH
+extern "C" struct obs_source_info midi_instrument_source;
+#endif
 extern "C" struct obs_source_info vocoder_filter;
 extern "C" struct obs_source_info mic_filter;
 extern "C" struct obs_source_info ladspa_filter;
@@ -46,6 +49,9 @@ bool obs_module_load(void)
 {
     hyperdsp::start_external_polling();
     obs_register_source(&retro_speech_source);
+#ifdef HYPERDSP_WITH_FLUIDSYNTH
+    obs_register_source(&midi_instrument_source);
+#endif
     obs_register_source(&vocoder_filter);
     obs_register_source(&mic_filter);
     obs_register_source(&ladspa_filter);

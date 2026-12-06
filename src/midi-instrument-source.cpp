@@ -1,0 +1,244 @@
+#include <obs-module.h>
+#include <util/platform.h>
+#include <callback/calldata.h>
+#include "framework/dsp/fluidsynth_instrument.hpp"
+#ifdef HYPERDSP_WITH_ALSA_MIDI
+#include <alsa/asoundlib.h>
+#endif
+#include <atomic>
+#include <condition_variable>
+#include <chrono>
+#include <mutex>
+#include <thread>
+#include <string_view>
+namespace {
+using namespace hyperdsp;
+using Clock=std::chrono::steady_clock;
+struct Config{
+    std::string path;
+    float gain=.3f;
+    unsigned rate=48000;
+    bool alsa=false;
+    bool operator==(const Config&)const=default;
+};
+class MidiPort{
+#ifdef HYPERDSP_WITH_ALSA_MIDI
+    snd_seq_t* seq_=nullptr;
+    int port_=-1;
+#endif
+public:
+    MidiPort()=default;MidiPort(const MidiPort&)=delete;
+    ~MidiPort(){
+#ifdef HYPERDSP_WITH_ALSA_MIDI
+        if(seq_)snd_seq_close(seq_);
+#endif
+    }
+    bool open(){
+#ifdef HYPERDSP_WITH_ALSA_MIDI
+        if(snd_seq_open(&seq_,"default",SND_SEQ_OPEN_INPUT,SND_SEQ_NONBLOCK)<0){seq_=nullptr;return false;}
+        snd_seq_set_client_name(seq_,"HyperDSP MIDI Instrument");
+        port_=snd_seq_create_simple_port(seq_,"MIDI In",SND_SEQ_PORT_CAP_WRITE|SND_SEQ_PORT_CAP_SUBS_WRITE,SND_SEQ_PORT_TYPE_MIDI_GENERIC|SND_SEQ_PORT_TYPE_APPLICATION);
+        return port_>=0;
+#else
+        return false;
+#endif
+    }
+    int client()const{
+#ifdef HYPERDSP_WITH_ALSA_MIDI
+        return seq_&&port_>=0?snd_seq_client_id(seq_):-1;
+#else
+        return -1;
+#endif
+    }
+    int port()const{
+#ifdef HYPERDSP_WITH_ALSA_MIDI
+        return port_;
+#else
+        return -1;
+#endif
+    }
+    void drain(MidiQueue& queue){
+#ifdef HYPERDSP_WITH_ALSA_MIDI
+        if(!seq_||port_<0)return;
+        for(unsigned n=0;n<1024;++n){
+            snd_seq_event_t* e=nullptr;int result=snd_seq_event_input(seq_,&e);
+            if(result<0||!e){if(result==-ENOSPC)queue.panic();break;}
+            MidiMessage m{};
+            const auto& note=e->data.note;const auto& ctrl=e->data.control;
+            switch(e->type){
+            case SND_SEQ_EVENT_NOTEON:m={unsigned(0x90|note.channel),note.note,note.velocity};break;
+            case SND_SEQ_EVENT_NOTEOFF:m={unsigned(0x80|note.channel),note.note,note.velocity};break;
+            case SND_SEQ_EVENT_KEYPRESS:m={unsigned(0xa0|note.channel),note.note,note.velocity};break;
+            case SND_SEQ_EVENT_CONTROLLER:if(ctrl.param<128&&ctrl.value>=0&&ctrl.value<128)m={unsigned(0xb0|ctrl.channel),ctrl.param,unsigned(ctrl.value)};break;
+            case SND_SEQ_EVENT_PGMCHANGE:if(ctrl.value>=0&&ctrl.value<128)m={unsigned(0xc0|ctrl.channel),unsigned(ctrl.value),0};break;
+            case SND_SEQ_EVENT_CHANPRESS:if(ctrl.value>=0&&ctrl.value<128)m={unsigned(0xd0|ctrl.channel),unsigned(ctrl.value),0};break;
+            case SND_SEQ_EVENT_PITCHBEND:if(ctrl.value>=-8192&&ctrl.value<8192){unsigned v=ctrl.value+8192;m={unsigned(0xe0|ctrl.channel),v&127,v>>7};}break;
+            case SND_SEQ_EVENT_RESET:queue.panic();break;
+            default:break;
+            }
+            if(m.valid())queue.push(m);
+            snd_seq_free_event(e);
+        }
+#endif
+    }
+};
+struct State{
+    obs_source_t* source;
+    std::mutex mutex;
+    std::condition_variable cv;
+    Config config;
+    uint64_t revision=0;
+    bool closing=false,ready=false,audition=false;
+    int client=-1,port=-1;
+    std::string status="Select a SoundFont";
+    MidiQueue queue;
+    std::thread worker;
+    explicit State(obs_source_t* s):source(s){}
+    ~State(){{std::lock_guard lock(mutex);closing=true;cv.notify_all();}if(worker.joinable())worker.join();}
+    void update(Config c){
+        std::lock_guard lock(mutex);
+        if(revision&&config==c)return;
+        config=std::move(c);++revision;queue.panic();audition=false;ready=false;client=port=-1;
+        status=config.path.empty()?"Select a SoundFont":"Loading SoundFont";cv.notify_all();
+    }
+    bool is_active() const {return obs_source_active(source)&&obs_source_enabled(source)&&!obs_source_removed(source);}
+    void activate(bool on){
+        std::lock_guard lock(mutex);if(!on){queue.panic();audition=false;}cv.notify_all();
+    }
+    bool midi(MidiMessage message){
+        std::lock_guard lock(mutex);
+        return ready&&is_active()&&!closing&&queue.push(message);
+    }
+    bool action(std::string_view id){
+        std::lock_guard lock(mutex);
+        if(id=="panic"){queue.panic();audition=false;return true;}
+        if(id!="audition"||!ready||!is_active()||closing)return false;
+        audition=true;return true;
+    }
+    void run(){
+        uint64_t applied=0;
+        std::unique_ptr<Instrument> engine;
+        std::unique_ptr<MidiPort> input;
+        MidiQueue events;
+        Config cfg;
+        unsigned audition_remaining=0;
+        bool was_active=false;
+        std::array<float,960> l{},r{};
+        auto next=Clock::now();
+        uint64_t timestamp=0,remainder=0;
+        for(;;){
+            Config change;uint64_t generation=0;bool playing=false,start_note=false;
+            {
+                std::unique_lock lock(mutex);
+                if(closing)break;
+                if(applied!=revision){change=config;generation=revision;}
+                else{
+                    playing=is_active();
+                    if(!playing||!engine){
+                        if(was_active&&engine){engine->panic();queue.panic();audition=false;}
+                        was_active=false;audition_remaining=0;
+                        if(input){MidiQueue ignored;input->drain(ignored);}
+                        cv.wait_for(lock,std::chrono::milliseconds(20),[&]{return closing||revision!=applied||(is_active()&&engine);});
+                        continue;
+                    }
+                    if(Clock::now()<next){cv.wait_until(lock,next,[&]{return closing||revision!=applied||!is_active();});continue;}
+                    if(queue.take_panic())events.panic();
+                    MidiMessage m;while(queue.pop(m))events.push(m);
+                    start_note=audition;audition=false;
+                }
+            }
+            if(generation){
+                engine.reset();input.reset();audition_remaining=0;was_active=false;
+                std::string result="Select a SoundFont";
+                try{
+                    if(!change.path.empty()){
+                        engine=std::make_unique<FluidInstrument>(change.path,change.rate,change.gain);
+                        result="SoundFont ready";
+                        if(change.alsa){input=std::make_unique<MidiPort>();if(!input->open()){input.reset();result+="; ALSA MIDI unavailable";}}
+                    }
+                }catch(const std::exception& e){result=e.what();engine.reset();input.reset();}
+                cfg=std::move(change);applied=generation;
+                std::lock_guard lock(mutex);
+                if(revision==generation){ready=bool(engine);status=std::move(result);client=input?input->client():-1;port=input?input->port():-1;}
+                continue;
+            }
+            if(!engine||!playing)continue;
+            const unsigned frames=cfg.rate/100;
+            const auto interval=std::chrono::nanoseconds(uint64_t(frames)*1000000000/cfg.rate);
+            if(!was_active||Clock::now()>next+interval*2){
+                next=Clock::now();timestamp=os_gettime_ns();remainder=0;
+                if(was_active){events.panic();audition_remaining=0;}
+            }
+            was_active=true;
+            if(input)input->drain(events);
+            if(events.take_panic()){engine->panic();audition_remaining=0;}
+            MidiMessage event;while(events.pop(event))engine->midi(event);
+            if(start_note){engine->midi({0x80,60,0});engine->midi({0x90,60,100});audition_remaining=40;}
+            if(audition_remaining&&!--audition_remaining)engine->midi({0x80,60,0});
+            if(!engine->render(l.data(),r.data(),frames)){l.fill(0);r.fill(0);}
+            for(unsigned i=0;i<frames;++i){l[i]=std::isfinite(l[i])?std::clamp(l[i],-1.f,1.f):0;r[i]=std::isfinite(r[i])?std::clamp(r[i],-1.f,1.f):0;}
+            obs_source_audio audio{};audio.data[0]=reinterpret_cast<uint8_t*>(l.data());audio.data[1]=reinterpret_cast<uint8_t*>(r.data());
+            audio.frames=frames;audio.speakers=SPEAKERS_STEREO;audio.format=AUDIO_FORMAT_FLOAT_PLANAR;audio.samples_per_sec=cfg.rate;audio.timestamp=timestamp;
+            bool emit=false;{std::lock_guard lock(mutex);emit=is_active()&&!closing&&revision==applied;}
+            if(emit)obs_source_output_audio(source,&audio);
+            const auto numer=uint64_t(frames)*1000000000+remainder;timestamp+=numer/cfg.rate;remainder=numer%cfg.rate;next+=interval;
+        }
+    }
+};
+void defaults(obs_data_t* s){obs_data_set_default_double(s,"gain",.3);obs_data_set_default_bool(s,"alsa_midi",false);}
+void update(void* p,obs_data_t* s){
+    Config c;c.path=obs_data_get_string(s,"soundfont");double gain=obs_data_get_double(s,"gain");c.gain=float(std::isfinite(gain)?std::clamp(gain,0.,1.):.3);
+    c.alsa=obs_data_get_bool(s,"alsa_midi");obs_audio_info ai{};if(obs_get_audio_info(&ai))c.rate=ai.samples_per_sec;
+    static_cast<State*>(p)->update(std::move(c));
+}
+void status(void* p,calldata_t* d){
+    auto& s=*static_cast<State*>(p);std::lock_guard lock(s.mutex);
+    calldata_set_bool(d,"ready",s.ready);calldata_set_string(d,"status",s.status.c_str());calldata_set_int(d,"midi_client",s.client);calldata_set_int(d,"midi_port",s.port);
+}
+void midi(void* p,calldata_t* d){
+    const auto a=calldata_int(d,"status"),b=calldata_int(d,"data1"),c=calldata_int(d,"data2");
+    bool ok=a>=0x80&&a<0xf0&&b>=0&&b<128&&c>=0&&c<128;
+    calldata_set_bool(d,"accepted",ok&&static_cast<State*>(p)->midi({unsigned(a),unsigned(b),unsigned(c)}));
+}
+void discover(void*,calldata_t* d){calldata_set_string(d,"json",R"([{"id":"audition","label":"Audition instrument"},{"id":"panic","label":"All sounds off"}])");}
+void action(void* p,calldata_t* d){const auto* id=calldata_string(d,"id");calldata_set_bool(d,"accepted",id&&static_cast<State*>(p)->action(id));}
+void* create(obs_data_t* s,obs_source_t* source){
+    try{
+        auto state=std::make_unique<State>(source);update(state.get(),s);
+        auto* proc=obs_source_get_proc_handler(source);
+        proc_handler_add(proc,"void hyperdsp_instrument_status_v1(out bool ready, out string status, out int midi_client, out int midi_port)",status,state.get());
+        proc_handler_add(proc,"void hyperdsp_instrument_midi_v1(int status, int data1, int data2, out bool accepted)",midi,state.get());
+        proc_handler_add(proc,"void mqr_source_actions_v1(out string json)",discover,state.get());
+        proc_handler_add(proc,"void mqr_source_action_v1(string id, out bool accepted)",action,state.get());
+        state->worker=std::thread([p=state.get()]{try{p->run();}catch(const std::exception& e){std::lock_guard lock(p->mutex);p->ready=false;p->status=e.what();}});
+        return state.release();
+    }catch(...){return nullptr;}
+}
+void destroy(void* p){delete static_cast<State*>(p);}
+void activate(void* p){static_cast<State*>(p)->activate(true);}
+void deactivate(void* p){static_cast<State*>(p)->activate(false);}
+const char* name(void*){return "HyperDSP MIDI Instrument (SoundFont)";}
+obs_properties_t* properties(void* p){
+    auto* props=obs_properties_create();
+    obs_properties_add_path(props,"soundfont","Local SoundFont",OBS_PATH_FILE,"SoundFont (*.sf2 *.sf3);;All files (*.*)",nullptr);
+    obs_properties_add_float_slider(props,"gain","Synth gain",0,1,.01);
+#ifdef HYPERDSP_WITH_ALSA_MIDI
+    obs_properties_add_bool(props,"alsa_midi","Enable local ALSA MIDI input");
+#endif
+    if(p){
+        auto& s=*static_cast<State*>(p);std::lock_guard lock(s.mutex);
+        std::string status=s.status;if(s.client>=0)status+=" | ALSA "+std::to_string(s.client)+":"+std::to_string(s.port);
+        obs_properties_add_text(props,"status",status.c_str(),OBS_TEXT_INFO);
+    }
+    obs_properties_add_button2(props,"audition","Audition",[](obs_properties_t*,obs_property_t*,void* p){if(p)static_cast<State*>(p)->action("audition");return false;},p);
+    obs_properties_add_button2(props,"panic","All sounds off",[](obs_properties_t*,obs_property_t*,void* p){if(p)static_cast<State*>(p)->action("panic");return false;},p);
+    obs_properties_add_button2(props,"refresh","Refresh status",[](obs_properties_t*,obs_property_t*,void*){return true;},p);
+    return props;
+}
+}
+extern "C" {
+obs_source_info midi_instrument_source={
+    .id="hyperdsp_midi_instrument",.type=OBS_SOURCE_TYPE_INPUT,.output_flags=OBS_SOURCE_AUDIO,
+    .get_name=name,.create=create,.destroy=destroy,.get_defaults=defaults,.get_properties=properties,.update=update,.activate=activate,.deactivate=deactivate
+};
+}
