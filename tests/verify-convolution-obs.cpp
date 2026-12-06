@@ -87,7 +87,7 @@ int main(int argc,char**argv){
     auto* filter=obs_source_create("hyperdsp_convolution_filter","convolution",settings,nullptr);
     if(!source||!filter)return 6;
     auto* props=obs_source_properties(filter);
-    bool controls=props&&obs_properties_get(props,"ir_path")&&obs_properties_get(props,"mix")&&obs_properties_get(props,"gain_db");
+    bool controls=props&&obs_properties_get(props,"ir_path")&&obs_properties_get(props,"mix")&&obs_properties_get(props,"gain_db")&&obs_properties_get(props,"normalize")&&obs_properties_get(props,"reload_ir");
     if(props)obs_properties_destroy(props);
     obs_source_filter_add(source,filter);obs_set_output_source(1,source);
     obs_source_set_audio_mixers(source,1);obs_source_inc_active(source);obs_source_set_audio_active(source,true);
@@ -98,14 +98,31 @@ int main(int argc,char**argv){
         return std::array<double,2>{std::sqrt(stats.sum_l.load()/std::max<uint64_t>(1,stats.samples.load())),std::sqrt(stats.sum_r.load()/std::max<uint64_t>(1,stats.samples.load()))};
     };
     auto wet=measure();
+    obs_data_set_bool(settings,"normalize",true);obs_source_update(filter,settings);
+    auto normalized=measure();
+    obs_data_set_bool(settings,"normalize",false);obs_source_update(filter,settings);
+    // Modify the file in place and reload without changing its path.
+    auto updated=std::vector<unsigned char>(std::begin(wav),std::end(wav));updated.back()=32;
+    {std::ofstream f(path,std::ios::binary);f.write(reinterpret_cast<const char*>(updated.data()),updated.size());}
+    props=obs_source_properties(filter);
+    auto* reload=props?obs_properties_get(props,"reload_ir"):nullptr;
+    if(reload)obs_property_button_clicked(reload,nullptr);
+    if(props)obs_properties_destroy(props);
+    auto reloaded=measure();
+    {std::ofstream f(path,std::ios::binary);f.write(reinterpret_cast<const char*>(wav),sizeof(wav));}
+    props=obs_source_properties(filter);reload=props?obs_properties_get(props,"reload_ir"):nullptr;
+    if(reload)obs_property_button_clicked(reload,nullptr);
+    if(props)obs_properties_destroy(props);
+    auto restored=measure();
     auto missing=std::string(file)+".missing";obs_data_set_string(settings,"ir_path",missing.c_str());obs_source_update(filter,settings);
     auto retained=measure();
     obs_data_set_string(settings,"ir_path",file);obs_data_set_double(settings,"mix",0);obs_source_update(filter,settings);
     auto dry=measure();
     obs_data_set_string(settings,"ir_path","");obs_data_set_double(settings,"mix",1);obs_source_update(filter,settings);
     auto empty=measure();
-    bool ok=controls&&std::abs(wet[0]-.141421)<.003&&std::abs(wet[1]-.0565685)<.003&&
+    bool ok=controls&&std::abs(normalized[0]-.282843)<.003&&std::abs(reloaded[0]-.0707107)<.003&&std::abs(restored[0]-wet[0])<.003&&std::abs(wet[0]-.141421)<.003&&std::abs(wet[1]-.0565685)<.003&&
         std::abs(retained[0]-wet[0])<.003&&std::abs(dry[0]-.282843)<.003&&std::abs(empty[0]-dry[0])<.003;
+    std::printf("CONVOLUTION_OBS_CONTROLS normalized=%g reload=%g restored=%g\n",normalized[0],reloaded[0],restored[0]);
     std::printf("CONVOLUTION_OBS wet=%g,%g retained=%g dry=%g empty=%g pass=%d\n",wet[0],wet[1],retained[0],dry[0],empty[0],ok);
     obs_set_output_source(1,nullptr);obs_source_dec_active(source);obs_source_filter_remove(source,filter);
     obs_source_release(filter);obs_source_release(source);obs_data_release(settings);obs_shutdown();std::filesystem::remove(path);

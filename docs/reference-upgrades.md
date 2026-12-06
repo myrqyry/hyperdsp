@@ -20,7 +20,7 @@ RtAudio device enumeration and offline callback pass; physical duplex not run.
 
 ## Continuation boundaries
 
-- Convolution: IR resampling, normalization, pre-delay, true-stereo matrix,
+- Convolution: pre-delay, true-stereo matrix,
   crossfade on replacement, graph integration, preview and worst-case profiling.
 - Soundpipe: inspect other distinct algorithms and provenance before importing;
   prioritize granular effects, talkbox and physical resonators, rather than

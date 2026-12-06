@@ -5,10 +5,12 @@
 #include <fstream>
 #include <cstring>
 #include <cstdint>
+#include <samplerate.h>
+#include <numeric>
 namespace hyperdsp {
 // Bounded RIFF/WAVE reader. No file I/O or decoding on audio thread.
-// Accept PCM16/24/32 and IEEE float32, with matching sample rate.
-inline std::vector<std::vector<float>> load_convolution_wav(const std::filesystem::path& path,unsigned rate,unsigned channels){
+// Accept PCM16/24/32 and IEEE float32, with offline bandlimited conversion to the stream rate.
+inline std::vector<std::vector<float>> load_convolution_wav(const std::filesystem::path& path,unsigned rate,unsigned channels,bool normalize=false){
     if(rate<8000||rate>192000||channels<1||channels>8)throw std::invalid_argument("Invalid stream format");
     constexpr size_t max_file=32*1024*1024;
     std::ifstream file(path,std::ios::binary|std::ios::ate);
@@ -32,10 +34,10 @@ inline std::vector<std::vector<float>> load_convolution_wav(const std::filesyste
     unsigned type=u16(fmt),count=u16(fmt+2),sr=u32(fmt+4),align=u16(fmt+12),bits=u16(fmt+14);
     if(!((type==1&&(bits==16||bits==24||bits==32))||(type==3&&bits==32)))
         throw std::runtime_error("Use PCM16/24/32 or float32 WAV");
-    if(sr!=rate||(count!=1&&count!=channels)||align!=count*(bits/8)||data_size%align)
-        throw std::runtime_error("WAV must match OBS sample rate and be mono or match OBS channel count");
+    if(sr<8000||sr>192000||(count!=1&&count!=channels)||align!=count*(bits/8)||data_size%align)
+        throw std::runtime_error("WAV rate must be 8–192 kHz and layout mono or match stream channel count");
     size_t frames=data_size/align;
-    if(!frames||frames>size_t(rate)*Convolution::max_seconds)throw std::runtime_error("IR exceeds four seconds");
+    if(!frames||frames>size_t(sr)*Convolution::max_seconds)throw std::runtime_error("IR exceeds four seconds");
     std::vector<std::vector<float>> result(count,std::vector<float>(frames));
     for(size_t i=0;i<frames;++i)for(unsigned c=0;c<count;++c){
         size_t p=data+i*align+c*(bits/8);
@@ -47,6 +49,36 @@ inline std::vector<std::vector<float>> load_convolution_wav(const std::filesyste
         if(!std::isfinite(v)||std::abs(v)>16)throw std::runtime_error("Invalid IR sample");
         result[c][i]=v;
     }
+    if(sr!=rate){
+        const double ratio=double(rate)/sr;
+        const auto output_frames=size_t((uint64_t(frames)*rate+sr-1)/sr);
+        // Zero-pad to an exact rational-rate boundary; enough trailing
+        // input is provided even when the IR is shorter than one output frame.
+        const size_t period=sr/std::gcd(sr,rate);
+        const size_t padded=((frames+period-1)/period)*period+period;
+        for(auto& channel:result){
+            channel.resize(padded,0);
+            std::vector<float> converted(output_frames);
+            SRC_DATA data{};
+            data.data_in=channel.data();data.input_frames=long(padded);
+            data.data_out=converted.data();data.output_frames=long(output_frames);
+            data.src_ratio=ratio;data.end_of_input=1;
+            const int error=src_simple(&data,SRC_SINC_BEST_QUALITY,1);
+            if(error||data.output_frames_gen!=long(output_frames))
+                throw std::runtime_error("Impulse response resampling failed");
+            // An IR is a sequence of filter coefficients, not playback
+            // audio: compensate sample-density changes to preserve gain.
+            for(float& v:converted)v=float(v/ratio);
+            channel=std::move(converted);
+        }
+    }
+    if(normalize){
+        float peak=0;
+        for(const auto& channel:result)for(float v:channel)peak=std::max(peak,std::abs(v));
+        if(peak>0)for(auto& channel:result)for(float& v:channel)v/=peak;
+    }
+    for(const auto& channel:result)for(float v:channel)
+        if(!std::isfinite(v)||std::abs(v)>16)throw std::runtime_error("Invalid converted IR sample");
     return result;
 }
 }

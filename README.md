@@ -21,7 +21,7 @@ for the isolated audition panel remains outstanding. See [CI qualification](docs
 
 ## Build and test (Linux)
 
-Requires a C++20 compiler, CMake, OBS development headers, libobs, Jansson development headers/library, and LADSPA SDK headers (on Mint: libjansson-dev and ladspa-sdk; Clock Sync also uses libsamplerate0-dev). Run `tests/verify.sh` for a fresh Debug build and the configured CTest suite, including numerical DSP checks and real libobs audio capture. Qt widget tests require the Effect Builder dependencies (Qt 6 Widgets), not a separate Qt Test module; LADSPA integration and CLI fixture tests require the SDK `amp.so` test plugin and Python 3. No model, download, physical audio device or neural dependency is needed.
+Requires a C++20 compiler, CMake, OBS development headers, libobs, Jansson development headers/library, and LADSPA SDK headers (on Mint: libjansson-dev and ladspa-sdk; Convolution and Clock Sync use libsamplerate0-dev). Run `tests/verify.sh` for a fresh Debug build and the configured CTest suite, including numerical DSP checks and real libobs audio capture. Qt widget tests require the Effect Builder dependencies (Qt 6 Widgets), not a separate Qt Test module; LADSPA integration and CLI fixture tests require the SDK `amp.so` test plugin and Python 3. No model, download, physical audio device or neural dependency is needed.
 
 On a headless Linux host with Xvfb available, run `xvfb-run -a tests/verify.sh` to provide a display for libobs.
 
@@ -185,7 +185,7 @@ Four shared modulation routes target delay, feedback, depth, rate, wet/dry and o
 
 Optional **HyperDSP Faust (trusted DSP)** compiles local Faust scripts with the system libfaust interpreter and exposes their declared controls. Enable the optional build and only load reviewed code; see [Faust setup and limits](docs/faust.md). **HyperDSP Csound / Cabbage (trusted DSP)** optionally runs Csound 6 effects with supported Cabbage 3 JSON slider metadata and native control-channel hints; see [Csound setup and limits](docs/csound.md).
 
-Add **HyperDSP Convolution** to apply a local WAV impulse response (mono or matching channel layout, matching OBS rate, up to four seconds). Wet/dry and output gain are adjustable; a rejected replacement leaves the last valid processor active. See [convolution setup and limitations](docs/convolution.md).
+Add **HyperDSP Convolution** to apply a local WAV impulse response (mono or matching channel layout, automatic rate conversion, up to four seconds). Optional linked peak normalization and same-path reload are supported. Wet/dry and output gain are adjustable; a rejected replacement leaves the last valid processor active. See [convolution setup and limitations](docs/convolution.md).
 
 Add **HyperDSP Space** for a swept 2–12-stage all-pass phaser or stereo algorithmic reverb. The phaser has adjustable center, octave sweep depth, rate, signed feedback and stereo phase spread. Use a parallel wet/dry blend for the characteristic notches. Reverb uses independent input diffusion and a normalized four-line Hadamard feedback delay network for each channel pair, with pre-delay, nominal decay (0.1–10 s), damping, room size and stereo width. The nominal decay is a per-line attenuation target before damping, not a calibrated acoustic measurement. Width zero gives a common wet signal for each pair; mono uses the common projection.
 

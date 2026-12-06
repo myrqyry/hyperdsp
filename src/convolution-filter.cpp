@@ -12,17 +12,20 @@ struct Packet {
 };
 struct Source {
     std::mutex control;
+    obs_source_t* source=nullptr;
     std::string accepted_path;
+    bool accepted_normalize=false;
     Packet accepted;
     RealtimeHandoff<Packet> handoff;
 };
 const char* name(void*){return "HyperDSP Convolution";}
 void defaults(obs_data_t* s){
     obs_data_set_default_string(s,"ir_path","");
+    obs_data_set_default_bool(s,"normalize",false);
     obs_data_set_default_double(s,"mix",1);
     obs_data_set_default_double(s,"gain_db",0);
 }
-void update(void* p,obs_data_t* s){
+void apply(void* p,obs_data_t* s,bool force_reload){
     auto* f=static_cast<Source*>(p);if(!f)return;
     std::lock_guard lock(f->control);
     obs_audio_info ai{};if(!obs_get_audio_info(&ai))return;
@@ -30,13 +33,14 @@ void update(void* p,obs_data_t* s){
     if(!channels||channels>MAX_AUDIO_CHANNELS||ai.samples_per_sec<8000||ai.samples_per_sec>192000)return;
     try{
         std::string path=obs_data_get_string(s,"ir_path");
+        const bool normalize=obs_data_get_bool(s,"normalize");
         Packet next=f->accepted;
-        if(path!=f->accepted_path||next.rate!=ai.samples_per_sec||next.channels!=channels){
+        if(force_reload||normalize!=f->accepted_normalize||path!=f->accepted_path||next.rate!=ai.samples_per_sec||next.channels!=channels){
             next.engine.reset();
             if(!path.empty()){
                 auto native=platform::native_path(path);
                 if(!native.is_absolute())throw std::runtime_error("Select an absolute WAV path");
-                auto ir=load_convolution_wav(native,ai.samples_per_sec,channels);
+                auto ir=load_convolution_wav(native,ai.samples_per_sec,channels,normalize);
                 next.engine=std::make_shared<Convolution>();
                 next.engine->prepare(ai.samples_per_sec,channels,ir);
             }
@@ -46,16 +50,26 @@ void update(void* p,obs_data_t* s){
         next.mix=std::isfinite(mix)?float(std::clamp(mix,0.0,1.0)):1;
         next.gain=std::isfinite(db)?float(std::pow(10.0,std::clamp(db,-60.0,12.0)/20)):1;
         auto packet=std::make_unique<Packet>(next);
-        f->accepted=std::move(next);f->accepted_path=std::move(path);
+        f->accepted=std::move(next);f->accepted_path=std::move(path);f->accepted_normalize=normalize;
         f->handoff.publish(std::move(packet));
     }catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP Convolution] IR rejected; preserving last valid processor: %s",e.what());}
 }
-void* create(obs_data_t* s,obs_source_t*){auto f=std::make_unique<Source>();update(f.get(),s);return f.release();}
+void update(void* p,obs_data_t* s){apply(p,s,false);}
+void* create(obs_data_t* s,obs_source_t* source){auto f=std::make_unique<Source>();f->source=source;update(f.get(),s);return f.release();}
+bool reload(obs_properties_t*,obs_property_t*,void* ptr){
+    auto* f=static_cast<Source*>(ptr);if(!f||!f->source)return false;
+    auto* settings=obs_source_get_settings(f->source);
+    if(settings){apply(f,settings,true);obs_data_release(settings);}
+    return false;
+}
 void destroy(void* p){delete static_cast<Source*>(p);}
-obs_properties_t* properties(void*){
+obs_properties_t* properties(void* ptr){
     auto* p=obs_properties_create();
     auto* ir=obs_properties_add_path(p,"ir_path","Impulse response",OBS_PATH_FILE,"WAV (*.wav *.WAV)",nullptr);
-    obs_property_set_long_description(ir,"Mono or matching channel count; matching OBS sample rate; PCM16/24/32 or float32; up to four seconds. Empty path bypasses.");
+    obs_property_set_long_description(ir,"Mono or matching channel count; 8–192 kHz automatically resampled to OBS rate; PCM16/24/32 or float32; up to four seconds. Empty path bypasses.");
+    auto* normalize=obs_properties_add_bool(p,"normalize","Normalize IR peak");
+    obs_property_set_long_description(normalize,"Scale all IR channels together to a peak of 1; preserves relative channel levels, not loudness. Off preserves the source coefficients.");
+    if(ptr)obs_properties_add_button2(p,"reload_ir","Reload impulse response",reload,ptr);
     obs_properties_add_float_slider(p,"mix","Wet / dry",0,1,.01);
     auto* gain=obs_properties_add_float_slider(p,"gain_db","Output gain",-60,12,.1);
     obs_property_float_set_suffix(gain," dB");

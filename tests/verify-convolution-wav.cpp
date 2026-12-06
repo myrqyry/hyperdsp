@@ -17,7 +17,26 @@ int main(){
     auto ir=load_convolution_wav(path,48000,2);
     if(ir.size()!=2||ir[0].size()!=2||ir[0][0]!=.5f||ir[1][0]!=-.5f||ir[0][1]!=.25f||ir[1][1]!=-.25f)return 1;
     auto reject=[&](unsigned rate,unsigned channels){try{load_convolution_wav(path,rate,channels);return false;}catch(const std::exception&){return true;}};
-    if(!reject(44100,2)||!reject(48000,6))return 2;
+    if(!reject(48000,6)||!reject(7999,2))return 2;
+    auto normalized=load_convolution_wav(path,48000,2,true);
+    if(normalized[0][0]!=1||normalized[1][0]!=-1||normalized[0][1]!=.5f)return 4;
+    // A delayed impulse in 48 kHz IR should arrive at the equivalent time
+    // in a 96 kHz engine, with gain preserved (sum of impulse coefficients).
+    std::vector<unsigned char> longwav(wav.begin(),wav.begin()+44);
+    auto put32=[&](size_t offset,uint32_t value){for(unsigned j=0;j<4;++j)longwav[offset+j]=static_cast<unsigned char>(value>>(8*j));};
+    constexpr unsigned frames=512;
+    longwav.resize(44+frames*4,0);put32(4,longwav.size()-8);put32(40,frames*4);
+    longwav[44+128*4+1]=64;longwav[44+128*4+3]=192;
+    std::swap(wav,longwav);write();
+    for(unsigned rate:{24000u,44100u,96000u}){
+        auto resampled=load_convolution_wav(path,rate,2);
+        if(resampled.size()!=2||resampled[0].size()!=size_t(std::ceil(frames*double(rate)/48000)))return 5;
+        auto peak=std::max_element(resampled[0].begin(),resampled[0].end());
+        if(std::abs(double(peak-resampled[0].begin())-128.*rate/48000)>1)return 6;
+        double sum=0;for(size_t i=0;i<resampled[0].size();++i){sum+=resampled[0][i];if(std::abs(resampled[0][i]+resampled[1][i])>1e-6)return 7;}
+        if(std::abs(sum-.5)>.005)return 8;
+    }
+    std::swap(wav,longwav);
     wav.pop_back();write();if(!reject(48000,2))return 3;
     std::filesystem::remove(path);std::puts("CONVOLUTION_WAV passed");
 }
