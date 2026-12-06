@@ -83,15 +83,40 @@ int main(int argc,char** argv){
     std::printf("CLOCK_OBS packets=%llu frames=%llu correction=%g locked=%d continuity=%d pass=%d\n",
         (unsigned long long)probe.packets,(unsigned long long)probe.frames,correction,locked,probe.ok,ok);
     calldata_free(&d);
+    auto read_v2=[&]{
+        calldata_init(&d);
+        return proc_handler_call(obs_source_get_proc_handler(clock),"hyperdsp_clock_sync_status_v2",&d);
+    };
+    const bool v2=read_v2();
+    const auto observed=calldata_float(&d,"reference_ppm");
+    const auto frames=calldata_int(&d,"input_frames");
+    ok=ok&&v2&&calldata_bool(&d,"fresh")&&calldata_bool(&d,"reference_valid")&&
+        std::abs(observed-400)<1&&frames==7200000&&
+        uint64_t(calldata_int(&d,"output_frames"))==probe.frames;
+    std::printf("CLOCK_OBS_REFERENCE ppm=%g input=%lld fresh=%d pass=%d\n",
+        observed,(long long)frames,calldata_bool(&d,"fresh"),ok);
+    calldata_free(&d);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    ok=read_v2()&&ok;
+    ok=ok&&!calldata_bool(&d,"fresh")&&!calldata_bool(&d,"reference_valid")&&
+        !calldata_bool(&d,"locked")&&std::string(calldata_string(&d,"state")?calldata_string(&d,"state"):"")=="stale";
+    calldata_free(&d);
     probe={};stream(1,start+200000000000ULL,0);
     calldata_init(&d);proc_handler_call(obs_source_get_proc_handler(clock),"hyperdsp_clock_sync_status_v1",&d);
     ok=ok&&!calldata_bool(&d,"locked")&&calldata_int(&d,"relocks")==1&&probe.ok&&probe.packets==1;
+    calldata_free(&d);
+    ok=read_v2()&&ok;
+    ok=ok&&calldata_bool(&d,"fresh")&&!calldata_bool(&d,"reference_valid")&&
+        std::string(calldata_string(&d,"last_reset")?calldata_string(&d,"last_reset"):"")=="discontinuity"&&calldata_int(&d,"input_frames")==480;
     calldata_free(&d);
     auto* settings=obs_source_get_settings(clock);
     obs_data_set_int(settings,"quality",0);obs_data_set_double(settings,"limit_ppm",50);
     obs_source_update(clock,settings);obs_data_release(settings);
     calldata_init(&d);proc_handler_call(obs_source_get_proc_handler(clock),"hyperdsp_clock_sync_status_v1",&d);
     ok=ok&&calldata_bool(&d,"available")&&!calldata_bool(&d,"locked")&&std::abs(calldata_float(&d,"ratio")-1)<1e-9;
+    calldata_free(&d);
+    ok=read_v2()&&ok;
+    ok=ok&&!calldata_bool(&d,"fresh")&&std::string(calldata_string(&d,"state")?calldata_string(&d,"state"):"")=="pending";
     calldata_free(&d);
     probe={};replace_clock=clock;
     stream(3,start+300000000000ULL,0);

@@ -12,8 +12,92 @@ libsamplerate fast/medium/best sinc converters run on preallocated application-o
 
 The native properties refresh button reads a snapshot; the versioned hyperdsp_clock_sync_status_v1 procedure exposes available, locked, limited, drift_ppm, correction_ppm, ratio, error_ms and relocks for polling. Atomic snapshot readers do not take the processing mutex. A stale snapshot (no packet in one second) cannot report locked. This is not an automatic on-screen meter.
 
+## Reference-rate and continuity diagnostics (v2)
+
+The independent reference-rate estimate is 1e6 times (elapsed
+reference seconds / nominal duration of preceding input frames - 1).
+It becomes valid after five nominal seconds in a continuity segment.
+Unlike the PI integral or applied correction, it is not clamped to
+the configured correction limit. The sign follows the existing
+positive-output-correction convention. Timestamp jitter can bias the
+estimate, especially on short runs and in arrival mode. It does not
+measure an independent monitoring clock, physical oscillator, or
+end-to-end latency.
+
+The packet interval error is the latest reference timestamp step
+minus the preceding packet's nominal duration; the peak is its
+absolute maximum within the segment. This includes rate offset and
+timestamp irregularity, not just scheduler jitter. A discontinuity
+starts a new segment; its gap is not folded into the next segment's
+peak. Frame counts are actual accepted input and generated output
+frames (including SRC priming effects). Their difference is not a
+hardware buffer occupancy or underrun estimate.
+
+The unchanged v1 procedure remains available. The additive
+`hyperdsp_clock_sync_status_v2` procedure exposes:
+
+- available, fresh, state: pending, acquiring, locked, limited,
+  stale, invalid or unavailable. Only fresh snapshots may claim
+  lock, correction limit, or a valid reference estimate; stale
+  numerical values may remain for historical inspection.
+- reference_valid, reference_ppm, drift_ppm (PI integral),
+  correction_ppm, ratio, error_ms (filtered phase error),
+  interval_error_ms, peak_interval_error_ms.
+- input_frames, output_frames (current continuity segment);
+  relocks, invalid_packets, converter_failures (current prepared
+  converter lifetime); last_reset (initial, discontinuity,
+  invalid_packet, converter_failure, external).
+
+The producer publishes these through its existing bounded atomic
+snapshot, not a callback mutex or event queue. Failed snapshot
+reads return unavailable. A prepared replacement clears the
+reported measurements until adoption. No new dependency, native
+driver, extra buffering, or PI controller tuning is introduced.
+Timestamp arithmetic rejects values that would overflow the
+output timestamp range.
+
+FlexASIO was reviewed as an externally installable Windows
+ASIO-to-PortAudio adapter, not a universal OBS capture solution.
+Its [backend guide](https://github.com/dechamps/FlexASIO/blob/master/BACKENDS.md)
+and [FAQ](https://github.com/dechamps/FlexASIO/blob/master/FAQ.md)
+distinguish backend-dependent buffering and independent-device
+clock problems. Its source is MIT-licensed; its ASIO SDK licensing
+is separate. No driver code is embedded or installed. A future
+native device transport should reuse the existing Clock Sync
+contract rather than duplicate correction logic.
+
 ## Evidence and provenance
 
 The design was motivated by [norihiro/obs-async-audio-filter](https://github.com/norihiro/obs-async-audio-filter), particularly its use of asynchronous resampling and slow feedback to correct independent clocks. HyperDSP uses its own PI controller, preallocated buffer handling, bounded correction and diagnostics; no upstream plugin source was copied. libsamplerate is linked as a system dependency (BSD-2-Clause). The upstream plugin uses a different lag-lead controller.
 
 Core tests simulate 150 seconds each of -400, 0 and +400 ppm reference duration offset at 48 kHz stereo with 0.2 ms sinusoidal timestamp jitter. Final corrections -401.716, -0.395, +400.927 ppm; steady-state frame count difference from ideal less than 53 frames including converter lookahead, stereo proportionality and RMS preserved. Additional tests exercise all three quality modes, variable packets and 44.1 kHz mono, configured saturation at 100 ppm, invalid input and relocking. Actual libobs source-to-filter-to-downstream-filter routing processes 15,000 accelerated synthetic packets at +400 ppm, generating 7,202,828 frames (ideal 7,202,880; difference includes SRC priming), continuous timestamps and preserved stereo, with correction +401.321 ppm. The test verifies settings and diagnostics and a timestamp jump. These are simulated timestamps, not a 150-second hardware capture or measurement of monitoring stability. Physical devices, OBS arrival-mode behavior in real workloads, long-running CPU budget and listening quality remain unqualified.
+
+### December 5 v2 qualification
+
+Core tests retain the previous waveform and PI correction assertions
+and add independent reference estimation under simulated jitter,
+actual segment frame counts, correction saturation (+400 ppm
+observed at a +100 ppm applied limit), invalid/rewound timestamp
+handling and uint64 timestamp range rejection. The real libobs
+filter-chain test reports +400 ppm independently, 7,200,000 input
+frames and 7,202,828 generated frames, matching downstream capture.
+It verifies stale reference/lock invalidation, pending replacement,
+and new-segment accounting after a timestamp jump. The new native
+test initially failed against the old module without v2; rebuilt
+module passes both clock tests (5.29 s).
+
+A strict allocation-audited Linux callback benchmark at 48 kHz,
+stereo, 120 frames measured 2,000 callbacks in each of the idle and
+concurrent irrelevant-settings-write phases. Output/timestamp parity
+passed, zero observed allocator/free calls and zero measured wall or
+thread CPU overruns against the 2.5 ms block budget. Idle/edit p99
+21.35/27.65 us, maximum 30.51/33.49 us. This single isolated run
+does not establish a real device's latency, glitch rate, or a
+performance improvement over the prior build.
+Logs: build/clock-diagnostics-20261205/focused.log and callback.log.
+
+Full configured Linux Release build and CTest: 82/82 passed in
+121.11 seconds (ctest.log). This is the current local worktree,
+including unrelated pre-existing edits; only the Clock Sync changes
+are included in this checkpoint. No live OBS installation or
+Windows device qualification.

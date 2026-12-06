@@ -45,7 +45,7 @@ All 15 OBS filter adapters now adopt prepared settings or engines at block bound
 
 ## Clock Sync
 
-**HyperDSP Clock Sync** is a standalone adaptive sample-rate filter for live hardware/network capture. It compensates small clock-rate differences before other DSP and neural filters; it is not a graph node because it changes packet length and timestamps. Choose source timestamps (default) or OBS arrival time, fast/medium/best sinc quality and a correction limit of 50–2000 ppm. Refresh diagnostics in the native OBS properties to read lock state, estimated correction, applied ratio, timing error and relocks.
+**HyperDSP Clock Sync** is a standalone adaptive sample-rate filter for live hardware/network capture. It compensates small clock-rate differences before other DSP and neural filters; it is not a graph node because it changes packet length and timestamps. Choose source timestamps (default) or OBS arrival time, fast/medium/best sinc quality and a correction limit of 50–2000 ppm. Refresh diagnostics in the native OBS properties to distinguish observed reference-rate offset from applied correction, read packet interval error and its peak, actual input/output frame counts, freshness, relocks, invalid packets, converter failures and reset reason. The reference estimate requires five seconds of nominal input duration and describes the selected timestamps, not a separate hardware-clock measurement.
 
 Clock Sync is built by default with libsamplerate; use -DHYPERDSP_BUILD_CLOCK_SYNC=OFF to omit it. Apply only to appropriate live sources, not local media files or sources whose clocks are already corrected. Independent monitoring-device clocks are not synchronized. See [Clock Sync design and verification](docs/clock-sync.md).
 

@@ -138,8 +138,10 @@ automatic installation, borrowed AGPL implementation or JUCE dependency.
 
 Prioritized follow-on slices (not shipped):
 - Characterize clock-drift compensation separately from callback starvation.
-  Extend existing Clock Sync diagnostics, discontinuity fades and jitter
-  reserve only after measured packet-gap, callback-budget and hardware tests.
+  Clock Sync v2 now separates observed reference-rate offset from
+  bounded correction, with segment frame accounting, packet-interval
+  errors, freshness and reset diagnostics. Discontinuity fades and jitter
+  reserve still require measured packet-gap, callback-budget and hardware tests.
   Avoid unnecessary buffering on the native fixed-frame path.
 - Establish one optional MIDI control contract with Aftermarket, Timeline and
   HyperDSP: stable source/filter/parameter identities, last-touched history,

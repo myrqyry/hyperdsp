@@ -29,32 +29,48 @@ struct Source {
     // reports acquiring until the next packet adopts the prepared engine.
     std::atomic<uint64_t> sequence{0},generation{0},relocks{0},last_packet{0};
     std::atomic<double> drift{0},correction{0},error{0};
-    std::atomic<unsigned> flags{0};
+    std::atomic<unsigned> flags{0},reset_reason{0};
+    std::atomic<double> reference{0},interval{0},peak_interval{0};
+    std::atomic<uint64_t> input_frames{0},output_frames{0},invalid_packets{0},converter_failures{0};
+    enum class Freshness { unavailable,pending,invalid,stale,fresh };
     static_assert(std::atomic<double>::is_always_lock_free);
     static_assert(std::atomic<uint64_t>::is_always_lock_free);
     void publish(const Prepared& state,uint64_t stamp){
         auto d=state.engine.diagnostics();
         sequence.fetch_add(1);
         drift.store(d.drift_ppm);correction.store(d.correction_ppm);error.store(d.error_ms);
-        relocks.store(d.relocks);flags.store(1u|(d.locked?2u:0u)|(d.limited?4u:0u));
+        relocks.store(d.relocks);flags.store(1u|(d.locked?2u:0u)|(d.limited?4u:0u)|(d.reference_valid?8u:0u));
+        reference.store(d.reference_ppm);interval.store(d.interval_error_ms);peak_interval.store(d.peak_interval_error_ms);
+        input_frames.store(d.input_frames);output_frames.store(d.output_frames);
+        invalid_packets.store(d.invalid_packets);converter_failures.store(d.converter_failures);
+        reset_reason.store(static_cast<unsigned>(d.last_reset));
         generation.store(state.generation);last_packet.store(stamp);
         sequence.fetch_add(1);
     }
-    bool snapshot(ClockSync::Diagnostics& d)const{
+    bool snapshot(ClockSync::Diagnostics& d,Freshness* freshness=nullptr)const{
+        if(freshness)*freshness=Freshness::unavailable;
         for(int i=0;i<3;++i){
             auto a=sequence.load();if(a&1)continue;
             auto flag=flags.load();
             auto applied=generation.load(),stamp=last_packet.load();
-            d={drift.load(),correction.load(),error.load(),relocks.load(),bool(flag&2),bool(flag&4)};
+            d={drift.load(),correction.load(),error.load(),relocks.load(),bool(flag&2),bool(flag&4),
+                bool(flag&8),reference.load(),interval.load(),peak_interval.load(),input_frames.load(),output_frames.load(),
+                invalid_packets.load(),converter_failures.load(),static_cast<ClockSync::ResetReason>(reset_reason.load())};
             if(sequence.load()==a){
                 auto desired=requested.load();
-                if(desired!=applied){d={};return desired!=0;}
-                auto now=os_gettime_ns();
-                if(!stamp||now<stamp||now-stamp>1000000000ULL)d.locked=false;
-                return bool(flag&1)&&!interrupted.load();
+                if(desired!=applied){
+                    d={};if(freshness&&desired)*freshness=Freshness::pending;return desired!=0;
+                }
+                const auto now=os_gettime_ns();
+                const bool usable=bool(flag&1)&&!interrupted.load();
+                const auto state=!usable?Freshness::unavailable:!stamp?Freshness::invalid:
+                    now<stamp||now-stamp>1000000000ULL?Freshness::stale:Freshness::fresh;
+                if(state!=Freshness::fresh){d.locked=false;d.reference_valid=false;}
+                if(freshness)*freshness=state;
+                return usable;
             }
         }
-        return false;
+        d={};return false;
     }
 };
 const char* name(void*){return "HyperDSP Clock Sync";}
@@ -93,18 +109,59 @@ void status(void* ptr,calldata_t* data){
     calldata_set_float(data,"correction_ppm",d.correction_ppm);calldata_set_float(data,"ratio",1+d.correction_ppm*1e-6);
     calldata_set_float(data,"error_ms",d.error_ms);calldata_set_int(data,"relocks",d.relocks);
 }
+const char* reset_name(ClockSync::ResetReason reason){
+    using R=ClockSync::ResetReason;
+    switch(reason){case R::discontinuity:return "discontinuity";case R::invalid_packet:return "invalid_packet";
+        case R::converter_failure:return "converter_failure";case R::external:return "external";default:return "initial";}
+}
+const char* state_name(Source::Freshness state,const ClockSync::Diagnostics& d){
+    using F=Source::Freshness;
+    switch(state){case F::pending:return "pending";case F::invalid:return "invalid";case F::stale:return "stale";
+        case F::fresh:return d.limited?"limited":d.locked?"locked":"acquiring";default:return "unavailable";}
+}
+void status_v2(void* ptr,calldata_t* data){
+    auto* f=static_cast<Source*>(ptr);
+    ClockSync::Diagnostics d;
+    Source::Freshness state=Source::Freshness::unavailable;
+    const bool available=f&&f->snapshot(d,&state);
+    calldata_set_bool(data,"available",available);
+    calldata_set_bool(data,"fresh",state==Source::Freshness::fresh);
+    calldata_set_string(data,"state",state_name(state,d));
+    calldata_set_string(data,"last_reset",reset_name(d.last_reset));
+    calldata_set_bool(data,"locked",d.locked&&state==Source::Freshness::fresh);
+    calldata_set_bool(data,"limited",d.limited&&state==Source::Freshness::fresh);
+    calldata_set_bool(data,"reference_valid",d.reference_valid&&state==Source::Freshness::fresh);
+    calldata_set_float(data,"reference_ppm",d.reference_ppm);
+    calldata_set_float(data,"drift_ppm",d.drift_ppm);
+    calldata_set_float(data,"correction_ppm",d.correction_ppm);
+    calldata_set_float(data,"ratio",1+d.correction_ppm*1e-6);
+    calldata_set_float(data,"error_ms",d.error_ms);
+    calldata_set_float(data,"interval_error_ms",d.interval_error_ms);
+    calldata_set_float(data,"peak_interval_error_ms",d.peak_interval_error_ms);
+    calldata_set_int(data,"input_frames",d.input_frames);
+    calldata_set_int(data,"output_frames",d.output_frames);
+    calldata_set_int(data,"relocks",d.relocks);
+    calldata_set_int(data,"invalid_packets",d.invalid_packets);
+    calldata_set_int(data,"converter_failures",d.converter_failures);
+}
 void* create(obs_data_t* s,obs_source_t* source){
     auto f=std::make_unique<Source>();update(f.get(),s);
     proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_clock_sync_status_v1(out bool available, out bool locked, out bool limited, out float drift_ppm, out float correction_ppm, out float ratio, out float error_ms, out int relocks)",status,f.get());
+    proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_clock_sync_status_v2(out bool available, out bool fresh, out string state, out string last_reset, out bool locked, out bool limited, out bool reference_valid, out float reference_ppm, out float drift_ppm, out float correction_ppm, out float ratio, out float error_ms, out float interval_error_ms, out float peak_interval_error_ms, out int input_frames, out int output_frames, out int relocks, out int invalid_packets, out int converter_failures)",status_v2,f.get());
     return f.release();
 }
 void destroy(void* p){delete static_cast<Source*>(p);}
 std::string description(Source* f){
     if(!f)return "Synchronizes a live capture clock; not for local file playback.";
-    ClockSync::Diagnostics d;if(!f->snapshot(d))return "Diagnostics unavailable; refresh to retry.";
-    char buffer[320];
-    std::snprintf(buffer,sizeof(buffer),"%s | estimated correction %+.1f ppm | applied %+.1f ppm (%.7f) | phase error %+.3f ms | relocks %llu",
-        d.limited?"Correction limit reached":d.locked?"Locked":"Acquiring",d.drift_ppm,d.correction_ppm,1+d.correction_ppm*1e-6,d.error_ms,(unsigned long long)d.relocks);
+    ClockSync::Diagnostics d;Source::Freshness state;
+    if(!f->snapshot(d,&state))return "Diagnostics unavailable; refresh to retry.";
+    char observed[64]="collecting / unavailable";
+    if(d.reference_valid)std::snprintf(observed,sizeof(observed),"%+.1f ppm",d.reference_ppm);
+    char buffer[640];
+    std::snprintf(buffer,sizeof(buffer),"%s | observed reference offset %s | applied %+.1f ppm | phase %+.3f ms | interval %+.3f ms (peak %.3f ms) | input/output frames %llu/%llu | relocks %llu | invalid %llu | converter failures %llu | last reset %s",
+        state_name(state,d),observed,d.correction_ppm,d.error_ms,d.interval_error_ms,d.peak_interval_error_ms,
+        (unsigned long long)d.input_frames,(unsigned long long)d.output_frames,(unsigned long long)d.relocks,
+        (unsigned long long)d.invalid_packets,(unsigned long long)d.converter_failures,reset_name(d.last_reset));
     return buffer;
 }
 bool refresh(obs_properties_t* p,obs_property_t*,void* ptr){

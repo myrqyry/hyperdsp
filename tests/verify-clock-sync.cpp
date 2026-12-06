@@ -29,6 +29,10 @@ int main(){
             if(block>14000)tailError=std::max(tailError,std::abs(double(total)-double((block+1)*480)*(1+ppm/1e6)));
         }
         auto d=clock.diagnostics();
+        ok=ok&&d.reference_valid&&std::abs(d.reference_ppm-ppm)<5&&
+            d.input_frames==7200000&&d.output_frames==total&&
+            d.peak_interval_error_ms>0&&d.peak_interval_error_ms<.1;
+
         auto rms=std::sqrt(sum/n);
         ok=ok&&d.locked&&std::abs(d.correction_ppm-ppm)<35&&tailError<250&&std::abs(rms-.282843)<.003;
         std::printf("CLOCK ppm=%g correction=%g drift=%g error_ms=%g frame_error=%g rms=%g lock=%d\
@@ -37,6 +41,10 @@ int main(){
         ok=ok&&reset.valid&&!clock.diagnostics().locked&&clock.diagnostics().relocks==1&&reset.timestamp==base+200000000000ULL;
         ok=ok&&!clock.process(in,480,0).valid;
         ok=ok&&!clock.process(in,9000,base).valid;
+        auto invalid=clock.diagnostics();
+        ok=ok&&invalid.invalid_packets==2&&invalid.input_frames==0&&
+            !invalid.reference_valid&&invalid.last_reset==ClockSync::ResetReason::invalid_packet;
+
     }
     // Variable packet sizes, a different rate and every quality setting.
     for(unsigned quality=0;quality<3;++quality){
@@ -51,6 +59,22 @@ int main(){
         }
         ok=ok&&input>=output&&input-output<256;
     }
+    // Input rate and packet arrival jitter are distinct from the PI correction.
+    ClockSync measured;ok=measured.prepare(48000,1,0,100)&&ok;
+    std::array<float,480> measurement{};const float* mp[]={measurement.data()};
+    for(unsigned i=0;i<1001;++i)
+        ok=ok&&measured.process(mp,480,1000000000000ULL+uint64_t(i)*10004000ULL).valid;
+    auto md=measured.diagnostics();
+    ok=ok&&md.reference_valid&&std::abs(md.reference_ppm-400)<.01&&md.limited&&
+        std::abs(md.interval_error_ms-.004)<.00001&&md.input_frames==480480;
+    // A regression in reference time is a discontinuity, not an unsigned wrap.
+    auto rewind=measured.process(mp,480,1000000000000ULL);
+    md=measured.diagnostics();
+    ok=ok&&rewind.valid&&md.relocks==1&&md.last_reset==ClockSync::ResetReason::discontinuity&&
+        md.input_frames==480&&!md.reference_valid&&md.peak_interval_error_ms==0;
+    // Overflowing a packet's timestamp range cannot silently wrap.
+    ok=ok&&!measured.process(mp,480,UINT64_MAX-1).valid;
+    ok=ok&&measured.diagnostics().invalid_packets==1;
     ClockSync limited;ok=limited.prepare(48000,1,0,100)&&ok;
     std::array<float,480> mono{};const float* p[]={mono.data()};
     for(unsigned i=0;i<3000;++i)ok=limited.process(p,480,1000000000000ULL+uint64_t(i)*10010000ULL).valid&&ok;
