@@ -193,7 +193,7 @@ struct State{
 void defaults(obs_data_t* s){obs_data_set_default_int(s,"engine",0);obs_data_set_default_int(s,"chip_preset",0);obs_data_set_default_double(s,"gain",.3);obs_data_set_default_bool(s,"alsa_midi",false);}
 void update(void* p,obs_data_t* s){
     Config c;c.path=obs_data_get_string(s,"soundfont");double gain=obs_data_get_double(s,"gain");c.gain=float(std::isfinite(gain)?std::clamp(gain,0.,1.):.3);
-    c.engine=unsigned(std::clamp<int64_t>(obs_data_get_int(s,"engine"),0,3));
+    c.engine=unsigned(std::clamp<int64_t>(obs_data_get_int(s,"engine"),0,chip_count));
     c.chip_preset=unsigned(std::clamp<int64_t>(obs_data_get_int(s,"chip_preset"),0,3));
     c.alsa=obs_data_get_bool(s,"alsa_midi");obs_audio_info ai{};if(obs_get_audio_info(&ai))c.rate=ai.samples_per_sec;
     static_cast<State*>(p)->update(std::move(c));
@@ -229,7 +229,7 @@ obs_properties_t* properties(void* p){
     auto* props=obs_properties_create();
     auto* engine=obs_properties_add_list(props,"engine","Synthesis engine",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
     obs_property_list_add_int(engine,"SoundFont (FluidSynth)",0);
-    for(unsigned i=0;i<3;++i)obs_property_list_add_int(engine,chip_names[i],i+1);
+    for(unsigned i=0;i<chip_count;++i)obs_property_list_add_int(engine,chip_names[i],i+1);
     obs_runtime::add(props,obs_runtime::fluid);
     obs_properties_add_path(props,"soundfont","Local SoundFont",OBS_PATH_FILE,"SoundFont (*.sf2 *.sf3);;All files (*.*)",nullptr);
     auto* preset=obs_properties_add_list(props,"chip_preset","Chip instrument preset",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
@@ -240,7 +240,17 @@ obs_properties_t* properties(void* p){
         const bool chip=obs_data_get_int(settings,"engine")!=0;
         for(auto key:{"runtime_location","runtime_download","runtime_folder","runtime_import","soundfont"})
             if(auto* prop=obs_properties_get(props,key))obs_property_set_visible(prop,!chip);
-        obs_property_set_visible(obs_properties_get(props,"chip_preset"),chip);
+        auto* preset=obs_properties_get(props,"chip_preset");
+        obs_property_set_visible(preset,chip);
+        obs_property_list_clear(preset);
+        const auto k=obs_data_get_int(settings,"engine");
+        const bool psg=k>0&&k<=chip_count&&chip_psg(ChipKind(k-1));
+        const char* fm[]={"Sine","FM Bass","FM Bell","FM Lead"};
+        const char* ssg[]={"Pulse","Soft pulse","Tone + noise","Noise"};
+        const char* sn[]={"Pulse","Soft pulse","Medium pulse","Muted pulse"};
+        const auto* labels=psg?(k==int(ChipKind::SN76489)+1?sn:ssg):fm;
+        for(unsigned i=0;i<4;++i)obs_property_list_add_int(preset,labels[i],i);
+        obs_property_set_long_description(preset,psg?"MIDI channel 10 triggers chip noise. Program changes select the four patches (program modulo 4).":"MIDI program changes select four original register patches (program modulo 4).");
         return true;
     });
     obs_properties_add_float_slider(props,"gain","Synth gain",0,1,.01);

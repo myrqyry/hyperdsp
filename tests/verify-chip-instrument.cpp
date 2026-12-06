@@ -23,7 +23,7 @@ static std::array<double,2> stereo_rms(ChipInstrument& s,unsigned blocks){
     for(auto& v:e)v=std::sqrt(v/(480*blocks));return e;
 }
 int main(){
-    for(auto chip:{ChipKind::YM2612,ChipKind::YM2151,ChipKind::OPL3}){
+    for(auto chip:{ChipKind::YM2612,ChipKind::YM2151,ChipKind::OPL3,ChipKind::YM3438,ChipKind::YMF276,ChipKind::YM2164,ChipKind::YM3526,ChipKind::YM3812,ChipKind::Y8950,ChipKind::YMF289B,ChipKind::YM2203,ChipKind::YM2608,ChipKind::YM2610,ChipKind::YM2610B,ChipKind::YMF288}){
         ChipInstrument a(chip,48000,.6f,0),b(chip,48000,.6f,0);
         if(!a.midi({0x90,69,110})||!b.midi({0x90,69,110}))return 1;
         auto x=render(a,48000,317),y=render(b,48000,1);
@@ -62,10 +62,23 @@ int main(){
         auto left=stereo_rms(pan,20);
         pan.midi({0xb0,10,127});stereo_rms(pan,30);
         auto right=stereo_rms(pan,20);
-        if(left[0]<.005||left[1]>.001||right[1]<.005||right[0]>.001)return 12;
+        if(chip_hardware_stereo(chip)){if(left[0]<.005||left[1]>.001||right[1]<.005||right[0]>.001)return 12;}else if(left[0]<.005||std::abs(left[0]-left[1])>.000001||std::abs(right[0]-right[1])>.000001)return 12;
         pan.midi({0x80,69,0});stereo_rms(pan,100);auto released=stereo_rms(pan,30);
         if(released[0]>.001||released[1]>.001)return 13;
         std::printf("CHIP_PAN %u left=%g,%g right=%g,%g release=%g,%g\n",unsigned(chip),left[0],left[1],right[0],right[1],released[0],released[1]);
         for(unsigned rate:{44100u,96000u}){ChipInstrument c(chip,rate,.6f,0);c.midi({0x90,69,110});auto z=render(c,rate,257);if(std::abs(pitch(z,rate)-440)>4)return 9;}
+    }
+    for(auto chip:{ChipKind::YM2149,ChipKind::SN76489}){
+        ChipInstrument a(chip,48000,.6f),b(chip,48000,.6f);
+        a.midi({0x90,69,110});b.midi({0x90,69,110});
+        auto x=render(a,48000,317),y=render(b,48000,1);
+        double f=pitch(x,48000);
+        std::printf("PSG %u native=%u voices=%u rms=%g pitch=%g exact=%d\n",unsigned(chip),a.native_rate(),a.polyphony(),rms(x,12000),f,x==y);
+        if(x!=y||rms(x,12000)<.003||std::abs(f-440)>4)return 14;
+        a.midi({0xe0,127,127});
+        if(std::abs(pitch(render(a,48000,480),48000)-493.88)>5)return 15;
+        a.midi({0x80,69,0});if(rms(render(a,48000,317),24000)>.0001)return 16;
+        a.midi({0x99,36,110});if(rms(render(a,48000,317),12000)<.003)return 17;
+        a.panic();if(rms(render(a,48000,317),24000)>.0001)return 18;
     }
 }

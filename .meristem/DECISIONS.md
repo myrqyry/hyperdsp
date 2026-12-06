@@ -38,3 +38,15 @@ Use entries like:
 - See docs/chip-lab.md for verified scope and remaining hardware/adapter
   limitations. Tracker macros, full patch editing and module playback are
   separate follow-up work.
+
+## 2026-12-05 — Expand Chip Lab catalog
+
+- Keep original source IDs and engine enum values stable; append models.
+- Actual ymfm OPN/OPM/OPL cores (15 FM models) and the ymfm SSG plus
+  MIT emu76489 PSG are built in. Mono hardware stays mono; expose only
+  the synthesis sections implemented by the adapter. Native clocks,
+  register controls and verified audio take precedence over a large
+  selector of unimplemented engines.
+- User's goal is broad chip coverage. Remaining families (NES/GB/SID,
+  POKEY/TIA, SCC/PC Engine, SNES/Amiga, OPLL/OPZ, etc.) are follow-up
+  adapters, not aliases of existing synthesis. See docs/chip-lab.md.

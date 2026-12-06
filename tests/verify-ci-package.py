@@ -31,6 +31,7 @@ for component in ("emusc", "runtime-headers"):
         expected.add(f"data/licenses/{component}/{name}")
 expected.update(("data/licenses/opus/COPYING", "data/licenses/opus/PROVENANCE.md"))
 expected.update(("data/licenses/ymfm/LICENSE", "data/licenses/ymfm/PROVENANCE.md"))
+expected.update(("data/licenses/emu76489/LICENSE", "data/licenses/emu76489/PROVENANCE.md"))
 expected = {f"hyperdsp/{name}" for name in expected}
 with tarfile.open(archive, "r:gz") as tar:
     members = tar.getmembers()
@@ -56,6 +57,9 @@ for name, source in (("COPYING", build / "deps/opus-1.6.1-src/opus-1.6.1/COPYING
 for name in ("LICENSE", "PROVENANCE.md"):
     if (plugin / "data/licenses/ymfm" / name).read_bytes() != (ROOT / "third_party/ymfm" / name).read_bytes():
         raise SystemExit("ymfm notice mismatch: " + name)
+for name in ("LICENSE", "PROVENANCE.md"):
+    if (plugin / "data/licenses/emu76489" / name).read_bytes() != (ROOT / "third_party/emu76489" / name).read_bytes():
+        raise SystemExit("emu76489 notice mismatch: " + name)
 for name, source in runtime_assets.items():
     if (plugin / name).read_bytes() != source.read_bytes():
         raise SystemExit(f"Voice runtime asset mismatch: {name}")

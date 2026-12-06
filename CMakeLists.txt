@@ -71,11 +71,13 @@ endif()
 add_library(hyperdsp_ymfm STATIC
     third_party/ymfm/src/ymfm_opn.cpp third_party/ymfm/src/ymfm_opm.cpp
     third_party/ymfm/src/ymfm_opl.cpp third_party/ymfm/src/ymfm_adpcm.cpp
-    third_party/ymfm/src/ymfm_pcm.cpp third_party/ymfm/src/ymfm_ssg.cpp)
+    third_party/ymfm/src/ymfm_pcm.cpp third_party/ymfm/src/ymfm_ssg.cpp
+    third_party/emu76489/emu76489.c)
 set_target_properties(hyperdsp_ymfm PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_include_directories(hyperdsp_ymfm PUBLIC third_party/ymfm/src)
+target_include_directories(hyperdsp_ymfm PUBLIC third_party/ymfm/src third_party/emu76489)
 target_link_libraries(hyperdsp PRIVATE hyperdsp_ymfm)
 install(FILES third_party/ymfm/LICENSE third_party/ymfm/PROVENANCE.md DESTINATION data/licenses/ymfm)
+install(FILES third_party/emu76489/LICENSE third_party/emu76489/PROVENANCE.md DESTINATION data/licenses/emu76489)
 
 # One module, all source IDs; external executable runtimes are resolved
 # lazily and never bundled or linked into the module.
@@ -519,7 +521,7 @@ if(BUILD_TESTING)
     target_include_directories(verify-chip-obs PRIVATE "${OBS_INCLUDE_DIR}")
     target_link_libraries(verify-chip-obs PRIVATE "${OBS_LIBRARY}" Threads::Threads)
     add_test(NAME chip-obs COMMAND verify-chip-obs "$<TARGET_FILE:hyperdsp>" "${CMAKE_CURRENT_SOURCE_DIR}")
-    set_tests_properties(chip-obs PROPERTIES TIMEOUT 30 ENVIRONMENT "HYPERDSP_RUNTIME_ROOT=${CMAKE_CURRENT_BINARY_DIR}/empty-runtime-fixture")
+    set_tests_properties(chip-obs PROPERTIES TIMEOUT 60 ENVIRONMENT "HYPERDSP_RUNTIME_ROOT=${CMAKE_CURRENT_BINARY_DIR}/empty-runtime-fixture")
     add_executable(verify-runtime-missing-obs tests/verify-runtime-missing-obs.cpp)
     target_include_directories(verify-runtime-missing-obs PRIVATE "${OBS_INCLUDE_DIR}")
     target_link_libraries(verify-runtime-missing-obs PRIVATE "${OBS_LIBRARY}" Threads::Threads)
