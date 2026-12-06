@@ -203,4 +203,48 @@ int main(){
             if(rms(render(a,48000,317),24000)<.003)return 48;
         }
     }
+    for(auto chip:{ChipKind::Namco163,ChipKind::Sunsoft5B}){
+        ChipInstrument a(chip,48000,.6f),b(chip,48000,.6f);
+        a.midi({0x90,69,110});b.midi({0x90,69,110});
+        auto x=render(a,48000,317),y=render(b,48000,1);
+        double hz=440,clock=1789773.;
+        double expected=chip==ChipKind::Namco163?clock*std::round(hz*15*65536*8*32/clock)/(15*65536*8*32):clock/(32*std::round(clock/(32*hz)));
+        double f=pitch(x,48000);
+        std::printf("N163_5B %u voices=%u rms=%g pitch=%.6f expected=%.6f exact=%d\n",unsigned(chip),a.polyphony(),rms(x,12000),f,expected,x==y);
+        if(x!=y||rms(x,12000)<.003||std::abs(f-expected)>.4)return 49;
+        a.midi({0xe0,127,127});hz*=std::exp2((8191./4096)/12);
+        expected=chip==ChipKind::Namco163?clock*std::round(hz*15*65536*8*32/clock)/(15*65536*8*32):clock/(32*std::round(clock/(32*hz)));
+        if(std::abs(pitch(render(a,48000,317),48000)-expected)>.4)return 50;
+        a.midi({0xb0,64,127});a.midi({0x80,69,0});
+        if(rms(render(a,48000,317),12000)<.003)return 51;
+        a.midi({0xb0,64,0});if(rms(render(a,48000,317),24000)>.001)return 52;
+        a.panic();if(rms(render(a,48000,317),24000)>.001)return 53;
+        for(unsigned p=0;p<4;++p){
+            ChipInstrument c(chip,48000,.6f,p);c.midi({0x90,60,110});
+            if(rms(render(c,24000,317),12000)<.002)return 54;
+        }
+        a.panic();for(unsigned v=0;v<a.polyphony();++v)a.midi({0x90+v,60+v,110});
+        for(unsigned v=0;v+1<a.polyphony();++v)a.midi({0x80+v,60+v,0});
+        if(rms(render(a,48000,317),24000)<.003)return 55;
+    }
+    {
+        ChipInstrument a(ChipKind::TIA,48000,.6f),b(ChipKind::TIA,48000,.6f);
+        a.midi({0x90,69,110});b.midi({0x90,69,110});
+        auto x=render(a,48000,317),y=render(b,48000,1);
+        double expected=3579545./(228*3*12),f=pitch(x,48000);
+        std::printf("TIA voices=%u rms=%g pitch=%.6f expected=%.6f exact=%d\n",a.polyphony(),rms(x,12000),f,expected,x==y);
+        if(x!=y||rms(x,12000)<.003||std::abs(f-expected)>.5)return 56;
+        a.midi({0xe0,127,127});
+        if(std::abs(pitch(render(a,48000,317),48000)-3579545./(228*32))>.5)return 57;
+        a.midi({0xb0,64,127});a.midi({0x80,69,0});
+        if(rms(render(a,48000,317),12000)<.003)return 58;
+        a.midi({0xb0,64,0});if(rms(render(a,48000,317),24000)>.001)return 59;
+        for(unsigned p=0;p<4;++p){
+            ChipInstrument c(ChipKind::TIA,48000,.6f,p);c.midi({0x90,60,110});
+            if(rms(render(c,48000,317),12000)<.002)return 60;
+        }
+        a.panic();a.midi({0x90,69,110});a.midi({0x91,72,110});a.midi({0x80,69,0});
+        if(rms(render(a,48000,317),24000)<.003)return 61;
+        a.panic();if(rms(render(a,48000,317),24000)>.001)return 62;
+    }
 }

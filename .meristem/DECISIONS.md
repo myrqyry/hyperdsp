@@ -87,3 +87,15 @@ Use entries like:
 - 33 selectable modes / 31 distinct models; chip-lab.md records
   supported sections and limitations. Namco 163, TIA, Sunsoft 5B and
   sample-based hardware remain unimplemented.
+
+## 2026-12-06 — Namco 163, Sunsoft 5B and TIA
+
+- Append three modes, preserving engine IDs. GME N163 has eight voices
+  and four coexisting factory waves within shared RAM. Widen the
+  period intermediate for 20-bit Blip precision. GME FME7 is explicitly
+  tone-only, not a complete Sunsoft 5B noise/envelope emulation.
+- Use the pinned Stella TIA audio channel state machine with native
+  color-clock events, two hardware voices, four AUDC selections
+  and nonlinear mono DAC sum. No ROM or CPU dependency.
+- 36 selectable modes / 34 distinct chip models. Hardware-divider
+  quantization and explicit limits are part of the instrument.

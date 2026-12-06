@@ -320,10 +320,10 @@ See [Runtime setup](docs/runtime-setup.md) and [MIDI instrument](docs/midi-instr
 
 ### Chip Lab
 
-The MIDI Instrument source includes 33 selectable hardware-modeled FM, PSG and console audio
+The MIDI Instrument source includes 36 selectable hardware-modeled FM, PSG and console audio
 engines, including YM2612, YM2151, OPL3, OPN/OPNA/OPNB, YM2149 and
 SN76489, NES, Game Boy and PC Engine via the built-in ymfm, emu76489
-Game Music Emu, reSID and emu2212 emulation cores (including SID 6581/8580
+Game Music Emu, reSID, emu2212 and Stella TIA emulation cores (including SID 6581/8580
 PAL/NTSC and Konami SCC/SCC+). No SoundFont,
 external SDK or alternate build required in chip mode. Select the
 synthesis engine and a register-programmed instrument preset in OBS.

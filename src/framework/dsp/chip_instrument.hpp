@@ -9,11 +9,14 @@
 #include "emu76489.h"
 #include "emu2212.h"
 #include "sid.h"
+#include "../../../third_party/stella-tia/AudioChannel.hxx"
 #include "../../../third_party/gme-chip/Nes_Apu.h"
 #include "../../../third_party/gme-chip/Gb_Apu.h"
 #include "../../../third_party/gme-chip/Hes_Apu.h"
 #include "../../../third_party/gme-chip/Nes_Vrc6_Apu.h"
 #include "../../../third_party/gme-chip/Sap_Apu.h"
+#include "../../../third_party/gme-chip/Nes_Namco_Apu.h"
+#include "../../../third_party/gme-chip/Nes_Fme7_Apu.h"
 #include <type_traits>
 #include <algorithm>
 #include <array>
@@ -22,7 +25,7 @@
 #include <mutex>
 #include <stdexcept>
 namespace hyperdsp {
-enum class ChipKind : unsigned {YM2612,YM2151,OPL3,YM3438,YMF276,YM2164,YM3526,YM3812,Y8950,YMF289B,YM2203,YM2608,YM2610,YM2610B,YMF288,YM2149,SN76489,NES,GameBoy,PCEngine,SID6581,SID8580,SID6581NTSC,SID8580NTSC,SCC,SCCPlus,YM2413,YM2423,YMF281,VRC7,YM2414,VRC6,POKEY};
+enum class ChipKind : unsigned {YM2612,YM2151,OPL3,YM3438,YMF276,YM2164,YM3526,YM3812,Y8950,YMF289B,YM2203,YM2608,YM2610,YM2610B,YMF288,YM2149,SN76489,NES,GameBoy,PCEngine,SID6581,SID8580,SID6581NTSC,SID8580NTSC,SCC,SCCPlus,YM2413,YM2423,YMF281,VRC7,YM2414,VRC6,POKEY,Namco163,Sunsoft5B,TIA};
 inline constexpr const char* chip_names[]={
     "YM2612 (Genesis FM)","YM2151 (Arcade FM)","YMF262 (OPL3)",
     "YM3438 (CMOS OPN2)","YMF276 (OPN2C)","YM2164 (OPP)",
@@ -31,13 +34,13 @@ inline constexpr const char* chip_names[]={
     "YM2610 (OPNB FM)","YM2610B (OPNB2 FM)","YMF288 (OPN3 FM)",
     "YM2149 (SSG / PSG)","SN76489 (PSG)","NES (2A03 APU)","Game Boy (DMG APU)","PC Engine (HuC6280 PSG)",
     "SID 6581 (PAL)","SID 8580 (PAL)","SID 6581 (NTSC)","SID 8580 (NTSC)","Konami SCC","Konami SCC+",
-    "YM2413 (OPLL)","YM2423 (OPLL)","YMF281 (OPLL)","Konami VRC7 (DS1001)","YM2414 (OPZ)","Konami VRC6","Atari POKEY"};
+    "YM2413 (OPLL)","YM2423 (OPLL)","YMF281 (OPLL)","Konami VRC7 (DS1001)","YM2414 (OPZ)","Konami VRC6","Atari POKEY","Namco 163","Sunsoft 5B (tone)","Atari TIA (NTSC)"};
 inline constexpr unsigned chip_count=std::size(chip_names);
 inline constexpr bool chip_psg(ChipKind k){return k==ChipKind::YM2149||k==ChipKind::SN76489||k==ChipKind::NES||k==ChipKind::GameBoy||k==ChipKind::PCEngine;}
 inline constexpr bool chip_sid(ChipKind k){return k>=ChipKind::SID6581&&k<=ChipKind::SID8580NTSC;}
 inline constexpr bool chip_scc(ChipKind k){return k==ChipKind::SCC||k==ChipKind::SCCPlus;}
 inline constexpr bool chip_opll(ChipKind k){return k>=ChipKind::YM2413&&k<=ChipKind::VRC7;}
-inline constexpr bool chip_expansion(ChipKind k){return k==ChipKind::VRC6||k==ChipKind::POKEY;}
+inline constexpr bool chip_expansion(ChipKind k){return k==ChipKind::VRC6||k==ChipKind::POKEY||k==ChipKind::Namco163||k==ChipKind::Sunsoft5B||k==ChipKind::TIA;}
 inline constexpr bool chip_hardware_stereo(ChipKind k){
     return k==ChipKind::GameBoy||k==ChipKind::PCEngine||(!chip_psg(k)&&!chip_sid(k)&&!chip_scc(k)&&!chip_opll(k)&&!chip_expansion(k)&&k!=ChipKind::YM2414&&k!=ChipKind::YM3526&&k!=ChipKind::YM3812&&k!=ChipKind::Y8950&&k!=ChipKind::YM2203);
 }
@@ -46,7 +49,7 @@ class ChipInstrument final:public Instrument {
     // CPU bus, timer IRQ/CSM or external ROM/ADPCM subsystem.
     struct Interface:ymfm::ymfm_interface {};
     Interface intf_;
-    enum class Layout{OPN,OPM,OPL,SSG,SN,NES,GB,HES,SID,SCC,OPLL,OPZ,VRC6,POKEY};
+    enum class Layout{OPN,OPM,OPL,SSG,SN,NES,GB,HES,SID,SCC,OPLL,OPZ,VRC6,POKEY,N163,FME7,TIA};
     Layout layout_=Layout::OPN;
     struct Core {
         virtual ~Core()=default;
@@ -190,10 +193,55 @@ class ChipInstrument final:public Instrument {
         }
         void write(unsigned r,unsigned v)override{
             if constexpr(std::is_same_v<T,Sap_Apu>)chip.write_data(0,r,v);
+            else if constexpr(std::is_same_v<T,Nes_Namco_Apu>){chip.write_addr(r);chip.write_data(0,v);}
+            else if constexpr(std::is_same_v<T,Nes_Fme7_Apu>){chip.write_latch(r);chip.write_data(0,v);}
             else chip.write_osc(0,r/3,r%3,v);
         }
         std::array<float,2> tick()override{
             auto clocks=buffer.count_clocks(1);chip.end_frame(clocks);buffer.end_frame(clocks);
+            short v=0;buffer.read_samples(&v,1);float out=v/32768.f;return {out,out};
+        }
+        unsigned rate(unsigned)const override{return 48000;}
+    };
+    struct Tia final:Core{
+        Blip_Buffer buffer;
+        Blip_Synth<blip_good_quality,1> synth;
+        std::array<hyperdsp_stella::AudioChannel,2> channels;
+        unsigned counter=0;
+        int last=0;
+        Tia(){
+            if(auto e=buffer.set_sample_rate(48000,50))throw std::runtime_error(e);
+            buffer.clock_rate(3579545);
+            synth.volume(1./32767);
+            reset();
+        }
+        void reset()override{
+            for(auto& c:channels)c.reset();
+            counter=0;last=0;buffer.clear();
+        }
+        void level(blip_time_t time){
+            // Stella's summed nonlinear two-channel DAC.
+            unsigned sum=channels[0].actualVolume()+channels[1].actualVolume();
+            int amp=int(std::floor(32767.*2*sum/(30+sum)));
+            if(amp!=last){synth.offset(time,amp-last,&buffer);last=amp;}
+        }
+        void write(unsigned r,unsigned v)override{
+            auto& c=channels[r/3];
+            switch(r%3){case 0:c.audc(v);break;case 1:c.audf(v);break;case 2:c.audv(v);level(0);break;}
+        }
+        std::array<float,2> tick()override{
+            auto clocks=buffer.count_clocks(1);
+            unsigned remaining=clocks,elapsed=0;
+            while(remaining){
+                unsigned end=counter<10?10:counter<38?38:counter<82?82:counter<150?150:228;
+                unsigned step=std::min(remaining,end-counter);
+                remaining-=step;elapsed+=step;counter+=step;
+                if(counter!=end)continue;
+                if(end==228)counter=0;
+                else if(end==10||end==82)for(auto& c:channels)c.phase0();
+                else{for(auto& c:channels)c.phase1();level(elapsed);}
+            }
+            buffer.end_frame(clocks);
             short v=0;buffer.read_samples(&v,1);float out=v/32768.f;return {out,out};
         }
         unsigned rate(unsigned)const override{return 48000;}
@@ -344,7 +392,16 @@ class ChipInstrument final:public Instrument {
         auto& voice=voices_[v];auto& c=channels_[voice.channel];
         double level=on?voice.velocity/127.*c.volume/127.*c.expression/127.:0.;
         unsigned vol=unsigned(std::clamp(std::lround(level*15),0l,15l));
-        if(layout_==Layout::VRC6){
+        if(layout_==Layout::TIA){write(v*3+2,vol);}
+        else if(layout_==Layout::N163){
+            write(0x40+v*8+7,(v==7?0x70:0)|vol);
+        }else if(layout_==Layout::FME7){
+            // The selected GME core implements tone and logarithmic
+            // volume, not envelope/noise. Four level variants.
+            unsigned attenuation=unsigned(std::clamp(std::lround(-20*std::log10(std::max(level,1e-8))/3),0l,15l));
+            unsigned variant=std::array<unsigned,4>{0,2,4,6}[voice.patch];
+            write(8+v,on&&vol?15-std::min(15u,attenuation+variant):0);
+        }else if(layout_==Layout::VRC6){
             unsigned duty=std::array<unsigned,4>{7,3,1,5}[voice.patch];
             write(v*3,v==2?unsigned(std::lround(level*40)):(duty<<4)|vol);
             write(v*3+2,(on?0x80:0)|(periods_[v]>>8));
@@ -370,6 +427,29 @@ class ChipInstrument final:public Instrument {
         double note=voice.note+(int(c.bend)-8192)/4096.;
         double hz=440*std::exp2((note-69)/12);
         unsigned reg=reg_channel(v);
+        if(layout_==Layout::TIA){
+            // Pure tone can select the divide-by-three mode for lower
+            // pitches; no correction after hardware divider quantization.
+            double base=3579545./228;
+            unsigned mode=std::array<unsigned,4>{4,1,3,8}[voice.patch];
+            unsigned div=unsigned(std::clamp(std::lround(base/hz),1l,32l));
+            if(voice.channel==9)mode=8;
+            if(mode==4){
+                unsigned alt=unsigned(std::clamp(std::lround(base/(3*hz)),1l,32l));
+                if(std::abs(base/(3*alt)-hz)<std::abs(base/div-hz)){mode=12;div=alt;}
+            }
+            write(v*3,mode);write(v*3+1,div-1);return;
+        }
+        if(layout_==Layout::N163){
+            unsigned n=unsigned(std::clamp(std::lround(hz*15*65536*8*32/1789773.),512l,262143l));
+            unsigned base=0x40+v*8;
+            write(base,n&255);write(base+2,(n>>8)&255);write(base+4,0xe0|(n>>16));
+            write(base+6,voice.patch*32);return;
+        }
+        if(layout_==Layout::FME7){
+            unsigned n=unsigned(std::clamp(std::lround(1789773./(32*hz)),4l,4095l));
+            write(v*2,n&255);write(v*2+1,n>>8);return;
+        }
         if(chip_expansion(kind_)){
             double div=layout_==Layout::POKEY?56.:v==2?14.:16.;
             unsigned n=unsigned(std::clamp(std::lround(1789773./(div*hz))-1,0l,layout_==Layout::POKEY?255l:4095l));
@@ -530,6 +610,9 @@ public:
         case ChipKind::VRC7:make<ymfm::ds1001,true>(Layout::OPLL,3579545,6);break;
         case ChipKind::YM2414:make<ymfm::ym2414,true>(Layout::OPZ,3579545,8);break;
         case ChipKind::VRC6:layout_=Layout::VRC6;core_=std::make_unique<Expansion<Nes_Vrc6_Apu>>();native_rate_=pitch_rate_=48000;count_=3;break;
+        case ChipKind::TIA:layout_=Layout::TIA;core_=std::make_unique<Tia>();native_rate_=pitch_rate_=48000;count_=2;break;
+        case ChipKind::Namco163:layout_=Layout::N163;core_=std::make_unique<Expansion<Nes_Namco_Apu>>();native_rate_=pitch_rate_=48000;count_=8;break;
+        case ChipKind::Sunsoft5B:layout_=Layout::FME7;core_=std::make_unique<Expansion<Nes_Fme7_Apu>>();native_rate_=pitch_rate_=48000;count_=3;break;
         case ChipKind::POKEY:layout_=Layout::POKEY;core_=std::make_unique<Expansion<Sap_Apu>>();native_rate_=pitch_rate_=48000;count_=4;break;
         case ChipKind::SCC:case ChipKind::SCCPlus:layout_=Layout::SCC;core_=std::make_unique<Scc>(kind==ChipKind::SCCPlus);native_rate_=pitch_rate_=core_->rate(0);count_=5;break;
         default:throw std::invalid_argument("Unknown chip");
@@ -552,6 +635,16 @@ public:
         if(layout_==Layout::HES)write(0x801,0xff);
         if(layout_==Layout::SID)write(0x18,15);
         if(layout_==Layout::POKEY)write(0xd208,0);
+        if(layout_==Layout::FME7)write(7,0x38);
+        if(layout_==Layout::N163){
+            // Eight channels share the upper half of the 128-byte RAM;
+            // four immutable 32-sample, 4-bit waves occupy the lower half.
+            for(unsigned p=0;p<4;++p){
+                auto sample=[p](unsigned i){return p==0?(i<16?15u:0u):p==1?(i<8?15u:0u):p==2?(i<16?i:31-i):i/2;};
+                for(unsigned i=0;i<16;++i)write(p*16+i,sample(i*2)|(sample(i*2+1)<<4));
+            }
+            write(0x7f,0x70);
+        }
         if(layout_==Layout::OPLL){
             // Original sustained sine patch: quiet modulator, carrier
             // full sine, fast attack/release and held envelope.

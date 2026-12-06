@@ -8,3 +8,5 @@ the adapter's fixed 50 ms buffer fits within the 32-bit time capacity.
 No chip waveform, register or oscillator algorithms changed.
 
 Added Nes_Vrc6_Apu and Sap_Apu from the same pinned revision, LGPL-2.1-or-later per source notices; whitespace normalized only.
+
+Added Nes_Namco_Apu and Nes_Fme7_Apu from the same pinned revision. Namco period computation widens the Blip factor multiplication to 64 bits before dividing to support 20-bit clock precision; the underlying hardware frequency formula is unchanged. Whitespace normalized.

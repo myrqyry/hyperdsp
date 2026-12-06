@@ -3,7 +3,7 @@
 Built into the existing **HyperDSP MIDI Instrument / Chip Lab** source.
 Choose a synthesis engine in its OBS properties. Existing saved source ID
 `hyperdsp_midi_instrument` and default SoundFont behavior are unchanged.
-The thirty-three selectable chip engines and clock variants need no external runtime, ROM, network or SoundFont.
+The thirty-six selectable chip engines and clock variants need no external runtime, ROM, network or SoundFont.
 
 | Engine | Hardware model / exposed section | Native output rate | Voices |
 |---|---|---:|---:|
@@ -38,6 +38,9 @@ The thirty-three selectable chip engines and clock variants need no external run
 | YM2414 | OPZ four-operator FM, mono adapter | 55,930 Hz | 8 |
 | Konami VRC6 | Two pulse voices, saw accumulator, mono | 48 kHz Blip intermediate | 3 |
 | Atari POKEY | Four tone/polynomial channels, mono | 48 kHz Blip intermediate | 4 |
+| Namco 163 | Shared wavetable RAM, mono | 48 kHz Blip intermediate | 8 |
+| Sunsoft 5B | FME7 tone section, mono | 48 kHz Blip intermediate | 3 |
+| Atari TIA (NTSC) | Pulse/noise polynomial hardware, mono | 48 kHz Blip intermediate | 2 |
 
 OPN2-family models use 7,670,454 Hz master clock; OPM/OPP and
 OPL/OPL2/Y8950 use 3,579,545 Hz; OPL3/OPL3-L use 14,318,180 Hz;
@@ -274,3 +277,55 @@ passed on the same module. The new OPZ, VRC6 and POKEY kernels and
 adapter passed targeted ASan/UBSan with unchanged core objects reused.
 Staged installation contains updated GME provenance. No live desktop
 installation, cross-platform qualification or hardware listening test.
+
+## Namco 163, Sunsoft 5B and Atari TIA expansion
+
+Namco 163 and Sunsoft 5B use the actual selected GME kernels from the
+existing pinned revision. Both run at the NES NTSC 1,789,773 Hz clock
+and use the existing 20-bit Blip_Buffer conversion. Namco's long-period
+resampled-duration multiplication needed a 64-bit intermediate to
+avoid overflow with the increased Blip precision. No change to the
+frequency formula. Eight Namco voices are enabled, with four 32-sample
+4-bit factory waves occupying the lower 64 bytes of shared RAM and
+the eight channel register sets in its upper half. The frequency
+register is quantized to 18 bits; eight active voices limit the
+highest representable pitch, and low frequencies are bounded to the
+upstream core's supported minimum. The GME core approximates channel
+multiplexing and does not claim exact DAC timing. The waveform
+presets coexist and do not overwrite the neighboring channel's wave.
+A user-editable shared RAM/waveform editor is not yet implemented.
+
+The Sunsoft 5B adapter is explicitly tone-only: GME's FME7 core supports
+three square-wave channels and logarithmic volume, not noise or the
+envelope generator. Its four presets are level variations rather than
+fictional extra waveforms. Its clock and pitch calculation follow the
+upstream core's divider implementation.
+
+Atari TIA uses Stella's actual two-channel audio state machine
+(pinned revision 930fa6ea2338a54c1b6f80f756f70597a5d16ece,
+GPL-2.0; copyright retained). Only the standalone AudioChannel
+source is imported, with serialization dependencies removed.
+Clock phases fire at color-clock positions 9, 37, 81 and 149
+of each 228-clock scanline, at 3,579,545 Hz NTSC. The host adapter
+band-limits the instantaneous summed DAC output with Blip_Buffer;
+its nonlinear sum follows Stella's mono mixing formula. The
+intermediate is 48 kHz, not a replacement oscillator clock.
+The adapter offers pure tone, poly4, poly5-gated poly4 and poly9
+register modes. Pure tone chooses the closest representable divisor
+between the normal and divide-by-three mode. MIDI channel 10 selects
+noise. Volume, pitch bend and sustain use the chip's limited registers;
+noise pitch is not chromatic. No CPU, console ROMs or recordings.
+The complete sixteen AUDC modes, direct register editor and PAL
+variant are not yet exposed.
+
+Core tests verified actual pitch, deterministic 1/317-sample partition
+equality, bend, sustain, ordinary note release, four presets, all
+hardware voices and panic for the three new modes. Measured A4 (Hz):
+Namco 439.997546 (expected 440.000200), Sunsoft 440.393661
+(expected 440.396900), TIA 436.101020 (expected 436.104410).
+TIA's coarse pitch quantization is intentionally preserved.
+
+Final qualification: 84/84 registered Linux tests passed, including
+actual libobs audio capture for all 36 selectable modes. Targeted
+ASan/UBSan passed with the new N163, FME7, Stella TIA and Blip
+kernels instrumented and unchanged core objects reused.

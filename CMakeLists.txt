@@ -77,6 +77,8 @@ add_library(hyperdsp_ymfm STATIC
     third_party/gme-chip/Gb_Apu.cpp third_party/gme-chip/Gb_Oscs.cpp
     third_party/gme-chip/Hes_Apu.cpp third_party/gme-chip/Blip_Buffer.cpp
     third_party/gme-chip/Nes_Vrc6_Apu.cpp third_party/gme-chip/Sap_Apu.cpp
+    third_party/gme-chip/Nes_Namco_Apu.cpp third_party/gme-chip/Nes_Fme7_Apu.cpp
+    third_party/stella-tia/AudioChannel.cxx
     third_party/emu2212/emu2212.c
     third_party/resid/sid.cc third_party/resid/voice.cc third_party/resid/wave.cc
     third_party/resid/envelope.cc third_party/resid/filter8580new.cc third_party/resid/dac.cc
@@ -87,6 +89,7 @@ target_link_libraries(hyperdsp PRIVATE hyperdsp_ymfm)
 install(FILES third_party/ymfm/LICENSE third_party/ymfm/PROVENANCE.md DESTINATION data/licenses/ymfm)
 install(FILES third_party/emu76489/LICENSE third_party/emu76489/PROVENANCE.md DESTINATION data/licenses/emu76489)
 install(FILES third_party/gme-chip/COPYING third_party/gme-chip/COPYING.LESSER third_party/gme-chip/PROVENANCE.md DESTINATION data/licenses/gme-chip)
+install(FILES third_party/stella-tia/License.txt third_party/stella-tia/PROVENANCE.md DESTINATION data/licenses/stella-tia)
 install(FILES third_party/resid/COPYING third_party/resid/PROVENANCE.md DESTINATION data/licenses/resid)
 install(FILES third_party/emu2212/LICENSE third_party/emu2212/PROVENANCE.md DESTINATION data/licenses/emu2212)
 
