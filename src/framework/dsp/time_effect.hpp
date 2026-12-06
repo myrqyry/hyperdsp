@@ -7,7 +7,7 @@
 #include <numbers>
 
 namespace hyperdsp {
-enum class TimeMode { Bypass, Echo, PingPong, Chorus, Flanger, Vibrato, Pitch };
+enum class TimeMode { Bypass, Echo, PingPong, Chorus, Flanger, Vibrato, Pitch, BeatRepeat };
 inline constexpr const char* time_tempo_labels[]={"Manual milliseconds","Timeline · quarter note","Timeline · eighth note",
     "Timeline · sixteenth note","Timeline · dotted eighth","Timeline · quarter triplet","Timeline · half note"};
 inline constexpr const char* time_retime_labels[]={"Automatic (sync crossfade)","Tape-style glide","Crossfade taps"};
@@ -16,6 +16,7 @@ struct TimeSettings {
     float delay_ms=250,feedback=.35f,damping=0,depth_ms=2,rate_hz=.5f,stereo=1;
     float wet=.5f,input_db=0,output_db=0;
     float pitch=0,pitch_window_ms=40;
+    float repeat_trigger=0,repeat_count=4,repeat_fade_ms=3;
     unsigned retime_mode=0; // automatic: tempo sync fades, manual sweeps
     unsigned tempo_division=0; // 0 manual, 1–6 note fractions
     std::array<RouteConfig,modulation_slots> routes{};
@@ -33,6 +34,8 @@ class TimeEffect {
     double pitch_next_phase_=0;
     unsigned pitch_span_=1920,pitch_next_span_=1920,pitch_target_span_=1920,pitch_fade_left_=0;
     bool any_route_=false;
+    bool repeat_gate_=false;
+    unsigned repeat_length_=0,repeat_position_=0,repeat_capture_=0,repeat_remaining_=0,repeat_fade_=0;
     float transport_bpm_=0;
     // One ring, two stationary read heads. A new request during a fade
     // replaces the pending destination, never either audible read head.
@@ -59,7 +62,7 @@ class TimeEffect {
     }
     static float delayTarget(const TimeSettings& s,float bpm){
         constexpr double beats[]={0,1,.5,.25,.75,2./3.,2};
-        if((s.mode!=TimeMode::Echo&&s.mode!=TimeMode::PingPong)||s.tempo_division==0||
+        if((s.mode!=TimeMode::Echo&&s.mode!=TimeMode::PingPong&&s.mode!=TimeMode::BeatRepeat)||s.tempo_division==0||
            s.tempo_division>=std::size(beats)||!std::isfinite(bpm)||bpm<10||bpm>300)return s.delay_ms;
         const double delay=60000.*beats[s.tempo_division]/bpm;
         return delay>=.001&&delay<=2000?float(delay):s.delay_ms;
@@ -67,7 +70,7 @@ class TimeEffect {
     static float bound(double v,double lo,double hi,double fallback){return MixSettings::bounded(v,lo,hi,fallback);}
     static bool moving(TimeMode m){return m==TimeMode::Chorus||m==TimeMode::Flanger||m==TimeMode::Vibrato;}
     void configure(TimeSettings s,bool reset){
-        if(unsigned(s.mode)>6)s.mode=TimeMode::Bypass;
+        if(unsigned(s.mode)>7)s.mode=TimeMode::Bypass;
         s.delay_ms=bound(s.delay_ms,.001,2000,250);
         if(moving(s.mode)){
             const float maximum=s.mode==TimeMode::Flanger?10.f:40.f;
@@ -78,11 +81,14 @@ class TimeEffect {
         s.damping=bound(s.damping,0,.99,0);s.stereo=bound(s.stereo,0,1,1);
         s.pitch=bound(s.pitch,-24,24,0);
         s.pitch_window_ms=bound(s.pitch_window_ms,10,120,40);
+        s.repeat_trigger=bound(s.repeat_trigger,0,1,0);s.repeat_count=bound(s.repeat_count,1,16,4);
+        s.repeat_fade_ms=bound(s.repeat_fade_ms,0,20,3);
         pitch_target_span_=std::max(1u,unsigned(double(s.pitch_window_ms)*rate_/1000.));
         const bool topology=reset||s.mode!=settings_.mode;
         if(topology){line_.clear();damp_state_={};phase_=0;
             pitch_span_=pitch_next_span_=pitch_target_span_;
-            pitch_next_phase_=0;pitch_fade_left_=0;}
+            pitch_next_phase_=0;pitch_fade_left_=0;
+            repeat_gate_=false;repeat_length_=repeat_position_=repeat_capture_=repeat_remaining_=repeat_fade_=0;}
         if(s.retime_mode>=std::size(time_retime_labels))s.retime_mode=0;
         settings_=s;
         auto param=[&](LinearRamp& r,float v){if(topology)r.reset(v);else r.set(v,ramp_);};
@@ -125,9 +131,11 @@ public:
             const float damping=damping_.next(),width=stereo_.next(),pitch=pitch_.next();
             std::array<float,8> dry{},wet{},trimmed{};
             for(unsigned c=0;c<count;++c)if(p[c]&&std::isfinite(p[c][i]))dry[c]=p[c][i];
+            float repeat_delay=delay_target_;
             if(any_route_){
                 const auto f=matrix_.next(dry.data(),count);
                 const float offset=f.sum(0);
+                repeat_delay=bound(repeat_delay+offset,.001,2000,250);
                 delay=bound(delay+offset,.001,2000,250);delay2=bound(delay2+offset,.001,2000,250);
                 fb=bound(fb+f.sum(1),-.95,.95,0);
                 depth=bound(depth+f.sum(2),0,30,2);hz=bound(hz+f.sum(3),.05,10,.5);
@@ -135,6 +143,40 @@ public:
                 mix.output_gain*=std::max(0.f,1+f.sum(5));
             }
             if(mode==TimeMode::Bypass)continue;
+            if(mode==TimeMode::BeatRepeat){
+                const bool gate=settings_.repeat_trigger>=.5f;
+                if(gate&&!repeat_gate_){
+                    line_.clear();repeat_position_=0;
+                    // Capture the next slice, then recirculate its samples
+                    // exactly; length/count/fade are latched until retrigger.
+                    repeat_length_=std::clamp(unsigned(std::lround(double(repeat_delay)*rate_/1000.)),1u,2*rate_);
+                    repeat_capture_=repeat_length_;
+                    repeat_remaining_=repeat_length_*unsigned(std::lround(settings_.repeat_count));
+                    repeat_fade_=std::min(repeat_length_/2,unsigned(std::lround(double(settings_.repeat_fade_ms)*rate_/1000.)));
+                }
+                repeat_gate_=gate;
+                const bool capture=repeat_capture_>0;
+                const bool playback=!capture&&repeat_remaining_>0;
+                float fade=1;
+                if(playback&&repeat_fade_){
+                    const unsigned edge=std::min(repeat_position_,repeat_length_-1-repeat_position_);
+                    fade=std::min(1.f,float(edge)/repeat_fade_);
+                }
+                for(unsigned c=0;c<count;++c){
+                    float in=mix.input(dry[c]);if(!std::isfinite(in))in=0;
+                    if(capture)line_.write(c,std::clamp(in,-128.f,128.f));
+                    float wet=in;
+                    if(playback){
+                        const float loop=line_.read(c,float(repeat_length_));
+                        line_.write(c,loop);
+                        wet=std::lerp(in,loop,fade);
+                    }
+                    if(p[c])p[c][i]=mix.output(dry[c],in,wet);
+                }
+                if(capture){line_.advance();--repeat_capture_;}
+                if(playback){line_.advance();--repeat_remaining_;if(++repeat_position_==repeat_length_)repeat_position_=0;}
+                continue;
+            }
             if(mode==TimeMode::Pitch){
                 // Two phase-offset read heads with complementary raised-cosine
                 // windows. Each wraps when its own weight is zero. Delay

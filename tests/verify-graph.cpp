@@ -287,6 +287,20 @@ int main(){
     pitch_graph.nodes[0].params["pitch"]=12;pitch_graph.nodes[0].params["pitch_window_ms"]=121;
     pitch_ok&=!PreparedGraph::prepare(pitch_graph,48000,2,error);
     std::printf("GRAPH_DELAY_PITCH_PASS=%d\n",pitch_ok);ok&=pitch_ok;
+    GraphSpec repeat_graph{{{"native:hyperdsp_time_filter:7",{{"delay_ms",10},{"mix",1},{"repeat_count",2},{"repeat_fade_ms",0}},{{-1,1}}}},0};
+    repeat_graph.controls={{"trigger","Repeat",0,{{0,"repeat_trigger",0,1}}}};
+    auto repeat=PreparedGraph::prepare(repeat_graph,48000,2,error);
+    bool repeat_ok=bool(repeat)&&repeat->latency()==0;
+    if(repeat){
+        repeat_ok&=repeat->set_controls({{"trigger",1}},error);
+        for(unsigned i=0;i<1920;++i){
+            float a=i<480?.1f+float(i)*.001f:.8f,b=-.5f*a;
+            const float expected=i<1440?.1f+float(i%480)*.001f:.8f;
+            float* planes[]={&a,&b};repeat->process(planes,2,1);
+            repeat_ok&=std::abs(a-expected)<1e-6&&std::abs(b+.5f*expected)<1e-6;
+        }
+    }
+    std::printf("GRAPH_BEAT_REPEAT_PASS=%d\n",repeat_ok);ok&=repeat_ok;
     GraphSpec fold_graph{{{"native:hyperdsp_color_filter:6",{{"drive",20},{"oversample",4}},{{-1,1}}}},0};
     auto fold=PreparedGraph::prepare(fold_graph,48000,2,error);
     bool fold_ok=bool(fold)&&fold->latency()==24;

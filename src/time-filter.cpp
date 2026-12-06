@@ -14,7 +14,7 @@ struct Source {
 };
 TimeSettings read(obs_data_t* s){
     TimeSettings f;
-    auto mode=obs_data_get_int(s,"mode");f.mode=mode>=0&&mode<=6?TimeMode(mode):TimeMode::Bypass;
+    auto mode=obs_data_get_int(s,"mode");f.mode=mode>=0&&mode<=7?TimeMode(mode):TimeMode::Bypass;
     obs_parameters::read(s,f,time_parameters);
     auto retime=obs_data_get_int(s,"retime_mode");f.retime_mode=retime>=0&&retime<=2?unsigned(retime):0;
     auto division=obs_data_get_int(s,"tempo_division");f.tempo_division=division>=1&&division<=6?unsigned(division):0;
@@ -38,7 +38,7 @@ void update(void* ptr,obs_data_t* s){
         f->parameters.publish(settings,s,ai.samples_per_sec,channels,[](TimeEffect& engine,unsigned rate,unsigned channels,const TimeSettings& settings){
             engine.reset(rate,channels,settings);
         });
-        f->tempo.configure(settings.tempo_division>0&&(settings.mode==TimeMode::Echo||settings.mode==TimeMode::PingPong));
+        f->tempo.configure(settings.tempo_division>0&&(settings.mode==TimeMode::Echo||settings.mode==TimeMode::PingPong||settings.mode==TimeMode::BeatRepeat));
     }catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP Time] Settings preparation failed: %s",e.what());}
 }
 void* create(obs_data_t* s,obs_source_t*){auto f=std::make_unique<Source>();update(f.get(),s);return f.release();}
@@ -49,8 +49,9 @@ bool visibility(obs_properties_t* p,obs_property_t* prop,obs_data_t* s){
     auto show=[&](const char* key,bool visible){obs_property_set_visible(obs_properties_get(p,key),visible);};
     const bool moving=mode>=3&&mode<=5;
     const bool feedback=mode==1||mode==2||mode==4;
-    show("tempo_division",mode==1||mode==2);show("retime_mode",mode==1||mode==2);
+    show("tempo_division",mode==1||mode==2||mode==7);show("retime_mode",mode==1||mode==2);
     show("delay_ms",mode!=0&&mode!=6);show("pitch",mode==6);show("pitch_window_ms",mode==6);show("feedback",feedback);show("damping",feedback);
+    show("repeat_trigger",mode==7);show("repeat_count",mode==7);show("repeat_fade_ms",mode==7);
     show("depth_ms",moving);show("rate_hz",moving);show("stereo",moving);
     auto* delay=obs_properties_get(p,"delay_ms");
     if(delay){
@@ -68,7 +69,7 @@ obs_properties_t* properties(void*){
     obs_parameters::add(p,time_parameters[0]);
     auto* tempo=obs_properties_add_list(p,"tempo_division","Delay timing",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
     for(unsigned i=0;i<std::size(time_tempo_labels);++i)obs_property_list_add_int(tempo,time_tempo_labels[i],i);
-    obs_property_set_long_description(tempo,"Optional Timeline BPM; pause does not change tempo. Missing/stale clock or note duration over 2 seconds uses the manual Delay value. Echo and Ping-pong only.");
+    obs_property_set_long_description(tempo,"Optional Timeline BPM; pause does not change tempo. Missing/stale clock or note duration over 2 seconds uses the manual Delay value. Echo, Ping-pong and Beat repeat.");
     auto* retime=obs_properties_add_list(p,"retime_mode","Delay changes",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
     for(unsigned i=0;i<std::size(time_retime_labels);++i)obs_property_list_add_int(retime,time_retime_labels[i],i);
     obs_property_set_long_description(retime,"Automatic crossfades synchronized note changes, while manual delay edits glide. Crossfade taps blends two fixed delay positions over 10 ms; tape-style glide moves one tap. Reactive delay modulation still moves the taps.");
@@ -83,6 +84,8 @@ obs_properties_t* properties(void*){
     obs_parameters::add(p,time_parameters[9]);
     obs_parameters::add(p,time_parameters[10]);
     obs_property_set_long_description(obs_properties_get(p,"pitch_window_ms"),"Short windows give faster, more granular color; long windows reduce modulation spacing but use more audio history. Changes crossfade over 10 ms.");
+    for(unsigned i=11;i<std::size(time_parameters);++i)obs_parameters::add(p,time_parameters[i]);
+    obs_property_set_long_description(obs_properties_get(p,"repeat_trigger"),"Raise to 1 to capture the next slice and repeat it. Return to 0 to rearm. Length and repeat count latch on the rising edge.");
     obs_routes::add(p,{"Delay (ms)","Feedback","Depth (ms)","Rate (Hz)","Wet / dry","Output amplitude"},
         "Signed amount in destination units. Delay ±2000 ms, feedback ±0.95, depth ±30 ms, rate ±10 Hz, mix/output ±1. Short-delay modes clamp center and excursion.");
     obs_property_set_modified_callback(mode,visibility);return p;

@@ -388,7 +388,7 @@ public:
                 auto engine=std::make_unique<Multiband>();
                 if(!bind_native(n,engine.get(),settings,multiband_parameters,mappings[i],g->values_))return fail("Invalid Multiband binding (crossovers are fixed per graph): "+spec.effect);
                 engine->reset(rate,settings);n.engine=std::move(engine);
-            }else if(mode(spec.effect,"native:hyperdsp_time_filter:",m,6)){
+            }else if(mode(spec.effect,"native:hyperdsp_time_filter:",m,7)){
                 TimeSettings settings;settings.mode=TimeMode(m);
                 if(m>=3&&m<=5)settings.delay_ms=short_delay_default(m);
                 for(auto& [k,v]:spec.params){
@@ -397,7 +397,7 @@ public:
                         settings.retime_mode=unsigned(v);continue;
                     }
                     if(k=="tempo_division"){
-                        if(m>2||!std::isfinite(v)||v<0||v>=std::size(time_tempo_labels)||std::floor(v)!=v)return fail("Invalid Time tempo division");
+                        if((m>2&&m!=7)||!std::isfinite(v)||v<0||v>=std::size(time_tempo_labels)||std::floor(v)!=v)return fail("Invalid Time tempo division");
                         settings.tempo_division=unsigned(v);continue;
                     }
                     if(k=="delay_ms"&&m>=3&&m<=5&&(v<.1||v>short_delay_max(m)))return fail("Invalid short-delay center");

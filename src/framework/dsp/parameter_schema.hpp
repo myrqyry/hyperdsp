@@ -137,7 +137,10 @@ inline constexpr FloatParameter<TimeSettings> time_parameters[]={
     {"mix","Wet / dry",0,1,.01,"",&TimeSettings::wet},
     {"output_db","Output gain",-24,24,.1," dB",&TimeSettings::output_db},
     {"pitch","Pitch shift",-24,24,.1," semitones",&TimeSettings::pitch},
-    {"pitch_window_ms","Pitch window",10,120,1," ms",&TimeSettings::pitch_window_ms}};
+    {"pitch_window_ms","Pitch window",10,120,1," ms",&TimeSettings::pitch_window_ms},
+    {"repeat_trigger","Repeat trigger (0 → 1)",0,1,1,"",&TimeSettings::repeat_trigger},
+    {"repeat_count","Extra repeats",1,16,1,"",&TimeSettings::repeat_count},
+    {"repeat_fade_ms","Loop edge blend",0,20,.1," ms",&TimeSettings::repeat_fade_ms}};
 inline constexpr FloatParameter<SpaceSettings> space_parameters[]={
     {"center","Center frequency",40,8000,1," Hz",&SpaceSettings::center},
     {"depth","Sweep depth",0,4,.05," oct",&SpaceSettings::depth},

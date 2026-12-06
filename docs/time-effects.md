@@ -148,3 +148,19 @@ checks passed. Actual OBS capture of 440 Hz with +12 semitones gave
 RMS 0.209331 at 20 ms and 0.282843 at 100 ms with stereo coherence.
 This demonstrates a real audible transfer difference, not improved
 pitch accuracy. All 75 Linux CTest tests passed.
+
+## Beat repeat / stutter (mode 7)
+
+Inspired by Soundpipe's trigger-based repeater; implemented independently
+using the existing prepared FractionalDelay buffer. Raise Repeat trigger
+from 0 to 1 to capture the next slice, then play that slice an additional
+1–16 times while the incoming audio is replaced on the wet branch. Holding
+the trigger does not retrigger. Lower to 0 to rearm; a new rising edge
+interrupts any active repeat and captures a new slice. Length (manual or
+Timeline note), delay modulation, repeat count and edge blend are latched
+at the trigger. The optional edge blend fades toward the current input at
+each boundary (0 ms for exact hard repeats). This is not a tempo-grid
+quantized trigger; missing/stale Timeline uses manual delay. Graph mode
+7 exposes repeat_trigger as a macro-bindable numeric control (threshold
+0.5), plus repeat_count, repeat_fade_ms, delay, and gain/mix. No allocations
+or file operations on the audio path. No upstream Soundpipe code copied.

@@ -1,6 +1,7 @@
 band-energy
 band-transient
 band-transient-obs
+beat-repeat
 builder-storage
 catalog-discovery
 catalog-obs

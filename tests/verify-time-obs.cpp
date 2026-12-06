@@ -86,7 +86,7 @@ int main(int argc,char**argv){
     auto* filter=obs_source_create("hyperdsp_time_filter","time",settings,nullptr);
     if(!source||!filter)return 6;
     auto* props=obs_source_properties(filter);
-    bool controls=props&&obs_property_list_item_count(obs_properties_get(props,"mode"))==7&&obs_properties_get(props,"pitch")&&obs_properties_get(props,"pitch_window_ms")&&
+    bool controls=props&&obs_property_list_item_count(obs_properties_get(props,"mode"))==8&&obs_properties_get(props,"pitch")&&obs_properties_get(props,"pitch_window_ms")&&
         obs_properties_get(props,"route4_source")&&obs_properties_get(props,"retime_mode")&&obs_property_list_item_count(obs_properties_get(props,"retime_mode"))==3;
     if(props)obs_properties_destroy(props);
     obs_source_filter_add(source,filter);obs_set_output_source(1,source);
@@ -203,7 +203,30 @@ int main(int argc,char**argv){
         std::abs(short_window[1]-.4*short_window[0])<.0001&&
         std::abs(long_window[1]-.4*long_window[0])<.0001;
     std::printf("TIME_OBS_WINDOWS short_rms=%g long_rms=%g pass=%d\n",short_window[0],long_window[0],window_ok);
-    bool ok=window_ok&&pitch_ok&&retime_ok&&controls&&absent[0]<.002&&cancel[0]<.002&&std::abs(align[0]-.282843)<.003&&
+    obs_data_set_int(settings,"mode",7);obs_data_set_int(settings,"tempo_division",0);
+    obs_data_set_double(settings,"repeat_trigger",0);obs_data_set_double(settings,"delay_ms",10);
+    obs_data_set_double(settings,"repeat_count",2);obs_data_set_double(settings,"repeat_fade_ms",0);
+    obs_source_update(filter,settings);stream(source,10,1000);
+    RetimeCapture repeat_capture;
+    obs_data_set_double(settings,"repeat_trigger",1);obs_source_update(filter,settings);
+    const auto repeat_start=os_gettime_ns();const auto repeat_wall=std::chrono::steady_clock::now();
+    obs_source_add_audio_capture_callback(source,RetimeCapture::receive,&repeat_capture);
+    for(unsigned k=0;k<8;++k){
+        std::array<float,480> l{},r{};
+        for(unsigned j=0;j<480;++j){l[j]=k==0?.1f+float(j)*.001f:.8f;r[j]=-.5f*l[j];}
+        obs_source_audio a{};a.data[0]=reinterpret_cast<uint8_t*>(l.data());a.data[1]=reinterpret_cast<uint8_t*>(r.data());
+        a.frames=480;a.speakers=SPEAKERS_STEREO;a.format=AUDIO_FORMAT_FLOAT_PLANAR;a.samples_per_sec=48000;a.timestamp=repeat_start+k*10000000ULL;
+        obs_source_output_audio(source,&a);std::this_thread::sleep_until(repeat_wall+std::chrono::milliseconds(10*(k+1)));
+    }
+    obs_source_remove_audio_capture_callback(source,RetimeCapture::receive,&repeat_capture);
+    double repeat_error=0;
+    for(unsigned i=0;i<repeat_capture.count;++i){
+        float expected=i<1440?.1f+float(i%480)*.001f:.8f;
+        repeat_error=std::max({repeat_error,double(std::abs(repeat_capture.left[i]-expected)),double(std::abs(repeat_capture.right[i]+.5f*expected))});
+    }
+    bool repeat_ok=repeat_capture.count==repeat_capture.left.size()&&repeat_error<1e-5;
+    std::printf("TIME_OBS_BEAT_REPEAT samples=%u error=%g pass=%d\n",repeat_capture.count,repeat_error,repeat_ok);
+    bool ok=repeat_ok&&window_ok&&pitch_ok&&retime_ok&&controls&&absent[0]<.002&&cancel[0]<.002&&std::abs(align[0]-.282843)<.003&&
         std::abs(echo[0]-.565685)<.005&&std::abs(ping[0]-.452548)<.005&&std::abs(ping[1]-.339411)<.005&&flange[0]>.1&&vibrato[0]>.2&&vibrato[0]<.32&&chorus[0]>.1&&std::isfinite(chorus[1])&&
         std::abs(bypass[0]-.282843)<.003&&reactive[0]<.003&&std::abs(fallback[0]-bypass[0])<.004;
     std::printf("TIME_OBS cancel=%g align=%g echo=%g ping=%g,%g chorus=%g flange=%g vibrato=%g bypass=%g reactive=%g fallback=%g pass=%d\n",cancel[0],align[0],echo[0],ping[0],ping[1],chorus[0],flange[0],vibrato[0],bypass[0],reactive[0],fallback[0],ok);

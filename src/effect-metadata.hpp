@@ -71,7 +71,7 @@ inline void graph_metadata(obs_data_t* item,const hyperdsp::EffectEntry& e,unsig
         parameter_list(params,settings,multiband_parameters);
     }else if(e.source=="hyperdsp_time_filter"){
         TimeSettings settings;
-        if(e.mode==1||e.mode==2){
+        if(e.mode==1||e.mode==2||e.mode==7){
             auto labeled=[&](const char* key,const char* name,const auto& labels){
                 auto* p=obs_data_create();obs_data_set_string(p,"key",key);obs_data_set_string(p,"name",name);
                 obs_data_set_string(p,"type","choice");obs_data_set_int(p,"default",0);
@@ -84,10 +84,12 @@ inline void graph_metadata(obs_data_t* item,const hyperdsp::EffectEntry& e,unsig
                 obs_data_array_push_back(params,p);obs_data_release(p);
             };
             labeled("tempo_division","Delay timing",time_tempo_labels);
-            labeled("retime_mode","Delay changes",time_retime_labels);
+            if(e.mode!=7)labeled("retime_mode","Delay changes",time_retime_labels);
         }
         for(auto& p:time_parameters){
             const auto key=std::string_view(p.key);
+            if(e.mode==7&&key!="delay_ms"&&!key.starts_with("repeat_")&&key!="input_db"&&key!="mix"&&key!="output_db")continue;
+            if(e.mode!=7&&key.starts_with("repeat_"))continue;
             if(e.mode==6&&key!="pitch"&&key!="pitch_window_ms"&&key!="input_db"&&key!="mix"&&key!="output_db")continue;
             if(e.mode!=6&&(key=="pitch"||key=="pitch_window_ms"))continue;
             if(key=="delay_ms"&&e.mode>=3&&e.mode<=5)
