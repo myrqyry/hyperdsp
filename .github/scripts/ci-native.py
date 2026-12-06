@@ -122,6 +122,8 @@ def stage(root, installed, stage_root, target, version):
         assets['data/licenses/ymfm/'+name] = root/'third_party/ymfm'/name
     for name in ('LICENSE', 'PROVENANCE.md'):
         assets['data/licenses/emu76489/'+name] = root/'third_party/emu76489'/name
+    for name in ('COPYING', 'COPYING.LESSER', 'PROVENANCE.md'):
+        assets['data/licenses/gme-chip/'+name] = root/'third_party/gme-chip'/name
     expected = {module, *(installed / name for name in assets), *(installed/'tools'/tool for tool in tools)}
     entries = list(installed.rglob('*'))
     if any(p.is_symlink() for p in entries) or {p for p in entries if p.is_file()} != expected:

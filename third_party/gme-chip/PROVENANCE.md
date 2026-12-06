@@ -1,0 +1,5 @@
+Game Music Emu https://github.com/libgme/game-music-emu
+Pinned revision 579fc3b64ae20fe3c1adbd4561c44c9f222136b9.
+Selected NES APU, Game Boy APU, PC Engine PSG, Blip_Buffer and shared headers.
+LGPL-2.1-or-later per included core source notices. Corresponding source is
+included; whitespace normalized only. No emulator CPU, music, BIOS or ROMs.

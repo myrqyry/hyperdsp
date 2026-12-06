@@ -248,9 +248,11 @@ obs_properties_t* properties(void* p){
         const char* fm[]={"Sine","FM Bass","FM Bell","FM Lead"};
         const char* ssg[]={"Pulse","Soft pulse","Tone + noise","Noise"};
         const char* sn[]={"Pulse","Soft pulse","Medium pulse","Muted pulse"};
-        const auto* labels=psg?(k==int(ChipKind::SN76489)+1?sn:ssg):fm;
+        const char* console[]={"50% pulse / square wave","25% pulse / narrow wave","12.5% pulse / triangle wave","75% pulse / ramp wave"};
+        const bool console_chip=k>=int(ChipKind::NES)+1&&k<=int(ChipKind::PCEngine)+1;
+        const auto* labels=console_chip?console:psg?(k==int(ChipKind::SN76489)+1?sn:ssg):fm;
         for(unsigned i=0;i<4;++i)obs_property_list_add_int(preset,labels[i],i);
-        obs_property_set_long_description(preset,psg?"MIDI channel 10 triggers chip noise. Program changes select the four patches (program modulo 4).":"MIDI program changes select four original register patches (program modulo 4).");
+        obs_property_set_long_description(preset,console_chip?"Hardware pulse duty / wave shape depends on the allocated channel; NES triangle is fixed. MIDI channel 10 triggers noise.":psg?"MIDI channel 10 triggers chip noise. Program changes select the four patches (program modulo 4).":"MIDI program changes select four original register patches (program modulo 4).");
         return true;
     });
     obs_properties_add_float_slider(props,"gain","Synth gain",0,1,.01);

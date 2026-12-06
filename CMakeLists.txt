@@ -72,12 +72,16 @@ add_library(hyperdsp_ymfm STATIC
     third_party/ymfm/src/ymfm_opn.cpp third_party/ymfm/src/ymfm_opm.cpp
     third_party/ymfm/src/ymfm_opl.cpp third_party/ymfm/src/ymfm_adpcm.cpp
     third_party/ymfm/src/ymfm_pcm.cpp third_party/ymfm/src/ymfm_ssg.cpp
-    third_party/emu76489/emu76489.c)
+    third_party/emu76489/emu76489.c
+    third_party/gme-chip/Nes_Apu.cpp third_party/gme-chip/Nes_Oscs.cpp
+    third_party/gme-chip/Gb_Apu.cpp third_party/gme-chip/Gb_Oscs.cpp
+    third_party/gme-chip/Hes_Apu.cpp third_party/gme-chip/Blip_Buffer.cpp)
 set_target_properties(hyperdsp_ymfm PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(hyperdsp_ymfm PUBLIC third_party/ymfm/src third_party/emu76489)
 target_link_libraries(hyperdsp PRIVATE hyperdsp_ymfm)
 install(FILES third_party/ymfm/LICENSE third_party/ymfm/PROVENANCE.md DESTINATION data/licenses/ymfm)
 install(FILES third_party/emu76489/LICENSE third_party/emu76489/PROVENANCE.md DESTINATION data/licenses/emu76489)
+install(FILES third_party/gme-chip/COPYING third_party/gme-chip/COPYING.LESSER third_party/gme-chip/PROVENANCE.md DESTINATION data/licenses/gme-chip)
 
 # One module, all source IDs; external executable runtimes are resolved
 # lazily and never bundled or linked into the module.

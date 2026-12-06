@@ -50,3 +50,14 @@ Use entries like:
 - User's goal is broad chip coverage. Remaining families (NES/GB/SID,
   POKEY/TIA, SCC/PC Engine, SNES/Amiga, OPLL/OPZ, etc.) are follow-up
   adapters, not aliases of existing synthesis. See docs/chip-lab.md.
+
+## 2026-12-05 — Cycle-clocked console instruments
+
+- Append NES 2A03, Game Boy DMG and PC Engine HuC6280 to the existing
+  selector. Use the actual selected LGPL-2.1-or-later GME APU sources
+  and Blip_Buffer, not approximate oscillators.
+- Clock the hardware cores at their own master clocks, output an explicit
+  48 kHz band-limited intermediate, preserve stable IDs and the
+  worker/MIDI protocol. Reserve a noise voice for MIDI channel 10.
+- All twenty engines passed real OBS capture and the core sanitizer run.
+  Remaining hardware capabilities and limitations in docs/chip-lab.md.

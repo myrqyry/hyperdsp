@@ -32,6 +32,7 @@ for component in ("emusc", "runtime-headers"):
 expected.update(("data/licenses/opus/COPYING", "data/licenses/opus/PROVENANCE.md"))
 expected.update(("data/licenses/ymfm/LICENSE", "data/licenses/ymfm/PROVENANCE.md"))
 expected.update(("data/licenses/emu76489/LICENSE", "data/licenses/emu76489/PROVENANCE.md"))
+expected.update(("data/licenses/gme-chip/COPYING", "data/licenses/gme-chip/COPYING.LESSER", "data/licenses/gme-chip/PROVENANCE.md"))
 expected = {f"hyperdsp/{name}" for name in expected}
 with tarfile.open(archive, "r:gz") as tar:
     members = tar.getmembers()
@@ -60,6 +61,9 @@ for name in ("LICENSE", "PROVENANCE.md"):
 for name in ("LICENSE", "PROVENANCE.md"):
     if (plugin / "data/licenses/emu76489" / name).read_bytes() != (ROOT / "third_party/emu76489" / name).read_bytes():
         raise SystemExit("emu76489 notice mismatch: " + name)
+for name in ("COPYING", "COPYING.LESSER", "PROVENANCE.md"):
+    if (plugin / "data/licenses/gme-chip" / name).read_bytes() != (ROOT / "third_party/gme-chip" / name).read_bytes():
+        raise SystemExit("GME notice mismatch: " + name)
 for name, source in runtime_assets.items():
     if (plugin / name).read_bytes() != source.read_bytes():
         raise SystemExit(f"Voice runtime asset mismatch: {name}")

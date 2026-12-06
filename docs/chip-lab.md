@@ -3,7 +3,7 @@
 Built into the existing **HyperDSP MIDI Instrument / Chip Lab** source.
 Choose a synthesis engine in its OBS properties. Existing saved source ID
 `hyperdsp_midi_instrument` and default SoundFont behavior are unchanged.
-The seventeen chip engines need no external runtime, ROM, network or SoundFont.
+The twenty chip engines need no external runtime, ROM, network or SoundFont.
 
 | Engine | Hardware model / exposed section | Native output rate | Voices |
 |---|---|---:|---:|
@@ -24,6 +24,9 @@ The seventeen chip engines need no external runtime, ROM, network or SoundFont.
 | YMF288 | OPN3 FM | 55,555 Hz | 6 |
 | YM2149 | SSG/PSG tone and shared noise, mono | 250,000 Hz | 3 |
 | SN76489 | PSG tone and noise, mono | 223,721 Hz | 3 + noise |
+| NES 2A03 | Pulse x2, triangle, noise, mono | 48 kHz Blip intermediate | 3 + noise |
+| Game Boy DMG | Pulse x2, wavetable, noise | 48 kHz Blip intermediate | 3 + noise |
+| PC Engine HuC6280 | Wavetable and noise | 48 kHz Blip intermediate | 5 + noise |
 
 OPN2-family models use 7,670,454 Hz master clock; OPM/OPP and
 OPL/OPL2/Y8950 use 3,579,545 Hz; OPL3/OPL3-L use 14,318,180 Hz;
@@ -32,9 +35,13 @@ uses the minimum ymfm output fidelity mode (3 output samples per FM
 tick), so note retrigger waits for the FM tick. YM2149 uses the ymfm
 SSG engine clocked at a 2 MHz input / 8. SN76489 uses the actual MIT
 emu76489 core with 3,579,545 Hz input / 16 and its quality mode.
-All rates are integer approximations of the nominal clock ratios.
-Mono hardware is duplicated to stereo; hardware pan applies only to
-stereo FM engines. OPL3 and OPL3-L currently expose two-operator voices.
+The three console adapters use Game Music Emu's cycle-clocked APU cores
+at NTSC NES 1,789,773 Hz, DMG 4,194,304 Hz, and HuC6280 7,159,090 Hz
+respectively. Blip_Buffer renders band-limited 48 kHz intermediate
+samples; the existing shared sinc adapter converts to the OBS rate.
+These intermediate sample rates are not chip clocks. All direct
+native rates are integer approximations of the nominal clock ratios.
+Mono hardware is duplicated to stereo; hardware pan applies to stereo FM, Game Boy and PC Engine engines. OPL3 and OPL3-L currently expose two-operator voices.
 
 The source actually drives the pinned BSD-3-Clause ymfm emulation cores
 with register writes, native-rate sample generation and chip-specific
@@ -97,6 +104,24 @@ regression using this same module. Staged install contains both ymfm notices.
 Build normally; run `xvfb-run -a ctest --test-dir build -R '^chip-'`.
 No special product flag. Source and binary license notices preserved.
 
+## Console-chip controls
+
+MIDI channel 10 is routed to a dedicated hardware noise voice. Other
+channels allocate the available melodic slots in order. NES has two
+pulse voices and fixed triangle; its DMC sample player is not exposed.
+Game Boy has two pulse voices and a programmable 32-sample, 4-bit
+wave channel. PC Engine has five melodic 32-sample, 5-bit wave channels
+and reserves the sixth noise-capable channel for percussion.
+The preset selector changes pulse duty or writes original wave tables
+to the actual hardware registers. The NES triangle is fixed amplitude
+when enabled. Game Boy volume changes retrigger its hardware envelope;
+NES timer high-byte pitch updates can reset pulse phase. GB and PCE
+panning uses native channel routing. No CPU, console ROMs or original
+music is required. NES DMC, Game Boy sweep/envelope editing, PC Engine
+LFO/DDA, raw registers and arbitrary wavetable editing are not yet
+exposed. The upstream PC Engine noise algorithm is explicitly marked
+as approximate in its own source; physical accuracy is not claimed.
+
 ## Next
 
 Add editable chip-native operator parameters and patch serialization,
@@ -116,3 +141,18 @@ runtime root, with zero measured post-panic RMS. The expanded core passed
 ASan/UBSan. Both emu76489 notice files are present in a staged install.
 The chosen master clocks are explicit integration defaults, not a claim
 of physical board clock equivalence across every hardware revision.
+
+
+### Console-chip expansion
+
+GME revision 579fc3b64ae20fe3c1adbd4561c44c9f222136b9, selected
+LGPL-2.1-or-later source and license notices. Core tests measured
+A4 at 440.012 Hz (NES, DMG) and 441.346 Hz (HuC6280, quantized),
+verified pitch bend, 1/317-sample exact partition equality, noise,
+triangle/wave-channel allocation, ordinary release and panic, volume
+mute/recovery and native stereo routing on DMG/HuC6280. The initial
+HuC6280 silence was resolved by initializing its upstream output gain.
+No independent hardware measurement or full APU feature parity.
+All twenty engines passed actual OBS MIDI and audition capture with
+an exclusive empty runtime root. The expanded standalone chip fixture
+passed ASan/UBSan. Staged install contains the GME notices.

@@ -81,4 +81,38 @@ int main(){
         a.midi({0x99,36,110});if(rms(render(a,48000,317),12000)<.003)return 17;
         a.panic();if(rms(render(a,48000,317),24000)>.0001)return 18;
     }
+    for(auto chip:{ChipKind::NES,ChipKind::GameBoy,ChipKind::PCEngine}){
+        ChipInstrument a(chip,48000,.6f),b(chip,48000,.6f);
+        a.midi({0x90,69,110});b.midi({0x90,69,110});
+        auto x=render(a,48000,317),y=render(b,48000,1);
+        double f=pitch(x,48000);
+        std::printf("CONSOLE %u rate=%u voices=%u rms=%g pitch=%g exact=%d\n",unsigned(chip),a.native_rate(),a.polyphony(),rms(x,12000),f,x==y);
+        if(x!=y||rms(x,12000)<.003||std::abs(f-440)>7)return 19;
+        a.midi({0xe0,127,127});double bend=pitch(render(a,48000,480),48000);
+        if(std::abs(bend-493.88)>8)return 20;
+        a.midi({0x80,69,0});if(rms(render(a,48000,317),24000)>.001)return 21;
+        ChipInstrument control(chip,48000,.6f);
+        control.midi({0x90,69,110});auto before=stereo_rms(control,40);
+        control.midi({0xb0,7,0});stereo_rms(control,40);auto muted=stereo_rms(control,20);
+        control.midi({0xb0,7,127});auto restored=stereo_rms(control,40);
+        std::printf("CONSOLE_VOLUME %u before=%g mute=%g restored=%g\n",unsigned(chip),before[0],muted[0],restored[0]);
+        if(muted[0]>.001||restored[0]<.003)return 25;
+        if(chip_hardware_stereo(chip)){
+            control.midi({0xb0,10,0});stereo_rms(control,30);auto left=stereo_rms(control,20);
+            control.midi({0xb0,10,127});stereo_rms(control,30);auto right=stereo_rms(control,20);
+            if(left[0]<.003||left[1]>.001||right[1]<.003||right[0]>.001)return 26;
+        }
+        a.panic();a.midi({0x99,36,110});double noise=rms(render(a,48000,317),12000);
+        std::printf("CONSOLE_NOISE %u rms=%g\n",unsigned(chip),noise);
+        if(noise<.003)return 22;
+        a.panic();if(rms(render(a,48000,317),24000)>.001)return 23;
+        // Fill the melodic slots in order, then mute all but the most
+        // recently allocated channel to verify the triangle/wave hardware.
+        a.panic();
+        for(unsigned i=0;i<a.polyphony()-1;++i)a.midi({0x90+i,60+i,110});
+        for(unsigned i=0;i<a.polyphony()-2;++i)a.midi({0x80+i,60+i,0});
+        double last=rms(render(a,48000,317),12000);
+        std::printf("CONSOLE_LAST_MELODIC %u rms=%g\n",unsigned(chip),last);
+        if(last<.003)return 24;
+    }
 }

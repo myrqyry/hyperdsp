@@ -6,6 +6,9 @@
 #include "ymfm_opl.h"
 #include "ymfm_ssg.h"
 #include "emu76489.h"
+#include "../../../third_party/gme-chip/Nes_Apu.h"
+#include "../../../third_party/gme-chip/Gb_Apu.h"
+#include "../../../third_party/gme-chip/Hes_Apu.h"
 #include <type_traits>
 #include <algorithm>
 #include <array>
@@ -13,25 +16,25 @@
 #include <memory>
 #include <stdexcept>
 namespace hyperdsp {
-enum class ChipKind : unsigned {YM2612,YM2151,OPL3,YM3438,YMF276,YM2164,YM3526,YM3812,Y8950,YMF289B,YM2203,YM2608,YM2610,YM2610B,YMF288,YM2149,SN76489};
+enum class ChipKind : unsigned {YM2612,YM2151,OPL3,YM3438,YMF276,YM2164,YM3526,YM3812,Y8950,YMF289B,YM2203,YM2608,YM2610,YM2610B,YMF288,YM2149,SN76489,NES,GameBoy,PCEngine};
 inline constexpr const char* chip_names[]={
     "YM2612 (Genesis FM)","YM2151 (Arcade FM)","YMF262 (OPL3)",
     "YM3438 (CMOS OPN2)","YMF276 (OPN2C)","YM2164 (OPP)",
     "YM3526 (OPL)","YM3812 (OPL2)","Y8950 (MSX-AUDIO FM)",
     "YMF289B (OPL3-L)","YM2203 (OPN FM)","YM2608 (OPNA FM)",
     "YM2610 (OPNB FM)","YM2610B (OPNB2 FM)","YMF288 (OPN3 FM)",
-    "YM2149 (SSG / PSG)","SN76489 (PSG)"};
+    "YM2149 (SSG / PSG)","SN76489 (PSG)","NES (2A03 APU)","Game Boy (DMG APU)","PC Engine (HuC6280 PSG)"};
 inline constexpr unsigned chip_count=std::size(chip_names);
-inline constexpr bool chip_psg(ChipKind k){return k==ChipKind::YM2149||k==ChipKind::SN76489;}
+inline constexpr bool chip_psg(ChipKind k){return k==ChipKind::YM2149||k==ChipKind::SN76489||k==ChipKind::NES||k==ChipKind::GameBoy||k==ChipKind::PCEngine;}
 inline constexpr bool chip_hardware_stereo(ChipKind k){
-    return !chip_psg(k)&&k!=ChipKind::YM3526&&k!=ChipKind::YM3812&&k!=ChipKind::Y8950&&k!=ChipKind::YM2203;
+    return k==ChipKind::GameBoy||k==ChipKind::PCEngine||(!chip_psg(k)&&k!=ChipKind::YM3526&&k!=ChipKind::YM3812&&k!=ChipKind::Y8950&&k!=ChipKind::YM2203);
 }
 class ChipInstrument final:public Instrument {
     // The host deliberately implements MIDI note control, not a complete
     // CPU bus, timer IRQ/CSM or external ROM/ADPCM subsystem.
     struct Interface:ymfm::ymfm_interface {};
     Interface intf_;
-    enum class Layout{OPN,OPM,OPL,SSG,SN};
+    enum class Layout{OPN,OPM,OPL,SSG,SN,NES,GB,HES};
     Layout layout_=Layout::OPN;
     struct Core {
         virtual ~Core()=default;
@@ -74,14 +77,49 @@ class ChipInstrument final:public Instrument {
         std::array<float,2> tick()override{float v=SNG_calc(chip.get())/16384.f;return {v,v};}
         unsigned rate(unsigned c)const override{return c/16;}
     };
+    // GME advances real chip clocks and emits band-limited audio through
+    // Blip_Buffer. Its 48 kHz intermediate is not the chip clock.
+    template<class T,unsigned Clock> struct Console final:Core{
+        Blip_Buffer center,left,right;
+        T chip;
+        explicit Console(){
+            for(auto* b:{&center,&left,&right}){
+                if(auto e=b->set_sample_rate(48000,50))throw std::runtime_error(e);
+                b->clock_rate(Clock);
+            }
+            chip.volume(1.0);
+            reset();
+        }
+        void reset()override{
+            chip.reset();
+            if constexpr(std::is_same_v<T,Nes_Apu>)chip.output(&center);
+            else if constexpr(std::is_same_v<T,Gb_Apu>)chip.output(&center,&left,&right);
+            else for(unsigned i=0;i<T::osc_count;++i)chip.osc_output(i,&center,&left,&right);
+            center.clear();left.clear();right.clear();
+        }
+        void write(unsigned r,unsigned v)override{
+            if constexpr(std::is_same_v<T,Hes_Apu>)chip.write_data(0,r,v);
+            else chip.write_register(0,r,v);
+        }
+        std::array<float,2> tick()override{
+            auto clocks=center.count_clocks(1);
+            chip.end_frame(clocks);
+            center.end_frame(clocks);left.end_frame(clocks);right.end_frame(clocks);
+            short c=0,l=0,r=0;center.read_samples(&c,1);left.read_samples(&l,1);right.read_samples(&r,1);
+            return {(int(c)+l)/32768.f,(int(c)+r)/32768.f};
+        }
+        unsigned rate(unsigned)const override{return 48000;}
+    };
     std::unique_ptr<Core> core_;
     unsigned pitch_rate_=0, key_delay_=1, tone_count_=0;
     std::array<unsigned,18> physical_{};
-    unsigned ssg_mixer_=0x3f;
+    unsigned ssg_mixer_=0x3f,nes_enable_=0,gb_pan_=0xff;
+    std::array<unsigned,18> periods_{},console_volume_{};
     bool is_opn()const{return layout_==Layout::OPN;}
     bool is_opm()const{return layout_==Layout::OPM;}
     bool is_opl()const{return layout_==Layout::OPL;}
     bool is_psg()const{return chip_psg(kind_);}
+    bool is_console()const{return layout_==Layout::NES||layout_==Layout::GB||layout_==Layout::HES;}
     bool stereo()const{return chip_hardware_stereo(kind_);}
     template<class T,bool Mono=false> void make(Layout layout,unsigned clock,unsigned count,unsigned fm_divisor=0){
         layout_=layout;count_=count;core_=std::make_unique<Yamaha<T,Mono>>(intf_);
@@ -127,10 +165,61 @@ class ChipInstrument final:public Instrument {
             write(0,0x90|(v<<5)|vol);
         }
     }
+    // Fixed hardware channel layout: the first two NES/GB voices are
+    // pulse, the third is triangle/wave, the fourth is dedicated noise.
+    void console_controls(unsigned v,bool on,bool trigger){
+        auto& voice=voices_[v];auto& c=channels_[voice.channel];
+        double level=on?voice.velocity/127.*c.volume/127.*c.expression/127.:0.;
+        unsigned vol=unsigned(std::clamp(std::lround(level*15),0l,15l));
+        unsigned duty=std::array<unsigned,4>{2,1,0,3}[voice.patch];
+        const auto old_vol=console_volume_[v];console_volume_[v]=vol;
+        if(layout_==Layout::NES){
+            unsigned base=0x4000+4*v;
+            if(v<2){write(base,(duty<<6)|0x30|vol);write(base+1,0);}
+            else if(v==2)write(base,0xff);
+            else{write(base,0x30|vol);write(base+2,voice.note%16);}
+            if(on&&vol)nes_enable_|=1u<<v;else nes_enable_&=~(1u<<v);
+            write(0x4015,nes_enable_);
+            if(on&&vol&&(trigger||!old_vol))write(base+3,0xf8|(v<3?periods_[v]>>8:0));
+        }else if(layout_==Layout::GB){
+            unsigned base=0xff10+5*v;
+            if(v<2){write(base,0);write(base+1,duty<<6);write(base+2,vol<<4);}
+            else if(v==2){write(base,on&&vol?0x80:0);write(base+2,vol?((vol>=10?1:vol>=5?2:3)<<5):0);}
+            else{write(base+2,vol<<4);write(base+3,((voice.note%5+3)<<4)|(voice.note%8));}
+            unsigned mask=(1u<<v)|(16u<<v);
+            gb_pan_&=~mask;
+            if(c.pan<=95)gb_pan_|=16u<<v;
+            if(c.pan>=32)gb_pan_|=1u<<v;
+            write(0xff25,gb_pan_);
+            if(on&&vol&&(trigger||old_vol!=vol))write(base+4,0x80|(v<3?periods_[v]>>8:0));
+        }else{
+            write(0x800,v);
+            unsigned pan=(c.pan<=95?0xf0:0)|(c.pan>=32?0x0f:0);
+            write(0x805,pan);
+            write(0x804,on&&vol?(0x80|unsigned(std::clamp(std::lround(level*31),1l,31l))):0);
+            if(v>=4)write(0x807,v==5?0x80|(voice.note%32):0);
+        }
+    }
+    void console_wave(unsigned v){
+        if(layout_==Layout::GB&&v==2){
+            write(0xff1a,0);
+            for(unsigned i=0;i<16;++i){
+                auto shape=[&](unsigned x){return voices_[v].patch==0?(x<16?15u:0u):voices_[v].patch==1?(x<8?15u:0u):voices_[v].patch==2?(x<16?x:31-x):x/2;};
+                write(0xff30+i,(shape(i*2)<<4)|shape(i*2+1));
+            }
+        }else if(layout_==Layout::HES&&v<5){
+            write(0x800,v);write(0x804,0x40);write(0x804,0);
+            for(unsigned i=0;i<32;++i){
+                unsigned val=voices_[v].patch==0?(i<16?31:0):voices_[v].patch==1?(i<8?31:0):voices_[v].patch==2?(i<16?i*2:(31-i)*2):i;
+                write(0x806,val);
+            }
+        }
+    }
     void key(unsigned v,bool on){
         unsigned p=physical_[v];
         if(is_opn())write(0x28,(on?0xf0:0)|(p/3)*4|p%3);
         else if(is_opm())write(8,(on?0x78:0)|p);
+        else if(is_console())console_controls(v,on,true);
         else if(is_psg())psg_volume(v,on);
         else frequency(v,on);
     }
@@ -139,6 +228,20 @@ class ChipInstrument final:public Instrument {
         double note=voice.note+(int(c.bend)-8192)/4096.;
         double hz=440*std::exp2((note-69)/12);
         unsigned reg=reg_channel(v);
+        if(is_console()){
+            if(layout_==Layout::NES&&v<3){
+                unsigned n=unsigned(std::clamp(std::lround(1789773./((v==2?32.:16.)*hz))-1,8l,2047l));
+                periods_[v]=n;write(0x4002+4*v,n&255);
+                if(on)write(0x4003+4*v,0xf8|(n>>8));
+            }else if(layout_==Layout::GB&&v<3){
+                unsigned n=unsigned(std::clamp(2048l-std::lround((v==2?65536.:131072.)/hz),1l,2040l));
+                periods_[v]=n;write(0xff13+5*v,n&255);write(0xff14+5*v,n>>8);
+            }else if(layout_==Layout::HES&&v<5){
+                unsigned n=unsigned(std::clamp(std::lround(7159090./(64*hz)),7l,4095l));
+                write(0x800,v);write(0x802,n&255);write(0x803,n>>8);
+            }
+            return;
+        }
         if(is_psg()){
             if(layout_==Layout::SSG){unsigned n=unsigned(std::clamp(std::lround(native_rate_/(2*hz)),1l,4095l));write(v*2,n&255);write(v*2+1,n>>8);}
             else if(v<3){unsigned n=unsigned(std::clamp(std::lround(native_rate_/(2*hz)),1l,1023l));write(0,0x80|(v<<5)|(n&15));write(0,n>>4);}
@@ -167,6 +270,7 @@ class ChipInstrument final:public Instrument {
         unsigned pan=c.pan<32?2:c.pan>95?1:3;
         // Original factory patches: sine, bass, bell, lead. Only register
         // programming, not waveform approximation or commercial preset data.
+        if(is_console()){console_controls(v,!voice.pending&&(voice.held||voice.sustained),false);return;}
         if(is_psg()){psg_volume(v,!voice.pending&&(voice.held||voice.sustained));return;}
         if(is_opl()){
             write(0xc0+reg,((pan&2)?0x10:0)|((pan&1)?0x20:0)|(p==3?6:2)<<1|(p==0?1:0));
@@ -193,7 +297,7 @@ class ChipInstrument final:public Instrument {
     void off(unsigned v){key(v,false);voices_[v].held=voices_[v].sustained=voices_[v].pending=false;}
     void note_on(unsigned ch,unsigned note,unsigned velocity){
         unsigned v=0;
-        if(layout_==Layout::SN&&ch==9){v=3;goto chosen;}
+        if((layout_==Layout::SN||is_console())&&ch==9){v=count_-1;goto chosen;}
         for(unsigned i=0;i<tone_count_;++i)if(voices_[i].note==int(note)&&voices_[i].channel==ch&&(voices_[i].held||voices_[i].sustained)){v=i;goto chosen;}
         for(unsigned i=0;i<tone_count_;++i)if(voices_[i].note<0){v=i;goto chosen;}
         for(unsigned i=1;i<tone_count_;++i){
@@ -203,7 +307,7 @@ class ChipInstrument final:public Instrument {
         chosen:
         if(voices_[v].note>=0)off(v);
         voices_[v]={int(note),ch,velocity,channels_[ch].patch,true,false,key_delay_,++age_};
-        patch(v);frequency(v,false);key(v,false);
+        console_wave(v);patch(v);frequency(v,false);key(v,false);
     }
     void tick(){
         auto output=core_->tick();float l=output[0],r=output[1];
@@ -238,9 +342,12 @@ public:
         case ChipKind::YMF288:make<ymfm::ymf288>(Layout::OPN,8000000,6,144);break;
         case ChipKind::YM2149:layout_=Layout::SSG;core_=std::make_unique<Ssg>(intf_);native_rate_=pitch_rate_=core_->rate(2000000);count_=3;break;
         case ChipKind::SN76489:layout_=Layout::SN;core_=std::make_unique<Sn>(3579545);native_rate_=pitch_rate_=core_->rate(3579545);count_=4;break;
+        case ChipKind::NES:layout_=Layout::NES;core_=std::make_unique<Console<Nes_Apu,1789773>>();native_rate_=pitch_rate_=48000;count_=4;break;
+        case ChipKind::GameBoy:layout_=Layout::GB;core_=std::make_unique<Console<Gb_Apu,4194304>>();native_rate_=pitch_rate_=48000;count_=4;break;
+        case ChipKind::PCEngine:layout_=Layout::HES;core_=std::make_unique<Console<Hes_Apu,7159090>>();native_rate_=pitch_rate_=48000;count_=6;break;
         default:throw std::invalid_argument("Unknown chip");
         }
-        tone_count_=layout_==Layout::SN?3:count_;
+        tone_count_=(layout_==Layout::SN||is_console())?count_-1:count_;
         dc_coeff_=std::exp(-2*std::numbers::pi*10/native_rate_);
         sinc_.prepare(.94*std::min(1.,double(rate_)/native_rate_));
         for(auto& ch:channels_)ch.patch=initial_patch_;
@@ -253,7 +360,10 @@ public:
         if(kind_==ChipKind::OPL3||kind_==ChipKind::YMF289B)write(0x105,1);
         if(kind_==ChipKind::YM2608||kind_==ChipKind::YMF288)write(0x29,0x80);
         if(layout_==Layout::SSG){ssg_mixer_=0x3f;write(7,ssg_mixer_);}
-        voices_={};for(auto& c:channels_)c.sustain=false;
+        if(layout_==Layout::NES){nes_enable_=0;write(0x4015,0);write(0x4017,0x40);}
+        if(layout_==Layout::GB){gb_pan_=0xff;write(0xff26,0x80);write(0xff24,0x77);write(0xff25,gb_pan_);}
+        if(layout_==Layout::HES)write(0x801,0xff);
+        voices_={};console_volume_={};for(auto& c:channels_)c.sustain=false;
         history_={};last_={};dc_={};
         // Prime DC removal to the reset DAC idle level.
         if(kind_==ChipKind::YM2612)last_=core_->tick();
