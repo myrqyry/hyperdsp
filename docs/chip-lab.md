@@ -52,7 +52,9 @@ selection, polyphony/stealing and panic. 1- versus 317-sample rendering
 partitions give identical output. Tests exercise 44.1, 48 and 96 kHz. A4 measured 440.012 Hz for all three.
 Repeated key-on originally failed to reset phase; clocking the off state
 before asserting the new key-on fixed it (waveform correlation with the
-initial note: .999856/.998792/.999991).
+initial note: .999856/.998792/.999991). All 12 chip/preset combinations
+produce audio; left/right hardware panning and ordinary note-off decay
+are verified. The core fixture also passed ASan/UBSan.
 The native OBS fixture selects all three engines in one source, using
 an exclusive empty external runtime root, and captures actual MIDI and
 audition audio and post-panic silence. The SoundFont backend also passed

@@ -11,6 +11,17 @@ static std::vector<float> render(ChipInstrument& s,unsigned n,unsigned block){
 }
 static double rms(const std::vector<float>& a,unsigned start=0){double e=0;for(unsigned i=start;i<a.size();++i)e+=a[i]*a[i];return std::sqrt(e/(a.size()-start));}
 static double pitch(const std::vector<float>& a,unsigned rate){unsigned start=rate/4,cross=0;for(unsigned i=start+1;i<a.size();++i)if(a[i-1]<=0&&a[i]>0)++cross;return double(cross)*rate/(a.size()-start-1);}
+static std::array<double,2> stereo_rms(ChipInstrument& s,unsigned blocks){
+    std::array<float,480> l{},r{};std::array<double,2> e{};
+    for(unsigned b=0;b<blocks;++b){
+        if(!s.render(l.data(),r.data(),480))throw 3;
+        for(unsigned i=0;i<480;++i){
+            if(!std::isfinite(l[i])||!std::isfinite(r[i]))throw 4;
+            e[0]+=l[i]*l[i];e[1]+=r[i]*r[i];
+        }
+    }
+    for(auto& v:e)v=std::sqrt(v/(480*blocks));return e;
+}
 int main(){
     for(auto chip:{ChipKind::YM2612,ChipKind::YM2151,ChipKind::OPL3}){
         ChipInstrument a(chip,48000,.6f,0),b(chip,48000,.6f,0);
@@ -41,6 +52,20 @@ int main(){
         for(unsigned i=0;i<a.polyphony()+2;++i)a.midi({0x90,48+i,100});
         if(rms(render(a,24000,480),6000)<.005)return 7;
         a.panic();if(rms(render(a,48000,480),24000)>.0001)return 8;
+        for(unsigned patch=0;patch<4;++patch){
+            ChipInstrument c(chip,48000,.6f,patch);
+            c.midi({0x90,60,110});auto e=stereo_rms(c,30);
+            if(e[0]<.002||e[1]<.002)return 11;
+        }
+        ChipInstrument pan(chip,48000,.6f,0);
+        pan.midi({0xb0,10,0});pan.midi({0x90,69,110});stereo_rms(pan,30);
+        auto left=stereo_rms(pan,20);
+        pan.midi({0xb0,10,127});stereo_rms(pan,30);
+        auto right=stereo_rms(pan,20);
+        if(left[0]<.005||left[1]>.001||right[1]<.005||right[0]>.001)return 12;
+        pan.midi({0x80,69,0});stereo_rms(pan,100);auto released=stereo_rms(pan,30);
+        if(released[0]>.001||released[1]>.001)return 13;
+        std::printf("CHIP_PAN %u left=%g,%g right=%g,%g release=%g,%g\n",unsigned(chip),left[0],left[1],right[0],right[1],released[0],released[1]);
         for(unsigned rate:{44100u,96000u}){ChipInstrument c(chip,rate,.6f,0);c.midi({0x90,69,110});auto z=render(c,rate,257);if(std::abs(pitch(z,rate)-440)>4)return 9;}
     }
 }
