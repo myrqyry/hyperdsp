@@ -22,11 +22,12 @@ RtAudio device enumeration and offline callback pass; physical duplex not run.
 
 Offline bandlimited IR rate conversion, linked peak normalization, same-path reload,
 true-stereo matrix processing, wet pre-delay, and extensible WAV support are now
-implemented. Focused core, WAV, real OBS and RtAudio callback regressions pass.
+implemented. Sample-clocked replacement/bypass crossfades and accepted/rejected
+IR status are also implemented. Focused core, WAV, real OBS and RtAudio callback regressions pass.
 
 ## Continuation boundaries
 
-- Convolution: crossfade on replacement, graph integration, preview and worst-case profiling.
+- Convolution: graph integration, waveform preview and worst-case profiling.
 - Soundpipe: inspect other distinct algorithms and provenance before importing;
   prioritize granular effects, talkbox and physical resonators, rather than
   duplicate effects already present in HyperDSP.

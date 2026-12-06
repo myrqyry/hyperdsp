@@ -85,10 +85,11 @@ int main(int argc,char**argv){
     auto u8=path.u8string();auto file=reinterpret_cast<const char*>(u8.c_str());
     auto* settings=obs_data_create();
     obs_data_set_string(settings,"ir_path",file);
+    obs_data_set_int(settings,"crossfade_ms",0);
     auto* filter=obs_source_create("hyperdsp_convolution_filter","convolution",settings,nullptr);
     if(!source||!filter)return 6;
     auto* props=obs_source_properties(filter);
-    bool controls=props&&obs_properties_get(props,"ir_path")&&obs_properties_get(props,"mix")&&obs_properties_get(props,"gain_db")&&obs_properties_get(props,"normalize")&&obs_properties_get(props,"reload_ir")&&obs_properties_get(props,"true_stereo")&&obs_properties_get(props,"predelay_ms");
+    bool controls=props&&obs_properties_get(props,"ir_path")&&obs_properties_get(props,"mix")&&obs_properties_get(props,"gain_db")&&obs_properties_get(props,"normalize")&&obs_properties_get(props,"reload_ir")&&obs_properties_get(props,"true_stereo")&&obs_properties_get(props,"predelay_ms")&&obs_properties_get(props,"crossfade_ms");
     if(props)obs_properties_destroy(props);
     obs_source_filter_add(source,filter);obs_set_output_source(1,source);
     obs_source_set_audio_mixers(source,1);obs_source_inc_active(source);obs_source_set_audio_active(source,true);
@@ -127,7 +128,43 @@ int main(int argc,char**argv){
     obs_data_set_string(settings,"ir_path",file);obs_data_set_bool(settings,"true_stereo",true);obs_data_set_int(settings,"predelay_ms",1);obs_source_update(filter,settings);
     auto stereo=measure();
     std::printf("CONVOLUTION_OBS_MATRIX left=%g right=%g\n",stereo[0],stereo[1]);
-    bool ok=controls&&std::abs(stereo[0]-.127279)<.003&&std::abs(stereo[1]-.155563)<.003&&std::abs(normalized[0]-.282843)<.003&&std::abs(reloaded[0]-.0707107)<.003&&std::abs(restored[0]-wet[0])<.003&&std::abs(wet[0]-.141421)<.003&&std::abs(wet[1]-.0565685)<.003&&
+    // Crossfade from a warmed half-gain response to bypass. Capture a
+    // constant signal on the real libobs path, without RMS hiding a step.
+    obs_data_set_bool(settings,"true_stereo",false);obs_data_set_int(settings,"predelay_ms",0);
+    {std::ofstream f(path,std::ios::binary);f.write(reinterpret_cast<const char*>(wav),sizeof(wav));}
+    obs_source_update(filter,settings);stream(source,15,1000);
+    struct FadeCapture {
+        std::array<float,4800> data{};unsigned count=0;
+        static void receive(void* ptr,obs_source_t*,const audio_data* a,bool){
+            auto& f=*static_cast<FadeCapture*>(ptr);auto* l=reinterpret_cast<const float*>(a->data[0]);
+            if(!l)return;for(unsigned i=0;i<a->frames&&f.count<f.data.size();++i)f.data[f.count++]=l[i];
+        }
+    } fade;
+    obs_data_set_int(settings,"crossfade_ms",50);obs_data_set_string(settings,"ir_path","");obs_source_update(filter,settings);
+    // A second structural edit before any samples have arrived must not
+    // replace the accepted transition, even if the draft path is valid.
+    obs_data_set_string(settings,"ir_path",file);obs_source_update(filter,settings);
+    props=obs_source_properties(filter);
+    auto* status=props?obs_properties_get(props,"ir_status"):nullptr;
+    bool rejected=status&&std::string(obs_property_description(status)).find("Rejected")!=std::string::npos;
+    if(props)obs_properties_destroy(props);
+    obs_source_add_audio_capture_callback(source,FadeCapture::receive,&fade);
+    const auto begin=os_gettime_ns();const auto wall=std::chrono::steady_clock::now();
+    for(unsigned k=0;k<10;++k){
+        std::array<float,480> l{},r{};l.fill(.4f);r.fill(.2f);
+        obs_source_audio a{};a.data[0]=reinterpret_cast<uint8_t*>(l.data());a.data[1]=reinterpret_cast<uint8_t*>(r.data());
+        a.frames=480;a.samples_per_sec=48000;a.speakers=SPEAKERS_STEREO;a.format=AUDIO_FORMAT_FLOAT_PLANAR;
+        a.timestamp=begin+k*10000000ULL;obs_source_output_audio(source,&a);
+        std::this_thread::sleep_until(wall+std::chrono::milliseconds(10*(k+1)));
+    }
+    obs_source_remove_audio_capture_callback(source,FadeCapture::receive,&fade);
+    double fade_error=0;
+    for(unsigned i=0;i<fade.count;++i)fade_error=std::max(fade_error,double(std::abs(fade.data[i]-(.2f+.2f*std::min(1.f,float(i+1)/2400)))));
+    // Retry the retained draft after the fade completes.
+    obs_source_update(filter,settings);auto retry=measure();
+    bool fade_ok=rejected&&fade.count==fade.data.size()&&fade_error<1e-5&&std::abs(retry[0]-wet[0])<.003;
+    std::printf("CONVOLUTION_OBS_FADE samples=%u max_error=%g pass=%d\n",fade.count,fade_error,fade_ok);
+    bool ok=fade_ok&&controls&&std::abs(stereo[0]-.127279)<.003&&std::abs(stereo[1]-.155563)<.003&&std::abs(normalized[0]-.282843)<.003&&std::abs(reloaded[0]-.0707107)<.003&&std::abs(restored[0]-wet[0])<.003&&std::abs(wet[0]-.141421)<.003&&std::abs(wet[1]-.0565685)<.003&&
         std::abs(retained[0]-wet[0])<.003&&std::abs(dry[0]-.282843)<.003&&std::abs(empty[0]-dry[0])<.003;
     std::printf("CONVOLUTION_OBS_CONTROLS normalized=%g reload=%g restored=%g\n",normalized[0],reloaded[0],restored[0]);
     std::printf("CONVOLUTION_OBS wet=%g,%g retained=%g dry=%g empty=%g pass=%d\n",wet[0],wet[1],retained[0],dry[0],empty[0],ok);
