@@ -41,3 +41,30 @@ from pinned pymicro-features speech.wav (see Sound qualification).
 The test exercises the real consumer worker, not the complete DSP
 filter or Builder rendering. Full suite and install not performed;
 other concurrent retro-instrument edits preserved.
+
+## Mainline reconciliation and installed acceptance (2026-12-06)
+
+Merged the remote shared-CI history into the expanded HyperDSP main at
+7b794b9, retaining the 84-case inventory, current native dependency and
+runtime packaging gates, and pinned shared engine 47121f8. The primary
+Release build passed all 84 CTest cases (156.80 seconds), with exact
+inventory verification and no skipped cases. Existing concurrent
+uncommitted retro build and regression-test changes were preserved
+byte-for-byte; the test run included that working tree, not a clean
+export of the merge commit. No hosted cross-platform qualification was
+run here. Installed the staged module after matching all previous source
+registrations and verifying the rollback copy. The actual installed
+module passed the native OBS test (exit 0); teardown logged graphics
+context debug messages, not newly diagnosed in this pass. The changed
+uncommitted retro build helper was not installed. Removed the temporary
+stage and merged shared-CI worktree. No user scenes or settings changed.
+
+Publication attempted normally; pre-push guard rejected 36 vendored
+source files containing inherited TODO/FIXME, register bit notation,
+and emulator approximation comments. Some describe genuine upstream
+limitations, so blanket exclusion would conceal useful information.
+No hook bypass, source-comment scrubbing or forced push was used.
+Local main contains remote main; publication remains blocked until
+the vendor findings are explicitly reviewed. Logs, JUnit, original
+dirty patch and rollback checksums are retained in Windows AI-Storage
+wake-probe.Gay4nj/reconcile-2026-12-06.
