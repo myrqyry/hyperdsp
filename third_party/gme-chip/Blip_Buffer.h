@@ -127,7 +127,7 @@ private:
 // Number of bits in resample ratio fraction. Higher values give a more accurate ratio
 // but reduce maximum buffer size.
 #ifndef BLIP_BUFFER_ACCURACY
-    #define BLIP_BUFFER_ACCURACY 16
+    #define BLIP_BUFFER_ACCURACY 20 // HyperDSP: bounded 50 ms buffers, higher clock-ratio precision.
 #endif
 
 // Number bits in phase offset. Fewer than 6 bits (64 phase offsets) results in

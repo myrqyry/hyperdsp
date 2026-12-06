@@ -3,3 +3,6 @@ Pinned revision 579fc3b64ae20fe3c1adbd4561c44c9f222136b9.
 Selected NES APU, Game Boy APU, PC Engine PSG, Blip_Buffer and shared headers.
 LGPL-2.1-or-later per included core source notices. Corresponding source is
 included; whitespace normalized only. No emulator CPU, music, BIOS or ROMs.
+HyperDSP clock-precision adjustment: BLIP_BUFFER_ACCURACY 16 -> 20;
+the adapter's fixed 50 ms buffer fits within the 32-bit time capacity.
+No chip waveform, register or oscillator algorithms changed.

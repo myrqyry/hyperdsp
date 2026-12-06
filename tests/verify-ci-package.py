@@ -33,6 +33,7 @@ expected.update(("data/licenses/opus/COPYING", "data/licenses/opus/PROVENANCE.md
 expected.update(("data/licenses/ymfm/LICENSE", "data/licenses/ymfm/PROVENANCE.md"))
 expected.update(("data/licenses/emu76489/LICENSE", "data/licenses/emu76489/PROVENANCE.md"))
 expected.update(("data/licenses/gme-chip/COPYING", "data/licenses/gme-chip/COPYING.LESSER", "data/licenses/gme-chip/PROVENANCE.md"))
+expected.update(("data/licenses/resid/COPYING", "data/licenses/resid/PROVENANCE.md", "data/licenses/emu2212/LICENSE", "data/licenses/emu2212/PROVENANCE.md"))
 expected = {f"hyperdsp/{name}" for name in expected}
 with tarfile.open(archive, "r:gz") as tar:
     members = tar.getmembers()
@@ -64,6 +65,10 @@ for name in ("LICENSE", "PROVENANCE.md"):
 for name in ("COPYING", "COPYING.LESSER", "PROVENANCE.md"):
     if (plugin / "data/licenses/gme-chip" / name).read_bytes() != (ROOT / "third_party/gme-chip" / name).read_bytes():
         raise SystemExit("GME notice mismatch: " + name)
+for component, names in (("resid", ("COPYING", "PROVENANCE.md")), ("emu2212", ("LICENSE", "PROVENANCE.md"))):
+    for name in names:
+        if (plugin / "data/licenses" / component / name).read_bytes() != (ROOT / "third_party" / component / name).read_bytes():
+            raise SystemExit(f"Chip notice mismatch: {component}/{name}")
 for name, source in runtime_assets.items():
     if (plugin / name).read_bytes() != source.read_bytes():
         raise SystemExit(f"Voice runtime asset mismatch: {name}")

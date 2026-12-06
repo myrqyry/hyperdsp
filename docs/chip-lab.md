@@ -3,7 +3,7 @@
 Built into the existing **HyperDSP MIDI Instrument / Chip Lab** source.
 Choose a synthesis engine in its OBS properties. Existing saved source ID
 `hyperdsp_midi_instrument` and default SoundFont behavior are unchanged.
-The twenty chip engines need no external runtime, ROM, network or SoundFont.
+The twenty-six selectable chip engines and clock variants need no external runtime, ROM, network or SoundFont.
 
 | Engine | Hardware model / exposed section | Native output rate | Voices |
 |---|---|---:|---:|
@@ -27,6 +27,10 @@ The twenty chip engines need no external runtime, ROM, network or SoundFont.
 | NES 2A03 | Pulse x2, triangle, noise, mono | 48 kHz Blip intermediate | 3 + noise |
 | Game Boy DMG | Pulse x2, wavetable, noise | 48 kHz Blip intermediate | 3 + noise |
 | PC Engine HuC6280 | Wavetable and noise | 48 kHz Blip intermediate | 5 + noise |
+| SID 6581 PAL / NTSC | reSID, 3 oscillators and ADSR, mono | 48 kHz SID intermediate | 3 |
+| SID 8580 PAL / NTSC | reSID, 3 oscillators and ADSR, mono | 48 kHz SID intermediate | 3 |
+| Konami SCC | 32-sample 8-bit waves, shared D/E wave RAM, mono | 223,721 Hz | 5 |
+| Konami SCC+ | 32-sample 8-bit independent waves, mono | 223,721 Hz | 5 |
 
 OPN2-family models use 7,670,454 Hz master clock; OPM/OPP and
 OPL/OPL2/Y8950 use 3,579,545 Hz; OPL3/OPL3-L use 14,318,180 Hz;
@@ -156,3 +160,59 @@ No independent hardware measurement or full APU feature parity.
 All twenty engines passed actual OBS MIDI and audition capture with
 an exclusive empty runtime root. The expanded standalone chip fixture
 passed ASan/UBSan. Staged install contains the GME notices.
+
+
+## SID and SCC expansion
+
+Built-in reSID (GPL-2.0-or-later; revision
+3bf8eff22bc81743d2d5fa089eaf2414bf3ed6e4) models both MOS6581 and MOS8580.
+Select PAL (985248 Hz) or NTSC (1022727 Hz) independently via the engine
+selector. The instrument uses the upstream cycle-clocked resampling mode
+at 48 kHz, followed by the shared host conversion; reset establishes a
+known synth state. Original saw, pulse, triangle and noise patches program
+actual oscillator/envelope registers. MIDI channel 10 chooses noise.
+Velocity and expression quantize to the SID sustain register. Because
+SID has no independent continuous volume register per voice, envelope
+changes retain hardware limitations. The upstream filter model is
+present, but resonance/cutoff, filter routing, ring/sync and pulse width
+editing are not exposed in this slice. The default patch uses the
+unrouted voice path. Deterministic instance-local dither replaces the
+upstream global rand() calls; lazy initialization is serialized.
+
+Konami SCC/SCC+ uses emu2212 (MIT; revision
+50964403e41272e5ef14b2a72650b03687addff0), clocked at 3579545 Hz using
+quality mode, at the 223721 Hz integer intermediate rate. Five melodic
+voices, 32-sample signed 8-bit wave RAM, 12-bit pitch and 4-bit volume
+registers. Standard SCC D/E share a fixed square wave in this adapter
+so an ordinary note never changes another active voice's wave. SCC+
+exposes five independent factory waves. Mono output for both. No
+commercial presets, ROMs or music.
+
+The interpolated zero-crossing estimator replaces crossing-count pitch
+measurement. New six-mode core tests compare against theoretical
+register-quantized A4 and pitch bend, and verify exact block partition,
+sustain, note-off, panic, four patches and all hardware voices. The
+original 20 modes continue to be covered. This does not establish
+physical hardware parity. ASan/UBSan passed for the full 26-mode
+standalone fixture before the subsequent Blip precision adjustment.
+Actual libobs capture, with an exclusive empty runtime root, passed
+for all 26 modes. Measured A4 (Hz): 6581 PAL 440.029754; 8580 PAL
+440.029774; 6581 NTSC 440.003173; 8580 NTSC 440.003656;
+SCC and SCC+ 440.395363. Maximum error against the formula ~0.0015 Hz
+for these six modes.
+
+### Console clock precision
+
+The improved pitch estimator revealed 16-bit Blip_Buffer clock-ratio
+rounding at the 48 kHz intermediate rate. Increasing the fractional
+precision to 20 bits fits the existing bounded 50 ms buffers and
+preserves hardware period registers. A4 measurements (Hz):
+NES 440.300 -> 440.394 (expected 440.396900);
+Game Boy 439.839 -> 439.839 (expected 439.838926);
+HuC6280 440.802 -> 440.425 (expected 440.396777).
+The console pitch fixture now requires error below 0.06 Hz.
+Final Linux regression suite: 84/84 passed, including actual OBS capture
+for all 26 modes after the clock adjustment. The updated adapter and GME
+cores passed the targeted ASan/UBSan run. Existing SoundFont/ALSA
+lifecycle regression also passed. Staged install verified both new
+upstream license/notice pairs. No desktop install or hardware comparison.

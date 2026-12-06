@@ -6,6 +6,8 @@
 #include "ymfm_opl.h"
 #include "ymfm_ssg.h"
 #include "emu76489.h"
+#include "emu2212.h"
+#include "sid.h"
 #include "../../../third_party/gme-chip/Nes_Apu.h"
 #include "../../../third_party/gme-chip/Gb_Apu.h"
 #include "../../../third_party/gme-chip/Hes_Apu.h"
@@ -14,27 +16,31 @@
 #include <array>
 #include <cmath>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 namespace hyperdsp {
-enum class ChipKind : unsigned {YM2612,YM2151,OPL3,YM3438,YMF276,YM2164,YM3526,YM3812,Y8950,YMF289B,YM2203,YM2608,YM2610,YM2610B,YMF288,YM2149,SN76489,NES,GameBoy,PCEngine};
+enum class ChipKind : unsigned {YM2612,YM2151,OPL3,YM3438,YMF276,YM2164,YM3526,YM3812,Y8950,YMF289B,YM2203,YM2608,YM2610,YM2610B,YMF288,YM2149,SN76489,NES,GameBoy,PCEngine,SID6581,SID8580,SID6581NTSC,SID8580NTSC,SCC,SCCPlus};
 inline constexpr const char* chip_names[]={
     "YM2612 (Genesis FM)","YM2151 (Arcade FM)","YMF262 (OPL3)",
     "YM3438 (CMOS OPN2)","YMF276 (OPN2C)","YM2164 (OPP)",
     "YM3526 (OPL)","YM3812 (OPL2)","Y8950 (MSX-AUDIO FM)",
     "YMF289B (OPL3-L)","YM2203 (OPN FM)","YM2608 (OPNA FM)",
     "YM2610 (OPNB FM)","YM2610B (OPNB2 FM)","YMF288 (OPN3 FM)",
-    "YM2149 (SSG / PSG)","SN76489 (PSG)","NES (2A03 APU)","Game Boy (DMG APU)","PC Engine (HuC6280 PSG)"};
+    "YM2149 (SSG / PSG)","SN76489 (PSG)","NES (2A03 APU)","Game Boy (DMG APU)","PC Engine (HuC6280 PSG)",
+    "SID 6581 (PAL)","SID 8580 (PAL)","SID 6581 (NTSC)","SID 8580 (NTSC)","Konami SCC","Konami SCC+"};
 inline constexpr unsigned chip_count=std::size(chip_names);
 inline constexpr bool chip_psg(ChipKind k){return k==ChipKind::YM2149||k==ChipKind::SN76489||k==ChipKind::NES||k==ChipKind::GameBoy||k==ChipKind::PCEngine;}
+inline constexpr bool chip_sid(ChipKind k){return k>=ChipKind::SID6581&&k<=ChipKind::SID8580NTSC;}
+inline constexpr bool chip_scc(ChipKind k){return k==ChipKind::SCC||k==ChipKind::SCCPlus;}
 inline constexpr bool chip_hardware_stereo(ChipKind k){
-    return k==ChipKind::GameBoy||k==ChipKind::PCEngine||(!chip_psg(k)&&k!=ChipKind::YM3526&&k!=ChipKind::YM3812&&k!=ChipKind::Y8950&&k!=ChipKind::YM2203);
+    return k==ChipKind::GameBoy||k==ChipKind::PCEngine||(!chip_psg(k)&&!chip_sid(k)&&!chip_scc(k)&&k!=ChipKind::YM3526&&k!=ChipKind::YM3812&&k!=ChipKind::Y8950&&k!=ChipKind::YM2203);
 }
 class ChipInstrument final:public Instrument {
     // The host deliberately implements MIDI note control, not a complete
     // CPU bus, timer IRQ/CSM or external ROM/ADPCM subsystem.
     struct Interface:ymfm::ymfm_interface {};
     Interface intf_;
-    enum class Layout{OPN,OPM,OPL,SSG,SN,NES,GB,HES};
+    enum class Layout{OPN,OPM,OPL,SSG,SN,NES,GB,HES,SID,SCC};
     Layout layout_=Layout::OPN;
     struct Core {
         virtual ~Core()=default;
@@ -110,8 +116,55 @@ class ChipInstrument final:public Instrument {
         }
         unsigned rate(unsigned)const override{return 48000;}
     };
+    // reSID uses its own cycle-accurate oscillator/envelope/filter and
+    // bandlimited native-clock resampler. The worker owns all writes.
+    struct Sid final:Core{
+        static std::unique_ptr<reSID::SID> create(){
+            // Upstream lazily initializes shared lookup tables.
+            static std::mutex gate;std::lock_guard lock(gate);
+            return std::make_unique<reSID::SID>();
+        }
+        std::unique_ptr<reSID::SID> chip=create();
+        unsigned clock;
+        Sid(bool newer,unsigned hz):clock(hz){
+            chip->set_chip_model(newer?reSID::MOS8580:reSID::MOS6581);
+            reset();
+        }
+        void reset()override{
+            chip->reset();
+            chip->write_state(reSID::SID::State{});
+            if(!chip->set_sampling_parameters(clock,reSID::SAMPLE_RESAMPLE,48000))
+                throw std::runtime_error("SID resampling setup failed");
+        }
+        void write(unsigned r,unsigned v)override{chip->write(r,v);}
+        std::array<float,2> tick()override{
+            reSID::cycle_count cycles=64;
+            short sample=0;
+            chip->clock(cycles,&sample,1);
+            float v=sample/32768.f;return {v,v};
+        }
+        unsigned rate(unsigned)const override{return 48000;}
+    };
+    struct Scc final:Core{
+        std::unique_ptr<::SCC,decltype(&SCC_delete)> chip{nullptr,SCC_delete};
+        bool enhanced;
+        explicit Scc(bool plus):enhanced(plus){
+            chip.reset(SCC_new(3579545,3579545/16));
+            if(!chip)throw std::bad_alloc();
+            reset();
+        }
+        void reset()override{
+            SCC_reset(chip.get());SCC_set_quality(chip.get(),1);
+            SCC_set_type(chip.get(),enhanced?SCC_ENHANCED:SCC_STANDARD);
+            SCC_writeReg(chip.get(),0xe0,enhanced?1:0);
+            SCC_writeReg(chip.get(),0xe1,31);
+        }
+        void write(unsigned r,unsigned v)override{SCC_writeReg(chip.get(),r,v);}
+        std::array<float,2> tick()override{float v=SCC_calc(chip.get())/4096.f;return {v,v};}
+        unsigned rate(unsigned)const override{return 3579545/16;}
+    };
     std::unique_ptr<Core> core_;
-    unsigned pitch_rate_=0, key_delay_=1, tone_count_=0;
+    unsigned pitch_rate_=0, key_delay_=1, tone_count_=0,sid_clock_=985248;
     std::array<unsigned,18> physical_{};
     unsigned ssg_mixer_=0x3f,nes_enable_=0,gb_pan_=0xff;
     std::array<unsigned,18> periods_{},console_volume_{};
@@ -215,10 +268,40 @@ class ChipInstrument final:public Instrument {
             }
         }
     }
+    unsigned sid_wave(unsigned v)const{
+        const auto& voice=voices_[v];
+        return voice.channel==9?0x80:std::array<unsigned,4>{0x20,0x40,0x10,0x80}[voice.patch];
+    }
+    void sid_controls(unsigned v,bool on){
+        const auto& voice=voices_[v];const auto& c=channels_[voice.channel];
+        double level=voice.velocity/127.*c.volume/127.*c.expression/127.;
+        unsigned vol=unsigned(std::clamp(std::lround(level*15),0l,15l));
+        unsigned base=v*7;
+        write(base+2,0);write(base+3,8);
+        write(base+5,0x00);write(base+6,(vol<<4)|2);
+        write(base+4,sid_wave(v)|(on&&vol?1:0));
+    }
+    void scc_controls(unsigned v,bool on){
+        const auto& voice=voices_[v];const auto& c=channels_[voice.channel];
+        double level=on?voice.velocity/127.*c.volume/127.*c.expression/127.:0.;
+        write(0xd0+v,unsigned(std::clamp(std::lround(level*15),0l,15l)));
+    }
+    void scc_wave(unsigned v){
+        // SCC D/E share wave RAM. Use a fixed shared wave in standard
+        // mode so changing one voice never silently rewrites its neighbor.
+        unsigned p=kind_==ChipKind::SCC&&v>=3?0:voices_[v].patch;
+        unsigned bank=kind_==ChipKind::SCC&&v==4?3:v;
+        for(unsigned i=0;i<32;++i){
+            int val=p==0?(i<16?100:-100):p==1?(i<8?100:-100):p==2?(i<16?int(i)*12-96:276-int(i)*12):int(i)*6-96;
+            write(bank*32+i,unsigned(uint8_t(int8_t(val))));
+        }
+    }
     void key(unsigned v,bool on){
         unsigned p=physical_[v];
         if(is_opn())write(0x28,(on?0xf0:0)|(p/3)*4|p%3);
         else if(is_opm())write(8,(on?0x78:0)|p);
+        else if(layout_==Layout::SID)sid_controls(v,on);
+        else if(layout_==Layout::SCC)scc_controls(v,on);
         else if(is_console())console_controls(v,on,true);
         else if(is_psg())psg_volume(v,on);
         else frequency(v,on);
@@ -228,6 +311,14 @@ class ChipInstrument final:public Instrument {
         double note=voice.note+(int(c.bend)-8192)/4096.;
         double hz=440*std::exp2((note-69)/12);
         unsigned reg=reg_channel(v);
+        if(layout_==Layout::SID){
+            unsigned n=unsigned(std::clamp(std::lround(hz*16777216./sid_clock_),1l,65535l));
+            write(v*7,n&255);write(v*7+1,n>>8);return;
+        }
+        if(layout_==Layout::SCC){
+            unsigned n=unsigned(std::clamp(std::lround(3579545./(32*hz))-1,9l,4095l));
+            write(0xc0+2*v,n&255);write(0xc1+2*v,n>>8);return;
+        }
         if(is_console()){
             if(layout_==Layout::NES&&v<3){
                 unsigned n=unsigned(std::clamp(std::lround(1789773./((v==2?32.:16.)*hz))-1,8l,2047l));
@@ -270,6 +361,8 @@ class ChipInstrument final:public Instrument {
         unsigned pan=c.pan<32?2:c.pan>95?1:3;
         // Original factory patches: sine, bass, bell, lead. Only register
         // programming, not waveform approximation or commercial preset data.
+        if(layout_==Layout::SID){sid_controls(v,!voice.pending&&(voice.held||voice.sustained));return;}
+        if(layout_==Layout::SCC){scc_controls(v,!voice.pending&&(voice.held||voice.sustained));return;}
         if(is_console()){console_controls(v,!voice.pending&&(voice.held||voice.sustained),false);return;}
         if(is_psg()){psg_volume(v,!voice.pending&&(voice.held||voice.sustained));return;}
         if(is_opl()){
@@ -307,6 +400,7 @@ class ChipInstrument final:public Instrument {
         chosen:
         if(voices_[v].note>=0)off(v);
         voices_[v]={int(note),ch,velocity,channels_[ch].patch,true,false,key_delay_,++age_};
+        if(layout_==Layout::SCC)scc_wave(v);
         console_wave(v);patch(v);frequency(v,false);key(v,false);
     }
     void tick(){
@@ -345,6 +439,11 @@ public:
         case ChipKind::NES:layout_=Layout::NES;core_=std::make_unique<Console<Nes_Apu,1789773>>();native_rate_=pitch_rate_=48000;count_=4;break;
         case ChipKind::GameBoy:layout_=Layout::GB;core_=std::make_unique<Console<Gb_Apu,4194304>>();native_rate_=pitch_rate_=48000;count_=4;break;
         case ChipKind::PCEngine:layout_=Layout::HES;core_=std::make_unique<Console<Hes_Apu,7159090>>();native_rate_=pitch_rate_=48000;count_=6;break;
+        case ChipKind::SID6581:case ChipKind::SID8580:case ChipKind::SID6581NTSC:case ChipKind::SID8580NTSC:
+            layout_=Layout::SID;sid_clock_=(kind==ChipKind::SID6581NTSC||kind==ChipKind::SID8580NTSC)?1022727:985248;
+            core_=std::make_unique<Sid>(kind==ChipKind::SID8580||kind==ChipKind::SID8580NTSC,sid_clock_);
+            native_rate_=pitch_rate_=48000;count_=3;break;
+        case ChipKind::SCC:case ChipKind::SCCPlus:layout_=Layout::SCC;core_=std::make_unique<Scc>(kind==ChipKind::SCCPlus);native_rate_=pitch_rate_=core_->rate(0);count_=5;break;
         default:throw std::invalid_argument("Unknown chip");
         }
         tone_count_=(layout_==Layout::SN||is_console())?count_-1:count_;
@@ -363,6 +462,7 @@ public:
         if(layout_==Layout::NES){nes_enable_=0;write(0x4015,0);write(0x4017,0x40);}
         if(layout_==Layout::GB){gb_pan_=0xff;write(0xff26,0x80);write(0xff24,0x77);write(0xff25,gb_pan_);}
         if(layout_==Layout::HES)write(0x801,0xff);
+        if(layout_==Layout::SID)write(0x18,15);
         voices_={};console_volume_={};for(auto& c:channels_)c.sustain=false;
         history_={};last_={};dc_={};
         // Prime DC removal to the reset DAC idle level.

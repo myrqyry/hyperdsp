@@ -10,7 +10,14 @@ static std::vector<float> render(ChipInstrument& s,unsigned n,unsigned block){
     return l;
 }
 static double rms(const std::vector<float>& a,unsigned start=0){double e=0;for(unsigned i=start;i<a.size();++i)e+=a[i]*a[i];return std::sqrt(e/(a.size()-start));}
-static double pitch(const std::vector<float>& a,unsigned rate){unsigned start=rate/4,cross=0;for(unsigned i=start+1;i<a.size();++i)if(a[i-1]<=0&&a[i]>0)++cross;return double(cross)*rate/(a.size()-start-1);}
+static double pitch(const std::vector<float>& a,unsigned rate){
+    unsigned start=rate/4,cross=0;double first=0,last=0;
+    for(unsigned i=start+1;i<a.size();++i)if(a[i-1]<=0&&a[i]>0){
+        double t=i-1-double(a[i-1])/(double(a[i])-a[i-1]);
+        if(!cross)first=t;last=t;++cross;
+    }
+    return cross>1?(cross-1)*double(rate)/(last-first):0;
+}
 static std::array<double,2> stereo_rms(ChipInstrument& s,unsigned blocks){
     std::array<float,480> l{},r{};std::array<double,2> e{};
     for(unsigned b=0;b<blocks;++b){
@@ -74,7 +81,8 @@ int main(){
         auto x=render(a,48000,317),y=render(b,48000,1);
         double f=pitch(x,48000);
         std::printf("PSG %u native=%u voices=%u rms=%g pitch=%g exact=%d\n",unsigned(chip),a.native_rate(),a.polyphony(),rms(x,12000),f,x==y);
-        if(x!=y||rms(x,12000)<.003||std::abs(f-440)>4)return 14;
+        double expected=chip==ChipKind::YM2149?250000./(2*std::round(250000./880)):223721./(2*std::round(223721./880));
+        if(x!=y||rms(x,12000)<.003||std::abs(f-expected)>.2)return 14;
         a.midi({0xe0,127,127});
         if(std::abs(pitch(render(a,48000,480),48000)-493.88)>5)return 15;
         a.midi({0x80,69,0});if(rms(render(a,48000,317),24000)>.0001)return 16;
@@ -87,7 +95,8 @@ int main(){
         auto x=render(a,48000,317),y=render(b,48000,1);
         double f=pitch(x,48000);
         std::printf("CONSOLE %u rate=%u voices=%u rms=%g pitch=%g exact=%d\n",unsigned(chip),a.native_rate(),a.polyphony(),rms(x,12000),f,x==y);
-        if(x!=y||rms(x,12000)<.003||std::abs(f-440)>7)return 19;
+        double expected=chip==ChipKind::NES?1789773./(16*254):chip==ChipKind::GameBoy?131072./298:7159090./(64*254);
+        if(x!=y||rms(x,12000)<.003||std::abs(f-expected)>.06)return 19;
         a.midi({0xe0,127,127});double bend=pitch(render(a,48000,480),48000);
         if(std::abs(bend-493.88)>8)return 20;
         a.midi({0x80,69,0});if(rms(render(a,48000,317),24000)>.001)return 21;
@@ -114,5 +123,32 @@ int main(){
         double last=rms(render(a,48000,317),12000);
         std::printf("CONSOLE_LAST_MELODIC %u rms=%g\n",unsigned(chip),last);
         if(last<.003)return 24;
+    }
+    for(auto chip:{ChipKind::SID6581,ChipKind::SID8580,ChipKind::SID6581NTSC,ChipKind::SID8580NTSC,ChipKind::SCC,ChipKind::SCCPlus}){
+        ChipInstrument a(chip,48000,.6f),b(chip,48000,.6f);
+        a.midi({0x90,69,110});b.midi({0x90,69,110});
+        auto x=render(a,48000,317),y=render(b,48000,1);
+        const bool sid=unsigned(chip)<unsigned(ChipKind::SCC);
+        double clock=chip==ChipKind::SID6581NTSC||chip==ChipKind::SID8580NTSC?1022727:985248;
+        double expected=sid?clock*std::round(440.0*16777216/clock)/16777216:3579545./(32*std::round(3579545./(32*440)));
+        double f=pitch(x,48000);
+        std::printf("SID_SCC %u voices=%u rms=%g pitch=%.6f expected=%.6f exact=%d\n",unsigned(chip),a.polyphony(),rms(x,12000),f,expected,x==y);
+        double maxerr=0,err=0;unsigned first=0;for(unsigned i=0;i<x.size();++i){double diff=std::abs(x[i]-y[i]);if(diff&&!first)first=i;maxerr=std::max(maxerr,diff);err+=diff*diff;}std::printf("SID_DIFF first=%u max=%g rms=%g\n",first,maxerr,std::sqrt(err/x.size()));
+        if(x!=y||rms(x,12000)<.003||std::abs(f-expected)>.2)return 27;
+        a.midi({0xe0,127,127});
+        double bent=440*std::exp2((8191./4096)/12);
+        double bent_expected=sid?clock*std::round(bent*16777216/clock)/16777216:3579545./(32*std::round(3579545./(32*bent)));
+        if(std::abs(pitch(render(a,48000,480),48000)-bent_expected)>.25)return 28;
+        a.midi({0xb0,64,127});a.midi({0x80,69,0});
+        if(rms(render(a,48000,317),12000)<.003)return 29;
+        a.midi({0xb0,64,0});if(rms(render(a,48000,317),36000)>.001)return 30;
+        a.panic();if(rms(render(a,48000,317),24000)>.001)return 31;
+        for(unsigned p=0;p<4;++p){
+            ChipInstrument c(chip,48000,.6f,p);c.midi({0x90,60,110});
+            if(rms(render(c,24000,317),12000)<.002)return 32;
+        }
+        a.panic();for(unsigned v=0;v<a.polyphony();++v)a.midi({0x90+v,60+v,110});
+        for(unsigned v=0;v+1<a.polyphony();++v)a.midi({0x80+v,60+v,0});
+        if(rms(render(a,48000,317),12000)<.003)return 33;
     }
 }

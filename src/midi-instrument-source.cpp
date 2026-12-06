@@ -250,9 +250,13 @@ obs_properties_t* properties(void* p){
         const char* sn[]={"Pulse","Soft pulse","Medium pulse","Muted pulse"};
         const char* console[]={"50% pulse / square wave","25% pulse / narrow wave","12.5% pulse / triangle wave","75% pulse / ramp wave"};
         const bool console_chip=k>=int(ChipKind::NES)+1&&k<=int(ChipKind::PCEngine)+1;
-        const auto* labels=console_chip?console:psg?(k==int(ChipKind::SN76489)+1?sn:ssg):fm;
+        const char* sid[]={"Sawtooth","Pulse","Triangle","Noise"};
+        const char* scc[]={"Square wave","Narrow pulse","Triangle wave","Ramp wave"};
+        const bool sid_chip=k>0&&k<=chip_count&&chip_sid(ChipKind(k-1));
+        const bool scc_chip=k>0&&k<=chip_count&&chip_scc(ChipKind(k-1));
+        const auto* labels=sid_chip?sid:scc_chip?scc:console_chip?console:psg?(k==int(ChipKind::SN76489)+1?sn:ssg):fm;
         for(unsigned i=0;i<4;++i)obs_property_list_add_int(preset,labels[i],i);
-        obs_property_set_long_description(preset,console_chip?"Hardware pulse duty / wave shape depends on the allocated channel; NES triangle is fixed. MIDI channel 10 triggers noise.":psg?"MIDI channel 10 triggers chip noise. Program changes select the four patches (program modulo 4).":"MIDI program changes select four original register patches (program modulo 4).");
+        obs_property_set_long_description(preset,sid_chip?"Three hardware oscillators with SID envelopes. Channel 10 selects noise. Volume/expression quantized to the sustain register.":scc_chip?"Five hardware wavetable voices. Standard SCC voices D/E share a fixed square wave; SCC+ has independent waves.":console_chip?"Hardware pulse duty / wave shape depends on the allocated channel; NES triangle is fixed. MIDI channel 10 triggers noise.":psg?"MIDI channel 10 triggers chip noise. Program changes select the four patches (program modulo 4).":"MIDI program changes select four original register patches (program modulo 4).");
         return true;
     });
     obs_properties_add_float_slider(props,"gain","Synth gain",0,1,.01);

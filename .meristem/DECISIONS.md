@@ -61,3 +61,16 @@ Use entries like:
   worker/MIDI protocol. Reserve a noise voice for MIDI channel 10.
 - All twenty engines passed real OBS capture and the core sanitizer run.
   Remaining hardware capabilities and limitations in docs/chip-lab.md.
+
+## 2026-12-06 — SID/SCC and clock qualification
+
+- Append reSID 6581/8580 PAL/NTSC and emu2212 SCC/SCC+ to the stable
+  MIDI engine enum; 26 selectable modes, 24 chip models. GPL-2.0-or-later
+  and MIT code included with source and notices, no separate build.
+- Keep actual hardware registers and timing. Standard SCC D/E share
+  waveform RAM; retain a fixed shared wave rather than rewriting an
+  active neighboring voice. SID filter dither is instance-local and
+  reproducible; serialize upstream lookup table initialization.
+- Interpolated pitch measurement exposed Blip_Buffer clock-ratio error.
+  Use 20-bit fractional precision within the bounded 50 ms buffer.
+  See docs/chip-lab.md for measured tuning and remaining controls.
