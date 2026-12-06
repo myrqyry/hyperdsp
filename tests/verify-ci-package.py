@@ -24,6 +24,8 @@ if not runtime_assets or not (runtime / "espeak-ng").is_file():
 expected.update(runtime_assets)
 for name in ("LICENSE", "THIRD_PARTY_LICENSES.md", "PROVENANCE.md"):
     expected.add("data/licenses/tms5220/"+name)
+for name in ("COPYING.txt", "PROVENANCE.md"):
+    expected.add("data/licenses/fftconvolver/"+name)
 expected = {f"hyperdsp/{name}" for name in expected}
 with tarfile.open(archive, "r:gz") as tar:
     members = tar.getmembers()
@@ -35,6 +37,9 @@ plugin = output / "hyperdsp"
 for name in ("LICENSE", "THIRD_PARTY_LICENSES.md", "PROVENANCE.md"):
     if (plugin/"data/licenses/tms5220"/name).read_bytes() != (ROOT/"third_party/tms5220"/name).read_bytes():
         raise SystemExit("TMS5220 notice mismatch: "+name)
+for name in ("COPYING.txt", "PROVENANCE.md"):
+    if (plugin/"data/licenses/fftconvolver"/name).read_bytes() != (ROOT/"third_party/fftconvolver"/name).read_bytes():
+        raise SystemExit("FFTConvolver notice mismatch: "+name)
 for name, source in runtime_assets.items():
     if (plugin / name).read_bytes() != source.read_bytes():
         raise SystemExit(f"Voice runtime asset mismatch: {name}")

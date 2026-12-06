@@ -183,6 +183,8 @@ Four shared modulation routes target delay, feedback, depth, rate, wet/dry and o
 
 ## Native spatial effects
 
+Add **HyperDSP Convolution** to apply a local WAV impulse response (mono or matching channel layout, matching OBS rate, up to four seconds). Wet/dry and output gain are adjustable; a rejected replacement leaves the last valid processor active. See [convolution setup and limitations](docs/convolution.md).
+
 Add **HyperDSP Space** for a swept 2–12-stage all-pass phaser or stereo algorithmic reverb. The phaser has adjustable center, octave sweep depth, rate, signed feedback and stereo phase spread. Use a parallel wet/dry blend for the characteristic notches. Reverb uses independent input diffusion and a normalized four-line Hadamard feedback delay network for each channel pair, with pre-delay, nominal decay (0.1–10 s), damping, room size and stereo width. The nominal decay is a per-line attenuation target before damping, not a calibrated acoustic measurement. Width zero gives a common wet signal for each pair; mono uses the common projection.
 
 Both modes support the four shared reactive routes, input/output gain and wet/dry mixing. Modulation destinations include phaser center/depth/rate/feedback and reverb decay/damping/pre-delay/size, plus width, mix and output amplitude. Only destinations applicable to the selected mode affect processing. Changing mode or stage count clears state; room-size changes retime integer taps and can produce audible discontinuities. Continuous base controls ramp over 10 ms. No convolution, measured room presets, tail-preserving bypass or live CPU qualification yet. See [space effects verification](docs/space-effects.md).

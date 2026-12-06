@@ -8,6 +8,9 @@ clock-obs
 clock-sync
 color
 color-obs
+convolution
+convolution-obs
+convolution-wav
 dynamic-eq
 dynamic-eq-obs
 dynamics

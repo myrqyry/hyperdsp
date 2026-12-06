@@ -1,0 +1,52 @@
+#pragma once
+#include "framework/dsp/convolution.hpp"
+#include <bit>
+#include <filesystem>
+#include <fstream>
+#include <cstring>
+#include <cstdint>
+namespace hyperdsp {
+// Bounded RIFF/WAVE reader. No file I/O or decoding on audio thread.
+// Accept PCM16/24/32 and IEEE float32, with matching sample rate.
+inline std::vector<std::vector<float>> load_convolution_wav(const std::filesystem::path& path,unsigned rate,unsigned channels){
+    if(rate<8000||rate>192000||channels<1||channels>8)throw std::invalid_argument("Invalid stream format");
+    constexpr size_t max_file=32*1024*1024;
+    std::ifstream file(path,std::ios::binary|std::ios::ate);
+    auto length=file.tellg();
+    if(!file||length<12||length>std::streamoff(max_file))throw std::runtime_error("Missing, invalid or oversized WAV file");
+    std::vector<unsigned char> b(static_cast<size_t>(length));
+    file.seekg(0);if(!file.read(reinterpret_cast<char*>(b.data()),b.size()))throw std::runtime_error("WAV read failed");
+    auto u16=[&](size_t p){return unsigned(b[p])|(unsigned(b[p+1])<<8);};
+    auto u32=[&](size_t p){return uint32_t(b[p])|(uint32_t(b[p+1])<<8)|(uint32_t(b[p+2])<<16)|(uint32_t(b[p+3])<<24);};
+    auto is=[&](size_t p,const char* s){return std::memcmp(b.data()+p,s,4)==0;};
+    if(!is(0,"RIFF")||!is(8,"WAVE")||u32(4)<4||uint64_t(u32(4))+8>b.size())throw std::runtime_error("Invalid RIFF/WAVE container");
+    size_t end=size_t(u32(4))+8,fmt=0,fmt_size=0,data=0,data_size=0;
+    for(size_t p=12;p+8<=end;){
+        size_t n=u32(p+4),start=p+8;
+        if(n>end-start||n+(n&1)>end-start)throw std::runtime_error("Truncated WAV chunk");
+        if(is(p,"fmt ")&&!fmt){fmt=start;fmt_size=n;}
+        if(is(p,"data")&&!data){data=start;data_size=n;}
+        p=start+n+(n&1);
+    }
+    if(!fmt||fmt_size<16||!data||!data_size)throw std::runtime_error("Missing WAV format or samples");
+    unsigned type=u16(fmt),count=u16(fmt+2),sr=u32(fmt+4),align=u16(fmt+12),bits=u16(fmt+14);
+    if(!((type==1&&(bits==16||bits==24||bits==32))||(type==3&&bits==32)))
+        throw std::runtime_error("Use PCM16/24/32 or float32 WAV");
+    if(sr!=rate||(count!=1&&count!=channels)||align!=count*(bits/8)||data_size%align)
+        throw std::runtime_error("WAV must match OBS sample rate and be mono or match OBS channel count");
+    size_t frames=data_size/align;
+    if(!frames||frames>size_t(rate)*Convolution::max_seconds)throw std::runtime_error("IR exceeds four seconds");
+    std::vector<std::vector<float>> result(count,std::vector<float>(frames));
+    for(size_t i=0;i<frames;++i)for(unsigned c=0;c<count;++c){
+        size_t p=data+i*align+c*(bits/8);
+        float v=0;
+        if(type==3)v=std::bit_cast<float>(u32(p));
+        else if(bits==16){auto x=u16(p);v=float(int(x)-(x>=32768?65536:0))/32768.f;}
+        else if(bits==24){auto x=u16(p)|(unsigned(b[p+2])<<16);v=float(int(x)-(x>=8388608?16777216:0))/8388608.f;}
+        else v=float(std::bit_cast<int32_t>(u32(p)))/2147483648.f;
+        if(!std::isfinite(v)||std::abs(v)>16)throw std::runtime_error("Invalid IR sample");
+        result[c][i]=v;
+    }
+    return result;
+}
+}

@@ -21,6 +21,7 @@ extern "C" struct obs_source_info dynamic_eq_filter;
 extern "C" struct obs_source_info color_filter;
 extern "C" struct obs_source_info time_filter;
 extern "C" struct obs_source_info space_filter;
+extern "C" struct obs_source_info convolution_filter;
 extern "C" struct obs_source_info spectral_filter;
 extern "C" struct obs_source_info formant_filter;
 extern "C" struct obs_source_info graph_filter;
@@ -49,6 +50,7 @@ bool obs_module_load(void)
     obs_register_source(&color_filter);
     obs_register_source(&time_filter);
     obs_register_source(&space_filter);
+    obs_register_source(&convolution_filter);
     obs_register_source(&spectral_filter);
     obs_register_source(&formant_filter);
     obs_register_source(&graph_filter);
