@@ -449,12 +449,15 @@ queued work and further audio packets. Refresh status reports asynchronous
 render/playback state. A missing backend is explicitly unavailable; no
 substitute voice is generated.
 
-The optional experimental library is selected by the trusted build-time
-CMake FILEPATH setting HYPERDSP_SAM_REFERENCE_LIBRARY. It must export
+The experimental SAM v1 library is separately supplied, never compiled
+into HyperDSP. Use **Open runtime folder** in Retro Speech and place the
+trusted local bridge under runtimes/sam, named libvoice_sam_experimental.so
+(Linux), voice_sam_experimental.dll (Windows), or
+libvoice_sam_experimental.dylib (macOS). Restart OBS. It must export
 voice_sam_abi_version (returns 1) and voice_sam_render (ABI below).
-No scene-controlled executable/library path is accepted. Default builds
-do not load or distribute the historical reference. Local research builds
-can explicitly point at the separately held Voice Synth Lab bridge.
+The standard build loads it lazily on Speak; no scene-controlled library
+path or system-wide search is accepted. No redistributable bridge download
+is offered because historical source licensing remains unresolved.
 
 ```cpp
 unsigned voice_sam_abi_version();
@@ -641,33 +644,29 @@ or intelligibility claim.
 
 ## Historical engine assets: SAM and Echo II
 
-The optional SAM native v1 reference remains a trusted absolute build-time
-library (`HYPERDSP_SAM_REFERENCE_LIBRARY`), not a scene-supplied library.
-The local bounded C adaptation is experimental, not original C64 hardware
-parity. It is never included in the public package. A local enabled build
-passed the actual libobs speech fixture, including simultaneous instances,
-replay, per-cue voices and rhythmic rests, as well as all other speech
-backends. Do not distribute that local binary as a release build.
+The SAM native v1 reference is loaded from the fixed user runtime folder
+by the standard HyperDSP module. The local bounded C adaptation is
+experimental, not original C64 hardware parity. It is never included in
+the public package. The actual external bridge passed the libobs speech
+fixture with no build-time SAM flag (873,447 captured frames, zero invalid
+samples, including simultaneous instances, replay and rhythmic rests).
+See [Runtime setup](runtime-setup.md). Do not distribute the historical
+bridge unless redistribution rights are established.
 
 **Echo II — original Textalker emulation (local assets)** uses the
 separately built BSD-licensed EchoTalk `say` helper:
 https://github.com/dengopaiv/echotalk-gui .
 The local reference checkout used for qualification is fcfa728. Its native
 helper and firmware-independent text preparation, chunker and disk tests
-built and passed. Install the helper (and its LICENSE and
-THIRD_PARTY_LICENSES.md) in the HyperDSP module data directory at
-`retro-historical/echotalk/say` (`say.exe` on Windows). Linux is the
-only platform exercised here.
-
-Place a legally obtained original Textalker Apple II disk image at
-`retro-historical/echotalk/textalker.dsk` in the HyperDSP **module config
-directory**, not in the release package. On a normal Linux OBS install,
-that is
-`~/.config/obs-studio/plugin_config/hyperdsp/retro-historical/echotalk/textalker.dsk`.
-The executable and disk paths are fixed by the host, not selectable by a
-scene. Neither proprietary firmware nor the optional helper is downloaded
-or bundled automatically. Missing helper/disk is reported without falling
-back to eSpeak or the approximate LPC encoder.
+built and passed. Click **Download runtime** to visit upstream and
+**Open runtime folder** to locate runtimes/echotalk. Place the compatible
+say helper (say.exe on Windows), its LICENSE and THIRD_PARTY_LICENSES.md,
+and your legally obtained original textalker.dsk there. Linux is the only
+platform exercised here. Existing legacy package helper and module-config
+disk locations are still supported when no exclusive runtime root is set.
+Neither firmware nor helper is automatically downloaded or bundled.
+Missing helper/disk is reported without falling back to eSpeak or the
+approximate LPC encoder.
 
 The adapter invokes the actual Textalker emulator with its default
 6502 engine, 8 kHz output, mapped pitch (24 at the default common pitch)

@@ -1,11 +1,12 @@
 # Opus Lab (experimental)
-Standalone native audio filter, available with an explicit offline build option:
-`-DHYPERDSP_OPUS_ARCHIVE=/absolute/path/opus-1.6.1.tar.gz`.
-Obtain the official source from https://opus-codec.org/downloads/ .
-CMake checks SHA256 6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1,
-builds static Opus with OSCE, deep PLC and BWE, includes upstream licenses,
-and hides the archive's symbols on Linux. No replacement system codec, no
-automatic download or network transport. DRED is available as an optional mode. Default builds unchanged.
+Standalone native audio filter included in the standard HyperDSP build.
+The official upstream source archive is checked in under third_party/opus,
+including generated neural codec model data. CMake verifies SHA256
+6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1,
+builds static Opus with OSCE, deep PLC, BWE and DRED, installs upstream
+notices and hides the archive's symbols on Linux. No system codec
+replacement or network access. Developers can override the archive path
+with HYPERDSP_OPUS_ARCHIVE only for the same verified source bytes.
 The 1.6.1 CMake recipe explicitly supplies ENABLE_OSCE_BWE to match the
 upstream autotools OSCE configuration.
 

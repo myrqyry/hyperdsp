@@ -15,7 +15,7 @@ int main(int argc,char** argv){
     obs_audio_info ai{};ai.samples_per_sec=48000;ai.speakers=SPEAKERS_STEREO;if(!obs_reset_audio(&ai))return 2;
     obs_module_t* module=nullptr;
     if(obs_open_module(&module,argv[1],argv[2])!=MODULE_SUCCESS||!obs_init_module(module))return 3;
-    bool ok=true;
+    bool ok=(obs_get_source_output_flags("hyperdsp_opus_lab_filter")&OBS_SOURCE_AUDIO)!=0;
     auto root=std::filesystem::temp_directory_path()/("hyperdsp-runtime-test-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     if(!std::filesystem::create_directory(root))return 5;
     struct Cleanup{std::filesystem::path path;~Cleanup(){std::error_code ec;std::filesystem::remove_all(path,ec);}} cleanup{root};

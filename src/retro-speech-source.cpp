@@ -1,4 +1,5 @@
 #include <obs-module.h>
+#include "framework/obs/runtime_properties.hpp"
 #include "retro-lpc.hpp"
 #include "retro-tract.hpp"
 #include <util/platform.h>
@@ -37,23 +38,36 @@ constexpr const char* unavailable="SAM backend unavailable";
 constexpr const char* invalid_text="Invalid text (1-80 supported ASCII characters required)";
 using Render=int(*)(const char*,unsigned,unsigned,unsigned,unsigned,int,int,uint8_t*,size_t,size_t*);
 using Version=unsigned(*)();
-// This is a trusted build-time local dependency, never a path from a scene.
-// Standard public builds neither load nor package any historical code.
+// Historical code is never shipped. Only a fixed user-managed runtime
+// location is accepted, not a scene path or a general system search.
 struct Backend {
     void* module=nullptr;
     Render render=nullptr;
-    Backend(){
-#ifdef HYPERDSP_SAM_REFERENCE_LIBRARY
-        module=os_dlopen(HYPERDSP_SAM_REFERENCE_LIBRARY);
-        if(module){
-            auto version=reinterpret_cast<Version>(os_dlsym(module,"voice_sam_abi_version"));
-            if(version&&version()==1)
-                render=reinterpret_cast<Render>(os_dlsym(module,"voice_sam_render"));
-            if(!render){os_dlclose(module);module=nullptr;}
-        }
+    Backend()=default;
+    bool load(){
+        if(render)return true;
+        using namespace hyperdsp::platform;
+        const auto root=external_runtime_root();
+        if(!root.is_absolute())return false;
+#ifdef _WIN32
+        constexpr auto filename="voice_sam_experimental.dll";
+#elif defined(__APPLE__)
+        constexpr auto filename="libvoice_sam_experimental.dylib";
+#else
+        constexpr auto filename="libvoice_sam_experimental.so";
 #endif
+        auto path=root/"sam"/filename;
+        std::error_code ec;
+        if(!std::filesystem::is_regular_file(path,ec)||ec)return false;
+        module=open_library(utf8_path(path));
+        if(module){
+            auto version=library_symbol<Version>(module,"voice_sam_abi_version");
+            if(version&&version()==1)render=library_symbol<Render>(module,"voice_sam_render");
+            if(!render){close_library(module);module=nullptr;}
+        }
+        return render!=nullptr;
     }
-    ~Backend(){if(module)os_dlclose(module);}
+    ~Backend(){if(module)hyperdsp::platform::close_library(module);}
     Backend(const Backend&)=delete;
     Backend& operator=(const Backend&)=delete;
 };
@@ -209,15 +223,27 @@ EchoAssets echo_assets(){
 #else
     const char* asset="retro-historical/echotalk/say";
 #endif
-    char* path=obs_module_file(asset);
-    if(path){
-        QFileInfo f(QString::fromUtf8(path));bfree(path);
-        if(f.isFile()&&f.isExecutable())a.helper=f.absoluteFilePath().toUtf8().toStdString();
+    const auto root=hyperdsp::platform::external_runtime_root();
+    if(root.is_absolute()){
+#ifdef _WIN32
+        auto helper=root/"echotalk"/"say.exe";
+#else
+        auto helper=root/"echotalk"/"say";
+#endif
+        QFileInfo h(QString::fromUtf8(hyperdsp::platform::utf8_path(helper).c_str()));
+        QFileInfo d(QString::fromUtf8(hyperdsp::platform::utf8_path(root/"echotalk"/"textalker.dsk").c_str()));
+        if(h.isFile()&&h.isExecutable())a.helper=h.absoluteFilePath().toUtf8().toStdString();
+        if(d.isFile()&&d.size()>0&&d.size()<=4*1024*1024)a.disk=d.absoluteFilePath().toUtf8().toStdString();
     }
-    path=obs_module_config_path("retro-historical/echotalk/textalker.dsk");
-    if(path){
-        QFileInfo f(QString::fromUtf8(path));bfree(path);
-        if(f.isFile()&&f.size()>0&&f.size()<=4*1024*1024)a.disk=f.absoluteFilePath().toUtf8().toStdString();
+    if(!hyperdsp::platform::exclusive_runtime_root()){
+        if(a.helper.empty())if(char* path=obs_module_file(asset)){
+            QFileInfo f(QString::fromUtf8(path));bfree(path);
+            if(f.isFile()&&f.isExecutable())a.helper=f.absoluteFilePath().toUtf8().toStdString();
+        }
+        if(a.disk.empty())if(char* path=obs_module_config_path("retro-historical/echotalk/textalker.dsk")){
+            QFileInfo f(QString::fromUtf8(path));bfree(path);
+            if(f.isFile()&&f.size()>0&&f.size()<=4*1024*1024)a.disk=f.absoluteFilePath().toUtf8().toStdString();
+        }
     }
 #endif
     return a;
@@ -391,7 +417,7 @@ void run(State* s){
             }
             if(!replay){
                 if(r.engine<0){s->report(g,"Unknown speech engine");continue;}
-                if(r.engine==0&&!s->backend.render){s->report(g,unavailable);continue;}
+                if(r.engine==0&&!s->backend.load()){s->report(g,unavailable);continue;}
                 if(r.engine==10){
                     if(r.sequence_mode||r.sing||r.phonetic){
                         s->report(g,"Vocal tract uses its own phoneme score");continue;
@@ -584,7 +610,7 @@ bool refresh(obs_properties_t* props,obs_property_t*,void* p){
 obs_properties_t* properties(void* p){
     auto* props=obs_properties_create();
     auto* engine=obs_properties_add_list(props,"engine","Voice engine",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
-    obs_property_list_add_string(engine,"SAM — optional experimental C64 reference","sam");
+    obs_property_list_add_string(engine,"SAM — external experimental C64 reference","sam");
     const char* labels[]={"Klatt 1 — eSpeak NG","Klatt 2 — eSpeak NG","Klatt 3 — eSpeak NG","Klatt 4 — eSpeak NG","Klatt 5 — eSpeak NG","Classic — eSpeak NG","Anika Robot — eSpeak NG"};
     const char* ids[]={"klatt1","klatt2","klatt3","klatt4","klatt5","espeak","espeak_robot"};
     for(unsigned i=0;i<7;++i)obs_property_list_add_string(engine,labels[i],ids[i]);
@@ -594,6 +620,8 @@ obs_properties_t* properties(void* p){
     obs_property_list_add_string(engine,"Kelly–Lochbaum — manual phoneme score","kelly_lochbaum");
     obs_property_list_add_string(engine,"Kelly–Lochbaum — text (experimental)","kelly_lochbaum_text");
     obs_property_set_long_description(engine,"eSpeak voices use the renderer and voice data included in the HyperDSP package (Qt-enabled builds). They use pitch and speed; mouth, throat, singing and SAM phonetic input are SAM-specific. TMS5220 text uses eSpeak as an analysis input, then renders quantized LPC through the native chip core. It does not reproduce original Textalker voice tables. Echo II uses a separate historical helper and a locally supplied original disk; no substitute voice.");
+    hyperdsp::obs_runtime::add(props,hyperdsp::obs_runtime::sam,"sam_");
+    hyperdsp::obs_runtime::add(props,hyperdsp::obs_runtime::echo,"echo_");
     obs_properties_add_text(props,"text","Text / phonemes",OBS_TEXT_MULTILINE);
     auto* lpc=obs_properties_add_text(props,"lpc_frames","TMS5220 LPC bytes (hex)",OBS_TEXT_MULTILINE);
     obs_property_set_long_description(lpc,"Native 8 kHz chip synthesis from LSB-first SPEAK EXTERNAL frames, including a stop frame; not text-to-speech. Use 16-bit DAC to retain the native output.");

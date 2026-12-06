@@ -1,6 +1,6 @@
 # One HyperDSP build, separately installed external runtimes
 
-All standard builds expose the same Retro Space, Faust, Csound/Cabbage and
+All standard builds expose the same Retro Space, Opus Lab, Faust, Csound/Cabbage and
 MIDI Instrument source/filter IDs. The previous build gates for these
 features are removed. No need to rebuild HyperDSP after adding a runtime.
 ROM-free LGPL-compatible EmuSC effect kernels ship as source with their
@@ -69,6 +69,18 @@ license. Offer user-supplied local assets or independently installed
 packages. Keep source IDs and settings consistent. Compatible upstream
 DSP should ship normally with corresponding source and notices.
 Do not make backend trust or missing-runtime checks disappear merely to
-unify features. Historical SAM reference and Opus Lab packaging are
-separate outstanding tasks; standalone RtAudio audition/DPF exports are
+unify features. Opus Lab is included by default from a pinned source
+archive; standalone RtAudio audition/DPF exports are
 developer/export targets, not alternate required HyperDSP builds.
+
+
+## Historical speech engines
+
+Retro Speech includes SAM and Echo II in the same engine selector.
+SAM uses a separately supplied ABI-v1 bridge in runtimes/sam; no authorized
+redistributable binary download is established. The properties identify the
+required library and open its folder. EchoTalk has an upstream download
+link and a runtimes/echotalk folder for say (say.exe on Windows), its
+notices and a legally obtained Textalker disk. No original firmware is
+provided. The older EchoTalk locations are still recognized outside
+exclusive runtime-root mode. See [Retro Speech](retro-speech.md).

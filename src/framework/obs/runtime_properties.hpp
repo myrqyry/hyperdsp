@@ -9,5 +9,9 @@ inline constexpr Info csound{"csound","Csound 6 (double precision)","https://git
     "Install Csound 6 with its standard opcode libraries (Linux: libcsound64-6.0). Csound 7 and single precision are not supported by this adapter."};
 inline constexpr Info faust{"faust","Faust 2.x interpreter","https://github.com/grame-cncm/faust/releases",
     "Install the Faust 2.x interpreter runtime (Linux: libfaust.so.2, usually libfaust2 or libfaust2t64). Compiler executables alone are not sufficient."};
-void add(obs_properties_t* p,const Info& info);
+inline constexpr Info sam{"sam","SAM v1 historical bridge",nullptr,
+    "Add your own legally obtained ABI-v1 bridge (libvoice_sam_experimental.so on Linux, voice_sam_experimental.dll on Windows, libvoice_sam_experimental.dylib on macOS). No redistributable bridge download is provided. Experimental; trusted text only."};
+inline constexpr Info echo{"echotalk","EchoTalk / Textalker","https://github.com/dengopaiv/echotalk-gui",
+    "Place the compatible say helper (say.exe on Windows), its notices and your legally obtained original textalker.dsk in the runtime folder. Firmware is not distributed."};
+void add(obs_properties_t* p,const Info& info,const char* prefix="");
 }

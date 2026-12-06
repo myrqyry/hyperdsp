@@ -21,3 +21,9 @@ Use entries like:
 - **Constraints:** No automatic download, arbitrary scene-controlled native library path, unlicensed ROM/asset bundling, or weakened trusted-script safeguards. Keep third-party notices and corresponding source.
 - **Evidence:** docs/runtime-setup.md; native Retro Space; dynamic Faust/Csound/FluidSynth loader; missing-runtime and real-runtime tests.
 - **Supersedes:** Earlier per-backend feature build gates for Retro Space, Faust, Csound and FluidSynth.
+
+## 2026-12-05 — Finish SAM and Opus distribution consolidation
+
+- SAM ABI-v1 bridge and EchoTalk helper/firmware resolve from the global runtime directory, never scene-selected code paths. No historical bridge or proprietary firmware is shipped. Keep the legacy EchoTalk paths for existing installations.
+- The actual Opus 1.6.1 release source (10 MiB, pinned SHA256, no compiled libraries) is included offline so the default build has Opus Lab. Standard CI inventory adds the seven existing real Opus tests.
+- No public SAM download is established; the UI must not promise a compatible redistributable bridge.

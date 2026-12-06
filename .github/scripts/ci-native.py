@@ -86,7 +86,7 @@ def stage(root, installed, stage_root, target, version):
                 module_dir / 'hyperdsp.dll', env=env)
     report = work / 'native.xml'
     sdk.run('ctest', '--test-dir', build, '-C', 'RelWithDebInfo', '--output-on-failure', '--no-tests=error', '--output-junit', report, env=env)
-    sdk.run(sys.executable, root / 'tests/verify-ci-report.py', report, '75')
+    sdk.run(sys.executable, root / 'tests/verify-ci-report.py', report, '82')
     binary, data, notice = caller.layout(stage_root, MODULE, target, version)
     suffix = '.exe' if target == 'windows-x64' else ''
     module = installed / ('hyperdsp.dll' if suffix else 'hyperdsp.so')
@@ -116,6 +116,8 @@ def stage(root, installed, stage_root, target, version):
     for component, source_dir in (('emusc', 'emusc-effects'), ('runtime-headers', 'runtime-headers')):
         for name in ('COPYING', 'COPYING.LESSER', 'PROVENANCE.md'):
             assets[f'data/licenses/{component}/{name}'] = root/'third_party'/source_dir/name
+    assets['data/licenses/opus/COPYING'] = build/'deps/opus-1.6.1-src/opus-1.6.1/COPYING'
+    assets['data/licenses/opus/PROVENANCE.md'] = root/'third_party/opus/PROVENANCE.md'
     expected = {module, *(installed / name for name in assets), *(installed/'tools'/tool for tool in tools)}
     entries = list(installed.rglob('*'))
     if any(p.is_symlink() for p in entries) or {p for p in entries if p.is_file()} != expected:
@@ -156,5 +158,5 @@ def stage(root, installed, stage_root, target, version):
     catalog = work/'stage-catalog.json'
     sdk.run(sys.executable, tool_dir/'scan-ladspa.py', '--probe', tool_dir/tools[0], '--output', catalog, amp, env=env)
     sdk.run(sys.executable, root/'tests/verify-library-cli.py', tool_dir/tools[1], catalog, env=env)
-    print(f'Native package verified: {len([p for p in stage_root.rglob("*") if p.is_file()])} files; all 75 tests and installed tools')
+    print(f'Native package verified: {len([p for p in stage_root.rglob("*") if p.is_file()])} files; all 82 tests and installed tools')
     return binary

@@ -46,6 +46,13 @@ multiband
 multiband-obs
 native-filter
 native-obs
+opus-async
+opus-async-obs
+opus-bwe-async
+opus-dred
+opus-dred-obs
+opus-lab
+opus-obs
 portable-discovery
 reactive-source
 realtime-handoff
