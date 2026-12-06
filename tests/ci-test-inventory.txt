@@ -51,7 +51,10 @@ reactive-source
 realtime-handoff
 realtime-snapshot
 retro-prosody
+retro-space
+retro-space-obs
 retro-speech-obs
+runtime-missing-obs
 scan-process
 space
 space-obs

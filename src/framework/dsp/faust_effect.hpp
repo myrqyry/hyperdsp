@@ -1,4 +1,5 @@
 #pragma once
+#include "platform/runtime_library.hpp"
 // Optional trusted-local Faust interpreter backend; requires matching libfaust SDK.
 #include <faust/dsp/interpreter-dsp-c.h>
 #include <algorithm>
@@ -10,6 +11,29 @@
 #include <string>
 #include <vector>
 namespace hyperdsp {
+struct FaustRuntime {
+    platform::RuntimeLibrary library{"faust",{
+#ifdef _WIN32
+        "libfaust.dll","faust.dll"
+#elif defined(__APPLE__)
+        "libfaust.2.dylib","libfaust.dylib"
+#else
+        "libfaust.so.2"
+#endif
+    }};
+    decltype(&::createCInterpreterDSPFactoryFromString) createCInterpreterDSPFactoryFromString=library.required<decltype(&::createCInterpreterDSPFactoryFromString)>("createCInterpreterDSPFactoryFromString");
+    decltype(&::createCInterpreterDSPInstance) createCInterpreterDSPInstance=library.required<decltype(&::createCInterpreterDSPInstance)>("createCInterpreterDSPInstance");
+    decltype(&::deleteCInterpreterDSPInstance) deleteCInterpreterDSPInstance=library.required<decltype(&::deleteCInterpreterDSPInstance)>("deleteCInterpreterDSPInstance");
+    decltype(&::deleteCInterpreterDSPFactory) deleteCInterpreterDSPFactory=library.required<decltype(&::deleteCInterpreterDSPFactory)>("deleteCInterpreterDSPFactory");
+    decltype(&::getNumInputsCInterpreterDSPInstance) getNumInputsCInterpreterDSPInstance=library.required<decltype(&::getNumInputsCInterpreterDSPInstance)>("getNumInputsCInterpreterDSPInstance");
+    decltype(&::getNumOutputsCInterpreterDSPInstance) getNumOutputsCInterpreterDSPInstance=library.required<decltype(&::getNumOutputsCInterpreterDSPInstance)>("getNumOutputsCInterpreterDSPInstance");
+    decltype(&::buildUserInterfaceCInterpreterDSPInstance) buildUserInterfaceCInterpreterDSPInstance=library.required<decltype(&::buildUserInterfaceCInterpreterDSPInstance)>("buildUserInterfaceCInterpreterDSPInstance");
+    decltype(&::initCInterpreterDSPInstance) initCInterpreterDSPInstance=library.required<decltype(&::initCInterpreterDSPInstance)>("initCInterpreterDSPInstance");
+    decltype(&::computeCInterpreterDSPInstance) computeCInterpreterDSPInstance=library.required<decltype(&::computeCInterpreterDSPInstance)>("computeCInterpreterDSPInstance");
+    decltype(&::getCLibFaustVersion) getCLibFaustVersion=library.required<decltype(&::getCLibFaustVersion)>("getCLibFaustVersion");
+    static FaustRuntime& get(){static FaustRuntime runtime;return runtime;}
+};
+
 class FaustEffect {
 public:
     static constexpr unsigned max_controls=64;
@@ -36,6 +60,7 @@ private:
         UIGlue glue(){return {this,box,box,box,close,button,button,slider,slider,slider,meter,meter,soundfile,declare};}
     };
     static inline std::recursive_mutex compiler_mutex_;
+    FaustRuntime& api_=FaustRuntime::get();
     interpreter_dsp_factory* factory_=nullptr;
     std::vector<Instance> instances_;
     std::vector<Control> controls_;
@@ -48,37 +73,40 @@ public:
     FaustEffect& operator=(const FaustEffect&)=delete;
     ~FaustEffect(){
         std::lock_guard lock(compiler_mutex_);
-        for(auto& i:instances_)if(i.dsp)deleteCInterpreterDSPInstance(i.dsp);
-        if(factory_)deleteCInterpreterDSPFactory(factory_);
+        for(auto& i:instances_)if(i.dsp)api_.deleteCInterpreterDSPInstance(i.dsp);
+        if(factory_)api_.deleteCInterpreterDSPFactory(factory_);
     }
     const std::vector<Control>& controls()const noexcept{return controls_;}
     static std::unique_ptr<FaustEffect> compile(const std::string& source,const std::string& include_dir,unsigned rate,unsigned channels){
         if(source.empty()||source.size()>256*1024||source.find('\0')!=source.npos||channels<1||channels>8||rate<8000||rate>192000)throw std::invalid_argument("Invalid Faust source or stream format");
         std::lock_guard lock(compiler_mutex_);
         auto result=std::unique_ptr<FaustEffect>(new FaustEffect);
+        auto& api=result->api_;
+        const char* version=api.getCLibFaustVersion();
+        if(!version||std::string_view(version).substr(0,2)!="2.")throw std::runtime_error("Faust 2.x runtime required");
         char error[4096]{};
         const char* options[]={"-single","-I",include_dir.c_str()};
-        result->factory_=createCInterpreterDSPFactoryFromString("HyperDSP",source.c_str(),include_dir.empty()?1:3,options,error);
+        result->factory_=api.createCInterpreterDSPFactoryFromString("HyperDSP",source.c_str(),include_dir.empty()?1:3,options,error);
         if(!result->factory_)throw std::runtime_error(std::string(error,std::find(error,error+sizeof(error),char(0))));
         result->instances_.reserve(channels);
         auto instance=[&](){
-            auto* dsp=createCInterpreterDSPInstance(result->factory_);
+            auto* dsp=api.createCInterpreterDSPInstance(result->factory_);
             if(!dsp)throw std::runtime_error("Faust instance creation failed");
             result->instances_.push_back({dsp,{}});
             return dsp;
         };
         auto* first=instance();
-        int inputs=getNumInputsCInterpreterDSPInstance(first),outputs=getNumOutputsCInterpreterDSPInstance(first);
+        int inputs=api.getNumInputsCInterpreterDSPInstance(first),outputs=api.getNumOutputsCInterpreterDSPInstance(first);
         if(inputs!=outputs||(inputs!=1&&inputs!=int(channels)))throw std::runtime_error("Faust DSP must be 1-in/1-out or match stream channel count");
         result->channels_=channels;result->instance_channels_=unsigned(inputs);
         while(result->instances_.size()<channels/result->instance_channels_)instance();
         for(auto& i:result->instances_){
-            Collector c;auto ui=c.glue();buildUserInterfaceCInterpreterDSPInstance(i.dsp,&ui);
+            Collector c;auto ui=c.glue();api.buildUserInterfaceCInterpreterDSPInstance(i.dsp,&ui);
             if(c.invalid)throw std::runtime_error("Unsupported Faust controls, soundfile widget, or control limit exceeded");
             if(&i==&result->instances_.front())result->controls_=c.controls;
             else if(c.controls.size()!=result->controls_.size())throw std::runtime_error("Inconsistent Faust instance controls");
             i.zones=std::move(c.zones);
-            initCInterpreterDSPInstance(i.dsp,int(rate));
+            api.initCInterpreterDSPInstance(i.dsp,int(rate));
         }
         return result;
     }
@@ -97,7 +125,7 @@ public:
             for(unsigned k=0;k<instances_.size();++k){
                 std::array<float*,8> in{},out{};
                 for(unsigned c=0;c<instance_channels_;++c){in[c]=input_[k*instance_channels_+c].data();out[c]=output_[k*instance_channels_+c].data();}
-                computeCInterpreterDSPInstance(instances_[k].dsp,int(n),in.data(),out.data());
+                api_.computeCInterpreterDSPInstance(instances_[k].dsp,int(n),in.data(),out.data());
             }
             for(unsigned c=0;c<channels;++c)if(planes[c])for(unsigned j=0;j<n;++j){
                 float v=output_[c][j];planes[c][offset+j]=std::isfinite(v)?v:input_[c][j];

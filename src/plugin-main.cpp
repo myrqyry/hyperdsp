@@ -1,4 +1,6 @@
 #include <obs-module.h>
+#include <util/bmem.h>
+#include "platform/runtime_library.hpp"
 #include "interop/external_inputs.hpp"
 #include "interop/timeline_tempo.hpp"
 #include "ladspa-catalog.hpp"
@@ -8,9 +10,7 @@
 #endif
 
 extern "C" struct obs_source_info retro_speech_source;
-#ifdef HYPERDSP_WITH_FLUIDSYNTH
 extern "C" struct obs_source_info midi_instrument_source;
-#endif
 extern "C" struct obs_source_info vocoder_filter;
 extern "C" struct obs_source_info mic_filter;
 extern "C" struct obs_source_info ladspa_filter;
@@ -25,15 +25,9 @@ extern "C" struct obs_source_info color_filter;
 extern "C" struct obs_source_info time_filter;
 extern "C" struct obs_source_info space_filter;
 extern "C" struct obs_source_info convolution_filter;
-#ifdef HYPERDSP_WITH_RETRO_SPACE
 extern "C" struct obs_source_info retro_space_filter;
-#endif
-#ifdef HYPERDSP_WITH_CSOUND
 extern "C" struct obs_source_info csound_filter;
-#endif
-#ifdef HYPERDSP_WITH_FAUST
 extern "C" struct obs_source_info faust_filter;
-#endif
 extern "C" struct obs_source_info spectral_filter;
 extern "C" struct obs_source_info formant_filter;
 extern "C" struct obs_source_info graph_filter;
@@ -47,11 +41,12 @@ OBS_DECLARE_MODULE()
 
 bool obs_module_load(void)
 {
+    if(char* path=obs_module_config_path("runtimes")){
+        hyperdsp::platform::set_runtime_root(hyperdsp::platform::native_path(path));bfree(path);
+    }
     hyperdsp::start_external_polling();
     obs_register_source(&retro_speech_source);
-#ifdef HYPERDSP_WITH_FLUIDSYNTH
     obs_register_source(&midi_instrument_source);
-#endif
     obs_register_source(&vocoder_filter);
     obs_register_source(&mic_filter);
     obs_register_source(&ladspa_filter);
@@ -66,15 +61,9 @@ bool obs_module_load(void)
     obs_register_source(&time_filter);
     obs_register_source(&space_filter);
     obs_register_source(&convolution_filter);
-#ifdef HYPERDSP_WITH_RETRO_SPACE
     obs_register_source(&retro_space_filter);
-#endif
-#ifdef HYPERDSP_WITH_CSOUND
     obs_register_source(&csound_filter);
-#endif
-#ifdef HYPERDSP_WITH_FAUST
     obs_register_source(&faust_filter);
-#endif
     obs_register_source(&spectral_filter);
     obs_register_source(&formant_filter);
     obs_register_source(&graph_filter);

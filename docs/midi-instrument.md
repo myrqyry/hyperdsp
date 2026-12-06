@@ -1,30 +1,27 @@
 # HyperDSP MIDI Instrument (SoundFont)
 
-Optional native OBS audio source, separate from Retro Speech, Retro Space
+Native OBS audio source, separate from Retro Speech, Retro Space
 and filters. The first backend is the real FluidSynth 2.x library. The
 backend interface owns MIDI dispatch, stereo rendering and panic; a single
 source worker owns each synthesizer and its local input port. Future
 hardware and spectral instrument adapters can implement the same interface
 without adding ROM dependencies to existing effects.
 
-## Build
+## Runtime setup
 
-Requires local FluidSynth 2.x development headers and matching library.
-On Linux, ALSA development headers/library enable the optional sequencer
-input port. The default build remains independent of FluidSynth.
+The source is always included in HyperDSP. Install FluidSynth 2.x separately
+using the instructions in [Runtime setup](runtime-setup.md). On Linux, ALSA
+input is available when the build has the system ALSA development SDK.
+No SoundFonts, ROMs or runtime libraries are bundled.
 
-    cmake -S . -B build -DHYPERDSP_BUILD_FLUIDSYNTH=ON \
+Developers can exercise the real runtime with a local General MIDI SoundFont:
+
+    cmake -S . -B build -DHYPERDSP_TEST_EXTERNAL_RUNTIMES=ON \
         -DHYPERDSP_TEST_SOUNDFONT=/path/to/local/GM.sf2
     cmake --build build -j
     xvfb-run -a ctest --test-dir build -R '^instrument-' --output-on-failure
 
-HYPERDSP_TEST_SOUNDFONT enables actual rendering tests and should name a
-General MIDI bank with piano, lead and percussion patches. No SoundFonts,
-ROMs or runtime libraries are downloaded or bundled by this integration.
-For local tests with a runtime but no development package, matching
-headers from the upstream v2.3.4 tag were used with libfluidsynth.so.3;
-the generated fluidsynth.h and version.h came from its CMake templates.
-This is not a public binary packaging qualification.
+These flags select additional tests, not different product features.
 
 ## Use
 

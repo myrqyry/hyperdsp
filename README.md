@@ -183,7 +183,7 @@ Four shared modulation routes target delay, feedback, depth, rate, wet/dry and o
 
 ## Native spatial effects
 
-Optional **HyperDSP Faust (trusted DSP)** compiles local Faust scripts with the system libfaust interpreter and exposes their declared controls. Enable the optional build and only load reviewed code; see [Faust setup and limits](docs/faust.md). **HyperDSP Csound / Cabbage (trusted DSP)** optionally runs Csound 6 effects with supported Cabbage 3 JSON slider metadata and native control-channel hints; see [Csound setup and limits](docs/csound.md).
+**HyperDSP Faust (trusted DSP)** compiles local Faust scripts with a separately installed libfaust interpreter and exposes their declared controls. No separate build is required; only load reviewed code; see [Faust setup and limits](docs/faust.md). **HyperDSP Csound / Cabbage (trusted DSP)** runs Csound 6 effects with a separately installed runtime, with supported Cabbage 3 JSON slider metadata and native control-channel hints; see [Csound setup and limits](docs/csound.md).
 
 Add **HyperDSP Convolution** to apply a local WAV impulse response (mono or matching channel layout, automatic rate conversion, up to four seconds). Optional linked peak normalization, same-path reload, 0–200 ms wet pre-delay and explicit four-channel true-stereo IR routing are supported. IR replacement has an adjustable 0–1000 ms crossfade and accepted/rejected IR status. Wet/dry and output gain are adjustable; a rejected replacement leaves the last valid processor active. See [convolution setup and limitations](docs/convolution.md).
 
@@ -307,15 +307,15 @@ Build with the checksum-verified local source archive option described in
 quality measurements. The default CI build does not include the optional
 codec. This is not a capture synchronization filter or a network receiver.
 
-### Optional Retro Space (SC-55)
+### Retro Space (SC-55)
 
 ROM-free EmuSC chorus and eight reverb characters using the actual 32 kHz
-upstream kernels. Opt in with `HYPERDSP_EMUSC_SOURCE_DIR` pointing at a local
-pinned EmuSC checkout. See [Retro Space](docs/retro-space.md) for controls,
-build and qualification.
+upstream kernels. Included in the standard build. See [Retro Space](docs/retro-space.md).
 
-### Optional MIDI Instrument (SoundFont)
+### MIDI Instrument and external programmable DSP
 
-Worker-owned FluidSynth instrument source with local SF2/SF3 selection,
-16-channel MIDI, optional Linux ALSA input, audition and panic. Build with
-`HYPERDSP_BUILD_FLUIDSYNTH=ON`; see [MIDI instrument](docs/midi-instrument.md).
+Worker-owned SoundFont instrument, Faust interpreter and Csound/Cabbage
+filters are included in the same HyperDSP module. Third-party executable
+runtimes are separately installed, not built into or bundled with HyperDSP.
+Use **Download runtime** and **Open runtime folder** in the source properties.
+See [Runtime setup](docs/runtime-setup.md) and [MIDI instrument](docs/midi-instrument.md).

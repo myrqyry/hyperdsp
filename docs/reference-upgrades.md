@@ -51,5 +51,11 @@ in package verification, surround tests and retro runtime were preserved.
 See [EmuSC integration decision and feasibility evidence](emusc-integration.md).
 The pinned real chorus/reverb kernels passed a ROM-free extraction probe;
 prefer a separate Retro Space adapter before an optional worker-owned MIDI
-synthesizer. The opt-in [Retro Space filter](retro-space.md) is now implemented
+synthesizer. The [Retro Space filter](retro-space.md) is now implemented
 and verified in isolated OBS tests; full ROM playback remains future work.
+
+## Unified runtime policy
+
+See [Runtime setup](runtime-setup.md). The standard module now registers
+Retro Space, Faust, Csound and MIDI Instrument. Only external executable
+runtimes and assets are installed separately; no feature build variants.

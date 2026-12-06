@@ -26,6 +26,9 @@ for name in ("LICENSE", "THIRD_PARTY_LICENSES.md", "PROVENANCE.md"):
     expected.add("data/licenses/tms5220/"+name)
 for name in ("COPYING.txt", "PROVENANCE.md"):
     expected.add("data/licenses/fftconvolver/"+name)
+for component in ("emusc", "runtime-headers"):
+    for name in ("COPYING", "COPYING.LESSER", "PROVENANCE.md"):
+        expected.add(f"data/licenses/{component}/{name}")
 expected = {f"hyperdsp/{name}" for name in expected}
 with tarfile.open(archive, "r:gz") as tar:
     members = tar.getmembers()
@@ -40,6 +43,10 @@ for name in ("LICENSE", "THIRD_PARTY_LICENSES.md", "PROVENANCE.md"):
 for name in ("COPYING.txt", "PROVENANCE.md"):
     if (plugin/"data/licenses/fftconvolver"/name).read_bytes() != (ROOT/"third_party/fftconvolver"/name).read_bytes():
         raise SystemExit("FFTConvolver notice mismatch: "+name)
+for component, source_dir in (("emusc", "emusc-effects"), ("runtime-headers", "runtime-headers")):
+    for name in ("COPYING", "COPYING.LESSER", "PROVENANCE.md"):
+        if (plugin / "data/licenses" / component / name).read_bytes() != (ROOT / "third_party" / source_dir / name).read_bytes():
+            raise SystemExit(f"Runtime license mismatch: {component}/{name}")
 for name, source in runtime_assets.items():
     if (plugin / name).read_bytes() != source.read_bytes():
         raise SystemExit(f"Voice runtime asset mismatch: {name}")

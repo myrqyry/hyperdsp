@@ -1,4 +1,5 @@
 #include <obs-module.h>
+#include "framework/obs/runtime_properties.hpp"
 #include "framework/dsp/csound_effect.hpp"
 #include "framework/dsp/realtime_handoff.hpp"
 #include "platform/native_library.hpp"
@@ -77,6 +78,7 @@ void* create(obs_data_t* s,obs_source_t* source){
 void destroy(void* p){delete static_cast<Source*>(p);}
 obs_properties_t* properties(void* ptr){
     auto* p=obs_properties_create();
+    obs_runtime::add(p,obs_runtime::csound);
     auto* trust=obs_properties_add_bool(p,"trusted","Allow trusted local DSP code (not sandboxed)");
     obs_property_set_long_description(trust,"Only load your own or reviewed scripts. Compilation and script execution can consume resources or access local files through imports.");
     obs_properties_add_path(p,"path","Csound DSP file",OBS_PATH_FILE,"Csound/Cabbage (*.csd)",nullptr);

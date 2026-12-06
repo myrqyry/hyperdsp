@@ -1,6 +1,6 @@
 # HyperDSP Retro Space (SC-55)
 
-Experimental native OBS filter, using the actual EmuSC v0.7.0 chorus
+Native OBS filter, using the actual EmuSC v0.7.0 chorus
 and reverb algorithms with their Settings dependency replaced by a
 ROM-independent parameter provider. No copyrighted Roland ROM is
 needed, downloaded or included. This is an effect implementation from
@@ -9,22 +9,11 @@ bit-exact recreation.
 
 ## Build
 
-Prepare a local checkout of https://github.com/skjelten/emusc at v0.7.0.
-The generator reads the exact Git objects at
-f503c9be3368370920055472599af9f2df78f623, not mutable working-tree files.
-
-    cmake -S . -B build -DHYPERDSP_EMUSC_SOURCE_DIR=/absolute/path/to/emusc
-    cmake --build build -j
-    xvfb-run -a ctest --test-dir build -R '^retro-space' --output-on-failure
-
-Empty HYPERDSP_EMUSC_SOURCE_DIR disables the filter (default). No fetch
-or network access occurs during configuration. Python and Git must be
-available for the optional generator. Upstream LGPL-2.1-or-later notices
-and generated effect sources are installed with opt-in builds under
-data/licenses/emusc. The package remains experimental; distribution
-and corresponding-source/license obligations need review before release.
-The standard CI/package configuration does not include this optional
-backend.
+Included in the standard HyperDSP build. The compatible LGPL effect kernels
+are checked in under third_party/emusc-effects, with original notices and
+adaptation provenance. No separate SDK, source checkout, ROM or fetch is
+required. See the [runtime policy](runtime-setup.md) for external engines.
+The reproduction generator remains available for verifying the pinned source.
 
 ## Use
 

@@ -89,9 +89,10 @@ listening, arbitrary parameter stability or callback timing claim.
 
 ## Follow-through
 
-The opt-in native Retro Space filter and streaming 32 kHz adapter are now
+The native Retro Space filter and streaming 32 kHz adapter are now
 implemented. See [Retro Space](retro-space.md) for build, controls,
 numerical/OBS/allocator evidence and remaining qualifications. The full
-EmuSC synthesizer is still a separate future backend. The initial
+EmuSC synthesizer is still a separate future backend. ROM-free Retro Space
+is now built by default. The initial
 [shared MIDI instrument source](midi-instrument.md) now uses FluidSynth
 with actual local SoundFont and ALSA/OBS verification.

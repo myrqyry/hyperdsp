@@ -1,4 +1,5 @@
 #include <obs-module.h>
+#include "framework/obs/runtime_properties.hpp"
 #include <util/platform.h>
 #include <callback/calldata.h>
 #include "framework/dsp/fluidsynth_instrument.hpp"
@@ -220,6 +221,7 @@ void deactivate(void* p){static_cast<State*>(p)->activate(false);}
 const char* name(void*){return "HyperDSP MIDI Instrument (SoundFont)";}
 obs_properties_t* properties(void* p){
     auto* props=obs_properties_create();
+    obs_runtime::add(props,obs_runtime::fluid);
     obs_properties_add_path(props,"soundfont","Local SoundFont",OBS_PATH_FILE,"SoundFont (*.sf2 *.sf3);;All files (*.*)",nullptr);
     obs_properties_add_float_slider(props,"gain","Synth gain",0,1,.01);
 #ifdef HYPERDSP_WITH_ALSA_MIDI

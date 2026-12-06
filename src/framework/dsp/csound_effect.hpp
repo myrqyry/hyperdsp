@@ -1,4 +1,5 @@
 #pragma once
+#include "platform/runtime_library.hpp"
 // Csound 6 host API. Trusted local programs only; not a sandbox.
 #include <csound.h>
 #include <jansson.h>
@@ -10,11 +11,45 @@
 #include <string>
 #include <vector>
 namespace hyperdsp {
+struct CsoundRuntime {
+    platform::RuntimeLibrary library{"csound",{
+#ifdef _WIN32
+        "csound64.dll","libcsound64.dll"
+#elif defined(__APPLE__)
+        "libcsound64.6.0.dylib","libcsound64.dylib"
+#else
+        "libcsound64.so.6.0","libcsound64.so.6"
+#endif
+    }};
+    decltype(&::csoundCompileCsdText) csoundCompileCsdText=library.required<decltype(&::csoundCompileCsdText)>("csoundCompileCsdText");
+    decltype(&::csoundCreate) csoundCreate=library.required<decltype(&::csoundCreate)>("csoundCreate");
+    decltype(&::csoundDeleteChannelList) csoundDeleteChannelList=library.required<decltype(&::csoundDeleteChannelList)>("csoundDeleteChannelList");
+    decltype(&::csoundDestroy) csoundDestroy=library.required<decltype(&::csoundDestroy)>("csoundDestroy");
+    decltype(&::csoundGet0dBFS) csoundGet0dBFS=library.required<decltype(&::csoundGet0dBFS)>("csoundGet0dBFS");
+    decltype(&::csoundGetChannelPtr) csoundGetChannelPtr=library.required<decltype(&::csoundGetChannelPtr)>("csoundGetChannelPtr");
+    decltype(&::csoundGetKsmps) csoundGetKsmps=library.required<decltype(&::csoundGetKsmps)>("csoundGetKsmps");
+    decltype(&::csoundGetNchnls) csoundGetNchnls=library.required<decltype(&::csoundGetNchnls)>("csoundGetNchnls");
+    decltype(&::csoundGetNchnlsInput) csoundGetNchnlsInput=library.required<decltype(&::csoundGetNchnlsInput)>("csoundGetNchnlsInput");
+    decltype(&::csoundGetSizeOfMYFLT) csoundGetSizeOfMYFLT=library.required<decltype(&::csoundGetSizeOfMYFLT)>("csoundGetSizeOfMYFLT");
+    decltype(&::csoundGetSpin) csoundGetSpin=library.required<decltype(&::csoundGetSpin)>("csoundGetSpin");
+    decltype(&::csoundGetSpout) csoundGetSpout=library.required<decltype(&::csoundGetSpout)>("csoundGetSpout");
+    decltype(&::csoundGetSr) csoundGetSr=library.required<decltype(&::csoundGetSr)>("csoundGetSr");
+    decltype(&::csoundGetVersion) csoundGetVersion=library.required<decltype(&::csoundGetVersion)>("csoundGetVersion");
+    decltype(&::csoundListChannels) csoundListChannels=library.required<decltype(&::csoundListChannels)>("csoundListChannels");
+    decltype(&::csoundPerformKsmps) csoundPerformKsmps=library.required<decltype(&::csoundPerformKsmps)>("csoundPerformKsmps");
+    decltype(&::csoundSetHostImplementedAudioIO) csoundSetHostImplementedAudioIO=library.required<decltype(&::csoundSetHostImplementedAudioIO)>("csoundSetHostImplementedAudioIO");
+    decltype(&::csoundSetMessageStringCallback) csoundSetMessageStringCallback=library.required<decltype(&::csoundSetMessageStringCallback)>("csoundSetMessageStringCallback");
+    decltype(&::csoundSetOption) csoundSetOption=library.required<decltype(&::csoundSetOption)>("csoundSetOption");
+    decltype(&::csoundStart) csoundStart=library.required<decltype(&::csoundStart)>("csoundStart");
+    static CsoundRuntime& get(){static CsoundRuntime runtime;return runtime;}
+};
+
 class CsoundEffect {
 public:
     static constexpr unsigned max_controls=64;
     struct Control {std::string name,label;float initial,min,max,step;};
 private:
+    CsoundRuntime& api_=CsoundRuntime::get();
     CSOUND* engine_=nullptr;
     unsigned channels_=0,block_=0,position_=0;
     MYFLT scale_=1;
@@ -34,24 +69,25 @@ private:
         if(std::any_of(controls_.begin(),controls_.end(),[&](const auto& old){return old.name==c.name;}))return;
         if(controls_.size()>=max_controls)throw std::runtime_error("Too many controls");
         MYFLT* zone=nullptr;
-        if(csoundGetChannelPtr(engine_,&zone,c.name.c_str(),CSOUND_CONTROL_CHANNEL|CSOUND_INPUT_CHANNEL)!=0||!zone)throw std::runtime_error("Cannot bind Csound control channel");
+        if(api_.csoundGetChannelPtr(engine_,&zone,c.name.c_str(),CSOUND_CONTROL_CHANNEL|CSOUND_INPUT_CHANNEL)!=0||!zone)throw std::runtime_error("Cannot bind Csound control channel");
         *zone=c.initial;controls_.push_back(std::move(c));zones_.push_back(zone);
     }
 public:
     CsoundEffect(const CsoundEffect&)=delete;
     CsoundEffect& operator=(const CsoundEffect&)=delete;
-    ~CsoundEffect(){if(engine_)csoundDestroy(engine_);}
+    ~CsoundEffect(){if(engine_)api_.csoundDestroy(engine_);}
     unsigned latency()const noexcept{return block_;}
     const auto& controls()const noexcept{return controls_;}
     static std::unique_ptr<CsoundEffect> compile(std::string source,unsigned rate,unsigned channels){
         if(source.empty()||source.size()>256*1024||source.find('\0')!=source.npos||channels<1||channels>8||rate<8000||rate>192000)throw std::invalid_argument("Invalid Csound source or stream format");
-        if(csoundGetVersion()/1000!=6||csoundGetSizeOfMYFLT()!=sizeof(MYFLT))throw std::runtime_error("Csound 6 runtime/SDK ABI mismatch");
+        auto& api=CsoundRuntime::get();
+        if(api.csoundGetVersion()/1000!=6||api.csoundGetSizeOfMYFLT()!=sizeof(MYFLT))throw std::runtime_error("Csound 6 runtime/SDK ABI mismatch");
         auto result=std::unique_ptr<CsoundEffect>(new CsoundEffect);
-        result->engine_=csoundCreate(nullptr);
+        result->engine_=api.csoundCreate(nullptr);
         if(!result->engine_)throw std::runtime_error("Cannot create Csound");
         auto* engine=result->engine_;
-        csoundSetMessageStringCallback(engine,quiet);
-        csoundSetHostImplementedAudioIO(engine,1,0);
+        api.csoundSetMessageStringCallback(engine,quiet);
+        api.csoundSetHostImplementedAudioIO(engine,1,0);
         std::unique_ptr<json_t,decltype(&json_decref)> metadata(nullptr,json_decref);
         auto begin=source.find("<Cabbage>");
         if(begin!=source.npos){
@@ -70,11 +106,11 @@ public:
             if(end==source.npos)throw std::runtime_error("Unclosed CsOptions");
             source.replace(begin,end+12-begin,"<CsOptions>\n-n -d\n</CsOptions>");
         }
-        csoundSetOption(engine,"-n");csoundSetOption(engine,"-d");
-        if(csoundCompileCsdText(engine,source.c_str())!=0||csoundStart(engine)!=0)throw std::runtime_error("Csound compilation/start failed (check standard opcodes and CSD syntax)");
-        result->channels_=channels;result->block_=csoundGetKsmps(engine);result->scale_=csoundGet0dBFS(engine);
-        if(csoundGetSr(engine)!=rate||csoundGetNchnls(engine)!=channels||csoundGetNchnlsInput(engine)!=channels||result->block_<1||result->block_>256||!std::isfinite(result->scale_)||result->scale_<=0)throw std::runtime_error("CSD must match OBS rate and channel counts; ksmps 1..256; finite positive 0dbfs");
-        result->spin_=csoundGetSpin(engine);result->spout_=csoundGetSpout(engine);
+        api.csoundSetOption(engine,"-n");api.csoundSetOption(engine,"-d");
+        if(api.csoundCompileCsdText(engine,source.c_str())!=0||api.csoundStart(engine)!=0)throw std::runtime_error("Csound compilation/start failed (check standard opcodes and CSD syntax)");
+        result->channels_=channels;result->block_=api.csoundGetKsmps(engine);result->scale_=api.csoundGet0dBFS(engine);
+        if(api.csoundGetSr(engine)!=rate||api.csoundGetNchnls(engine)!=channels||api.csoundGetNchnlsInput(engine)!=channels||result->block_<1||result->block_>256||!std::isfinite(result->scale_)||result->scale_<=0)throw std::runtime_error("CSD must match OBS rate and channel counts; ksmps 1..256; finite positive 0dbfs");
+        result->spin_=api.csoundGetSpin(engine);result->spout_=api.csoundGetSpout(engine);
         if(!result->spin_||!result->spout_)throw std::runtime_error("Missing host audio buffers");
         auto* widgets=json_object_get(metadata.get(),"widgets");
         size_t wi;json_t* widget;
@@ -91,8 +127,8 @@ public:
                 result->add({name,label?label:name,number(range,"defaultValue",0),number(range,"min",0),number(range,"max",1),number(range,"increment",.001f)});
             }
         }
-        controlChannelInfo_t* list=nullptr;int count=csoundListChannels(engine,&list);
-        struct ListGuard {CSOUND* engine;controlChannelInfo_t* list;~ListGuard(){if(list)csoundDeleteChannelList(engine,list);}} guard{engine,list};
+        controlChannelInfo_t* list=nullptr;int count=api.csoundListChannels(engine,&list);
+        struct ListGuard {CsoundRuntime& api;CSOUND* engine;controlChannelInfo_t* list;~ListGuard(){if(list)api.csoundDeleteChannelList(engine,list);}} guard{api,engine,list};
         for(int i=0;i<count;++i){
             const auto& c=list[i];
             if((c.type&CSOUND_CHANNEL_TYPE_MASK)!=CSOUND_CONTROL_CHANNEL||!(c.type&CSOUND_INPUT_CHANNEL)||c.hints.behav==CSOUND_CONTROL_CHANNEL_NO_HINTS||c.hints.min>=c.hints.max)continue;
@@ -114,7 +150,7 @@ public:
             for(unsigned j=0;j<controls_.size();++j){
                 const auto& c=controls_[j];*zones_[j]=std::isfinite(values[j])?std::clamp(values[j],c.min,c.max):c.initial;
             }
-            if(csoundPerformKsmps(engine_)!=0){ended_=true;return;}
+            if(api_.csoundPerformKsmps(engine_)!=0){ended_=true;return;}
             for(unsigned j=0;j<block_*channels;++j){
                 float v=float(spout_[j]/scale_);output_[j]=std::isfinite(v)?v:0;
             }

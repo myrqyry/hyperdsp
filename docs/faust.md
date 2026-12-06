@@ -1,8 +1,8 @@
-# HyperDSP Faust (optional trusted DSP)
+# HyperDSP Faust (trusted DSP)
 
-Build with `-DHYPERDSP_BUILD_FAUST=ON` and a matching libfaust development
-SDK and shared library. Set `FAUST_INCLUDE_DIR` and `FAUST_LIBRARY` if
-auto-discovery cannot find them. No implicit download or system installation.
+The source is part of the standard HyperDSP build. Install the compatible
+Faust 2.x interpreter runtime separately; no SDK, special HyperDSP build or
+bundled compiler binaries are required. See [Runtime setup](runtime-setup.md).
 
 Add **HyperDSP Faust (trusted DSP)**, enable trusted local DSP, and select a
 local .dsp file. A mono 1-in/1-out program runs independently on each stream
