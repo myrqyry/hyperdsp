@@ -5,6 +5,8 @@ beat-repeat
 builder-storage
 catalog-discovery
 catalog-obs
+chip-instrument
+chip-obs
 clock-obs
 clock-sync
 color

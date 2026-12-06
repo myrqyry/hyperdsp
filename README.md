@@ -317,3 +317,11 @@ filters are included in the same HyperDSP module. Third-party executable
 runtimes are separately installed, not built into or bundled with HyperDSP.
 Use the engine-specific **Download**, **Add file** and **Open folder** controls in the source properties.
 See [Runtime setup](docs/runtime-setup.md) and [MIDI instrument](docs/midi-instrument.md).
+
+### Chip Lab
+
+The MIDI Instrument source includes real YM2612, YM2151 and YMF262
+(OPL3) synthesis via the built-in ymfm emulation cores. No SoundFont,
+external SDK or alternate build required in chip mode. Select the
+synthesis engine and a register-programmed instrument preset in OBS.
+See [Chip Lab](docs/chip-lab.md).

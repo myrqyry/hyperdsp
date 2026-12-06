@@ -3,6 +3,7 @@
 #include <util/platform.h>
 #include <callback/calldata.h>
 #include "framework/dsp/fluidsynth_instrument.hpp"
+#include "framework/dsp/chip_instrument.hpp"
 #ifdef HYPERDSP_WITH_ALSA_MIDI
 #include <alsa/asoundlib.h>
 #endif
@@ -18,7 +19,7 @@ using Clock=std::chrono::steady_clock;
 struct Config{
     std::string path;
     float gain=.3f;
-    unsigned rate=48000;
+    unsigned rate=48000,engine=0,chip_preset=0;
     bool alsa=false;
     bool operator==(const Config&)const=default;
 };
@@ -100,7 +101,7 @@ struct State{
         std::lock_guard lock(mutex);
         if(revision&&config==c)return;
         config=std::move(c);++revision;queue.panic();audition=false;ready=false;client=port=-1;
-        status=config.path.empty()?"Select a SoundFont":"Loading SoundFont";cv.notify_all();
+        status=config.engine?"Preparing chip":config.path.empty()?"Select a SoundFont":"Loading SoundFont";cv.notify_all();
     }
     bool is_active() const {return obs_source_active(source)&&obs_source_enabled(source)&&!obs_source_removed(source);}
     void activate(bool on){
@@ -152,11 +153,14 @@ struct State{
                 engine.reset();input.reset();audition_remaining=0;was_active=false;
                 std::string result="Select a SoundFont";
                 try{
-                    if(!change.path.empty()){
+                    if(change.engine){
+                        engine=std::make_unique<ChipInstrument>(ChipKind(change.engine-1),change.rate,change.gain,change.chip_preset);
+                        result=std::string(chip_names[change.engine-1])+" ready";
+                    }else if(!change.path.empty()){
                         engine=std::make_unique<FluidInstrument>(change.path,change.rate,change.gain);
                         result="SoundFont ready";
-                        if(change.alsa){input=std::make_unique<MidiPort>();if(!input->open()){input.reset();result+="; ALSA MIDI unavailable";}}
                     }
+                    if(engine&&change.alsa){input=std::make_unique<MidiPort>();if(!input->open()){input.reset();result+="; ALSA MIDI unavailable";}}
                 }catch(const std::exception& e){result=e.what();engine.reset();input.reset();}
                 cfg=std::move(change);applied=generation;
                 std::lock_guard lock(mutex);
@@ -186,9 +190,11 @@ struct State{
         }
     }
 };
-void defaults(obs_data_t* s){obs_data_set_default_double(s,"gain",.3);obs_data_set_default_bool(s,"alsa_midi",false);}
+void defaults(obs_data_t* s){obs_data_set_default_int(s,"engine",0);obs_data_set_default_int(s,"chip_preset",0);obs_data_set_default_double(s,"gain",.3);obs_data_set_default_bool(s,"alsa_midi",false);}
 void update(void* p,obs_data_t* s){
     Config c;c.path=obs_data_get_string(s,"soundfont");double gain=obs_data_get_double(s,"gain");c.gain=float(std::isfinite(gain)?std::clamp(gain,0.,1.):.3);
+    c.engine=unsigned(std::clamp<int64_t>(obs_data_get_int(s,"engine"),0,3));
+    c.chip_preset=unsigned(std::clamp<int64_t>(obs_data_get_int(s,"chip_preset"),0,3));
     c.alsa=obs_data_get_bool(s,"alsa_midi");obs_audio_info ai{};if(obs_get_audio_info(&ai))c.rate=ai.samples_per_sec;
     static_cast<State*>(p)->update(std::move(c));
 }
@@ -218,11 +224,25 @@ void* create(obs_data_t* s,obs_source_t* source){
 void destroy(void* p){delete static_cast<State*>(p);}
 void activate(void* p){static_cast<State*>(p)->activate(true);}
 void deactivate(void* p){static_cast<State*>(p)->activate(false);}
-const char* name(void*){return "HyperDSP MIDI Instrument (SoundFont)";}
+const char* name(void*){return "HyperDSP MIDI Instrument / Chip Lab";}
 obs_properties_t* properties(void* p){
     auto* props=obs_properties_create();
+    auto* engine=obs_properties_add_list(props,"engine","Synthesis engine",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+    obs_property_list_add_int(engine,"SoundFont (FluidSynth)",0);
+    for(unsigned i=0;i<3;++i)obs_property_list_add_int(engine,chip_names[i],i+1);
     obs_runtime::add(props,obs_runtime::fluid);
     obs_properties_add_path(props,"soundfont","Local SoundFont",OBS_PATH_FILE,"SoundFont (*.sf2 *.sf3);;All files (*.*)",nullptr);
+    auto* preset=obs_properties_add_list(props,"chip_preset","Chip instrument preset",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+    const char* labels[]={"Sine","FM Bass","FM Bell","FM Lead"};
+    for(unsigned i=0;i<4;++i)obs_property_list_add_int(preset,labels[i],i);
+    obs_property_set_long_description(preset,"MIDI program changes select these four original register patches (program modulo 4).");
+    obs_property_set_modified_callback(engine,[](obs_properties_t* props,obs_property_t*,obs_data_t* settings){
+        const bool chip=obs_data_get_int(settings,"engine")!=0;
+        for(auto key:{"runtime_location","runtime_download","runtime_folder","runtime_import","soundfont"})
+            if(auto* prop=obs_properties_get(props,key))obs_property_set_visible(prop,!chip);
+        obs_property_set_visible(obs_properties_get(props,"chip_preset"),chip);
+        return true;
+    });
     obs_properties_add_float_slider(props,"gain","Synth gain",0,1,.01);
 #ifdef HYPERDSP_WITH_ALSA_MIDI
     obs_properties_add_bool(props,"alsa_midi","Enable local ALSA MIDI input");

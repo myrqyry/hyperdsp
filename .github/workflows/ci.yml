@@ -17,5 +17,5 @@ jobs:
       module: hyperdsp
       profile: full
       driver: caller
-      minimum-tests: 82
+      minimum-tests: 84
       source-package: true

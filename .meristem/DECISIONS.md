@@ -27,3 +27,14 @@ Use entries like:
 - SAM ABI-v1 bridge and EchoTalk helper/firmware resolve from the global runtime directory, never scene-selected code paths. No historical bridge or proprietary firmware is shipped. Keep the legacy EchoTalk paths for existing installations.
 - The actual Opus 1.6.1 release source (10 MiB, pinned SHA256, no compiled libraries) is included offline so the default build has Opus Lab. Standard CI inventory adds the seven existing real Opus tests.
 - No public SAM download is established; the UI must not promise a compatible redistributable bridge.
+
+## 2026-12-05 — Native Chip Lab in shared MIDI source
+
+- Use pinned BSD-3-Clause ymfm cores, real register writes and each chip's
+  native clock; preserve the existing MIDI source ID, worker and SoundFont
+  default. No new product build flags, ROMs or Furnace application code.
+- First slice: YM2612, YM2151, YMF262 two-operator mode, original patches,
+  bounded voice allocation, MIDI controls and shared sinc conversion.
+- See docs/chip-lab.md for verified scope and remaining hardware/adapter
+  limitations. Tracker macros, full patch editing and module playback are
+  separate follow-up work.
