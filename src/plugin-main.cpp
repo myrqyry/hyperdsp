@@ -22,6 +22,9 @@ extern "C" struct obs_source_info color_filter;
 extern "C" struct obs_source_info time_filter;
 extern "C" struct obs_source_info space_filter;
 extern "C" struct obs_source_info convolution_filter;
+#ifdef HYPERDSP_WITH_FAUST
+extern "C" struct obs_source_info faust_filter;
+#endif
 extern "C" struct obs_source_info spectral_filter;
 extern "C" struct obs_source_info formant_filter;
 extern "C" struct obs_source_info graph_filter;
@@ -51,6 +54,9 @@ bool obs_module_load(void)
     obs_register_source(&time_filter);
     obs_register_source(&space_filter);
     obs_register_source(&convolution_filter);
+#ifdef HYPERDSP_WITH_FAUST
+    obs_register_source(&faust_filter);
+#endif
     obs_register_source(&spectral_filter);
     obs_register_source(&formant_filter);
     obs_register_source(&graph_filter);

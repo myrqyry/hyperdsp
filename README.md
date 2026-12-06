@@ -183,6 +183,8 @@ Four shared modulation routes target delay, feedback, depth, rate, wet/dry and o
 
 ## Native spatial effects
 
+Optional **HyperDSP Faust (trusted DSP)** compiles local Faust scripts with the system libfaust interpreter and exposes their declared controls. Enable the optional build and only load reviewed code; see [Faust setup and limits](docs/faust.md).
+
 Add **HyperDSP Convolution** to apply a local WAV impulse response (mono or matching channel layout, matching OBS rate, up to four seconds). Wet/dry and output gain are adjustable; a rejected replacement leaves the last valid processor active. See [convolution setup and limitations](docs/convolution.md).
 
 Add **HyperDSP Space** for a swept 2–12-stage all-pass phaser or stereo algorithmic reverb. The phaser has adjustable center, octave sweep depth, rate, signed feedback and stereo phase spread. Use a parallel wet/dry blend for the characteristic notches. Reverb uses independent input diffusion and a normalized four-line Hadamard feedback delay network for each channel pair, with pre-delay, nominal decay (0.1–10 s), damping, room size and stereo width. The nominal decay is a per-line attenuation target before damping, not a calibrated acoustic measurement. Width zero gives a common wet signal for each pair; mono uses the common projection.
