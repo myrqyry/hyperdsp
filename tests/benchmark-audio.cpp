@@ -31,6 +31,7 @@ bool transitions=false;
 unsigned frames=480,source_count=1;
 bool telemetry=false;
 const char* ladspa_path=nullptr;
+const char* ir_path=nullptr;
 double budget_us(){return double(frames)*1e6/rate;}
 using AllocBegin=void(*)();
 using AllocEnd=void(*)(uint64_t*,uint64_t*);
@@ -179,6 +180,14 @@ const Case cases[]={
 const Case surround_case{"surround_filter","surround","hyperdsp_bench_surround",[](obs_data_t* s){
     obs_data_set_int(s,"mode",1);obs_data_set_double(s,"output_db",0);
 }};
+const Case convolution_case{"convolution_filter","convolution","hyperdsp_bench_convolution",[](obs_data_t* s){
+    obs_data_set_string(s,"ir_path",ir_path);obs_data_set_int(s,"crossfade_ms",50);
+    obs_data_set_bool(s,"true_stereo",false);obs_data_set_int(s,"predelay_ms",0);
+}};
+const Case convolution_matrix_case{"convolution_filter","convolution_matrix","hyperdsp_bench_convolution_matrix",[](obs_data_t* s){
+    obs_data_set_string(s,"ir_path",ir_path);obs_data_set_int(s,"crossfade_ms",50);
+    obs_data_set_bool(s,"true_stereo",true);obs_data_set_int(s,"predelay_ms",0);
+}};
 const Case graph_mixing{"graph_filter","graph_mixing","hyperdsp_bench_graph_mixing",[](obs_data_t* s){
     std::string json=R"({"schema":1,"nodes":[)";
     auto append=[&](std::string inputs){
@@ -218,6 +227,7 @@ void structural_settings(const Case& c,obs_data_t* s,bool alternate){
     else if(id=="transient_filter")obs_data_set_int(s,"mode",std::string_view(c.label)=="transient"?2:1);
     else if(id=="clock_sync_filter")obs_data_set_int(s,"quality",2);
     else if(id=="ladspa_filter"){obs_data_set_string(s,"label","amp_mono");obs_data_set_double(s,"port_0",.5);}
+    else if(id=="convolution_filter")obs_data_set_int(s,"predelay_ms",200);
     else if(id=="graph_filter")obs_data_set_string(s,"graph_json",R"({"schema":1,"nodes":[],"output":-1})");
     else obs_data_set_int(s,"mode",0);
 }
@@ -480,7 +490,7 @@ bool paced(void* module,const Case& c,bool strict){
 
 }
 int main(int argc,char** argv){
-    if(argc<3){std::fprintf(stderr,"usage: %s module.so data-dir [--allow-mismatch] [--frames 120|480] [--rate 48000|96000] [--channels 1|2|6|8] [--telemetry] [--cold] [--transitions] [--ladspa /path/amp.so] [--case name] [--sources 2|4|8]\n",argv[0]);return 2;}
+    if(argc<3){std::fprintf(stderr,"usage: %s module.so data-dir [--allow-mismatch] [--frames 120|480] [--rate 48000|96000] [--channels 1|2|6|8] [--telemetry] [--cold] [--transitions] [--ladspa /path/amp.so] [--ir /path/response.wav] [--case name] [--sources 2|4|8]\n",argv[0]);return 2;}
     bool strict=true;std::string_view selected;
     for(int i=3;i<argc;++i){
         std::string_view option=argv[i];
@@ -499,6 +509,7 @@ int main(int argc,char** argv){
             else return 2;
         }
         else if(option=="--ladspa"&&i+1<argc)ladspa_path=argv[++i];
+        else if(option=="--ir"&&i+1<argc)ir_path=argv[++i];
         else if(option=="--case"&&i+1<argc)selected=argv[++i];
         else if(option=="--sources"&&i+1<argc){std::string_view n=argv[++i];if(n=="2")source_count=2;else if(n=="4")source_count=4;else if(n=="8")source_count=8;else return 2;}
         else return 2;
@@ -529,6 +540,8 @@ int main(int argc,char** argv){
     bool ok=true;unsigned ran=0;for(const auto& c:cases)if(selected.empty()||selected==c.label){ok=(source_count>1?paced(module,c,strict):run(module,source,c,strict))&&ok;++ran;}
     if(selected==graph_patch.label&&source_count==1&&!transitions&&warmup*frames>=1024){ok=run(module,source,graph_patch,strict)&&ok;++ran;}
     if(selected==surround_case.label&&source_count==1&&!transitions&&(channels==6||channels==8)){ok=run(module,source,surround_case,strict)&&ok;++ran;}
+    if(selected==convolution_case.label&&source_count==1&&ir_path){ok=run(module,source,convolution_case,strict)&&ok;++ran;}
+    if(selected==convolution_matrix_case.label&&source_count==1&&ir_path&&channels==2){ok=run(module,source,convolution_matrix_case,strict)&&ok;++ran;}
     if(selected==graph_mixing.label&&source_count==1){ok=run(module,source,graph_mixing,strict)&&ok;++ran;}
     ok=ok&&ran>0&&!(selected=="ladspa_amp"&&!ladspa_path);
     obs_source_release(source);dlclose(module);obs_shutdown();

@@ -398,3 +398,58 @@ Raw logs and the last experimental patch are retained locally under
 target a prepared, configuration-specific execution path with measured
 benefits and no common-path regressions; do not pool stateful LFO or
 band-envelope histories solely because their current settings match.
+
+## Convolution partition scheduling — 2026-12-05
+
+Use an isolated Linux Release build with the allocator audit as above.
+Generate deterministic synthetic dense decaying four-second PCM16 IRs (not
+room recordings or listening presets):
+
+```sh
+ir_dir="$(mktemp -d)"
+python3 tools/generate-convolution-benchmark-irs.py "$ir_dir"
+for rate in 48000 96000; do
+  for frames in 120 480; do
+    for kind in convolution convolution_matrix; do
+      count=1
+      if [ "$kind" = convolution_matrix ]; then count=4; fi
+      LD_PRELOAD="$PWD/build/hyperdsp-benchmark-allocations.so" \
+        build/hyperdsp-benchmark-audio "$PWD/build/hyperdsp.so" "$PWD" \
+        --case "$kind" --rate "$rate" --frames "$frames" \
+        --ir "$ir_dir/ir-$rate-$count.wav"
+    done
+    LD_PRELOAD="$PWD/build/hyperdsp-benchmark-allocations.so" \
+      build/hyperdsp-benchmark-audio "$PWD/build/hyperdsp.so" "$PWD" \
+      --case convolution_matrix --rate "$rate" --frames "$frames" \
+      --ir "$ir_dir/ir-$rate-4.wav" --transitions
+  done
+done
+```
+
+Stereo, Ryzen 7 7700, actual libobs filter callback, one 2,000-callback
+measurement per phase. Structural mode alternates 0 and 200 ms wet
+predelay with 50 ms crossfades, checking identical output between
+inline and control-thread handoff runs. Tail FFT work is synchronous.
+Originally all paths hit their 1024-sample tail boundaries together;
+priming each path with a different length of silent prehistory staggers
+those boundaries without altering the causal impulse response or delay.
+
+96 kHz, 120 frames (1,250 us budget), four-second true stereo IR:
+
+| Phase | p99 before (us) | p99 staggered (us) | overruns before / after |
+|---|---:|---:|---:|
+| Idle | 1770.16 | 361.24 | 142 / 0 |
+| Concurrent settings edits | 1410.17 | 337.49 | 83 / 0 |
+| Structural inline | 1941.91 | 718.89 | 237 / 0 |
+| Structural handoff | 1870.85 | 703.81 | 196 / 0 |
+
+Across the final 16 steady-state and eight structural phases (48,000
+measured callbacks), zero observed allocations/frees, waveform
+mismatches, wall-clock budget exceedances or CPU-time exceedances.
+Maximum 96 kHz/120-frame structural handoff callback 908.28 us.
+Independent direct-convolution comparison on dense 4097-tap four-route
+matrix had maximum absolute error 1.52e-7. These are single-run
+observations, not hard real-time guarantees. 192 kHz, multi-source,
+physical hardware, alternate CPUs/OSs and arbitrary IR content are not
+qualified by this matrix. Do not use the synthetic IRs as listening presets;
+their dense coefficients can produce large output gain.

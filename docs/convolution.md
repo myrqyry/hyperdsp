@@ -21,7 +21,8 @@ response. Graph nodes and waveform preview are not yet provided.
 
 Pinned MIT FFTConvolver uses 128/1024-sample partitions with its built-in
 Ooura FFT. It accepts variable callback sizes. The default two-stage
-implementation computes the tail synchronously; no worker waits, file
+implementation computes the tail synchronously, staggering each independent
+path’s partition boundaries via silent prehistory; no worker waits, file
 access, or heap allocation are intended on the callback. IR preparation
 and retirement use the existing latest-wins ownership exchange; mix/gain
 updates retain the same engine and history. Failed file changes retain
@@ -34,7 +35,7 @@ after completion or select zero for immediate replacement. The old
 engine is reclaimed by the existing non-audio release worker. Use Reload impulse response to reread an edited file at the same path. Invalid paths log a warning. Wet/dry and gain
 are block-boundary changes, not sample-smoothed. This is a linear filter,
 not a limiter. Do not infer real-time deadline safety for all IR lengths
-from numerical tests.
+from numerical tests. See [the measured convolution timing matrix](realtime-profiling.md#convolution-partition-scheduling--2026-12-05).
 
 Verification: core compares a 4097-tap IR against direct convolution,
 including arbitrary partitions and stereo isolation. WAV fixtures verify

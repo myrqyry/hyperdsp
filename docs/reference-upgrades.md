@@ -27,7 +27,10 @@ IR status are also implemented. Focused core, WAV, real OBS and RtAudio callback
 
 ## Continuation boundaries
 
-- Convolution: graph integration, waveform preview and worst-case profiling.
+- Convolution: graph integration, waveform preview, higher-rate/multi-source
+  profiling. Full-length 48/96 kHz stereo steady-state and crossfade profiling
+  is documented in realtime-profiling.md; staggered partition scheduling
+  eliminated observed overruns in this measured matrix.
 - Soundpipe: inspect other distinct algorithms and provenance before importing;
   prioritize granular effects, talkbox and physical resonators, rather than
   duplicate effects already present in HyperDSP.

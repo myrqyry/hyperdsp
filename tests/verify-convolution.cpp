@@ -38,5 +38,24 @@ int main(){
     float a=0,b=0;float* second[]={&a,&b};c.process(second,2,1,1,1);
     if(std::abs(a)>1e-6||std::abs(b-1)>1e-6)return 8;
     try{c.prepare(48000,1,{{1.f},{1.f},{1.f},{1.f}},true);return 9;}catch(const std::invalid_argument&){}
+    // All four matrix paths exercise head and multiple tail partitions.
+    std::vector<std::vector<float>> matrix_ir(4,std::vector<float>(4097));
+    for(unsigned c=0;c<4;++c)for(unsigned j=0;j<4097;++j)
+        matrix_ir[c][j]=.009f*std::cos(j*(.02f+c*.035f)+c)*std::exp(-float(j)/3000);
+    c.prepare(96000,2,matrix_ir,true);
+    left=input;for(unsigned i=0;i<n;++i)right[i]=.2f*std::cos(i*.093f);
+    const auto matrix_left=left,matrix_right=right;
+    for(unsigned i=0;i<n;){unsigned k=std::min(121u,n-i);float* q[]={left.data()+i,right.data()+i};c.process(q,2,k,1,1);i+=k;}
+    double matrix_error=0;
+    for(unsigned i=0;i<n;++i){
+        double l=0,r=0;
+        for(unsigned j=0;j<4097&&j<=i;++j){
+            l+=matrix_left[i-j]*matrix_ir[0][j]+matrix_right[i-j]*matrix_ir[2][j];
+            r+=matrix_left[i-j]*matrix_ir[1][j]+matrix_right[i-j]*matrix_ir[3][j];
+        }
+        matrix_error=std::max({matrix_error,std::abs(left[i]-l),std::abs(right[i]-r)});
+    }
+    if(matrix_error>3e-5)return 10;
+    std::printf("CONVOLUTION_MATRIX direct-reference max-error=%g\n",matrix_error);
     std::printf("CONVOLUTION direct-reference max-error=%g\n",err);
 }

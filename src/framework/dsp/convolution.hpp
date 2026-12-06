@@ -21,7 +21,8 @@ public:
         if(rate<8000||rate>192000||channels<1||channels>8||predelay_ms>200||(matrix?(channels!=2||ir.size()!=4):(ir.size()!=1&&ir.size()!=channels)))
             throw std::invalid_argument("Unsupported impulse response layout");
         std::vector<std::unique_ptr<fftconvolver::TwoStageFFTConvolver>> next;
-        for(unsigned c=0;c<(matrix?4u:channels);++c){
+        const unsigned routes=matrix?4u:channels;
+        for(unsigned c=0;c<routes;++c){
             const auto& h=ir[ir.size()==1?0:c];
             if(h.empty()||h.size()>size_t(rate)*max_seconds||
                 !std::all_of(h.begin(),h.end(),[](float v){return std::isfinite(v)&&std::abs(v)<=16;}))
@@ -32,6 +33,12 @@ public:
             if(delay){delayed.resize(delay,0);delayed.insert(delayed.end(),h.begin(),h.end());}
             const auto& response=delay?delayed:h;
             if(!engine->init(128,1024,response.data(),response.size()))throw std::runtime_error("Convolver initialization failed");
+            // Shift partition boundaries across independent paths by
+            // consuming silent prehistory. This changes the FFT schedule,
+            // not the causal IR, and spreads synchronous tail bursts.
+            std::array<float,1024> silence{},discard{};
+            const unsigned phase=1024*c/routes;
+            if(phase)engine->process(silence.data(),discard.data(),phase);
             next.push_back(std::move(engine));
         }
         engines_.swap(next);channels_=channels;matrix_=matrix;
