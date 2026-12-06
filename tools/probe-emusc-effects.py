@@ -7,62 +7,20 @@ modification. Generated LGPL source copies stay in a temporary directory.
 import argparse
 import os
 from pathlib import Path
-import re
+import sys
 import shlex
 import subprocess
 import tempfile
 
-REVISION = "f503c9be3368370920055472599af9f2df78f623"
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("checkout", type=Path)
 parser.add_argument("--sanitize", action="store_true")
 args = parser.parse_args()
 
-def source(name):
-    return subprocess.check_output(
-        ["git", "-C", str(args.checkout.resolve()), "show",
-         f"{REVISION}:libemusc/src/{name}"], text=True
-    )
-
 with tempfile.TemporaryDirectory(prefix="hyperdsp-emusc-effects-") as directory:
     dest = Path(directory)
-    for name in ("params.h", "reverb.h", "reverb.cc", "chorus.h", "chorus.cc"):
-        content = source(name)
-        if name in ("reverb.h", "chorus.h"):
-            if content.count('#include "settings.h"') != 1:
-                raise RuntimeError(f"Unexpected settings dependency: {name}")
-            content = content.replace('#include "settings.h"', '#include "effect_settings.hpp"')
-        content = re.sub(r"\bSettings\b", "EffectSettings", content)
-        content = re.sub(r"\bEmuSC\b", "EmuSCEffectsProbe", content)
-        (dest / name).write_text(content)
-    (dest / "effect_settings.hpp").write_text("""#pragma once
-#include "params.h"
-#include <array>
-#include <algorithm>
-#include <cstdint>
-namespace EmuSCEffectsProbe {
-// Only the 12 effect controls read by the pinned kernels. This is a
-// replacement parameter provider, not a simulated ROM or synthesizer.
-class EffectSettings {
-    std::array<uint8_t, 16> values_{};
-    static unsigned index(PatchParam p) { return unsigned(p) - 0x130; }
-public:
-    EffectSettings() {
-        set(PatchParam::ReverbCharacter,4);
-        set(PatchParam::ReverbLevel,64);
-        set(PatchParam::ReverbTime,64);
-        set(PatchParam::ChorusLevel,64);
-        set(PatchParam::ChorusFeedback,8);
-        set(PatchParam::ChorusDelay,80);
-        set(PatchParam::ChorusRate,3);
-        set(PatchParam::ChorusDepth,19);
-    }
-    void set(PatchParam p,unsigned v) { values_.at(index(p))=uint8_t(std::min(v,127u)); }
-    uint8_t get_param(PatchParam p) const { return values_.at(index(p)); }
-};
-}
-""")
+    subprocess.run([sys.executable, str(ROOT / "tools/prepare-emusc-effects.py"), str(args.checkout.resolve()), str(dest)], check=True)
     flags = ["-O2"]
     if args.sanitize:
         flags = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-pie", "-no-pie"]

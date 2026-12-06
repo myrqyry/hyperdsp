@@ -180,6 +180,10 @@ const Case cases[]={
 const Case surround_case{"surround_filter","surround","hyperdsp_bench_surround",[](obs_data_t* s){
     obs_data_set_int(s,"mode",1);obs_data_set_double(s,"output_db",0);
 }};
+const Case retro_space_case{"retro_space_filter","retro_space","hyperdsp_bench_retro_space",[](obs_data_t* s){
+    obs_data_set_double(s,"mix",.7);obs_data_set_double(s,"chorus_send",1);obs_data_set_double(s,"reverb_send",1);
+    obs_data_set_int(s,"chorus_to_reverb",64);obs_data_set_int(s,"character",4);
+}};
 const Case convolution_case{"convolution_filter","convolution","hyperdsp_bench_convolution",[](obs_data_t* s){
     obs_data_set_string(s,"ir_path",ir_path);obs_data_set_int(s,"crossfade_ms",50);
     obs_data_set_bool(s,"true_stereo",false);obs_data_set_int(s,"predelay_ms",0);
@@ -540,6 +544,7 @@ int main(int argc,char** argv){
     bool ok=true;unsigned ran=0;for(const auto& c:cases)if(selected.empty()||selected==c.label){ok=(source_count>1?paced(module,c,strict):run(module,source,c,strict))&&ok;++ran;}
     if(selected==graph_patch.label&&source_count==1&&!transitions&&warmup*frames>=1024){ok=run(module,source,graph_patch,strict)&&ok;++ran;}
     if(selected==surround_case.label&&source_count==1&&!transitions&&(channels==6||channels==8)){ok=run(module,source,surround_case,strict)&&ok;++ran;}
+    if(selected==retro_space_case.label&&source_count==1&&!transitions&&channels<=2){ok=run(module,source,retro_space_case,strict)&&ok;++ran;}
     if(selected==convolution_case.label&&source_count==1&&ir_path){ok=run(module,source,convolution_case,strict)&&ok;++ran;}
     if(selected==convolution_matrix_case.label&&source_count==1&&ir_path&&channels==2){ok=run(module,source,convolution_matrix_case,strict)&&ok;++ran;}
     if(selected==graph_mixing.label&&source_count==1){ok=run(module,source,graph_mixing,strict)&&ok;++ran;}

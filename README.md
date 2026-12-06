@@ -306,3 +306,10 @@ Build with the checksum-verified local source archive option described in
 [Opus Lab](docs/opus-lab.md), which also includes paired recorded-speech
 quality measurements. The default CI build does not include the optional
 codec. This is not a capture synchronization filter or a network receiver.
+
+### Optional Retro Space (SC-55)
+
+ROM-free EmuSC chorus and eight reverb characters using the actual 32 kHz
+upstream kernels. Opt in with `HYPERDSP_EMUSC_SOURCE_DIR` pointing at a local
+pinned EmuSC checkout. See [Retro Space](docs/retro-space.md) for controls,
+build and qualification.

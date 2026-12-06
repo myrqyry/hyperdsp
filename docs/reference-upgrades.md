@@ -51,4 +51,5 @@ in package verification, surround tests and retro runtime were preserved.
 See [EmuSC integration decision and feasibility evidence](emusc-integration.md).
 The pinned real chorus/reverb kernels passed a ROM-free extraction probe;
 prefer a separate Retro Space adapter before an optional worker-owned MIDI
-synthesizer. No production filter or ROM playback is implemented yet.
+synthesizer. The opt-in [Retro Space filter](retro-space.md) is now implemented
+and verified in isolated OBS tests; full ROM playback remains future work.

@@ -87,4 +87,9 @@ listening, arbitrary parameter stability or callback timing claim.
    queues and actual playback from a user-supplied valid ROM set.
    Do not claim hardware fidelity without comparison.
 
-This is an engineering feasibility checkpoint, not an installed filter.
+## Follow-through
+
+The opt-in native Retro Space filter and streaming 32 kHz adapter are now
+implemented. See [Retro Space](retro-space.md) for build, controls,
+numerical/OBS/allocator evidence and remaining qualifications. The full
+MIDI synthesizer is still a separate future backend.
