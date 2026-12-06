@@ -104,7 +104,9 @@ std::thread worker;
 bool stopping=false;
 bool producer(obs_source_t* s,int source){
     const char* id=s?obs_source_get_unversioned_id(s):nullptr;
-    return id&&!strcmp(id,source==6?"lll.sound.yamnet_classifier_source":"lll.sight.u2net_filter");
+    if(!id)return false;
+    if(source==6)return !strcmp(id,"lll.sound.yamnet_classifier_source")||!strcmp(id,"lll.sound.micro_vad");
+    return !strcmp(id,"lll.sight.u2net_filter");
 }
 struct Search{std::string uuid;int source;obs_source_t* ref=nullptr;};
 void find_filter(obs_source_t*,obs_source_t* filter,void* p){
@@ -284,6 +286,8 @@ void list_filter(obs_source_t* parent,obs_source_t* filter,void* p){
     if(!a||!b)return;
     std::string key=std::string(a)+"/"+b;
     std::string label=std::string(obs_source_get_name(parent))+" / "+obs_source_get_name(filter);
+    if(c.source==6&&!strcmp(obs_source_get_unversioned_id(filter),"lll.sound.micro_vad"))
+        label+=" (category: Voice activity)";
     if(!obs_source_enabled(parent)||!obs_source_enabled(filter))label+=" (disabled)";
     obs_property_list_add_string(c.prop,label.c_str(),key.c_str());
     c.found=c.found||key==c.saved;
