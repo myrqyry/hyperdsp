@@ -1,0 +1,110 @@
+#include <obs-module.h>
+#include "framework/dsp/csound_effect.hpp"
+#include "framework/dsp/realtime_handoff.hpp"
+#include "platform/native_library.hpp"
+#include <fstream>
+#include <mutex>
+namespace {
+using namespace hyperdsp;
+struct Packet {
+    std::shared_ptr<CsoundEffect> engine;
+    std::array<float,CsoundEffect::max_controls> values{};
+    unsigned rate=0,channels=0;
+};
+struct Source {
+    std::mutex control;
+    obs_source_t* source=nullptr;
+    std::string accepted_path,accepted_code,error;
+    Packet accepted;
+    RealtimeHandoff<Packet> handoff;
+};
+std::string read_code(const std::filesystem::path& path){
+    std::ifstream f(path,std::ios::binary|std::ios::ate);
+    auto size=f.tellg();
+    if(!f||size<=0||size>256*1024)throw std::runtime_error("Missing or oversized Csound file (256 KiB limit)");
+    std::string code(static_cast<size_t>(size),'\0');f.seekg(0);
+    if(!f.read(code.data(),size))throw std::runtime_error("Failed to read Csound file");
+    return code;
+}
+std::string key(const std::string& code,unsigned i){
+    uint64_t hash=14695981039346656037ULL;
+    for(unsigned char c:code){hash^=c;hash*=1099511628211ULL;}
+    return "csound_"+std::to_string(hash)+"_"+std::to_string(i);
+}
+const char* name(void*){return "HyperDSP Csound / Cabbage (trusted DSP)";}
+void defaults(obs_data_t* s){obs_data_set_default_bool(s,"trusted",false);obs_data_set_default_string(s,"path","");}
+void update(void* ptr,obs_data_t* s){
+    auto* f=static_cast<Source*>(ptr);if(!f)return;
+    std::unique_lock lock(f->control);
+    bool refresh=false;
+    obs_audio_info ai{};if(!obs_get_audio_info(&ai))return;
+    unsigned channels=get_audio_channels(ai.speakers);
+    if(!channels||channels>MAX_AUDIO_CHANNELS||ai.samples_per_sec<8000||ai.samples_per_sec>192000)return;
+    try{
+        std::string path=obs_data_get_string(s,"path");
+        Packet next=f->accepted;std::string code=f->accepted_code;
+        if(!obs_data_get_bool(s,"trusted")||path.empty()){refresh=bool(next.engine);next.engine.reset();code.clear();path.clear();}
+        else{
+            auto native=platform::native_path(path);
+            if(!native.is_absolute()||native.extension()!=".csd")throw std::runtime_error("Choose an absolute .csd file");
+            // Reading and compilation stay on the serialized control path.
+            // Only compile when the source or stream format changes.
+            auto incoming=read_code(native);
+            if(!next.engine||path!=f->accepted_path||incoming!=code||next.rate!=ai.samples_per_sec||next.channels!=channels){
+                next.engine=CsoundEffect::compile(incoming,ai.samples_per_sec,channels);
+                code=std::move(incoming);refresh=true;
+            }
+        }
+        next.rate=ai.samples_per_sec;next.channels=channels;
+        if(next.engine)for(unsigned i=0;i<next.engine->controls().size();++i){
+            const auto& c=next.engine->controls()[i];auto k=key(code,i);
+            obs_data_set_default_double(s,k.c_str(),c.initial);
+            next.values[i]=float(obs_data_get_double(s,k.c_str()));
+        }
+        auto packet=std::make_unique<Packet>(next);
+        f->accepted=std::move(next);f->accepted_path=std::move(path);f->accepted_code=std::move(code);
+        refresh=refresh||!f->error.empty();f->error.clear();
+        f->handoff.publish(std::move(packet));
+    }catch(const std::exception& e){
+        refresh=f->error!=e.what();f->error=e.what();blog(LOG_WARNING,"[HyperDSP Csound] Rejected DSP: %s",e.what());
+    }
+    lock.unlock();
+    if(refresh&&f->source)obs_source_update_properties(f->source);
+}
+void* create(obs_data_t* s,obs_source_t* source){
+    auto f=std::make_unique<Source>();update(f.get(),s);f->source=source;return f.release();
+}
+void destroy(void* p){delete static_cast<Source*>(p);}
+obs_properties_t* properties(void* ptr){
+    auto* p=obs_properties_create();
+    auto* trust=obs_properties_add_bool(p,"trusted","Allow trusted local DSP code (not sandboxed)");
+    obs_property_set_long_description(trust,"Only load your own or reviewed scripts. Compilation and script execution can consume resources or access local files through imports.");
+    obs_properties_add_path(p,"path","Csound DSP file",OBS_PATH_FILE,"Csound/Cabbage (*.csd)",nullptr);
+    if(auto* f=static_cast<Source*>(ptr)){
+        std::lock_guard lock(f->control);
+        if(!f->error.empty()){
+            auto* message=obs_properties_add_text(p,"error","Rejected script; previous accepted processor retained",OBS_TEXT_INFO);
+            obs_property_set_long_description(message,f->error.c_str());
+        }
+        if(f->accepted.engine)for(unsigned i=0;i<f->accepted.engine->controls().size();++i){
+            const auto& c=f->accepted.engine->controls()[i];auto k=key(f->accepted_code,i);
+            obs_properties_add_float_slider(p,k.c_str(),c.label.c_str(),c.min,c.max,c.step>0?c.step:.001);
+        }
+    }
+    return p;
+}
+obs_audio_data* process(void* ptr,obs_audio_data* audio){
+    auto* f=static_cast<Source*>(ptr);if(!f||!audio)return audio;
+    auto* state=f->handoff.consume();obs_audio_info ai{};
+    if(!state||!state->engine||!obs_get_audio_info(&ai)||ai.samples_per_sec!=state->rate||get_audio_channels(ai.speakers)!=state->channels)return audio;
+    std::array<float*,MAX_AUDIO_CHANNELS> p{};
+    for(unsigned c=0;c<state->channels;++c)p[c]=reinterpret_cast<float*>(audio->data[c]);
+    state->engine->process(p.data(),state->channels,audio->frames,state->values);return audio;
+}
+}
+extern "C" {
+struct obs_source_info csound_filter={
+    .id="hyperdsp_csound_filter",.type=OBS_SOURCE_TYPE_FILTER,.output_flags=OBS_SOURCE_AUDIO,
+    .get_name=name,.create=create,.destroy=destroy,.get_defaults=defaults,.get_properties=properties,.update=update,.filter_audio=process
+};
+}
