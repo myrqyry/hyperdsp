@@ -328,3 +328,7 @@ PAL/NTSC and Konami SCC/SCC+). No SoundFont,
 external SDK or alternate build required in chip mode. Select the
 synthesis engine and a register-programmed instrument preset in OBS.
 See [Chip Lab](docs/chip-lab.md).
+
+### Shared CI
+
+OBS 32/33 uses shared engine revision `47121f8` for SDK, build, CTest and archive mechanics. HyperDSP retains its exact 84-case inventory, native loader, portable dependency and speech runtime checks, and extracted-module/scanner/CLI verification. Hosted qualification remains required.
