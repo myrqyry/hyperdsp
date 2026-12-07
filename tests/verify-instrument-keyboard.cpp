@@ -4,6 +4,9 @@
 #include <QDialog>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QComboBox>
+#include "ui/controls/curve_canvas.hpp"
+#include "ui/controls/signal_diagram.hpp"
 #include <QPointer>
 #include <atomic>
 #include <vector>
@@ -61,6 +64,59 @@ int main(int argc,char** argv){
     ok=ok&&dialog&&count==1;
     auto measure=[&](int ms){Capture c;obs_source_add_audio_capture_callback(source,Capture::callback,&c);events.qWait(ms);obs_source_remove_audio_capture_callback(source,Capture::callback,&c);if(!c.frames)ok=false;return std::sqrt(c.energy.load()/std::max(1u,c.frames.load()));};
     if(dialog){
+        auto* algorithm=dialog->findChild<QComboBox*>("visualFmAlgorithm");
+        auto* apply=dialog->findChild<QPushButton*>("visualApply");
+        auto* reload=dialog->findChild<QPushButton*>("visualReload");
+        auto read=[&](const char* key){
+            auto* data=obs_source_get_settings(source);auto v=obs_data_get_int(data,key);obs_data_release(data);return v;
+        };
+        ok=ok&&algorithm&&apply&&reload&&algorithm->isVisible()&&read("chip_fmalgorithm")==-1;
+        if(algorithm&&apply&&reload){
+            auto* diagram=dynamic_cast<hyperdsp::ui::SignalDiagram*>(dialog->findChild<QWidget*>("visualFmDiagram"));
+            algorithm->setCurrentIndex(algorithm->findData(4));ok=ok&&read("chip_fmalgorithm")==-1;
+            ok=ok&&diagram&&diagram->edges().size()==4;
+            if(diagram){auto e=diagram->edges();ok=ok&&e[0].from==0&&e[0].to==1&&e[1].from==2&&e[1].to==3&&e[2].to==4&&e[3].to==4;}
+            apply->click();ok=ok&&read("chip_fmalgorithm")==4;
+            // An intervening native property edit must not be overwritten.
+            algorithm->setCurrentIndex(algorithm->findData(6));
+            auto* patch=obs_data_create();obs_data_set_int(patch,"chip_fmalgorithm",2);obs_source_update(source,patch);obs_data_release(patch);
+            apply->click();ok=ok&&read("chip_fmalgorithm")==2;
+            reload->click();ok=ok&&algorithm->currentData().toInt()==2;
+        }
+        auto* patch=obs_data_create();obs_data_set_int(patch,"engine",21);obs_data_set_int(patch,"chip_preset",7);obs_source_update(source,patch);obs_data_release(patch);
+        events.qWait(200);
+        auto* attack=dialog->findChild<QSpinBox*>("visualSidAttack");
+        auto* curve=dynamic_cast<hyperdsp::ui::CurveCanvas*>(dialog->findChild<QWidget*>("visualEnvelope"));
+        // CurveCanvas deliberately has no Q_OBJECT; find it by name via QWidget instead.
+        ok=ok&&attack&&attack->isVisible()&&attack->value()==-1&&curve;
+        if(attack&&apply&&reload&&curve){
+            auto points=curve->points();ok=ok&&points.size()==5;
+            attack->setValue(12);ok=ok&&read("chip_sidattack")==-1;
+            apply->click();ok=ok&&read("chip_sidattack")==12;
+            attack->setValue(-1);apply->click();ok=ok&&read("chip_sidattack")==-1;
+            // Drag the attack point towards the right edge of its lane.
+            auto pos=curve->mapPoint(curve->points().at(1)).toPoint();
+            events.mousePress(curve,Qt::LeftButton,Qt::NoModifier,pos);
+            events.mouseMove(curve,curve->mapPoint(QPointF(.25,1)).toPoint());
+            events.mouseRelease(curve,Qt::LeftButton,Qt::NoModifier,curve->mapPoint(QPointF(.25,1)).toPoint());
+            ok=ok&&attack->value()>=13&&read("chip_sidattack")==-1;
+            apply->click();ok=ok&&read("chip_sidattack")>=13;
+        }
+        auto* wave=dialog->findChild<QComboBox*>("visualSidWave");
+        auto* pulse=dialog->findChild<QSpinBox*>("visualSidPulse");
+        auto* preview=dynamic_cast<hyperdsp::ui::CurveCanvas*>(dialog->findChild<QWidget*>("visualWaveform"));
+        ok=ok&&wave&&pulse&&preview;
+        if(wave&&pulse&&preview&&apply){
+            wave->setCurrentIndex(wave->findData(4));pulse->setValue(1024);
+            ok=ok&&preview->points().size()==4&&std::abs(preview->points()[1].x()-.25)<.00001&&read("chip_sidwave")==-1;
+            apply->click();ok=ok&&read("chip_sidwave")==4&&read("chip_sidpulse")==1024;
+            wave->setCurrentIndex(wave->findData(8));ok=ok&&preview->points().isEmpty()&&!pulse->isEnabled();
+            reload->click();
+        }
+        // Restore fast FM for the established keyboard/audio checks.
+        patch=obs_data_create();obs_data_set_int(patch,"engine",1);obs_data_set_int(patch,"chip_preset",0);obs_data_set_int(patch,"chip_fmalgorithm",-1);obs_source_update(source,patch);obs_data_release(patch);
+        events.qWait(250);
+        std::printf("VISUAL_EDITOR settings/drag/conflict=%d\n",ok);
         auto* key=dialog->findChild<QPushButton*>("pianoKey0");
         auto* octave=dialog->findChild<QSpinBox*>("keyboardOctave");
         ok=ok&&key&&octave&&key->isEnabled();

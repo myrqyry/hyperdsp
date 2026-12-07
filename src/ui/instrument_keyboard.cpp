@@ -1,5 +1,6 @@
 #include "instrument_keyboard.hpp"
 #include "controls/piano_keys.hpp"
+#include "instrument_visuals.hpp"
 #include <obs-module.h>
 #include <callback/calldata.h>
 #include <QApplication>
@@ -23,6 +24,7 @@ class KeyboardDialog final:public QDialog {
     ui::PianoKeys* keys_=nullptr;
     QSpinBox *octave_,*channel_,*velocity_;
     QLabel* status_;
+    InstrumentVisuals* visuals_=nullptr;
     QTimer timer_;
     struct Note{int pitch=-1,channel=0;};
     std::array<Note,24> notes_{};
@@ -51,7 +53,7 @@ class KeyboardDialog final:public QDialog {
         calldata_t d;calldata_init(&d);
         bool ready=obs_source_enabled(source)&&obs_source_active(source)&&proc_handler_call(obs_source_get_proc_handler(source),"hyperdsp_instrument_status_v1",&d)&&calldata_bool(&d,"ready");
         auto text=QString::fromUtf8(calldata_string(&d,"status")?calldata_string(&d,"status"):"");
-        calldata_free(&d);obs_source_release(source);
+        calldata_free(&d);if(visuals_)visuals_->poll(source);obs_source_release(source);
         keys_->setEnabled(ready);status_->setText(ready?text:"Instrument must be active and ready · "+text);
     }
     void labels(){
@@ -79,6 +81,7 @@ public:
         keys_=new ui::PianoKeys(ui::PianoKeys::Mode::Momentary,24,this);
         keys_->setAction([this](unsigned i,bool on){return note(i,on);});
         layout->addWidget(keys_);
+        visuals_=new InstrumentVisuals(source,this);layout->addWidget(visuals_);
         connect(octave_,qOverload<int>(&QSpinBox::valueChanged),this,[this](int){keys_->releaseAll();labels();});
         connect(channel_,qOverload<int>(&QSpinBox::valueChanged),this,[this](int){keys_->releaseAll();});
         labels();keys_->setEnabled(false);

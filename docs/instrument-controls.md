@@ -40,3 +40,47 @@ duplicate dialog opening; actual YM2612 output on held notes, octave
 change and close release, and existing vocoder scale selector tests.
 Full local Linux suite passed 92/92. Physical playing and hosted
 cross-platform GUI testing are still open.
+
+## Visual sound editing
+
+The Performance button is now **Play / edit instrument**. The same
+keyboard dialog adds a Sound design panel for SID and editable
+two/four-operator FM engines. Other engines retain the keyboard.
+FM algorithm diagrams follow ymfm's signal topology in logical
+operator order, not hardware register slot order; feedback is not
+drawn. SID supports named waveform and pulse-width overrides, plus
+drag handles for the amplitude envelope. These curves are schematic
+register-space shapes, not measured timing or captured waveforms.
+Single triangle, saw and pulse previews are idealized; noise and
+combined hardware waveforms intentionally have no synthesized trace.
+
+Native spin boxes preserve exact integer register values and
+Preset (-1) inheritance. Dragging edits a local draft only; Apply
+writes changed fields in one source update. It releases held notes
+under the existing worker replacement policy. If the relevant
+source engine, program or displayed register fields changed since
+the draft began, Apply refuses until Reload. Other source properties
+are not overwritten. These edit the source's selected patch, not
+a live channel's independently selected MIDI program.
+
+CurveCanvas (src/ui/controls/curve_canvas.hpp) is a Qt-only normalized
+polyline viewer/editor with optional caller-selected draggable handles.
+The callback owns constraints, quantization and persistence. SignalDiagram
+(src/ui/controls/signal_diagram.hpp) is a Qt-only directed graph viewer.
+Both use QPalette, with no audio/render-thread work or mandatory
+plugin runtime. The curve canvas is also used as a read-only easing
+preview in Timeline's ramp editor, using Timeline's existing rampValue
+implementation. It is shared by source-level, byte-identical copies;
+no cross-plugin binary dependency.
+
+Linux verification: full suite 92/92; after formatting the shared
+header, focused native keyboard/editor fixture passed on both rebuilt
+and installed module. It checks actual source settings, draft-only
+dragging, conflict refusal/reload, FM routing, waveform selection,
+pulse width and keyboard playback/release. Actual isolated OBS
+frontend probe passed 5/5, with FM and SID screenshots inspected
+under the current copied Colorway theme
+(/tmp/hyperdsp-visual-ui.OLJUiE). Theme untouched. Installed with
+rollback and existing speech assets preserved. No physical listening
+or hosted cross-platform qualification. FM per-operator envelope
+editing and arbitrary waveform editing remain future work.

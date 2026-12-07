@@ -204,3 +204,17 @@ Use entries like:
   duplicate controls or coupling to one-shot actions for note release.
   Source-level reuse preferred; future curves use caller-owned models.
   Linux Qt/libobs 92/92 passed. See docs/instrument-controls.md.
+
+## 2026-12-06 — Reusable curve and signal diagram controls
+
+- Visual instrument editor uses existing keyboard and source settings:
+  FM algorithm routing, SID schematic waveform/pulse and ADSR.
+  Native exact values with inheritance; draft changes apply atomically
+  through existing source update, and conflict against displayed
+  fields/engine/preset refuses stale commits. No drag-time synth rebuild.
+- Generic Qt-only CurveCanvas and SignalDiagram use palette and
+  caller-owned models. Timeline reuses the same curve header for the
+  actual rampValue easing preview, no required shared binary module.
+- Full Linux 92/92, focused installed editor/playback test and isolated
+  OBS theme probe 5/5. No claim of measured envelope or wave trace,
+  FM feedback drawing or full instrument-family visual editor.
