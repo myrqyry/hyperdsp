@@ -70,6 +70,8 @@ class ComposerDialog final:public QDialog{
     ui::StepGrid* grid_;
     ui::PianoRoll* roll_=nullptr;
     QComboBox* rollTrack_=nullptr;
+    QComboBox* rollChord_=nullptr;
+    QSpinBox* swing_=nullptr;
     QSpinBox *rollStep_=nullptr,*rollPitch_=nullptr,*rollLength_=nullptr,*rollVelocity_=nullptr;
     QPushButton *rollInsert_=nullptr,*rollDelete_=nullptr;
     QLabel* rollInfo_=nullptr;
@@ -79,16 +81,23 @@ class ComposerDialog final:public QDialog{
         if(i>=0)rollSelected_=i;
         if(!roll_)return;
         const auto v=rollRow()[rollSelected_];
-        QSignalBlocker a(rollStep_),b(rollPitch_),c(rollLength_),d(rollVelocity_);
+        QSignalBlocker a(rollStep_),b(rollPitch_),c(rollLength_),d(rollVelocity_),e(rollChord_);
         rollStep_->setValue(rollSelected_+1);
         rollPitch_->setValue(v.note>=0?v.note:note_->value());
         rollLength_->setRange(1,(int(song_steps)-rollSelected_)*4);
         rollLength_->setValue(v.length);
         rollVelocity_->setValue(v.note>=0?v.velocity:velocity_->value());
+        rollChord_->setCurrentIndex(int(v.chord));
+        const auto& track=draft_.tracks[unsigned(rollTrack_->currentIndex())];
+        roll_->setTrack(track);roll_->setChord(v.chord);
+        rollChord_->setEnabled(song_chord_capacity(track)>1);
         roll_->setVelocity(rollVelocity_->value());roll_->setLength(rollLength_->value());
         rollDelete_->setEnabled(v.note>=0);
         roll_->setSelection(v.note>=0?rollSelected_:-1);
-        rollInfo_->setText(v.note<0?"Empty step · Add note":QString("%1 · %2 sixteenths · velocity %3").arg(noteName(v.note)).arg(song_gate_units(rollRow(),unsigned(rollSelected_))/4.0).arg(v.velocity));
+        QString info=v.note<0?"Empty step · Add note":QString("%1 %2 · %3 sixteenths · velocity %4").arg(noteName(v.note),song_chord_names[unsigned(v.chord)]).arg(song_gate_units(rollRow(),unsigned(rollSelected_))/4.0).arg(v.velocity);
+        if(song_chord_capacity(track)==1)info+=" · Single-note instrument";
+        else if(song_chord_capacity(track)==2)info+=" · Two hardware voices maximum";
+        rollInfo_->setText(info);
     }
 
     QSpinBox *bpm_,*bars_,*note_,*velocity_;
@@ -153,7 +162,7 @@ class ComposerDialog final:public QDialog{
 
     }
     void sync(){
-        syncing_=true;bpm_->setValue(int(draft_.bpm));bars_->setValue(int(draft_.bars));
+        syncing_=true;bpm_->setValue(int(draft_.bpm));swing_->setValue(int(draft_.swing));bars_->setValue(int(draft_.bars));
         for(unsigned t=0;t<song_tracks;++t){auto v=draft_.tracks[t];engines_[t]->setCurrentIndex(engines_[t]->findData(v.engine));presets(t);volumes_[t]->setValue(int(v.volume));}
         for(unsigned i=0;i<song_bars;++i)order_[i]->setCurrentIndex(int(draft_.order[i]));
         syncing_=false;refresh();
@@ -286,6 +295,7 @@ public:
         auto button=[&](const char* name,const char* text,QLayout* layout){auto* b=new QPushButton(text);b->setObjectName(name);b->setAutoDefault(false);layout->addWidget(b);return b;};
         auto spin=[&](const char* name,int min,int max,int value){auto* s=new QSpinBox;s->setObjectName(name);s->setRange(min,max);s->setValue(value);return s;};
         bpm_=spin("songBpm",40,300,120);transport->addWidget(new QLabel("BPM"));transport->addWidget(bpm_);
+        swing_=spin("songSwing",0,100,0);swing_->setSuffix("%");swing_->setToolTip("Delay alternating sixteenth notes; 100% delays the offbeat by half a step.");transport->addWidget(new QLabel("Swing"));transport->addWidget(swing_);
         auto* playPattern=button("songPlayPattern","Play pattern",transport);auto* playSong=button("songPlay","Play song",transport);auto* stop=button("songStop","Stop",transport);
         loop_=new QCheckBox("Loop song");transport->addWidget(loop_);transport->addStretch();main->addLayout(transport);
         connect(playPattern,&QPushButton::clicked,this,[this]{send(true,int(pattern()));});connect(playSong,&QPushButton::clicked,this,[this]{send(true,-1);});connect(stop,&QPushButton::clicked,this,[this]{send(false,-1);});
@@ -352,6 +362,10 @@ public:
         }
         rollInsert_=button("songRollInsert","Add / update",rollBar);rollDelete_=button("songRollDelete","Delete",rollBar);
         rollLayout->addLayout(rollBar);
+        auto* harmony=new QHBoxLayout;harmony->addWidget(new QLabel("Chord"));
+        rollChord_=new QComboBox;rollChord_->setObjectName("songRollChord");for(auto name:song_chord_names)rollChord_->addItem(name);
+        rollChord_->setToolTip("Place a chord stack sharing the root note's velocity and duration. Uses available native chip voices.");harmony->addWidget(rollChord_);harmony->addStretch();
+        rollLayout->addLayout(harmony);
         auto* scroll=new QScrollArea;roll_=new ui::PianoRoll;roll_->setObjectName("songPianoRoll");scroll->setWidget(roll_);scroll->setWidgetResizable(true);
         scroll->setMinimumHeight(260);rollLayout->addWidget(scroll,1);
         rollInfo_=new QLabel;rollInfo_->setWordWrap(true);rollLayout->addWidget(rollInfo_);
@@ -360,11 +374,12 @@ public:
         connect(rollTrack_,&QComboBox::currentIndexChanged,this,[this](int){roll_->cancelGesture();rollSelected_=0;refresh();});
         connect(rollStep_,&QSpinBox::valueChanged,this,[this](int i){selectRoll(i-1);});
         connect(velocity_,&QSpinBox::valueChanged,roll_,&ui::PianoRoll::setVelocity);
-        auto editSelected=[this]{auto& v=rollRow()[rollSelected_];if(v.note>=0){v={rollPitch_->value(),rollVelocity_->value(),rollLength_->value()};refresh();}};
+        auto editSelected=[this]{auto& v=rollRow()[rollSelected_];if(v.note>=0){v={rollPitch_->value(),rollVelocity_->value(),rollLength_->value(),SongChord(rollChord_->currentIndex())};refresh();}};
         connect(rollPitch_,&QSpinBox::valueChanged,this,[editSelected](int){editSelected();});
         connect(rollLength_,&QSpinBox::valueChanged,this,[this,editSelected](int n){roll_->setLength(n);editSelected();});
         connect(rollVelocity_,&QSpinBox::valueChanged,this,[this,editSelected](int n){roll_->setVelocity(n);editSelected();});
-        connect(rollInsert_,&QPushButton::clicked,this,[this]{rollRow()[rollSelected_]={rollPitch_->value(),rollVelocity_->value(),rollLength_->value()};refresh();});
+        connect(rollChord_,&QComboBox::currentIndexChanged,this,[this,editSelected](int c){roll_->setChord(SongChord(c));editSelected();});
+        connect(rollInsert_,&QPushButton::clicked,this,[this]{rollRow()[rollSelected_]={rollPitch_->value(),rollVelocity_->value(),rollLength_->value(),SongChord(rollChord_->currentIndex())};refresh();});
         connect(rollDelete_,&QPushButton::clicked,this,[this]{rollRow()[rollSelected_]={};refresh();});
         connect(tabs,&QTabWidget::currentChanged,this,[scroll](int i){if(i==1&&scroll->verticalScrollBar()->value()==0)scroll->ensureVisible(0,(127-60)*ui::PianoRoll::rowHeight,0,120);});
 
@@ -413,9 +428,10 @@ public:
             if(auto* previous=findChild<QDialog*>("songAnalysis")){previous->raise();previous->activateWindow();return;}
             auto* viewer=new ui::SongAnalysisDialog(draft_,this);viewer->show();
         });
-        auto* reload=button("songReload","Reload",footer);save_=button("songSave","Save song",footer);save_->setToolTip("Save note edits live at the next step. Tempo, instrument or arrangement changes stop playback.");main->addLayout(footer);
+        auto* reload=button("songReload","Reload",footer);save_=button("songSave","Save song",footer);save_->setToolTip("Save note edits live at the next step. Tempo, swing, instrument, chord voice-mode or arrangement changes stop playback.");main->addLayout(footer);
         connect(reload,&QPushButton::clicked,this,[this]{if(auto* s=obs_weak_source_get_source(weak_)){base_=draft_=read(s);obs_source_release(s);sync();}});
         connect(save_,&QPushButton::clicked,this,[this]{save();});
+        connect(swing_,&QSpinBox::valueChanged,this,[this](int n){if(!syncing_){draft_.swing=unsigned(n);refresh();}});
         connect(bpm_,&QSpinBox::valueChanged,this,[this](int n){if(!syncing_){draft_.bpm=unsigned(n);refresh();}});
         connect(bars_,&QSpinBox::valueChanged,this,[this](int n){if(!syncing_){draft_.bars=unsigned(n);refresh();}});
         connect(&wavTimer_,&QTimer::timeout,this,[this]{

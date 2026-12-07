@@ -16,6 +16,31 @@ static std::vector<float> render(SongPlayer& player,unsigned frames,unsigned blo
 }
 static double rms(const std::vector<float>& a,unsigned l,unsigned r){double s=0;for(unsigned i=l;i<r;++i)s+=a[i]*a[i];return std::sqrt(s/(r-l));}
 int main(){
+    Song groove;groove.swing=100;groove.tracks[0]={1,0,100};for(unsigned t=1;t<song_tracks;++t)groove.tracks[t].volume=0;
+    groove.patterns[0][0][1]={60,100,4,SongChord::Major};
+    Song decoded;if(!decode_song(encode_song(groove),decoded)||decoded!=groove)return 70;
+    if(song_tick(0,0,100)!=0||song_tick(1,0,100)!=180||song_tick(2,0,100)!=240||song_tick(1,4,100)!=240||song_tick(1,3,0)!=210)return 71;
+    auto pitches=song_pitches(groove.tracks[0],groove.patterns[0][0][1]);
+    if(pitches!=std::array<int,3>{60,64,67})return 72;
+    auto single=groove;single.patterns[0][0][1].chord=SongChord::Single;
+    if(same_song_layout(groove,single))return 73;
+    SongPlayer chord(groove,48000),partition(groove,48000),mono(single,48000);
+    chord.start(0,false);partition.start(0,false);mono.start(0,false);
+    auto chordAudio=render(chord,24000,317),monoAudio=render(mono,24000,317);
+    auto partitionAudio=render(partition,24000,1);
+    std::printf("CHORD partition=%d different=%d idle=%g active=%g\n",chordAudio==partitionAudio,chordAudio!=monoAudio,rms(chordAudio,0,9000),rms(chordAudio,9200,11900));
+    if(chordAudio!=partitionAudio||chordAudio==monoAudio||rms(chordAudio,0,9000)>.00001||rms(chordAudio,9200,11900)<.002)return 74;
+    // Compare the actual native polyphonic synth with three simultaneous note-ons.
+    ChipInstrument native(ChipKind::YM2612,48000,.22f,0,ChipSettings{},false);
+    std::vector<float> lChord(9000),rChord(9000);native.panic();for(unsigned p=0;p<9000;p+=300)native.render(lChord.data()+p,rChord.data()+p,300);
+    for(int pitch:pitches)native.midi({0x90,unsigned(pitch),100});
+    for(unsigned p=0;p<3000;p+=300)native.render(lChord.data()+p,rChord.data()+p,300);
+    if(!std::equal(lChord.begin(),lChord.begin()+3000,chordAudio.begin()+9000))return 75;
+    auto midiChord=encode_song_midi(groove);
+    if(midiChord.find(std::string("\x81\x34\x90\x3c\x64",5))==std::string::npos||
+       midiChord.find(std::string("\x00\x90\x40\x64\x00\x90\x43\x64",8))==std::string::npos)return 76;
+    std::puts("COMPOSER_CHORD swing boundaries, native simultaneous notes, MIDI and persistence pass");
+
     // Sustained note extends across empty steps, but not a later onset.
     Song longNote;longNote.tracks[0]={17,0,100};longNote.patterns[0][0][0]={60,100,12};
     Song roundTrip;if(!decode_song(encode_song(longNote),roundTrip)||roundTrip!=longNote)return 60;
@@ -145,7 +170,7 @@ int main(){
     for(unsigned i=0;i<song_tracks;++i)json_array_remove(json_array_get(tracks,i),3);
     auto* patterns=json_object_get(legacy,"patterns");
     for(unsigned p=0;p<song_patterns;++p)for(unsigned t=0;t<song_tracks;++t)for(unsigned s=0;s<song_steps;++s)
-        json_array_remove(json_array_get(json_array_get(json_array_get(patterns,p),t),s),2);
+        {auto* cell=json_array_get(json_array_get(json_array_get(patterns,p),t),s);json_array_remove(cell,3);json_array_remove(cell,2);}
     char* old=json_dumps(legacy,JSON_COMPACT);json_decref(legacy);
     auto legacyExpected=song;legacyExpected.patterns[0][0][0].length=3;
     bool migrated=old&&decode_song(old,parsed)&&parsed==legacyExpected;std::free(old);
@@ -153,7 +178,7 @@ int main(){
     auto* v2=json_loads(bytes.c_str(),0,nullptr);json_object_set_new(v2,"schema",json_integer(2));
     auto* cells=json_object_get(v2,"patterns");
     for(unsigned p=0;p<song_patterns;++p)for(unsigned t=0;t<song_tracks;++t)for(unsigned i=0;i<song_steps;++i)
-        json_array_remove(json_array_get(json_array_get(json_array_get(cells,p),t),i),2);
+        {auto* cell=json_array_get(json_array_get(json_array_get(cells,p),t),i);json_array_remove(cell,3);json_array_remove(cell,2);}
     char* old2=json_dumps(v2,JSON_COMPACT);json_decref(v2);
     bool v2ok=old2&&decode_song(old2,parsed)&&parsed==legacyExpected;std::free(old2);
     if(!v2ok)return 65;

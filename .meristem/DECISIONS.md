@@ -320,3 +320,15 @@ Use entries like:
   DAW. Next core gaps include polyphonic note model, swing, channel
   mixing and sample shaping. Full 96/96 before final UI changes,
   focused native tests and installed verification passed afterward.
+
+## 2026-12-07 — Composer harmony and groove
+
+- Schema 4 adds bounded chord shapes and global swing. Keep one
+  root/onset and shared duration per stack; use native chip polyphony
+  within hardware voice limits and preserve mono playback for old songs.
+- Swing delays alternating sixteenths without moving bar endpoints.
+  Use shared integer MIDI ticks for playback and export; WAV follows
+  the player. Core and native OBS UI tests confirm actual chord audio,
+  timing, and persistence. No arbitrary independent note polyphony.
+- Remain focused on composing: channel mixer and sample shaping are
+  still pending, as are independent overlapping notes and effects.

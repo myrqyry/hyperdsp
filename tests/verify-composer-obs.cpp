@@ -101,6 +101,19 @@ int main(int argc,char** argv){
         tabs->setCurrentIndex(0);btn("songSave")->click();
         ok=ok&&read().patterns[0][2][3].note==-1;
         std::printf("COMPOSER_ROLL draw/move/resize/delete/save=%d\n",ok);
+        tabs->setCurrentIndex(1);
+        combo("songRollTrack")->setCurrentIndex(2);
+        events.mouseClick(roll,Qt::LeftButton,Qt::NoModifier,point(1,60));
+        combo("songRollChord")->setCurrentIndex(int(SongChord::Major));
+        spin("songSwing")->setValue(100);
+        btn("songSave")->click();auto harmony=read();
+        ok=harmony.swing==100&&harmony.patterns[0][2][1].chord==SongChord::Major&&ok;
+        btn("songPlayPattern")->click();ok=wait("playing",1)&&ok;
+        double chordAudio=measure(1200);
+        btn("songStop")->click();ok=wait("playing",0)&&chordAudio>.001&&ok;
+        std::printf("COMPOSER_CHORD_UI swing/chord/playback=%d rms=%g\n",ok,chordAudio);
+        tabs->setCurrentIndex(0);
+
         // Restore the original empty state expected by the existing fixture.
         auto* reset=obs_data_create();auto empty=encode_song(Song{});
         obs_data_set_string(reset,"song",empty.c_str());obs_source_update(source,reset);obs_data_release(reset);

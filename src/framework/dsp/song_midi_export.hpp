@@ -39,13 +39,17 @@ inline std::string encode_song_midi(const Song& song){
             const auto& row=song.patterns[song.order[bar]][t];
             for(unsigned s=0;s<song_steps;++s){
                 const auto cell=row[s];if(cell.note<0)continue;
-                const unsigned start=(bar*song_steps+s)*stepTicks;
+                const unsigned start=unsigned(song_tick(bar*song_steps+s,0,song.swing));
                 // Sample tracks have no pitch semantics in OBS; export a
                 // consistent C4 trigger on the channel for reassignment.
-                const unsigned note=track.engine==sample_engine_id?60:unsigned(cell.note);
-                delta(data,start-last);event(data,{0x90|t,note,unsigned(cell.velocity)});
-                const unsigned gateTicks=song_gate_units(row,s)*stepTicks/4;
-                delta(data,gateTicks);event(data,{0x80|t,note,0});last=start+gateTicks;
+                auto pitches=song_pitches(track,cell);
+                if(track.engine==sample_engine_id)pitches={60,-1,-1};
+                unsigned dt=start-last;
+                for(int pitch:pitches)if(pitch>=0){delta(data,dt);event(data,{0x90|t,unsigned(pitch),unsigned(cell.velocity)});dt=0;}
+                const unsigned finish=unsigned(song_tick(bar*song_steps+s,song_gate_units(row,s),song.swing));
+                dt=finish-start;
+                for(int pitch:pitches)if(pitch>=0){delta(data,dt);event(data,{0x80|t,unsigned(pitch),0});dt=0;}
+                last=finish;
             }
         }
         meta(data,endTick-last,47,{});chunk(data);

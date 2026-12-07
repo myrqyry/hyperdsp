@@ -11,7 +11,7 @@ source actions also work without it.
 - Choose an engine and preset for each of the four channel-rack
   rows, and set its level (zero mutes). All 36 native chip modes
   and six Bass Finger presets are available, alongside WAV one-shots.
-  Each synth track uses a separate monophonic instrument instance.
+  Each synth track uses a separate native instrument instance, in mono mode unless a playable chord is present.
 - Select one of eight patterns. Set the paint note (MIDI number)
   and velocity, then click steps to add notes; click an active
   step to erase it. Each step displays its note name. Four groups
@@ -55,9 +55,9 @@ timing. The UI polls transport state rather than driving the clock.
 A scheduling overrun beyond two blocks stops playback and reanchors
 timestamps rather than playing a burst of overdue notes.
 
-The bounded schema-3 JSON song setting (with schema-1 and 2 backward
+The bounded schema-4 JSON song setting (with schema-1 through 3 backward
 reading) stores tempo, track engine,
-preset, level and local WAV path, 8 x 4 x 16 pitch/velocity/length cells, and the 32-bar
+preset, level and local WAV path, 8 x 4 x 16 pitch/velocity/length/chord cells, and the 32-bar
 pattern order. Malformed updates leave the previously accepted song
 in the worker. Playback is not saved as a running transport state.
 The source exposes hyperdsp_composer_transport_v1 (pattern -1 for
@@ -75,7 +75,7 @@ Macro Strip and HyperShaderFX, but neither is changed here.
 This is a first usable pattern/song composer, not a full DAW.
 Four fixed tracks, eight fixed one-bar patterns, one pattern per
 bar, one note onset per track/step, variable gate, internal clock and preset synth instruments or WAV one-shots. No SoundFont track,
-chord editor, swing, sub-step note onset, MIDI
+independently overlapping note editor, sub-step note onset, MIDI
 recording/export, per-track OBS outputs, independent custom chip
 patch editor integration or Timeline synchronization. Chip noise
 presets remain available. No automatic playback or demo insertion.
@@ -314,7 +314,7 @@ Click a pattern lane under a bar in the graphical playlist to assign
 that pattern. Set length explicitly to enable more bars. The optional
 Bar assignments panel edits the identical order; playback highlights
 the active bar. Still one pattern per bar and one onset per track per
-sixteenth; no chords, arbitrary clip layering, or cross-bar ties.
+sixteenth; chord stacks share an onset and gate. No arbitrary overlapping note lengths, clip layering, or cross-bar ties.
 
 Verification: core sustained-audio and partition equality, clipping,
 schema migrations, MIDI note-off timing and native UI drawing, moving,
@@ -323,3 +323,34 @@ suite passed before final playlist and width polish; focused composer
 tests and installed-binary fixture passed afterward. Actual themed OBS
 frontend probe passed 7/7, screenshot inspected. No theme changes,
 new runtime dependencies or unrelated changes committed.
+
+## Chord stacks and swing
+
+The piano roll Chord selector places single notes, fifths, major,
+minor, sus2, sus4, diminished and augmented stacks. Each stack shares
+one root, velocity and gate. Move or resize any displayed member to
+edit the stack. The same native chip instance plays its available
+pitched voices; the first/last playable chord changes the track's
+voice mode and requires a new playback start after Save. Existing
+mono songs keep their original voice mode. Bass Finger, sample
+channels and reserved-channel noise patches on console/PSG chips
+play the root only; TIA plays at most two pitches. Pitches above
+127 are omitted, not wrapped. This is not a free polyphonic note
+event editor.
+
+Swing 0–100% delays alternating sixteenth onsets by up to half a
+step. Gate boundaries interpolate inside the altered step lengths;
+bar endpoints and tempo remain unchanged. Live rendering and MIDI
+export use the same 480 PPQN timing, and WAV uses the live player.
+Schema 4 stores swing and chord shape; earlier schemas default to
+zero swing and single notes. Changing swing requires restarting
+playback after Save, like tempo.
+
+Core tests compare simultaneous native YM2612 note-ons sample for
+sample, check swung onsets, MIDI chord events and serialization, and
+verify render partition equality. The real Qt/libobs fixture edits a
+chord, saves swing, plays the pattern and checks audio output. Actual
+themed OBS frontend probe passed 8/8 and screenshot inspected.
+No physical audio listening or independent overlapping-note claim.
+
+Full configured Linux suite 96/96 and installed composer fixture passed.
