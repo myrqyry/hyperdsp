@@ -5,6 +5,9 @@
 #include "framework/dsp/fluidsynth_instrument.hpp"
 #include "framework/dsp/chip_instrument.hpp"
 #include "framework/dsp/bass_instrument.hpp"
+#ifdef HYPERDSP_WITH_BUILDER
+#include "ui/instrument_keyboard.hpp"
+#endif
 #ifdef HYPERDSP_WITH_ALSA_MIDI
 #include <alsa/asoundlib.h>
 #endif
@@ -423,6 +426,12 @@ obs_properties_t* properties(void* p){
     obs_properties_add_text(performance,"bass_voice_info","Monophonic · Last-note priority · Legato",OBS_TEXT_INFO);
     obs_properties_add_float_slider(performance,"gain","Synth gain",0,1,.01);
     obs_properties_add_button2(performance,"audition","Audition instrument",[](obs_properties_t*,obs_property_t*,void* p){if(p)static_cast<State*>(p)->action("audition");return false;},p);
+#ifdef HYPERDSP_WITH_BUILDER
+    if(p)obs_properties_add_button2(performance,"open_keyboard","Play keyboard",[](obs_properties_t*,obs_property_t*,void* p){
+        if(p)show_instrument_keyboard(static_cast<State*>(p)->source);
+        return false;
+    },p);
+#endif
     obs_properties_add_button2(performance,"panic","All sounds off",[](obs_properties_t*,obs_property_t*,void* p){if(p)static_cast<State*>(p)->action("panic");return false;},p);
     auto* connection=section(props,"instrument_midi","MIDI & engine status");
 #ifdef HYPERDSP_WITH_ALSA_MIDI

@@ -1,4 +1,5 @@
 #include "vocoder_pitch.hpp"
+#include "controls/piano_keys.hpp"
 #include "framework/dsp/pitch_tracker.hpp"
 #include <obs-module.h>
 #include <callback/proc.h>
@@ -109,20 +110,16 @@ public:
         layout->addLayout(readouts);
         consonants_=new QLabel;consonants_->setObjectName("vocoderConsonantMix");layout->addWidget(consonants_);
         selection_=new QLabel;selection_->setWordWrap(true);layout->addWidget(selection_);
-        auto* keyboard=new QGridLayout;
-        const int columns[]={0,1,2,3,4,6,7,8,9,10,11,12};
-        const bool accidental[]={false,true,false,true,false,false,true,false,true,false,true,false};
+        auto* keyboard=new ui::PianoKeys(ui::PianoKeys::Mode::Toggle,12,this);
         for(unsigned i=0;i<12;++i){
-            auto* b=new QPushButton(QString("%1\n ").arg(names[i]));
-            b->setObjectName(keys[i]);b->setCheckable(true);b->setAutoDefault(false);
+            auto* b=keyboard->button(i);
+            b->setObjectName(keys[i]);b->setText(QString("%1\n ").arg(names[i]));
             b->setAccessibleName(QString("Allow note %1").arg(names[i]));
             b->setToolTip(QString("Enable or disable %1 in custom note selection").arg(names[i]));
-            b->setSizePolicy(QSizePolicy::MinimumExpanding,QSizePolicy::Preferred);
-            buttons_[i]=b;keyboard->addWidget(b,accidental[i]?0:1,columns[i],1,2);
-            connect(b,&QPushButton::clicked,this,[this,i](bool on){toggle(i,on);});
+            buttons_[i]=b;
         }
-        for(int i=0;i<14;++i)keyboard->setColumnStretch(i,1);
-        layout->addLayout(keyboard);
+        keyboard->setAction([this](unsigned i,bool on){toggle(i,on);return true;});
+        layout->addWidget(keyboard);
         timer_.setInterval(50);connect(&timer_,&QTimer::timeout,this,[this]{poll();});
         resize(680,sizeHint().height());
     }

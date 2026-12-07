@@ -192,3 +192,15 @@ Use entries like:
   91/91 regression tests before final group placement; final focused
   chip/bass native tests 2/2 and properties 38/38 passed. Installed with
   rollback. No theme edits or new UI framework.
+
+## 2026-12-06 — Portable instrument UI controls
+
+- Add self-contained native Qt PianoKeys with momentary and toggle modes.
+  Reuse it in playable instrument keyboard and existing vocoder selector.
+  Keep note ownership in the instrument dialog, use existing MIDI proc,
+  release admitted notes on octave/channel changes, hide, focus loss and
+  close. No mandatory shared runtime or global theme stylesheet.
+- Timeline already has native relative dials, XY and action grids; avoid
+  duplicate controls or coupling to one-shot actions for note release.
+  Source-level reuse preferred; future curves use caller-owned models.
+  Linux Qt/libobs 92/92 passed. See docs/instrument-controls.md.

@@ -7,6 +7,7 @@
 #ifdef HYPERDSP_WITH_BUILDER
 #include "ui/effect_builder.hpp"
 #include "ui/vocoder_pitch.hpp"
+#include "ui/instrument_keyboard.hpp"
 #endif
 
 extern "C" struct obs_source_info retro_speech_source;
@@ -85,6 +86,7 @@ bool obs_module_load(void)
 
 void obs_module_unload(void){
 #ifdef HYPERDSP_WITH_BUILDER
+    hyperdsp::close_instrument_keyboards();
     hyperdsp::close_vocoder_pitch();
     hyperdsp::unregister_effect_builder();
 #endif
