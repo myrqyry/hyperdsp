@@ -232,3 +232,32 @@ Transient node native:hyperdsp_transient_filter:1 uses linked-channel envelope c
 Three-band transient node native:hyperdsp_transient_filter:2 uses the shared phase-matched three-band bank with independent low/mid/high attack and sustain gains. The 11 continuous contour and mix/trim controls are macro targets; low_hz and high_hz are base-only. Fixed latency is zero but frequency-dependent crossover phase remains, even at wet=0. Use internal wet/dry rather than a separate unaligned dry branch.
 
 Dynamic EQ node native:hyperdsp_dynamic_eq_filter:1 provides frequency-selective linked peak dynamics. All eleven numeric parameters can be bound to macros. This is time-varying processing; Preview uses test-tone analysis instead of a static impulse response. No fixed sample-buffer latency.
+
+### Authored music intent modulation
+
+Eight additional route sources (13–20, preserving existing IDs) expose
+Timeline's Synapse music-intent observation: beat, accent, vocal phrase,
+lyric emphasis, chorus, breakdown, transition fill and silence tension.
+They require no channel selection. Use an exposed graph macro as the
+destination and set a signed amount plus attack/release. Native filter
+routes and Effect Builder expose the same sources. The shared control
+worker reads a single producer frame per musical polling interval (20 ms
+nominal); other providers keep their 100 ms cadence. The callback reads
+packed atomic levels with the original producer timestamp, rejecting
+snapshots aged 100 ms or more (millisecond precision). Slow providers can
+delay polling, so expiry falls back to zero rather than extending freshness.
+Existing sample-rate ramps smooth transitions back to the saved base.
+No model inference, provider calls, or new allocations in the audio path.
+The route-source JSON integer bound is extended independently of node IDs.
+
+Verification: real Timeline/HyperDSP isolated OBS probe 11/11 checks
+(48 kHz synthetic tone through an actual gain graph, paused RMS .071047,
+chorus .278420, breakdown .140667; stale/paused/cleared .071047, heartbeat
+recovery .263907). The graph JSON and base remain unchanged by modulation.
+Focused graph-modulation, modulation-matrix, external-sharing and
+effect-builder CTests 4/4. Native property choices and builder source IDs
+verified; no real song or physical latency qualification. No live install.
+
+```sh
+tests/verify-music-intent.sh /path/to/hyperdsp.so /path/to/timeline.so /path/to/timeline/data /path/to/hyperdsp/data
+```

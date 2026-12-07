@@ -403,6 +403,7 @@ int main(int argc,char** argv){
             auto* shape=builder.findChild<QComboBox*>("routeShape");
             bool routes=addRoute&&removeRoute&&routeList&&routeSource&&routeTarget&&routeChannel&&category&&amount&&rate&&shape;
             routes=routes&&routeSource->findData(12)>=0;
+            for(int source=13;source<=20;++source)routes=routes&&routeSource->findData(source)>=0;
             if(routes){
                 auto before=builder.draft();
                 auto id=before.value("controls").toArray()[0].toObject().value("id").toString();

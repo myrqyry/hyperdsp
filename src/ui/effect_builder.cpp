@@ -1963,8 +1963,8 @@ void EffectBuilder::removeBinding(){
 }
 namespace {
 constexpr const char* routeSources[]={"","LFO","Input envelope","Bass energy","Mid energy","Treble energy",
-    "Sound category confidence","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak","Audience participation (Synapse)"};
-QString routeSourceName(int id){return id>=1&&id<=12?QString::fromUtf8(routeSources[id]):QString("Unknown source (%1)").arg(id);}
+    "Sound category confidence","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak","Audience participation (Synapse)","Music · beat","Music · accent","Music · vocal phrase","Music · lyric emphasis","Music · chorus power","Music · breakdown relief","Music · transition fill","Music · silence tension"};
+QString routeSourceName(int id){return id>=1&&id<=hyperdsp::music_source_last?QString::fromUtf8(routeSources[id]):QString("Unknown source (%1)").arg(id);}
 int channelDomain(int source){return source==6?6:source==7?7:source>=8&&source<=10?8:source==11?11:0;}
 }
 QWidget* EffectBuilder::makeRoutePanel(){
@@ -2006,7 +2006,7 @@ QWidget* EffectBuilder::makeRoutePanel(){
     routeDirection_=new QLabel;routeDirection_->setObjectName("routeDirection");
     routeDirection_->setTextFormat(Qt::PlainText);routeDirection_->setWordWrap(true);
     routeSource_=combo("routeSource","Driven by");
-    for(int i=1;i<=12;++i)routeSource_->addItem(routeSourceName(i),i);
+    for(int i=1;i<=hyperdsp::music_source_last;++i)routeSource_->addItem(routeSourceName(i),i);
     routeChannel_=combo("routeChannel","Controlling input");
     refreshChannels_=button("Refresh inputs","refreshRouteChannels",panel);routeForm_->addWidget(refreshChannels_);routeRows_[refreshChannels_]=refreshChannels_;
     routeTarget_=combo("routeTarget","Changes control");
@@ -2088,8 +2088,8 @@ void EffectBuilder::inspectRoute(){
         routeRows_.at(field)->setVisible(visible);
     };
     show(routeShape_,active&&source==1);show(routeRate_,active&&source==1);
-    show(routeAttack_,active&&((source>=2&&source<=5)||source==11||source==12));
-    show(routeRelease_,active&&((source>=2&&source<=5)||source==11||source==12));
+    show(routeAttack_,active&&((source>=2&&source<=5)||(source>=11&&source<=hyperdsp::music_source_last)));
+    show(routeRelease_,active&&((source>=2&&source<=5)||(source>=11&&source<=hyperdsp::music_source_last)));
     const int duck=active?duckingControl(r):-1;
     show(routeDuckingDepth_,duck>=0);
     if(duck>=0){

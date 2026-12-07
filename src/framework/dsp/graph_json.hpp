@@ -3,9 +3,9 @@
 #include <jansson.h>
 #include <cstring>
 namespace hyperdsp::graph_json {
-inline bool integer(json_t* j,int& out){
+inline bool integer(json_t* j,int& out,int maximum=16){
     if(!json_is_integer(j))return false;
-    auto v=json_integer_value(j);if(v<-1||v>16)return false;out=int(v);return true;
+    auto v=json_integer_value(j);if(v<-1||v>maximum)return false;out=int(v);return true;
 }
 inline bool keys(json_t* obj,std::initializer_list<const char*> allowed){
     if(!json_is_object(obj))return false;
@@ -96,7 +96,7 @@ inline bool parse(const std::string& raw,GraphSpec& spec,std::string& error){
             auto* shape=json_object_get(r,"shape");
             if(!keys(r,{"control","source","shape","rate","amount","attack","release","sensitivity","channel","category"})||
                 !json_is_string(control)||json_string_length(control)>32||
-                !integer(json_object_get(r,"source"),route.config.source)||
+                !integer(json_object_get(r,"source"),route.config.source,music_source_last)||
                 (shape&&!integer(shape,route.config.shape))||
                 !json_is_number(json_object_get(r,"amount"))||
                 !number("amount",route.config.amount)||!number("rate",route.config.hz)||

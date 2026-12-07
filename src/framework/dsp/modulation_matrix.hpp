@@ -3,6 +3,7 @@
 #include <array>
 namespace hyperdsp {
 inline constexpr unsigned modulation_slots=4;
+inline constexpr int music_source_first=13,music_source_last=20;
 struct RouteConfig {
     int source=0,destination=-1,shape=0;
     double hz=1,amount=0,attack=10,release=100,sensitivity=0;
@@ -31,7 +32,7 @@ public:
     void configure(unsigned i,unsigned rate,RouteConfig c,bool reset=false){
         if(i>=slots_.size())return;
         auto& s=slots_[i];
-        if(c.source<1||c.source>12||c.destination<0)c.source=0;
+        if(c.source<1||c.source>music_source_last||c.destination<0)c.source=0;
         if(reset)s=Slot{};
         const bool changed=s.source!=c.source||s.destination!=c.destination;
         s.source=c.source;s.destination=c.destination;

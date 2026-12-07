@@ -1,5 +1,6 @@
 #include "external_inputs.hpp"
 #include "audience_envelope_v1.hpp"
+#include "music-intent-v1.h"
 #include <callback/proc.h>
 #include <callback/signal.h>
 #include <atomic>
@@ -96,6 +97,7 @@ struct ExternalSubscription {
         sidechain(s==11?std::make_shared<SidechainTap>():nullptr){}
 };
 static_assert(std::atomic<uint64_t>::is_always_lock_free&&std::atomic<bool>::is_always_lock_free);
+static_assert(music_source_last-music_source_first+1==SYNAPSE_MUSIC_INTENT_FIELDS);
 namespace {
 std::mutex guard;
 std::condition_variable wake;
@@ -211,6 +213,7 @@ void poll(){
     std::vector<HandSample> hands;
     std::vector<std::shared_ptr<SidechainTap>> taps;
     std::vector<std::weak_ptr<DeferredGraphRelease>> retiring;
+    auto nextSlow=Clock::time_point{};
     std::unique_lock lock(guard);
     while(!stopping){
         std::vector<std::shared_ptr<ExternalSubscription>> work;
@@ -226,63 +229,85 @@ void poll(){
             wake.wait(lock,[&]{return stopping||!jobs.empty()||!retire_jobs.empty();});continue;
         }
         lock.unlock();
-        std::erase_if(retiring,[](auto& weak){
-            auto job=weak.lock();return !job||job->reclaim_if_ready();
-        });
-        const bool needs_hand=std::any_of(work.begin(),work.end(),[](const auto& job){
-            return job->source>=8&&job->source<=10;
-        });
-        if(!needs_hand)reader.reset();
-        else if(!reader)reader.reset(tracking_reader());
-        // Start before the inventory call: a stalled inventory must not make
-        // a subsequently published result appear fresh.
-        const auto hand_start=now_ms();
-        auto* rows=tracking_inventory(reader.get());
-        hands.clear();
-        for(auto& job:work){
-            if(job->sidechain){
-                auto& tap=job->sidechain;
-                if(!tap->tracked){taps.push_back(tap);tap->tracked=true;}
-                tap->update(job->channel);
-                continue;
-            }
-            auto start=now_ms();
-            float score=0;
-            if(job->source==12){
-                // Preserve the producer clock, not the polling time. This
-                // subscription is shared across all audience routes.
-                synapse::AudienceEnvelopeV1 frame{};
-                uint64_t packed=0;
-                if(synapse::read_audience_v1(frame)){
-                    packed=(frame.timestamp_ns/1000000ULL<<16)|
-                        uint64_t(std::lround(frame.level*65535.f));
-                }
+        // Read all requested musical lanes from one producer observation.
+        // Keep its timestamp rather than extending validity on every poll.
+        const bool music=std::any_of(work.begin(),work.end(),[](const auto& j){return j->source>=music_source_first;});
+        if(music){
+            synapse_music_intent_v1 frame{};
+            auto* module=obs_get_module("timeline");
+            auto read=module?reinterpret_cast<synapse_music_intent_reader_v1>(
+                os_dlsym(obs_get_module_lib(module),"timeline_music_intent_v1")):nullptr;
+            const bool ok=read&&read(&frame,sizeof(frame))&&synapse_music_intent_valid(&frame,os_gettime_ns());
+            for(auto& job:work)if(job->source>=music_source_first){
+                const auto packed=ok?(frame.timestamp_ns/1000000ULL<<16)|
+                    uint64_t(std::lround(frame.levels[job->source-music_source_first]*65535.f)):0;
                 job->snapshot.store(packed,std::memory_order_release);
-                continue;
             }
-            if(job->source==6)score=read_score(*job);
-            else if(job->source==7)score=motion_value(*job);
-            else{
-                auto it=std::find_if(hands.begin(),hands.end(),[&](const auto& h){return *h.channel==job->channel;});
-                if(it==hands.end()){
-                    hands.push_back({&job->channel,hand_start,tracking_values(reader.get(),rows,job->channel)});
-                    it=std::prev(hands.end());
+        }
+        // The legacy slow provider and retirement cadence stays at 100 ms.
+        // Music-only polling does not multiply classifier or Sight requests.
+        if(!music||Clock::now()>=nextSlow){
+            nextSlow=Clock::now()+std::chrono::milliseconds(100);
+            std::erase_if(retiring,[](auto& weak){
+                auto job=weak.lock();return !job||job->reclaim_if_ready();
+            });
+            const bool needs_hand=std::any_of(work.begin(),work.end(),[](const auto& job){
+                return job->source>=8&&job->source<=10;
+            });
+            if(!needs_hand)reader.reset();
+            else if(!reader)reader.reset(tracking_reader());
+            // Start before the inventory call: a stalled inventory must not make
+            // a subsequently published result appear fresh.
+            const auto hand_start=now_ms();
+            auto* rows=tracking_inventory(reader.get());
+            hands.clear();
+            for(auto& job:work){
+                if(job->source>=music_source_first)continue;
+                if(job->sidechain){
+                    auto& tap=job->sidechain;
+                    if(!tap->tracked){taps.push_back(tap);tap->tracked=true;}
+                    tap->update(job->channel);
+                    continue;
                 }
-                score=it->values[job->source-8];start=it->stamp;
+                auto start=now_ms();
+                float score=0;
+                if(job->source==12){
+                    // Preserve the producer clock, not the polling time. This
+                    // subscription is shared across all audience routes.
+                    synapse::AudienceEnvelopeV1 frame{};
+                    uint64_t packed=0;
+                    if(synapse::read_audience_v1(frame)){
+                        packed=(frame.timestamp_ns/1000000ULL<<16)|
+                            uint64_t(std::lround(frame.level*65535.f));
+                    }
+                    job->snapshot.store(packed,std::memory_order_release);
+                    continue;
+                }
+                if(job->source==6)score=read_score(*job);
+                else if(job->source==7)score=motion_value(*job);
+                else{
+                    auto it=std::find_if(hands.begin(),hands.end(),[&](const auto& h){return *h.channel==job->channel;});
+                    if(it==hands.end()){
+                        hands.push_back({&job->channel,hand_start,tracking_values(reader.get(),rows,job->channel)});
+                        it=std::prev(hands.end());
+                    }
+                    score=it->values[job->source-8];start=it->stamp;
+                }
+                // A stalled producer cannot refresh an old read.
+                auto packed=(start<<16)|uint64_t(std::lround(score*65535.f));
+                job->snapshot.store(packed,std::memory_order_release);
             }
-            // A stalled producer cannot refresh an old read.
-            auto packed=(start<<16)|uint64_t(std::lround(score*65535.f));
-            job->snapshot.store(packed,std::memory_order_release);
+            if(rows)obs_data_array_release(rows);
+            hands.clear();
+            work.clear();
+            for(auto it=taps.begin();it!=taps.end();){
+                if(it->use_count()==1&&(*it)->detach())it=taps.erase(it);
+                else ++it;
+            }
         }
-        if(rows)obs_data_array_release(rows);
-        hands.clear();
         work.clear();
-        for(auto it=taps.begin();it!=taps.end();){
-            if(it->use_count()==1&&(*it)->detach())it=taps.erase(it);
-            else ++it;
-        }
         lock.lock();
-        wake.wait_for(lock,std::chrono::milliseconds(100));
+        wake.wait_for(lock,std::chrono::milliseconds(music?20:100));
     }
     lock.unlock();
     reader.reset();
@@ -328,8 +353,8 @@ void ExternalInputs::configure(unsigned slot,int source,const char* channel,cons
     if(slot>=slots_.size())return;
     auto& s=slots_[slot];
     std::string c=channel?channel:"",k=category?category:"";
-    if(source==12){c.clear();k.clear();}
-    if(source<6||source>12||(source!=12&&c.empty())||c.size()>(source>=8?96u:160u)||(source==6&&(k.empty()||k.size()>256))){s.reset();return;}
+    if(source>=12){c.clear();k.clear();}
+    if(source<6||source>music_source_last||(source<12&&c.empty())||c.size()>(source>=8?96u:160u)||(source==6&&(k.empty()||k.size()>256))){s.reset();return;}
     // Only the classifier consumes a category. Sharing subscriptions
     // prevents repeated capture callbacks and polling for identical inputs.
     if(source!=6)k.clear();
@@ -357,8 +382,8 @@ std::array<float,modulation_slots> ExternalInputs::snapshot()const{
     for(unsigned i=0;i<slots_.size();++i)if(slots_[i]){
         const auto& sub=*slots_[i];
         const auto v=(sub.sidechain?sub.sidechain->snapshot:sub.snapshot).load(std::memory_order_acquire),stamp=v>>16;
-        const auto clock=sub.source==12?os_gettime_ns()/1000000ULL:now;
-        if(stamp&&clock>=stamp&&clock-stamp<=(sub.source==12?749u:sub.sidechain?150u:500u)&&
+        const auto clock=sub.source>=12?os_gettime_ns()/1000000ULL:now;
+        if(stamp&&clock>=stamp&&clock-stamp<=(sub.source>=music_source_first?99u:sub.source==12?749u:sub.sidechain?150u:500u)&&
             (!sub.sidechain||!sub.sidechain->removed.load(std::memory_order_acquire)))result[i]=float(v&65535)/65535.f;
     }
     return result;

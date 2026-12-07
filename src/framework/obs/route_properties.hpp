@@ -19,7 +19,7 @@ inline void defaults(obs_data_t* s){
 inline RouteConfig read(obs_data_t* s,unsigned i,int max_target){
     auto integer=[&](const char* f,int max){auto v=obs_data_get_int(s,key(i,f).c_str());return v>=0&&v<=max?int(v):0;};
     auto number=[&](const char* f){return obs_data_get_double(s,key(i,f).c_str());};
-    return {integer("source",12),integer("target",max_target),integer("shape",3),number("rate"),number("amount"),number("attack"),number("release"),number("sensitivity")};
+    return {integer("source",music_source_last),integer("target",max_target),integer("shape",3),number("rate"),number("amount"),number("attack"),number("release"),number("sensitivity")};
 }
 inline void connect(ExternalInputs& external,obs_data_t* s,unsigned i,int source){
     external.configure(i,source,obs_data_get_string(s,key(i,source==11?"audio_source":source>=7?"sight_channel":"sound_channel").c_str()),
@@ -62,7 +62,7 @@ inline bool visibility(obs_properties_t* p,obs_property_t*,obs_data_t* s){
         auto show=[&](const char* f,bool v){if(auto* prop=obs_properties_get(p,k(f).c_str()))obs_property_set_visible(prop,v);};
         show("target",src!=0);show("amount",src!=0);
         show("shape",src==1);show("rate",src==1);
-        show("attack",(src>=2&&src<=5)||src==11||src==12);show("release",(src>=2&&src<=5)||src==11||src==12);show("sensitivity",src>=3&&src<=5);
+        show("attack",(src>=2&&src<=5)||(src>=11&&src<=music_source_last));show("release",(src>=2&&src<=5)||(src>=11&&src<=music_source_last));show("sensitivity",src>=3&&src<=5);
         show("sound_channel",src==6);show("sound_category",src==6);show("sight_channel",src>=7&&src<=10);show("audio_source",src==11);
         if(src==6)sound_channel_choices(obs_properties_get(p,k("sound_channel").c_str()),obs_data_get_string(s,k("sound_channel").c_str()));
         if(src==11)audio_source_choices(obs_properties_get(p,k("audio_source").c_str()),obs_data_get_string(s,k("audio_source").c_str()));
@@ -86,7 +86,7 @@ inline void add(obs_properties_t* p,std::initializer_list<const char*> targets,c
             return obs_properties_add_float_slider(p,k(f).c_str(),(prefix+title).c_str(),lo,hi,step);
         };
         auto* source=list("source","Source",{"Off","LFO","Input envelope","Bass energy","Mid energy","Treble energy",
-            "Sound category confidence","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak","Audience participation (Synapse)"});
+            "Sound category confidence","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak","Audience participation (Synapse)","Music · beat","Music · accent","Music · vocal phrase","Music · lyric emphasis","Music · chorus power","Music · breakdown relief","Music · transition fill","Music · silence tension"});
         auto* target=list("target","Destination",targets);
         auto* amount=obs_properties_add_float(p,k("amount").c_str(),(prefix+"Amount").c_str(),-10000,10000,.01);
         obs_property_set_long_description(amount,amount_description);
@@ -94,8 +94,8 @@ inline void add(obs_properties_t* p,std::initializer_list<const char*> targets,c
         slider("rate","Rate (Hz)",.05,20,.05);
         auto* attack=slider("attack","Detector attack (ms)",1,200,1);
         auto* release=slider("release","Detector release (ms)",10,2000,10);
-        obs_property_set_long_description(attack,"Sidechain/audience: time to ramp to a higher signal. Input envelope/bands: detector time constant.");
-        obs_property_set_long_description(release,"Sidechain/audience: time to ramp to a lower signal. Input envelope/bands: detector time constant.");
+        obs_property_set_long_description(attack,"Sidechain/audience/music: time to ramp to a higher signal. Input envelope/bands: detector time constant.");
+        obs_property_set_long_description(release,"Sidechain/audience/music: time to ramp to a lower signal. Input envelope/bands: detector time constant.");
         slider("sensitivity","Band sensitivity (dB)",-24,24,.1);
         auto* sound=obs_properties_add_list(p,k("sound_channel").c_str(),(prefix+"Sound classifier").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
         obs_property_list_add_string(sound,"Choose Sound classifier","");
