@@ -2,6 +2,7 @@
 #include "controls/step_grid.hpp"
 #include "framework/dsp/song_composer.hpp"
 #include "framework/dsp/song_midi_export.hpp"
+#include "framework/dsp/song_wav_export.hpp"
 #include <obs-module.h>
 #include <QApplication>
 #include <QDialog>
@@ -23,6 +24,9 @@
 #include <QFileDialog>
 #include <QSaveFile>
 #include <QMessageBox>
+#include <QProgressDialog>
+#include <atomic>
+#include <thread>
 #include <QFileInfo>
 #include <QFontMetrics>
 #include <QMimeData>
@@ -128,6 +132,72 @@ class ComposerDialog final:public QDialog{
         }
         QMessageBox::information(this,"MIDI export","Exported the current arrangement as MIDI. Reassign instruments and sample triggers in your DAW; audio and chip presets are not embedded.");
     }
+    struct WavJob{
+        std::atomic<bool> canceled{false},finished{false};
+        std::atomic<int> percent{0};
+        QString error;
+        bool success=false;
+        std::thread worker;
+        ~WavJob(){canceled=true;if(worker.joinable())worker.join();}
+    };
+    std::unique_ptr<WavJob> wavJob_;
+    QPointer<QProgressDialog> wavProgress_;
+    QTimer wavTimer_;
+    void finishWav(){
+        if(!wavJob_||!wavJob_->finished.load())return;
+        wavTimer_.stop();
+        if(wavJob_->worker.joinable())wavJob_->worker.join();
+        const bool success=wavJob_->success,canceled=wavJob_->canceled.load();
+        const auto error=wavJob_->error;
+        wavJob_.reset();
+        if(wavProgress_){wavProgress_->hide();wavProgress_->deleteLater();wavProgress_=nullptr;}
+        if(success||!canceled){
+            auto* box=new QMessageBox(success?QMessageBox::Information:QMessageBox::Warning,"WAV export",
+                success?"Exported stereo PCM16 WAV at 48 kHz. The live source was not changed.":error.isEmpty()?"Export failed.":error,
+                QMessageBox::Ok,this);
+            box->setAttribute(Qt::WA_DeleteOnClose);box->open();
+        }
+    }
+    void exportWav(){
+        if(wavJob_)return;
+        const Song snapshot=draft_;
+        if(!valid_song(snapshot)){QMessageBox::warning(this,"WAV export","Complete the song settings before exporting.");return;}
+        QFileDialog picker(this,"Export song as WAV","song.wav","WAV audio (*.wav)");
+        picker.setAcceptMode(QFileDialog::AcceptSave);picker.setFileMode(QFileDialog::AnyFile);picker.setDefaultSuffix("wav");
+        if(picker.exec()!=QDialog::Accepted||picker.selectedFiles().isEmpty())return;
+        const auto path=picker.selectedFiles().front();
+        if(QFileInfo(path).suffix().compare("wav",Qt::CaseInsensitive)!=0){QMessageBox::warning(this,"WAV export","Use a .wav filename.");return;}
+        const auto canonical=QFileInfo(path).canonicalFilePath();
+        if(!canonical.isEmpty())for(const auto& track:snapshot.tracks)
+            if(!track.sample_path.empty()&&QFileInfo(QString::fromUtf8(track.sample_path.c_str())).canonicalFilePath()==canonical){
+                QMessageBox::warning(this,"WAV export","Cannot replace a source sample.");return;
+            }
+        auto job=std::make_unique<WavJob>();
+        auto* work=job.get();
+        try{
+            work->worker=std::thread([snapshot,path,work]{
+                try{
+                    QSaveFile file(path);file.setDirectWriteFallback(false);
+                    if(!file.open(QIODevice::WriteOnly))work->error=file.errorString();
+                    else{
+                        bool rendered=render_song_wav(snapshot,48000,
+                            [&](std::string_view bytes){return !work->canceled.load()&&file.write(bytes.data(),qint64(bytes.size()))==qint64(bytes.size());},
+                            [&](uint64_t done,uint64_t total){work->percent=int(done*100/total);return !work->canceled.load();});
+                        if(rendered&&!work->canceled.load()){work->success=file.commit();if(!work->success)work->error=file.errorString();}
+                        else{file.cancelWriting();if(!work->canceled.load())work->error="Rendering or writing failed.";}
+                    }
+                }catch(const std::exception& e){work->error=QString::fromUtf8(e.what());}
+                catch(...){work->error="Unexpected rendering error.";}
+                work->finished=true;
+            });
+        }catch(const std::exception& e){QMessageBox::warning(this,"WAV export",QString::fromUtf8(e.what()));return;}
+        wavJob_=std::move(job);
+        wavProgress_=new QProgressDialog("Rendering the arrangement at 48 kHz…","Cancel",0,100,this);
+        wavProgress_->setWindowTitle("WAV export");wavProgress_->setWindowModality(Qt::NonModal);
+        wavProgress_->setAutoClose(false);wavProgress_->setAutoReset(false);wavProgress_->setMinimumDuration(0);
+        connect(wavProgress_,&QProgressDialog::canceled,this,[this]{if(wavJob_)wavJob_->canceled=true;});
+        wavProgress_->show();wavTimer_.start(40);
+    }
     void send(bool play,int pat){
         if(play&&!save())return;
         auto* source=obs_weak_source_get_source(weak_);if(!source)return;
@@ -224,14 +294,22 @@ public:
         auto* exportButton=button("songExportMidi","Export MIDI",footer);
         exportButton->setToolTip("Export the current draft arrangement, without saving or changing playback.");
         connect(exportButton,&QPushButton::clicked,this,[this]{exportMidi();});
+        auto* wavButton=button("songExportWav","Export WAV",footer);
+        wavButton->setToolTip("Render the current draft to stereo 48 kHz WAV using the actual instruments.");
+        connect(wavButton,&QPushButton::clicked,this,[this]{exportWav();});
         auto* reload=button("songReload","Reload",footer);save_=button("songSave","Save song",footer);save_->setToolTip("Save note edits live at the next step. Tempo, instrument or arrangement changes stop playback.");main->addLayout(footer);
         connect(reload,&QPushButton::clicked,this,[this]{if(auto* s=obs_weak_source_get_source(weak_)){base_=draft_=read(s);obs_source_release(s);sync();}});
         connect(save_,&QPushButton::clicked,this,[this]{save();});
         connect(bpm_,&QSpinBox::valueChanged,this,[this](int n){if(!syncing_){draft_.bpm=unsigned(n);refresh();}});
         connect(bars_,&QSpinBox::valueChanged,this,[this](int n){if(!syncing_){draft_.bars=unsigned(n);refresh();}});
+        connect(&wavTimer_,&QTimer::timeout,this,[this]{
+            if(!wavJob_)return;
+            if(wavJob_->finished.load()){finishWav();return;}
+            if(wavProgress_){if(wavProgress_->wasCanceled())wavJob_->canceled=true;else wavProgress_->setValue(wavJob_->percent.load());}
+        });
         sync();timer_.setInterval(80);connect(&timer_,&QTimer::timeout,this,[this]{poll();});timer_.start();resize(1080,sizeHint().height());
     }
-    ~ComposerDialog()override{obs_weak_source_release(weak_);}
+    ~ComposerDialog()override{wavTimer_.stop();wavJob_.reset();obs_weak_source_release(weak_);}
     bool matches(obs_source_t* s){auto* w=obs_source_get_weak_source(s);bool match=w==weak_;obs_weak_source_release(w);return match;}
 };
 std::vector<QPointer<ComposerDialog>> dialogs;

@@ -1,5 +1,6 @@
 #include "framework/dsp/song_composer.hpp"
 #include "framework/dsp/song_midi_export.hpp"
+#include "framework/dsp/song_wav_export.hpp"
 #include <cstdio>
 #include <cmath>
 #include <vector>
@@ -99,6 +100,29 @@ int main(){
     }
     if(cursor!=midi.size())return 51;
     std::puts("COMPOSER_MIDI format/tempo/tracks/absolute ticks/gate pass");
+    // Compare the exported PCM against a separately rendered player.
+    for(unsigned rate:{44100u,48000u,96000u}){
+        std::string wav;
+        auto frames=song_render_frames(song,rate);
+        auto write=[&](std::string_view bytes){wav.append(bytes);return true;};
+        if(!render_song_wav(song,rate,write,[](uint64_t,uint64_t){return true;}))return 52;
+        if(wav.size()!=44+frames*4||wav.substr(0,4)!="RIFF"||wav.substr(8,8)!="WAVEfmt "||wav.substr(36,4)!="data")return 53;
+        auto le=[&](size_t p,unsigned n){uint32_t v=0;for(unsigned i=0;i<n;++i)v|=uint32_t(uint8_t(wav[p+i]))<<(8*i);return v;};
+        if(le(4,4)!=wav.size()-8||le(22,2)!=2||le(24,4)!=rate||le(34,2)!=16||le(40,4)!=frames*4)return 54;
+        SongPlayer reference(song,rate);reference.start(-1,false);
+        std::array<float,317> l{},r{};
+        for(uint64_t p=0;p<frames;){
+            unsigned n=unsigned(std::min<uint64_t>(317,frames-p));reference.render(l.data(),r.data(),n);
+            for(unsigned i=0;i<n;++i)for(unsigned c=0;c<2;++c){
+                auto expected=std::lround(std::clamp(c?r[i]:l[i],-1.f,1.f)*32767.f);
+                if(int16_t(le(44+(p+i)*4+c*2,2))!=expected)return 55;
+            }
+            p+=n;
+        }
+        unsigned writes=0;
+        if(render_song_wav(song,rate,[&](std::string_view){++writes;return true;},[](uint64_t done,uint64_t){return done==0;})||writes>2)return 56;
+    }
+    std::puts("COMPOSER_WAV PCM header, exact length, stereo render parity and cancellation pass");
     Song parsed;auto bytes=encode_song(song);
     if(!decode_song(bytes,parsed)||parsed!=song||decode_song("{}",parsed)||parsed!=song)return 1;
     // Existing saved schema-1 arrangements remain readable.

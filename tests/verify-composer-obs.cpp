@@ -16,6 +16,7 @@
 #include <QTimer>
 #include <QDir>
 #include "framework/dsp/song_midi_export.hpp"
+#include "framework/dsp/song_wav_export.hpp"
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -116,7 +117,7 @@ int main(int argc,char** argv){
     combo("songPattern")->setCurrentIndex(1);spin("songNote")->setValue(67);btn("songStep1_0")->click();btn("songStep1_4")->click();btn("songStep1_8")->click();btn("songStep1_12")->click();
     combo("songBar1")->setCurrentIndex(1);
     // Export the unsaved draft through the real file dialog and atomic writer.
-    QTemporaryDir exportDir;auto midiPath=exportDir.filePath("arrangement.mid");
+    QTemporaryDir exportDir;auto midiPath=exportDir.filePath("song.mid");
     auto beforeExport=read();
     QTimer exportTimer;unsigned ticks=0;bool selected=false,confirmed=false;
     QObject::connect(&exportTimer,&QTimer::timeout,[&]{
@@ -139,8 +140,32 @@ int main(int argc,char** argv){
     ok=ok&&read()==beforeExport&&status("playing")==0;
     std::printf("COMPOSER_EXPORT_UI selected=%d confirmed=%d bytes=%lld\n",selected,confirmed,static_cast<long long>(midiBytes.size()));
 
+    auto wavPath=exportDir.filePath("song.wav");
+    selected=false;confirmed=false;ticks=0;
+    QTimer wavDialog;
+    QObject::connect(&wavDialog,&QTimer::timeout,[&]{
+        for(auto* widget:QApplication::topLevelWidgets()){
+            if(auto* file=qobject_cast<QFileDialog*>(widget);file&&file->isVisible()&&!selected){
+                selected=true;file->selectFile(wavPath);QMetaObject::invokeMethod(file,"accept",Qt::QueuedConnection);
+            }
+            if(auto* box=qobject_cast<QMessageBox*>(widget);box&&box->isVisible()){
+                confirmed=box->icon()==QMessageBox::Information;box->accept();
+            }
+        }
+        if(++ticks>100)if(auto* modal=qobject_cast<QDialog*>(QApplication::activeModalWidget()))modal->reject();
+    });
+    wavDialog.start(20);btn("songExportWav")->click();
+    for(unsigned i=0;i<200&&!confirmed;++i)events.qWait(10);
+    wavDialog.stop();
+    QFile wavFile(wavPath);bool wavOpened=wavFile.open(QIODevice::ReadOnly);
+    auto wavBytes=wavFile.readAll();wavFile.close();
+    ok=selected&&confirmed&&wavOpened&&read()==beforeExport&&status("playing")==0&&ok;
+    std::printf("COMPOSER_WAV_UI selected=%d confirmed=%d bytes=%lld\n",selected,confirmed,static_cast<long long>(wavBytes.size()));
     ok=ok&&read()==generated;btn("songSave")->click();
-    auto saved=read();ok=ok&&midiBytes.toStdString()==encode_song_midi(saved);ok=ok&&saved.bpm==240&&saved.bars==2&&saved.order[1]==1&&saved.patterns[0][0][0].note==60&&saved.patterns[0][2][4].note==48&&saved.patterns[1][1][8].note==67;
+    auto saved=read();std::string expectedWav;
+    bool rendered=render_song_wav(saved,48000,[&](std::string_view b){expectedWav+=b;return true;},[](uint64_t,uint64_t){return true;});
+    ok=rendered&&wavBytes.toStdString()==expectedWav&&ok;
+    ok=ok&&midiBytes.toStdString()==encode_song_midi(saved);ok=ok&&saved.bpm==240&&saved.bars==2&&saved.order[1]==1&&saved.patterns[0][0][0].note==60&&saved.patterns[0][2][4].note==48&&saved.patterns[1][1][8].note==67;
     combo("songPattern")->setCurrentIndex(0);btn("songPlayPattern")->click();ok=wait("playing",1)&&ok;
     double pattern=measure(600);ok=ok&&pattern>.002;
     btn("songStop")->click();ok=wait("playing",0)&&ok;events.qWait(200);double silence=measure(200);ok=ok&&silence<.00001;

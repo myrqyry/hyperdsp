@@ -284,3 +284,15 @@ Use entries like:
   bridge is native WAV export, with native DSP for live features.
 - Core and native composer export tests green; do not install this
   build with unrelated concurrent modulation changes. No push.
+
+## 2026-12-06 — Offline song audio export
+
+- Render the draft with a separate native SongPlayer, exact arrangement
+  frame count, bounded stereo PCM16 blocks, and 48 kHz UI export.
+  Owned cancelable worker and atomic output, no source/transport
+  mutation. No external filters or tails added.
+- Core PCM parity at three rates and actual Qt/libobs export tests
+  passed. Songsee f8c8fe2646180d3565245fbf07ddc3932560b23e built
+  temporarily on Windows drive; all nine visualizations produced
+  from native rendered WAV, independently confirmed by ffprobe.
+  No runtime integration or new dependency. Preserve concurrent work.

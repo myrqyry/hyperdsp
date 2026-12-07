@@ -216,3 +216,37 @@ written file, checks bytes against the subsequently saved arrangement,
 and verifies unchanged source/transport. Both composer tests pass.
 No third-party code imported. Full suite and installation not claimed
 for this checkout because separate modulation work is in progress.
+
+## Offline WAV export
+
+**Export WAV** renders the current draft arrangement once, using an
+independent SongPlayer with the same native instruments, WAV one-shots,
+rational clock, gates and mix as live song playback. Output is stereo
+48 kHz PCM16 RIFF/WAVE with exact arrangement duration (no extra tail);
+the existing live source, saved song, and transport are untouched.
+Rendering runs on an owned worker with bounded blocks, progress,
+cancellation and an atomic QSaveFile destination. Closing the editor
+cancels and joins the worker; a canceled or failed render never commits
+a partial file. The output path cannot replace an existing source
+sample. No normalization, dithering, external OBS filter chains, stems
+or real-time recording are implied.
+
+Core verification independently parses PCM headers and compares every
+sample against the native player at 44.1, 48 and 96 kHz, including
+cancellation. The real Qt/libobs editor test drives both file pickers,
+compares the WAV output with the saved arrangement, and checks that
+export did not change source settings or transport. Both composer
+tests passed. The first combined UI run exposed a fixture race with
+the default filename; the fixture now uses matching default names.
+
+External compatibility: a separate four-second arrangement rendered
+by this exporter was verified with ffprobe (pcm_s16le, 48000 Hz,
+stereo, 4.000 s). A temporary build of MIT Songsee from
+openclaw/songsee revision f8c8fe2646180d3565245fbf07ddc3932560b23e
+successfully produced a 1200x900 PNG containing all nine analysis
+modes from that WAV. The checkout/build and generated test files used
+temporary Windows-drive storage and were removed. No Songsee binary,
+third-party source or required runtime dependency was installed.
+Live analysis routing and an integrated analysis viewer remain future
+work. This checkpoint is focused-tested, not a full-suite/installation
+claim.
