@@ -8,10 +8,12 @@
 #include "ui/effect_builder.hpp"
 #include "ui/vocoder_pitch.hpp"
 #include "ui/instrument_keyboard.hpp"
+#include "ui/song_composer_dialog.hpp"
 #endif
 
 extern "C" struct obs_source_info retro_speech_source;
 extern "C" struct obs_source_info midi_instrument_source;
+extern "C" struct obs_source_info song_composer_source;
 extern "C" struct obs_source_info vocoder_filter;
 extern "C" struct obs_source_info mic_filter;
 extern "C" struct obs_source_info ladspa_filter;
@@ -50,6 +52,7 @@ bool obs_module_load(void)
     hyperdsp::start_external_polling();
     obs_register_source(&retro_speech_source);
     obs_register_source(&midi_instrument_source);
+    obs_register_source(&song_composer_source);
     obs_register_source(&vocoder_filter);
     obs_register_source(&mic_filter);
     obs_register_source(&ladspa_filter);
@@ -86,6 +89,7 @@ bool obs_module_load(void)
 
 void obs_module_unload(void){
 #ifdef HYPERDSP_WITH_BUILDER
+    hyperdsp::close_song_composers();
     hyperdsp::close_instrument_keyboards();
     hyperdsp::close_vocoder_pitch();
     hyperdsp::unregister_effect_builder();

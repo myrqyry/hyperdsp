@@ -1,0 +1,139 @@
+#include <obs-module.h>
+#include <util/platform.h>
+#include "framework/dsp/song_composer.hpp"
+#ifdef HYPERDSP_WITH_BUILDER
+#include "ui/song_composer_dialog.hpp"
+#endif
+#include <condition_variable>
+#include <chrono>
+#include <mutex>
+#include <thread>
+namespace {
+using namespace hyperdsp;
+using Clock=std::chrono::steady_clock;
+struct Composer{
+    obs_source_t* source;
+    std::mutex mutex;
+    std::condition_variable cv;
+    Song song;
+    unsigned rate=48000;
+    uint64_t revision=1,command=0;
+    bool closing=false,ready=false,playing=false,requested=false,loop=true;
+    int pattern=-1;
+    unsigned bar=0,step=0,currentPattern=0;
+    std::string message="Preparing instruments";
+    std::thread worker;
+    explicit Composer(obs_source_t* s):source(s){}
+    ~Composer(){{std::lock_guard lock(mutex);closing=true;cv.notify_all();}if(worker.joinable())worker.join();}
+    bool active()const{return obs_source_active(source)&&obs_source_enabled(source)&&!obs_source_removed(source);}
+    void update(obs_data_t* settings){
+        Song draft;const char* data=obs_data_get_string(settings,"song");
+        if(!decode_song(data,draft)){
+            std::lock_guard lock(mutex);message="Invalid composition; keeping accepted song";return;
+        }
+        obs_audio_info info{};unsigned r=obs_get_audio_info(&info)?info.samples_per_sec:48000;
+        std::lock_guard lock(mutex);
+        if(song==draft&&rate==r)return;
+        song=draft;rate=r;++revision;++command;requested=false;ready=false;playing=false;message="Preparing instruments";cv.notify_all();
+    }
+    bool transport(bool play,int p,bool repeat){
+        std::lock_guard lock(mutex);
+        if(closing||(play&&(!active()||p< -1||p>=int(song_patterns))))return false;
+        requested=play;pattern=p;loop=repeat;++command;cv.notify_all();return true;
+    }
+    void run(){
+        std::unique_ptr<SongPlayer> player;
+        uint64_t applied=0,seen=0,timestamp=0,remainder=0;
+        unsigned r=48000;
+        auto next=Clock::now();bool wasActive=false;
+        std::array<float,960> left{},right{};
+        for(;;){
+            Song draft;uint64_t rev=0,cmd=0;bool start=false,repeat=false;int selected=-1;
+            {
+                std::unique_lock lock(mutex);
+                if(closing)return;
+                if(applied!=revision){draft=song;rev=revision;r=rate;}
+                else if(!active()||!player){
+                    if(wasActive&&player){player->stop();requested=false;++command;playing=false;}
+                    wasActive=false;cv.wait_for(lock,std::chrono::milliseconds(20));continue;
+                }else if(Clock::now()<next){
+                    cv.wait_until(lock,next);continue;
+                }else{cmd=command;start=requested;repeat=loop;selected=pattern;}
+            }
+            if(rev){
+                try{player=std::make_unique<SongPlayer>(draft,r);}
+                catch(const std::exception& e){player.reset();std::lock_guard lock(mutex);message=e.what();}
+                applied=rev;wasActive=false;
+                std::lock_guard lock(mutex);
+                if(revision==rev){ready=bool(player);playing=false;if(ready)message="Ready";}
+                continue;
+            }
+            unsigned frames=r/100;
+            auto interval=std::chrono::nanoseconds(uint64_t(frames)*1000000000/r);
+            if(!wasActive||Clock::now()>next+interval*2){
+                next=Clock::now();timestamp=os_gettime_ns();remainder=0;
+                if(wasActive){player->stop();std::lock_guard lock(mutex);if(command==seen){requested=false;start=false;}}
+            }
+            wasActive=true;
+            if(cmd!=seen){if(start)player->start(selected,repeat);else player->stop();seen=cmd;}
+            player->render(left.data(),right.data(),frames);
+            obs_source_audio audio{};audio.data[0]=reinterpret_cast<uint8_t*>(left.data());audio.data[1]=reinterpret_cast<uint8_t*>(right.data());
+            audio.frames=frames;audio.speakers=SPEAKERS_STEREO;audio.format=AUDIO_FORMAT_FLOAT_PLANAR;audio.samples_per_sec=r;audio.timestamp=timestamp;
+            bool emit=false;
+            {
+                std::lock_guard lock(mutex);
+                emit=active()&&!closing&&revision==applied&&command==seen;
+                if(emit){playing=player->playing();bar=player->bar();step=player->step();currentPattern=player->pattern();if(!playing)requested=false;}
+            }
+            if(emit)obs_source_output_audio(source,&audio);
+            const auto numer=uint64_t(frames)*1000000000+remainder;timestamp+=numer/r;remainder=numer%r;next+=interval;
+        }
+    }
+};
+void defaults(obs_data_t* s){auto song=encode_song(Song{});obs_data_set_default_string(s,"song",song.c_str());}
+void update(void* p,obs_data_t* s){static_cast<Composer*>(p)->update(s);}
+void transport(void* p,calldata_t* d){auto pat=calldata_int(d,"pattern");calldata_set_bool(d,"accepted",pat>=-1&&pat<int(song_patterns)&&static_cast<Composer*>(p)->transport(calldata_bool(d,"play"),int(pat),calldata_bool(d,"loop")));}
+void status(void* p,calldata_t* d){
+    auto& c=*static_cast<Composer*>(p);std::lock_guard lock(c.mutex);
+    calldata_set_bool(d,"ready",c.ready);calldata_set_bool(d,"playing",c.playing);
+    calldata_set_int(d,"bar",c.bar);calldata_set_int(d,"step",c.step);calldata_set_int(d,"pattern",c.currentPattern);calldata_set_string(d,"status",c.message.c_str());
+}
+void discover(void*,calldata_t* d){calldata_set_string(d,"json",R"([{"id":"play_song","label":"Play song"},{"id":"stop_song","label":"Stop song"}])");}
+void action(void* p,calldata_t* d){
+    const char* id=calldata_string(d,"id");std::string_view a=id?id:"";
+    calldata_set_bool(d,"accepted",(a=="play_song"||a=="stop_song")&&static_cast<Composer*>(p)->transport(a=="play_song",-1,false));
+}
+void* create(obs_data_t* s,obs_source_t* source){
+    try{
+        auto c=std::make_unique<Composer>(source);c->update(s);
+        auto* proc=obs_source_get_proc_handler(source);
+        proc_handler_add(proc,"void hyperdsp_composer_transport_v1(bool play, int pattern, bool loop, out bool accepted)",transport,c.get());
+        proc_handler_add(proc,"void hyperdsp_composer_status_v1(out bool ready, out bool playing, out int bar, out int step, out int pattern, out string status)",status,c.get());
+        proc_handler_add(proc,"void mqr_source_actions_v1(out string json)",discover,c.get());
+        proc_handler_add(proc,"void mqr_source_action_v1(string id, out bool accepted)",action,c.get());
+        c->worker=std::thread([p=c.get()]{try{p->run();}catch(const std::exception& e){std::lock_guard lock(p->mutex);p->ready=p->playing=false;p->message=e.what();}});
+        return c.release();
+    }catch(...){return nullptr;}
+}
+void destroy(void* p){delete static_cast<Composer*>(p);}
+void deactivate(void* p){static_cast<Composer*>(p)->transport(false,-1,false);}
+const char* name(void*){return "HyperDSP Song Composer";}
+obs_properties_t* properties(void* p){
+    auto* props=obs_properties_create();
+    obs_properties_add_text(props,"composer_hint","Four instruments · eight patterns · up to 32 bars. Open the composer to write notes and arrange your song.",OBS_TEXT_INFO);
+#ifdef HYPERDSP_WITH_BUILDER
+    if(p)obs_properties_add_button2(props,"open_composer","Open song composer",[](obs_properties_t*,obs_property_t*,void* p){show_song_composer(static_cast<Composer*>(p)->source);return false;},p);
+#endif
+    if(p){
+        obs_properties_add_button2(props,"play_song","Play saved song",[](obs_properties_t*,obs_property_t*,void* p){static_cast<Composer*>(p)->transport(true,-1,false);return false;},p);
+        obs_properties_add_button2(props,"stop_song","Stop",[](obs_properties_t*,obs_property_t*,void* p){static_cast<Composer*>(p)->transport(false,-1,false);return false;},p);
+    }
+    return props;
+}
+}
+extern "C" {
+obs_source_info song_composer_source={
+    .id="hyperdsp_song_composer",.type=OBS_SOURCE_TYPE_INPUT,.output_flags=OBS_SOURCE_AUDIO,
+    .get_name=name,.create=create,.destroy=destroy,.get_defaults=defaults,.get_properties=properties,.update=update,.deactivate=deactivate
+};
+}

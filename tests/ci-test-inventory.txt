@@ -16,6 +16,8 @@ clock-obs
 clock-sync
 color
 color-obs
+composer-core
+composer-obs
 convolution
 convolution-obs
 convolution-wav

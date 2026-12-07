@@ -1,0 +1,148 @@
+#pragma once
+#include "chip_instrument.hpp"
+#include "bass_instrument.hpp"
+#include <jansson.h>
+#include <string>
+#include <cstdlib>
+namespace hyperdsp {
+inline constexpr unsigned song_tracks=4,song_patterns=8,song_steps=16,song_bars=32;
+struct SongStep{
+    int note=-1,velocity=100;
+    bool operator==(const SongStep&)const=default;
+};
+struct SongTrack{
+    unsigned engine=1,preset=0,volume=80;
+    bool operator==(const SongTrack&)const=default;
+};
+inline unsigned song_preset_count(unsigned engine){
+    return engine==bass_engine_id?unsigned(bass_presets.size()):engine>0&&engine<=chip_count?unsigned(chip_presets(ChipKind(engine-1)).size()):0;
+}
+struct Song{
+    unsigned bpm=120,bars=4;
+    std::array<SongTrack,song_tracks> tracks{{{17,0,80},{19,0,65},{1,0,65},{bass_engine_id,0,70}}};
+    std::array<std::array<std::array<SongStep,song_steps>,song_tracks>,song_patterns> patterns{};
+    std::array<unsigned,song_bars> order{};
+    bool operator==(const Song&)const=default;
+};
+inline bool valid_song(const Song& s){
+    if(s.bpm<40||s.bpm>300||s.bars<1||s.bars>song_bars)return false;
+    for(auto t:s.tracks)if(!song_preset_count(t.engine)||t.preset>=song_preset_count(t.engine)||t.volume>100)return false;
+    for(auto p:s.order)if(p>=song_patterns)return false;
+    for(auto& p:s.patterns)for(auto& t:p)for(auto v:t)if(v.note< -1||v.note>127||v.velocity<1||v.velocity>127)return false;
+    return true;
+}
+inline std::string encode_song(const Song& s){
+    if(!valid_song(s))return {};
+    auto* root=json_object();json_object_set_new(root,"schema",json_integer(1));json_object_set_new(root,"bpm",json_integer(s.bpm));json_object_set_new(root,"bars",json_integer(s.bars));
+    auto* tracks=json_array();auto* patterns=json_array();auto* order=json_array();
+    json_object_set_new(root,"tracks",tracks);json_object_set_new(root,"patterns",patterns);json_object_set_new(root,"order",order);
+    for(auto t:s.tracks)json_array_append_new(tracks,json_pack("[iii]",int(t.engine),int(t.preset),int(t.volume)));
+    for(auto p:s.order)json_array_append_new(order,json_integer(p));
+    for(auto& p:s.patterns){
+        auto* pattern=json_array();json_array_append_new(patterns,pattern);
+        for(auto& t:p){auto* row=json_array();json_array_append_new(pattern,row);
+            for(auto v:t)json_array_append_new(row,json_pack("[ii]",v.note,v.velocity));}
+    }
+    char* bytes=json_dumps(root,JSON_COMPACT|JSON_SORT_KEYS);std::string out=bytes?bytes:"";std::free(bytes);json_decref(root);return out;
+}
+inline bool decode_song(std::string_view bytes,Song& result){
+    if(bytes.empty()||bytes.size()>16384)return false;
+    auto* root=json_loadb(bytes.data(),bytes.size(),JSON_REJECT_DUPLICATES,nullptr);
+    if(!root)return false;
+    std::unique_ptr<json_t,decltype(&json_decref)> owner(root,json_decref);
+    auto integer=[](json_t* v,int lo,int hi,int& out){if(!json_is_integer(v))return false;auto n=json_integer_value(v);if(n<lo||n>hi)return false;out=int(n);return true;};
+    auto array=[](json_t* v,unsigned n){return json_is_array(v)&&json_array_size(v)==n;};
+    Song candidate;int n=0;
+    if(!integer(json_object_get(root,"schema"),1,1,n)||!integer(json_object_get(root,"bpm"),40,300,n))return false;
+    candidate.bpm=unsigned(n);if(!integer(json_object_get(root,"bars"),1,song_bars,n))return false;candidate.bars=unsigned(n);
+    auto* tracks=json_object_get(root,"tracks");auto* patterns=json_object_get(root,"patterns");auto* order=json_object_get(root,"order");
+    if(!array(tracks,song_tracks)||!array(patterns,song_patterns)||!array(order,song_bars))return false;
+    for(unsigned i=0;i<song_tracks;++i){auto* t=json_array_get(tracks,i);int e,p,v;
+        if(!array(t,3)||!integer(json_array_get(t,0),1,bass_engine_id,e)||!integer(json_array_get(t,1),0,127,p)||!integer(json_array_get(t,2),0,100,v))return false;
+        candidate.tracks[i]={unsigned(e),unsigned(p),unsigned(v)};
+    }
+    for(unsigned i=0;i<song_bars;++i){if(!integer(json_array_get(order,i),0,song_patterns-1,n))return false;candidate.order[i]=unsigned(n);}
+    for(unsigned p=0;p<song_patterns;++p){
+        auto* pattern=json_array_get(patterns,p);if(!array(pattern,song_tracks))return false;
+        for(unsigned t=0;t<song_tracks;++t){
+            auto* row=json_array_get(pattern,t);if(!array(row,song_steps))return false;
+            for(unsigned i=0;i<song_steps;++i){auto* cell=json_array_get(row,i);int note,vel;
+                if(!array(cell,2)||!integer(json_array_get(cell,0),-1,127,note)||!integer(json_array_get(cell,1),1,127,vel))return false;
+                candidate.patterns[p][t][i]={note,vel};
+            }
+        }
+    }
+    if(!valid_song(candidate))return false;
+    result=candidate;return true;
+}
+// One worker owns this player. Exact rational sixteenth-note boundaries,
+// no GUI timer or per-block rounding. Gate is 3/4 of a step.
+class SongPlayer{
+    Song song_;unsigned rate_;
+    std::array<std::unique_ptr<Instrument>,song_tracks> voices_;
+    std::array<int,song_tracks> held_{};
+    std::array<float,960> l_{},r_{};
+    bool playing_=false,loop_=false,gate_=false;
+    int pattern_=-1;
+    uint64_t frame_=0,step_=0;
+    uint64_t boundary(uint64_t s,unsigned quarter=0)const{return (s*4+quarter)*uint64_t(rate_)*60/(16*song_.bpm);}
+    void release(){
+        for(unsigned i=0;i<song_tracks;++i)if(held_[i]>=0){voices_[i]->midi({0x80,unsigned(held_[i]),0});held_[i]=-1;}
+    }
+    unsigned total_steps()const{return pattern_>=0?song_steps:song_.bars*song_steps;}
+    void begin(){
+        unsigned pat=pattern_>=0?unsigned(pattern_):song_.order[(step_/song_steps)%song_.bars];
+        for(unsigned t=0;t<song_tracks;++t){
+            auto cell=song_.patterns[pat][t][step_%song_steps];
+            if(cell.note>=0&&song_.tracks[t].volume){
+                held_[t]=cell.note;voices_[t]->midi({0x90,unsigned(cell.note),unsigned(cell.velocity)});
+            }
+        }
+        gate_=true;
+    }
+public:
+    SongPlayer(const Song& song,unsigned rate):song_(song),rate_(rate){
+        if(!valid_song(song)||rate<8000||rate>96000)throw std::invalid_argument("Invalid song or sample rate");
+        held_.fill(-1);
+        for(unsigned t=0;t<song_tracks;++t){auto v=song.tracks[t];
+            float gain=.22f*v.volume/100;
+            if(v.engine==bass_engine_id)voices_[t]=std::make_unique<BassInstrument>(rate,gain,v.preset);
+            else voices_[t]=std::make_unique<ChipInstrument>(ChipKind(v.engine-1),rate,gain,v.preset,ChipSettings{},true);
+        }
+    }
+    void stop(){playing_=false;gate_=false;held_.fill(-1);for(auto& v:voices_)v->panic();}
+    void start(int pattern,bool loop){
+        stop();if(pattern< -1||pattern>=int(song_patterns))return;
+        pattern_=pattern;loop_=loop;frame_=step_=0;playing_=true;begin();
+    }
+    bool playing()const{return playing_;}
+    unsigned step()const{return unsigned(step_%song_steps);}
+    unsigned bar()const{return unsigned((step_/song_steps)%song_.bars);}
+    unsigned pattern()const{return pattern_>=0?unsigned(pattern_):song_.order[bar()];}
+    void render(float* left,float* right,unsigned count){
+        std::fill_n(left,count,0.f);std::fill_n(right,count,0.f);
+        unsigned offset=0;
+        while(playing_&&offset<count){
+            auto edge=gate_?boundary(step_,3):boundary(step_+1);
+            if(frame_>=edge){
+                if(gate_){release();gate_=false;}
+                else{
+                    ++step_;
+                    if(step_>=total_steps()&&!loop_){stop();break;}
+                    // Retain the continuous rational clock across loops.
+                    begin();
+                }
+                continue;
+            }
+            unsigned n=unsigned(std::min<uint64_t>({count-offset,l_.size(),edge-frame_}));
+            for(auto& voice:voices_)if(voice->render(l_.data(),r_.data(),n))
+                for(unsigned i=0;i<n;++i){left[offset+i]+=l_[i];right[offset+i]+=r_[i];}
+            for(unsigned i=0;i<n;++i){
+                left[offset+i]=std::clamp(left[offset+i],-1.f,1.f);
+                right[offset+i]=std::clamp(right[offset+i],-1.f,1.f);
+            }
+            frame_+=n;offset+=n;
+        }
+    }
+};
+}

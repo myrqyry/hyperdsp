@@ -245,3 +245,17 @@ Use entries like:
 - Core playback for five chips, native OBS editor and audio tests,
   themed frontend probe pass. Constant-wave onset transient remains
   normal DAC/DC removal behavior. See docs/instrument-controls.md.
+
+## 2026-12-06 — Pattern-first Song Composer
+
+- Separate hyperdsp_song_composer source, four independent native
+  chip/Bass Finger instruments, eight 16-step patterns and 32-bar
+  playlist. Bounded schema-1 source settings, draft copy/paste,
+  conflict-checked save, explicit transport, no autoplay.
+- Worker-owned rational frame clock splits render blocks at note
+  boundaries and fixed gates. Existing OBS audio routing/filters
+  apply to the mixed source. Overrun stops and reanchors; deactivation
+  stops. Reusable Qt StepGrid uses caller-owned state and callbacks.
+- Scope remains fixed-size first slice; no sample loader, piano roll,
+  external sync, chord editor or new Macro Strip runtime. See
+  docs/song-composer.md for workflow and verification.

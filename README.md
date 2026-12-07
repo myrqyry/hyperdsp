@@ -324,6 +324,13 @@ runtimes are separately installed, not built into or bundled with HyperDSP.
 Use the engine-specific **Download**, **Add file** and **Open folder** controls in the source properties.
 See [Runtime setup](docs/runtime-setup.md) and [MIDI instrument](docs/midi-instrument.md).
 
+### Song Composer
+
+A pattern-first music composer audio source with a native 16-step
+channel rack, four chip/Bass Finger tracks, eight patterns and an
+editable 32-bar playlist. Songs persist with the OBS source and
+play through the actual instrument engines. See [Song Composer](docs/song-composer.md).
+
 ### Bass Finger
 
 The MIDI Instrument source also offers a procedural monophonic electric

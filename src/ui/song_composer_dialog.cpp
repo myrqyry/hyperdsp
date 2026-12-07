@@ -1,0 +1,162 @@
+#include "song_composer_dialog.hpp"
+#include "controls/step_grid.hpp"
+#include "framework/dsp/song_composer.hpp"
+#include <obs-module.h>
+#include <QApplication>
+#include <QDialog>
+#include <QPointer>
+#include <QThread>
+#include <QTimer>
+#include <QVBoxLayout>
+#include <QHBoxLayout>
+#include <QGridLayout>
+#include <QGroupBox>
+#include <QSpinBox>
+#include <QComboBox>
+#include <QCheckBox>
+#include <QPushButton>
+#include <QLabel>
+#include <QSignalBlocker>
+#include <QScrollArea>
+#include <optional>
+#include <vector>
+namespace hyperdsp {
+namespace {
+QString noteName(int n){
+    static const char* names[]={"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
+    return n<0?"·":QString("%1%2").arg(names[n%12]).arg(n/12-1);
+}
+class ComposerDialog final:public QDialog{
+    obs_weak_source_t* weak_;
+    Song base_,draft_;
+    std::optional<decltype(Song::patterns)::value_type> copied_;
+    QPushButton* paste_=nullptr;
+    bool syncing_=false;
+    ui::StepGrid* grid_;
+    QSpinBox *bpm_,*bars_,*note_,*velocity_;
+    QComboBox* pattern_;
+    QCheckBox* loop_;
+    QLabel* state_;
+    QPushButton* save_;
+    std::array<QComboBox*,song_tracks> engines_{},presets_{};
+    std::array<QSpinBox*,song_tracks> volumes_{};
+    std::array<QComboBox*,song_bars> order_{};
+    QTimer timer_;
+    static Song read(obs_source_t* source){
+        Song result;auto* s=obs_source_get_settings(source);decode_song(obs_data_get_string(s,"song"),result);obs_data_release(s);return result;
+    }
+    unsigned pattern()const{return unsigned(pattern_->currentIndex());}
+    void presets(unsigned t){
+        QSignalBlocker block(presets_[t]);auto& track=draft_.tracks[t];auto* p=presets_[t];p->clear();
+        if(track.engine==bass_engine_id)for(auto& preset:bass_presets)p->addItem(preset.name);
+        else for(auto& preset:chip_presets(ChipKind(track.engine-1)))p->addItem(preset.name);
+        p->setCurrentIndex(int(track.preset));
+    }
+    void refresh(){
+        for(unsigned r=0;r<song_tracks;++r)for(unsigned c=0;c<song_steps;++c){
+            auto v=draft_.patterns[pattern()][r][c];grid_->setCell(r,c,v.note>=0,noteName(v.note));
+        }
+        for(unsigned i=0;i<song_bars;++i)order_[i]->setEnabled(i<draft_.bars);
+        save_->setEnabled(draft_!=base_);
+    }
+    void sync(){
+        syncing_=true;bpm_->setValue(int(draft_.bpm));bars_->setValue(int(draft_.bars));
+        for(unsigned t=0;t<song_tracks;++t){auto v=draft_.tracks[t];engines_[t]->setCurrentIndex(engines_[t]->findData(v.engine));presets(t);volumes_[t]->setValue(int(v.volume));}
+        for(unsigned i=0;i<song_bars;++i)order_[i]->setCurrentIndex(int(draft_.order[i]));
+        syncing_=false;refresh();
+    }
+    bool save(){
+        auto* source=obs_weak_source_get_source(weak_);if(!source)return false;
+        if(obs_source_removed(source)||read(source)!=base_){obs_source_release(source);state_->setText("Song changed elsewhere. Reload before saving.");return false;}
+        if(draft_!=base_){
+            auto* patch=obs_data_create();auto encoded=encode_song(draft_);
+            obs_data_set_string(patch,"song",encoded.c_str());obs_source_update(source,patch);obs_data_release(patch);base_=draft_;
+        }
+        obs_source_release(source);refresh();return true;
+    }
+    void send(bool play,int pat){
+        if(play&&!save())return;
+        auto* source=obs_weak_source_get_source(weak_);if(!source)return;
+        calldata_t d;calldata_init(&d);calldata_set_bool(&d,"play",play);calldata_set_int(&d,"pattern",pat);calldata_set_bool(&d,"loop",pat>=0||loop_->isChecked());
+        bool ok=proc_handler_call(obs_source_get_proc_handler(source),"hyperdsp_composer_transport_v1",&d)&&calldata_bool(&d,"accepted");
+        calldata_free(&d);obs_source_release(source);if(!ok)state_->setText("Source must be active and enabled.");
+    }
+    void poll(){
+        auto* source=obs_weak_source_get_source(weak_);if(!source){close();return;}if(obs_source_removed(source)){obs_source_release(source);close();return;}
+        auto current=read(source);bool conflict=current!=base_;
+        if(conflict&&draft_==base_){base_=draft_=current;sync();conflict=false;}
+        calldata_t d;calldata_init(&d);proc_handler_call(obs_source_get_proc_handler(source),"hyperdsp_composer_status_v1",&d);
+        bool playing=calldata_bool(&d,"playing");auto pat=calldata_int(&d,"pattern");
+        grid_->setPlayhead(playing&&pat==pattern()?int(calldata_int(&d,"step")):-1);
+        QString info=playing?QString("Playing · bar %1 · pattern %2 · step %3").arg(calldata_int(&d,"bar")+1).arg(pat+1).arg(calldata_int(&d,"step")+1):QString::fromUtf8(calldata_string(&d,"status")?calldata_string(&d,"status"):"");
+        if(!obs_source_active(source)||!obs_source_enabled(source))info="Activate the source in OBS to play.";
+        if(conflict)info="Song changed elsewhere. Reload to discard the stale draft.";
+        else if(draft_!=base_)info+=" · Unsaved draft";
+        state_->setText(info);calldata_free(&d);obs_source_release(source);
+    }
+public:
+    explicit ComposerDialog(obs_source_t* source):weak_(obs_source_get_weak_source(source)),base_(read(source)),draft_(base_){
+        setObjectName("hyperdspSongComposer");setWindowTitle("HyperDSP · Song Composer");setAttribute(Qt::WA_DeleteOnClose);
+        auto* main=new QVBoxLayout(this);
+        auto* transport=new QHBoxLayout;
+        auto button=[&](const char* name,const char* text,QLayout* layout){auto* b=new QPushButton(text);b->setObjectName(name);b->setAutoDefault(false);layout->addWidget(b);return b;};
+        auto spin=[&](const char* name,int min,int max,int value){auto* s=new QSpinBox;s->setObjectName(name);s->setRange(min,max);s->setValue(value);return s;};
+        bpm_=spin("songBpm",40,300,120);transport->addWidget(new QLabel("BPM"));transport->addWidget(bpm_);
+        auto* playPattern=button("songPlayPattern","Play pattern",transport);auto* playSong=button("songPlay","Play song",transport);auto* stop=button("songStop","Stop",transport);
+        loop_=new QCheckBox("Loop song");transport->addWidget(loop_);transport->addStretch();main->addLayout(transport);
+        connect(playPattern,&QPushButton::clicked,this,[this]{send(true,int(pattern()));});connect(playSong,&QPushButton::clicked,this,[this]{send(true,-1);});connect(stop,&QPushButton::clicked,this,[this]{send(false,-1);});
+        auto* rack=new QGroupBox("Channel rack");auto* rackLayout=new QVBoxLayout(rack);
+        auto* instruments=new QGridLayout;instruments->addWidget(new QLabel("Track"),0,0);instruments->addWidget(new QLabel("Instrument"),0,1);instruments->addWidget(new QLabel("Preset"),0,2);instruments->addWidget(new QLabel("Level %"),0,3);
+        for(unsigned t=0;t<song_tracks;++t){
+            instruments->addWidget(new QLabel(QString::number(t+1)),t+1,0);
+            auto* e=new QComboBox;e->setObjectName(QString("songEngine%1").arg(t));
+            for(unsigned i=0;i<chip_count;++i)e->addItem(chip_names[i],i+1);e->addItem("Bass Finger",bass_engine_id);
+            auto* p=new QComboBox;p->setObjectName(QString("songPreset%1").arg(t));
+            auto* v=spin("songLevel",0,100,80);engines_[t]=e;presets_[t]=p;volumes_[t]=v;
+            instruments->addWidget(e,t+1,1);instruments->addWidget(p,t+1,2);instruments->addWidget(v,t+1,3);
+            connect(e,&QComboBox::currentIndexChanged,this,[this,t](int){if(!syncing_){draft_.tracks[t].engine=engines_[t]->currentData().toUInt();draft_.tracks[t].preset=0;presets(t);refresh();}});
+            connect(p,&QComboBox::currentIndexChanged,this,[this,t](int i){if(!syncing_&&i>=0){draft_.tracks[t].preset=unsigned(i);refresh();}});
+            connect(v,&QSpinBox::valueChanged,this,[this,t](int i){if(!syncing_){draft_.tracks[t].volume=unsigned(i);refresh();}});
+        }
+        rackLayout->addLayout(instruments);auto* brush=new QHBoxLayout;
+        pattern_=new QComboBox;pattern_->setObjectName("songPattern");for(unsigned i=0;i<song_patterns;++i)pattern_->addItem(QString("Pattern %1").arg(i+1));
+        note_=spin("songNote",0,127,60);velocity_=spin("songVelocity",1,127,100);
+        brush->addWidget(pattern_);brush->addWidget(new QLabel("Paint note (MIDI)"));brush->addWidget(note_);brush->addWidget(new QLabel("Velocity"));brush->addWidget(velocity_);
+        auto* copy=button("songCopyPattern","Copy",brush);paste_=button("songPastePattern","Paste",brush);
+        paste_->setEnabled(false);copy->setToolTip("Copy the selected pattern, including all four tracks.");
+        paste_->setToolTip("Replace the selected draft pattern with the copied pattern. Save or Play to commit.");
+        connect(copy,&QPushButton::clicked,this,[this]{copied_=draft_.patterns[pattern()];paste_->setEnabled(true);});
+        connect(paste_,&QPushButton::clicked,this,[this]{if(copied_){draft_.patterns[pattern()]=*copied_;refresh();}});
+        auto* clear=button("songClearPattern","Clear pattern",brush);rackLayout->addLayout(brush);
+        grid_=new ui::StepGrid(song_tracks,song_steps,this);rackLayout->addWidget(grid_);main->addWidget(rack);
+        grid_->setAction([this](unsigned r,unsigned c,bool on){draft_.patterns[pattern()][r][c]={on?note_->value():-1,velocity_->value()};refresh();});
+        connect(pattern_,&QComboBox::currentIndexChanged,this,[this](int){refresh();});
+        connect(clear,&QPushButton::clicked,this,[this]{draft_.patterns[pattern()]={};refresh();});
+        auto* playlist=new QGroupBox("Song playlist · one pattern per bar");auto* list=new QGridLayout(playlist);
+        bars_=spin("songBars",1,song_bars,4);list->addWidget(new QLabel("Length (bars)"),0,0,1,2);list->addWidget(bars_,0,2,1,2);
+        for(unsigned i=0;i<song_bars;++i){
+            auto* p=new QComboBox;p->setObjectName(QString("songBar%1").arg(i));for(unsigned n=0;n<song_patterns;++n)p->addItem(QString("P%1").arg(n+1));order_[i]=p;
+            list->addWidget(new QLabel(QString::number(i+1)),1+int(i/8)*2,int(i%8));list->addWidget(p,2+int(i/8)*2,int(i%8));
+            connect(p,&QComboBox::currentIndexChanged,this,[this,i](int n){if(!syncing_&&n>=0){draft_.order[i]=unsigned(n);refresh();}});
+        }
+        main->addWidget(playlist);
+        auto* footer=new QHBoxLayout;state_=new QLabel;state_->setWordWrap(true);footer->addWidget(state_,1);
+        auto* reload=button("songReload","Reload",footer);save_=button("songSave","Save song",footer);main->addLayout(footer);
+        connect(reload,&QPushButton::clicked,this,[this]{if(auto* s=obs_weak_source_get_source(weak_)){base_=draft_=read(s);obs_source_release(s);sync();}});
+        connect(save_,&QPushButton::clicked,this,[this]{save();});
+        connect(bpm_,&QSpinBox::valueChanged,this,[this](int n){if(!syncing_){draft_.bpm=unsigned(n);refresh();}});
+        connect(bars_,&QSpinBox::valueChanged,this,[this](int n){if(!syncing_){draft_.bars=unsigned(n);refresh();}});
+        sync();timer_.setInterval(80);connect(&timer_,&QTimer::timeout,this,[this]{poll();});timer_.start();resize(1080,sizeHint().height());
+    }
+    ~ComposerDialog()override{obs_weak_source_release(weak_);}
+    bool matches(obs_source_t* s){auto* w=obs_source_get_weak_source(s);bool match=w==weak_;obs_weak_source_release(w);return match;}
+};
+std::vector<QPointer<ComposerDialog>> dialogs;
+}
+void show_song_composer(obs_source_t* source){
+    auto* app=qobject_cast<QApplication*>(QCoreApplication::instance());if(!app||!source||QThread::currentThread()!=app->thread())return;
+    std::erase_if(dialogs,[](const auto& p){return p.isNull();});for(auto& d:dialogs)if(d&&d->matches(source)){d->show();d->raise();d->activateWindow();return;}
+    auto* d=new ComposerDialog(source);dialogs.emplace_back(d);d->show();
+}
+void close_song_composers(){for(auto& d:dialogs)if(d)delete d.data();dialogs.clear();}
+}
