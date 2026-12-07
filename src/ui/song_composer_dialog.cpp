@@ -7,6 +7,10 @@
 #include "song_analysis_dialog.hpp"
 #include "song_sampler_dialog.hpp"
 #include <obs-module.h>
+#include <obs-frontend-api.h>
+#include <QDialogButtonBox>
+#include <QBoxLayout>
+#include <QFrame>
 #include <QApplication>
 #include <QDialog>
 #include <QPointer>
@@ -340,8 +344,12 @@ class ComposerDialog final:public QDialog{
         state_->setText(info);calldata_free(&d);obs_source_release(source);
     }
 public:
-    explicit ComposerDialog(obs_source_t* source):weak_(obs_source_get_weak_source(source)),base_(read(source)),draft_(base_){
-        setObjectName("hyperdspSongComposer");setWindowTitle("HyperDSP · Song Composer");setAttribute(Qt::WA_DeleteOnClose);
+    explicit ComposerDialog(obs_source_t* source,QWidget* parent=nullptr):QDialog(parent),weak_(obs_source_get_weak_source(source)),base_(read(source)),draft_(base_){
+        const bool sequencer=std::string_view(obs_source_get_id(source))=="hyperdsp_sequencer";
+        const bool embedded=parent!=nullptr;
+        if(embedded)setWindowFlags(Qt::Widget);
+        setObjectName(embedded?"hyperdspNativeSongEditor":"hyperdspSongComposer");setWindowTitle(sequencer?"HyperDSP · Sequencer":"HyperDSP · Song Composer");setAttribute(Qt::WA_DeleteOnClose);
+
         auto* main=new QVBoxLayout(this);
         auto* transport=new QHBoxLayout;
         auto button=[&](const char* name,const char* text,QLayout* layout){auto* b=new QPushButton(text);b->setObjectName(name);b->setAutoDefault(false);layout->addWidget(b);return b;};
@@ -368,7 +376,7 @@ public:
             auto* sampleRow=new QHBoxLayout;sampleRow->setContentsMargins(0,0,0,0);sampleRow->addWidget(sample,1);
             auto* edit=button(qPrintable(QString("songEditSample%1").arg(t)),"Edit",sampleRow);
             sampleEditors_[t]=edit;edit->setToolTip("Edit sample waveform, trim, pitch and envelope");
-            connect(edit,&QPushButton::clicked,this,[this,t]{
+            connect(edit,&QPushButton::clicked,this,[this,t,main,embedded]{
                 if(auto* old=findChild<QDialog*>("songSamplerEditor")){old->raise();old->activateWindow();return;}
                 auto track=draft_.tracks[t];
                 if(track.engine!=sample_engine_id||track.sample_path.empty())return;
@@ -376,7 +384,14 @@ public:
                     auto& current=draft_.tracks[t];
                     if(current.engine!=sample_engine_id||current.sample_path!=track.sample_path||current.sample!=track.sample)return false;
                     current.sample=next;refresh();return true;
-                });editor->show();
+                });
+                if(embedded){
+                    auto* tabs=findChild<QTabWidget*>("songEditorTabs");
+                    editor->setWindowFlags(Qt::Widget);
+                    main->insertWidget(1,editor,1);
+                    if(tabs){tabs->hide();connect(editor,&QObject::destroyed,tabs,[tabs]{tabs->show();});}
+                }
+                editor->show();
             });
             instruments->addLayout(sampleRow,t+1,4);
 
@@ -510,6 +525,49 @@ public:
         auto assign=[this](int p,int bar){if(p>=0&&p<int(song_patterns)&&bar>=0&&bar<int(draft_.bars)){draft_.order[bar]=unsigned(p);refresh();}};
         connect(playlist_,&QTableWidget::cellClicked,this,assign);connect(playlist_,&QTableWidget::cellActivated,this,assign);
         main->addWidget(playlist);
+        if(embedded||sequencer){
+            auto* viewBar=new QHBoxLayout;
+            if(!sequencer){
+                auto* editPatterns=new QPushButton("Edit local patterns");editPatterns->setObjectName("songEditLocalPatterns");editPatterns->setCheckable(true);
+                auto* sources=new QComboBox;sources->setObjectName("songSequencerPicker");
+                auto* rescan=new QPushButton("Refresh");rescan->setObjectName("songRefreshSequencers");
+                auto* import=new QPushButton("Import saved patterns");import->setObjectName("songImportSequencer");
+                auto populate=[sources,import]{
+                    auto selected=sources->currentData();sources->clear();
+                    obs_enum_sources([](void* ctx,obs_source_t* s){
+                        if(!obs_source_removed(s)&&std::string_view(obs_source_get_id(s))=="hyperdsp_sequencer"){
+                            static_cast<QComboBox*>(ctx)->addItem(QString::fromUtf8(obs_source_get_name(s)),QString::fromUtf8(obs_source_get_uuid(s)));
+                        }
+                        return true;
+                    },sources);
+                    int index=sources->findData(selected);if(index>=0)sources->setCurrentIndex(index);
+                    import->setEnabled(sources->count()>0);
+                };
+                populate();connect(rescan,&QPushButton::clicked,this,populate);
+                import->setToolTip("Copy saved patterns, instruments, mixer, tempo and swing from the selected sequencer. Preserve this song's bar arrangement. Save or Play to commit; mute/stop the sequencer to avoid double playback.");
+                connect(import,&QPushButton::clicked,this,[this,sources]{
+                    auto id=sources->currentData().toString().toUtf8();
+                    auto* selected=obs_get_source_by_uuid(id.constData());if(!selected)return;
+                    Song incoming;auto* settings=obs_source_get_settings(selected);
+                    bool valid=!obs_source_removed(selected)&&std::string_view(obs_source_get_id(selected))=="hyperdsp_sequencer"&&decode_song(obs_data_get_string(settings,"song"),incoming);
+                    obs_data_release(settings);obs_source_release(selected);
+                    if(!valid)return;
+                    // Import is an explicit draft replacement, not a runtime
+                    // dependency. Keep the current arrangement and source ID.
+                    draft_.patterns=incoming.patterns;draft_.tracks=incoming.tracks;draft_.bpm=incoming.bpm;draft_.swing=incoming.swing;sync();
+                });
+                viewBar->addWidget(new QLabel("Sequencer"));viewBar->addWidget(sources,1);viewBar->addWidget(rescan);viewBar->addWidget(import);viewBar->addWidget(editPatterns);
+                tabs->hide();playPattern->hide();
+                connect(editPatterns,&QPushButton::toggled,this,[tabs,playlist,playPattern,playSong](bool edit){
+                    tabs->setVisible(edit);playlist->setVisible(!edit);playPattern->setVisible(edit);playSong->setVisible(!edit);
+                });
+            }else{
+                playlist->hide();playSong->hide();loop_->hide();
+                viewBar->addWidget(new QLabel("Write and audition patterns here. Import saved patterns into Song Composer."));viewBar->addStretch();
+            }
+            main->insertLayout(1,viewBar);
+        }
+
         auto* footer=new QHBoxLayout;state_=new QLabel;state_->setWordWrap(true);footer->addWidget(state_,1);
         auto* exportButton=button("songExportMidi","Export MIDI",footer);
         exportButton->setToolTip("Export the current draft arrangement, without saving or changing playback.");
@@ -519,11 +577,12 @@ public:
         connect(wavButton,&QPushButton::clicked,this,[this]{exportWav();});
         auto* analyze=button("songAnalyze","Analyze song",footer);
         analyze->setToolTip("Analyze an offline render of the current draft with local Songsee.");
+        if(sequencer){exportButton->hide();wavButton->hide();analyze->hide();}
         connect(analyze,&QPushButton::clicked,this,[this]{
             if(auto* previous=findChild<QDialog*>("songAnalysis")){previous->raise();previous->activateWindow();return;}
             auto* viewer=new ui::SongAnalysisDialog(draft_,this);viewer->show();
         });
-        auto* reload=button("songReload","Reload",footer);save_=button("songSave","Save song",footer);save_->setToolTip("Save note edits live at the next step. Tempo, swing, instrument, chord voice-mode or arrangement changes stop playback.");main->addLayout(footer);
+        auto* reload=button("songReload","Reload",footer);save_=button("songSave",sequencer?"Save patterns":"Save song",footer);save_->setToolTip("Save note edits live at the next step. Tempo, swing, instrument, chord voice-mode or arrangement changes stop playback.");main->addLayout(footer);
         connect(reload,&QPushButton::clicked,this,[this]{if(auto* s=obs_weak_source_get_source(weak_)){base_=draft_=read(s);obs_source_release(s);sync();}});
         connect(save_,&QPushButton::clicked,this,[this]{save();});
         connect(swing_,&QSpinBox::valueChanged,this,[this](int n){if(!syncing_){draft_.swing=unsigned(n);refresh();}});
@@ -534,17 +593,115 @@ public:
             if(wavJob_->finished.load()){finishWav();return;}
             if(wavProgress_){if(wavProgress_->wasCanceled())wavJob_->canceled=true;else wavProgress_->setValue(wavJob_->percent.load());}
         });
-        sync();timer_.setInterval(80);connect(&timer_,&QTimer::timeout,this,[this]{poll();});timer_.start();resize(1080,sizeHint().height());
+        sync();timer_.setInterval(80);connect(&timer_,&QTimer::timeout,this,[this]{poll();});timer_.start();if(!embedded)resize(1080,sizeHint().height());
     }
     ~ComposerDialog()override{wavTimer_.stop();wavJob_.reset();obs_weak_source_release(weak_);}
+    bool saveForNative(){
+        if(auto* sampler=findChild<QDialog*>("songSamplerEditor");sampler&&sampler->isVisible()){
+            state_->setText("Apply or cancel the sampler edits before closing.");return false;
+        }
+        return save();
+    }
     bool matches(obs_source_t* s){auto* w=obs_source_get_weak_source(s);bool match=w==weak_;obs_weak_source_release(w);return match;}
 };
 std::vector<QPointer<ComposerDialog>> dialogs;
+QPointer<QTimer> propertyScanner;
+struct NativePanel{
+    QPointer<QDialog> host;
+    QPointer<ComposerDialog> editor;
+    QPointer<QWidget> view,preview;
+    QPointer<QPushButton> nativeOk,proxyOk;
+    bool okDefault=false;
+    bool viewVisible=false,previewVisible=false;
+};
+std::vector<NativePanel> panels;
+obs_source_t* propertyOwner(QDialog* host){
+    auto* locale=obs_frontend_get_locale_string("Basic.PropertiesWindow");
+    QString format=locale?QString::fromUtf8(locale):QString{};
+    if(!format.contains("%1"))return nullptr;
+    struct Match{QString title,format;obs_source_t* source=nullptr;bool ambiguous=false;} match{host->windowTitle(),format};
+    obs_enum_sources([](void* ctx,obs_source_t* source){
+        auto& m=*static_cast<Match*>(ctx);
+        if(!obs_source_removed(source)&&m.format.arg(QString::fromUtf8(obs_source_get_name(source)))==m.title){
+            if(m.source)m.ambiguous=true;else m.source=obs_source_get_ref(source);
+        }
+        return true;
+    },&match);
+    if(!match.source)return nullptr;
+    auto id=std::string_view(obs_source_get_id(match.source));
+    if(match.ambiguous||(id!="hyperdsp_song_composer"&&id!="hyperdsp_sequencer")){obs_source_release(match.source);return nullptr;}
+    return match.source;
+}
+void removePanel(NativePanel& p){
+    if(p.proxyOk)delete p.proxyOk.data();
+    if(p.nativeOk){p.nativeOk->show();p.nativeOk->setDefault(p.okDefault);}
+    if(p.editor)delete p.editor.data();
+    if(p.view)p.view->setVisible(p.viewVisible);
+    if(p.preview)p.preview->setVisible(p.previewVisible);
+}
+void scanProperties(){
+    for(auto it=panels.begin();it!=panels.end();){
+        if(!it->host){it=panels.erase(it);continue;}
+        if(!it->editor||!it->host->isVisible()){removePanel(*it);it=panels.erase(it);continue;}
+        auto* source=propertyOwner(it->host);
+        bool same=source&&it->editor->matches(source);if(source)obs_source_release(source);
+        if(!same){removePanel(*it);it=panels.erase(it);}else ++it;
+    }
+    for(auto* window:QApplication::topLevelWidgets()){
+        auto* host=qobject_cast<QDialog*>(window);
+        if(!host||!host->isVisible()||!host->inherits("OBSBasicProperties"))continue;
+        if(std::any_of(panels.begin(),panels.end(),[host](const NativePanel& p){return p.host==host;}))continue;
+        auto* frame=host->findChild<QFrame*>("propertiesFrame");
+        auto* preview=host->findChild<QFrame*>("previewFrame");
+        auto* layout=frame?qobject_cast<QBoxLayout*>(frame->layout()):nullptr;
+        auto* box=host->findChild<QDialogButtonBox*>("buttonBox");
+        QWidget* view=nullptr;
+        if(frame)for(auto* child:frame->findChildren<QWidget*>())if(child->inherits("OBSPropertiesView")){if(view){view=nullptr;break;}view=child;}
+        if(!layout||!view||!box||!box->button(QDialogButtonBox::Ok))continue;
+        auto* source=propertyOwner(host);if(!source)continue;
+        const bool seq=std::string_view(obs_source_get_id(source))=="hyperdsp_sequencer";
+        const auto hint=seq?QStringLiteral("Four instruments · eight patterns. Edit the sequencer here."):QStringLiteral("Arrange patterns into a song. Edit the composer here.");
+        bool matchedHint=false;
+        for(auto* label:view->findChildren<QLabel*>())if(label->text()==hint){matchedHint=true;break;}
+        if(!matchedHint){obs_source_release(source);continue;}
+        // Bind the editor to the source's weak reference; no private OBS
+        // C++ ABI dependency. Keep native Properties buttons/rollback.
+        for(auto& d:dialogs)if(d&&d->matches(source))d->close();
+        NativePanel panel;panel.host=host;panel.view=view;panel.preview=preview;
+        panel.viewVisible=!view->isHidden();panel.previewVisible=preview&&!preview->isHidden();
+        panel.editor=new ComposerDialog(source,frame);obs_source_release(source);
+        view->hide();if(preview)preview->hide();
+        layout->addWidget(panel.editor,1);panel.editor->show();
+        // The native OK path must see committed settings before OBS
+        // captures its undo/close state. Keep the original button and
+        // its connections; a proxy validates/saves then invokes it.
+        panel.nativeOk=box->button(QDialogButtonBox::Ok);panel.okDefault=panel.nativeOk->isDefault();
+        auto* confirm=new QPushButton(panel.nativeOk->text(),box);confirm->setObjectName("hyperdspNativeSongOk");
+        box->addButton(confirm,QDialogButtonBox::ActionRole);panel.proxyOk=confirm;
+        panel.nativeOk->setDefault(false);panel.nativeOk->hide();confirm->setAutoDefault(true);confirm->setDefault(true);
+        QObject::connect(confirm,&QPushButton::clicked,panel.editor,[editor=panel.editor,ok=panel.nativeOk]{
+            if(editor&&ok&&editor->saveForNative())ok->click();
+        });
+
+        host->resize(std::max(host->width(),1100),std::max(host->height(),540));
+        panels.push_back(panel);
+    }
+}
+}
+void register_song_properties(){
+    auto* app=qobject_cast<QApplication*>(QCoreApplication::instance());
+    if(!app||!obs_frontend_get_main_window()||propertyScanner)return;
+    propertyScanner=new QTimer(app);propertyScanner->setInterval(150);
+    QObject::connect(propertyScanner,&QTimer::timeout,propertyScanner,[]{scanProperties();});
+    propertyScanner->start();
 }
 void show_song_composer(obs_source_t* source){
     auto* app=qobject_cast<QApplication*>(QCoreApplication::instance());if(!app||!source||QThread::currentThread()!=app->thread())return;
+    // The native scanner normally mounts automatically. The explicit
+    // button remains an escape hatch on an unsupported host layout.
+    for(auto& p:panels)if(p.editor&&p.editor->matches(source)){p.host->raise();p.host->activateWindow();return;}
     std::erase_if(dialogs,[](const auto& p){return p.isNull();});for(auto& d:dialogs)if(d&&d->matches(source)){d->show();d->raise();d->activateWindow();return;}
     auto* d=new ComposerDialog(source);dialogs.emplace_back(d);d->show();
 }
-void close_song_composers(){for(auto& d:dialogs)if(d)delete d.data();dialogs.clear();}
+void close_song_composers(){if(propertyScanner){delete propertyScanner.data();propertyScanner=nullptr;}for(auto& p:panels)removePanel(p);panels.clear();for(auto& d:dialogs)if(d)delete d.data();dialogs.clear();}
 }

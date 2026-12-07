@@ -14,6 +14,7 @@
 extern "C" struct obs_source_info retro_speech_source;
 extern "C" struct obs_source_info midi_instrument_source;
 extern "C" struct obs_source_info song_composer_source;
+extern "C" struct obs_source_info sequencer_source;
 extern "C" struct obs_source_info vocoder_filter;
 extern "C" struct obs_source_info mic_filter;
 extern "C" struct obs_source_info ladspa_filter;
@@ -53,6 +54,7 @@ bool obs_module_load(void)
     obs_register_source(&retro_speech_source);
     obs_register_source(&midi_instrument_source);
     obs_register_source(&song_composer_source);
+    obs_register_source(&sequencer_source);
     obs_register_source(&vocoder_filter);
     obs_register_source(&mic_filter);
     obs_register_source(&ladspa_filter);
@@ -83,6 +85,7 @@ bool obs_module_load(void)
 #endif
 #ifdef HYPERDSP_WITH_BUILDER
     hyperdsp::register_effect_builder();
+    hyperdsp::register_song_properties();
 #endif
     return true;
 }

@@ -324,7 +324,11 @@ runtimes are separately installed, not built into or bundled with HyperDSP.
 Use the engine-specific **Download**, **Add file** and **Open folder** controls in the source properties.
 See [Runtime setup](docs/runtime-setup.md) and [MIDI instrument](docs/midi-instrument.md).
 
-### Song Composer
+### Sequencer and Song Composer
+
+**HyperDSP Sequencer** and **HyperDSP Song Composer** are separate audio sources
+with editors in native OBS Properties. Save patterns in the sequencer, then
+import them into the composer for arrangement. Existing songs remain editable.
 
 A pattern-first music composer audio source with a native 16-step
 channel rack, four chip/Bass Finger or WAV sample tracks, eight patterns and an

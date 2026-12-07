@@ -1,10 +1,24 @@
-# Song Composer
+# Sequencer and Song Composer
 
-Add a **HyperDSP Song Composer** audio source to an OBS scene and
-choose **Open song composer** in its properties. The separate
-source does not replace MIDI Instrument / Chip Lab. The editor
-requires the existing native Qt frontend; the playback core and
-source actions also work without it.
+Add a **HyperDSP Sequencer** audio source for instruments, patterns,
+piano roll, integrated sampler and live mixer. Add a separate
+**HyperDSP Song Composer** audio source for song arrangement.
+Open either source's OBS Properties directly; on the supported
+Qt frontend the rich editor is embedded in that native window.
+Neither source replaces MIDI Instrument / Chip Lab. The playback
+core and source actions also work without the Qt frontend.
+
+The composer has a sequencer picker and **Import saved patterns**.
+Select a sequencer, save its patterns, and import its saved
+instruments, mixer settings, tempo, swing and patterns into the
+composer's draft. The existing bar arrangement is preserved.
+Save or OK commits the imported snapshot. The two sources own
+independent saved state: this is an explicit snapshot transfer,
+not a live source link. Stop the sequencer when playing the
+arrangement to avoid hearing both sources. Refresh updates the
+picker; sources are resolved by UUID, not display name. Existing
+compositions are unchanged and **Edit local patterns** retains
+their editable instrument/pattern rack.
 
 ## Pattern-first workflow
 
@@ -432,3 +446,43 @@ cross-platform qualification.
 
 Full configured Linux suite 96/96 before final waveform contrast adjustment;
 staged and installed native composer fixtures passed afterward.
+
+## Native Properties integration
+
+The Qt frontend recognizes OBSBasicProperties, matches its
+localized title to an unambiguous source of the supported type,
+and checks the native property view's source-specific hint before
+mounting the editor in propertiesFrame. The native view and
+unused preview are hidden, not destroyed. The sampler editor is
+inline in the sequencer; the arrangement view is separate.
+Native OK first validates and commits the editor draft, then
+invokes the original OBS OK action. Native Cancel restores the
+opening settings; Save and Play remain available for auditioning
+while the window stays open. An open sampler must be applied or
+canceled before OK. The original controls are restored when the
+embedded panel is removed. The fallback Open button remains for
+hosts with unsupported native layouts. Analysis and file dialogs
+remain separate utilities. No dependency on Aftermarket and no
+private OBS C++ headers or source changes. This host-layout
+integration is qualified against the installed Linux OBS version,
+not all future OBS/Qt versions.
+
+No song schema change. Both source types share the deterministic
+player and existing serialization. Sequencer exposes the
+play_pattern action (loop pattern 1) and stop_song; the existing
+composer play_song action is unchanged.
+
+Native frontend regression fixture: tests/verify-song-frontend.cpp
+is a test-only OBS module, compiled with Qt6Widgets and linked to
+libobs and obs-frontend-api. Load it ONLY into an isolated, disposable
+OBS profile with the HyperDSP module present. Set VISUAL_EVIDENCE to a
+dedicated temporary directory; the fixture creates a short WAV, opens
+the actual Properties windows, checks the native sequencer and
+arrangement, inline sampler, OK draft commit, Cancel rollback and
+UUID-based pattern transfer, saves screenshots and closes that OBS
+instance. Check the log for COMPOSER_FRONTEND failures=0. It is
+not installed into the normal OBS profile or run in the headless
+CTest suite. The headless composer fixture also tests the separate
+sequencer source's actual audio and action discovery.
+
+Verification: configured Linux suite 96/96, native frontend 10/10, and installed libobs composer/sequencer fixture passed.

@@ -123,10 +123,17 @@ void mixer_meter(void* p,calldata_t* d){
     calldata_set_float(d,"left",ok?c.meters[unsigned(t)][0]:0);
     calldata_set_float(d,"right",ok?c.meters[unsigned(t)][1]:0);
 }
-void discover(void*,calldata_t* d){calldata_set_string(d,"json",R"([{"id":"play_song","label":"Play song"},{"id":"stop_song","label":"Stop song"}])");}
+bool is_sequencer(const Composer* p){return p&&std::string_view(obs_source_get_id(p->source))=="hyperdsp_sequencer";}
+void discover(void* p,calldata_t* d){
+    calldata_set_string(d,"json",is_sequencer(static_cast<Composer*>(p))?
+        R"([{"id":"play_pattern","label":"Play pattern 1"},{"id":"stop_song","label":"Stop"}])":
+        R"([{"id":"play_song","label":"Play song"},{"id":"stop_song","label":"Stop song"}])");
+}
 void action(void* p,calldata_t* d){
     const char* id=calldata_string(d,"id");std::string_view a=id?id:"";
-    calldata_set_bool(d,"accepted",(a=="play_song"||a=="stop_song")&&static_cast<Composer*>(p)->transport(a=="play_song",-1,false));
+    auto* c=static_cast<Composer*>(p);bool seq=is_sequencer(c);
+    const bool play=a=="play_song"||(seq&&a=="play_pattern");
+    calldata_set_bool(d,"accepted",(play||a=="stop_song")&&c->transport(play,seq&&play?0:-1,seq&&play));
 }
 void* create(obs_data_t* s,obs_source_t* source){
     try{
@@ -144,14 +151,17 @@ void* create(obs_data_t* s,obs_source_t* source){
 void destroy(void* p){delete static_cast<Composer*>(p);}
 void deactivate(void* p){static_cast<Composer*>(p)->transport(false,-1,false);}
 const char* name(void*){return "HyperDSP Song Composer";}
+const char* sequencer_name(void*){return "HyperDSP Sequencer";}
+
 obs_properties_t* properties(void* p){
     auto* props=obs_properties_create();
-    obs_properties_add_text(props,"composer_hint","Four instruments · eight patterns · up to 32 bars. Open the composer to write notes and arrange your song.",OBS_TEXT_INFO);
+    bool seq=is_sequencer(static_cast<Composer*>(p));
+    obs_properties_add_text(props,"composer_hint",seq?"Four instruments · eight patterns. Edit the sequencer here.":"Arrange patterns into a song. Edit the composer here.",OBS_TEXT_INFO);
 #ifdef HYPERDSP_WITH_BUILDER
-    if(p)obs_properties_add_button2(props,"open_composer","Open song composer",[](obs_properties_t*,obs_property_t*,void* p){show_song_composer(static_cast<Composer*>(p)->source);return false;},p);
+    if(p)obs_properties_add_button2(props,"open_composer",seq?"Open sequencer":"Open song composer",[](obs_properties_t*,obs_property_t*,void* p){show_song_composer(static_cast<Composer*>(p)->source);return false;},p);
 #endif
     if(p){
-        obs_properties_add_button2(props,"play_song","Play saved song",[](obs_properties_t*,obs_property_t*,void* p){static_cast<Composer*>(p)->transport(true,-1,false);return false;},p);
+        obs_properties_add_button2(props,"play_song",seq?"Play pattern 1":"Play saved song",[](obs_properties_t*,obs_property_t*,void* p){auto* c=static_cast<Composer*>(p);c->transport(true,is_sequencer(c)?0:-1,is_sequencer(c));return false;},p);
         obs_properties_add_button2(props,"stop_song","Stop",[](obs_properties_t*,obs_property_t*,void* p){static_cast<Composer*>(p)->transport(false,-1,false);return false;},p);
     }
     return props;
@@ -161,5 +171,9 @@ extern "C" {
 obs_source_info song_composer_source={
     .id="hyperdsp_song_composer",.type=OBS_SOURCE_TYPE_INPUT,.output_flags=OBS_SOURCE_AUDIO,
     .get_name=name,.create=create,.destroy=destroy,.get_defaults=defaults,.get_properties=properties,.update=update,.deactivate=deactivate
+};
+obs_source_info sequencer_source={
+    .id="hyperdsp_sequencer",.type=OBS_SOURCE_TYPE_INPUT,.output_flags=OBS_SOURCE_AUDIO,
+    .get_name=sequencer_name,.create=create,.destroy=destroy,.get_defaults=defaults,.get_properties=properties,.update=update,.deactivate=deactivate
 };
 }

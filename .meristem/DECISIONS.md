@@ -355,3 +355,22 @@ Use entries like:
 - Native core and OBS editing/audio tests pass. Remaining sampler
   limitations: monophonic retrigger, linear interpolation, no
   separate loop points/crossfade, slicing or sample library.
+
+## 2026-12-07 — Separate native sequencing and arrangement
+
+- User requests separate Sequencer and Song Composer sources and
+  native OBS Properties rather than floating editors. Preserve the
+  original composer ID and schema; register hyperdsp_sequencer using
+  the same engine. Sequencer owns pattern/instrument editing and
+  inline sampler; composer defaults to arrangement. Legacy local
+  patterns remain editable. Explicit UUID-based saved-pattern
+  snapshot import preserves the song's arrangement; no live link
+  or automatic dual-source playback.
+- Native Qt host recognition is guarded by localized title, unique
+  source type and native property hint. Embed into the actual
+  propertiesFrame; preserve original native controls. Native OK
+  commits draft then invokes original OBS action, Cancel restores
+  opening settings. Unsupported layouts retain the fallback button.
+- Actual isolated frontend fixture checks both source types, inline
+  sampler, native OK and Cancel, pattern transfer. Headless fixture
+  checks new source playback/action discovery. No schema change.

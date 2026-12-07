@@ -364,7 +364,28 @@ int main(int argc,char** argv){
     std::printf("COMPOSER_SAMPLE_OBS audio=%g drop/retry=%d\n",sampleAudio,ok);
     obs_source_dec_active(source);obs_set_output_source(1,nullptr);ok=wait("playing",0)&&ok;
     dialog->close();events.qWait(50);
-    obs_source_release(source);obs_data_release(s);obs_shutdown();
+    obs_source_release(source);obs_data_release(s);
+    auto* seqData=obs_data_create();Song sequence;
+    sequence.patterns[0][0][0]={60,100,12};
+    auto sequenceBytes=encode_song(sequence);obs_data_set_string(seqData,"song",sequenceBytes.c_str());
+    auto* seq=obs_source_create("hyperdsp_sequencer","Sequencer fixture",seqData,nullptr);obs_data_release(seqData);
+    ok=seq&&ok;
+    if(seq){
+        obs_set_output_source(1,seq);obs_source_inc_active(seq);obs_source_set_audio_active(seq,true);obs_source_set_audio_mixers(seq,1);
+        auto* proc=obs_source_get_proc_handler(seq);
+        calldata_t d;calldata_init(&d);
+        bool discovered=proc_handler_call(proc,"mqr_source_actions_v1",&d)&&std::string_view(calldata_string(&d,"json")).find("play_pattern")!=std::string_view::npos;
+        calldata_free(&d);calldata_init(&d);calldata_set_string(&d,"id","play_pattern");
+        bool played=proc_handler_call(proc,"mqr_source_action_v1",&d)&&calldata_bool(&d,"accepted");calldata_free(&d);
+        Capture capture;obs_source_add_audio_capture_callback(seq,Capture::callback,&capture);events.qWait(650);obs_source_remove_audio_capture_callback(seq,Capture::callback,&capture);
+        bool audio=capture.frames>0&&capture.energy>0&&!capture.invalid;
+        calldata_init(&d);proc_handler_call(proc,"hyperdsp_composer_status_v1",&d);
+        bool pattern=calldata_bool(&d,"playing")&&calldata_int(&d,"pattern")==0;calldata_free(&d);
+        ok=discovered&&played&&audio&&pattern&&ok;
+        std::printf("COMPOSER_SEQUENCER discovery/playback/audio=%d\n",ok);
+        obs_source_dec_active(seq);obs_set_output_source(1,nullptr);obs_source_release(seq);
+    }
+    obs_shutdown();
     std::printf("COMPOSER_OBS pattern=%g stop=%g first=%g second=%g ended=%g pass=%d\n",pattern,silence,first,second,ended,ok);
     return ok?0:6;
 }
