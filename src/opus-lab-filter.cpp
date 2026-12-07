@@ -3,6 +3,8 @@
 #include "framework/dsp/realtime_handoff.hpp"
 #include <atomic>
 #include <mutex>
+#include <cstdio>
+#include <string>
 
 namespace {
 using namespace hyperdsp;
@@ -12,12 +14,18 @@ struct Prepared {
     unsigned rate=0,channels=0;
     uint64_t generation=0;
 };
+enum class Observation : uint64_t { none, processed, unsupported, no_format, format_changed, missing_planes, no_engine };
 struct Source {
     std::mutex control;
     OpusLabSettings accepted{};
     unsigned rate=0,channels=0;
     bool configured=false,accepted_async=false;
     uint64_t generation=0;
+    unsigned prepared_latency=0;
+    bool rejected=false;
+    // One atomic publishes the latest block's generation, outcome and delay.
+    // The control reader never touches the audio-owned engine.
+    std::atomic<uint64_t> observed{0};
     RealtimeHandoff<Prepared> handoff;
     uint64_t previous_generation=0;
     uint64_t next_timestamp=0;
@@ -44,12 +52,14 @@ void defaults(obs_data_t* s){
 }
 void update(void* ptr,obs_data_t* s){
     auto* f=static_cast<Source*>(ptr);if(!f)return;
-    obs_audio_info ai{};if(!obs_get_audio_info(&ai))return;
+    obs_audio_info ai{};if(!obs_get_audio_info(&ai)){
+        std::lock_guard lock(f->control);f->rejected=true;return;
+    }
     const auto channels=get_audio_channels(ai.speakers);
     auto cfg=read(s);
     const bool async=obs_data_get_bool(s,"async_codec");
     std::lock_guard lock(f->control);
-    if(f->configured&&f->accepted==cfg&&f->accepted_async==async&&f->rate==ai.samples_per_sec&&f->channels==channels)return;
+    if(!f->rejected&&f->configured&&f->accepted==cfg&&f->accepted_async==async&&f->rate==ai.samples_per_sec&&f->channels==channels)return;
     try{
         auto p=std::make_unique<Prepared>();p->rate=ai.samples_per_sec;p->channels=channels;
         if(p->rate==48000&&(channels==1||channels==2)){
@@ -57,13 +67,64 @@ void update(void* ptr,obs_data_t* s){
             else p->engine=std::make_unique<OpusLab>(channels,cfg);
         }
         p->generation=++f->generation;
+        f->prepared_latency=p->async?p->async->latency_samples():p->engine?p->engine->latency_samples():0;
+        f->rejected=false;
         f->accepted_async=async;
         f->accepted=cfg;f->rate=p->rate;f->channels=channels;f->configured=true;
         f->handoff.publish(std::move(p));
-    }catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP Opus Lab] Settings rejected: %s",e.what());}
+    }catch(const std::exception& e){f->rejected=true;blog(LOG_WARNING,"[HyperDSP Opus Lab] Settings rejected: %s",e.what());}
+}
+void observe(Source& f,const Prepared* p,Observation state,unsigned delay=0) noexcept {
+    f.observed.store(((p?p->generation:0)<<24)|(uint64_t(delay)<<8)|uint64_t(state),std::memory_order_relaxed);
+}
+struct RuntimeStatus {
+    std::string state,text;
+    unsigned rate=0,channels=0,prepared=0,observed=0;
+    bool block_seen=false,rejected=false;
+};
+RuntimeStatus runtime_status(Source* f){
+    RuntimeStatus r;
+    if(!f){r.state="unavailable";r.text="Create the filter to inspect its runtime state.";return r;}
+    std::lock_guard lock(f->control);
+    r.rate=f->rate;r.channels=f->channels;r.prepared=f->prepared_latency;r.rejected=f->rejected;
+    const auto word=f->observed.load(std::memory_order_relaxed);
+    auto outcome=(word>>24)==f->generation?Observation(word&255):Observation::none;
+    r.block_seen=outcome!=Observation::none;
+    if(r.block_seen)r.observed=unsigned((word>>8)&65535);
+    std::string detail;
+    if(!f->configured){r.state="unavailable";detail="Audio format or codec preparation unavailable.";}
+    else if(outcome==Observation::format_changed){r.state="format_changed";detail="Bypass: audio format changed; reopen settings or update the filter.";}
+    else if(outcome==Observation::no_format){r.state="unavailable";detail="Bypass: audio format unavailable.";}
+    else if(outcome==Observation::missing_planes){r.state="missing_planes";detail="Bypass: missing audio channel data.";}
+    else if(f->rate!=48000||(f->channels!=1&&f->channels!=2)){
+        r.state="unsupported_format";detail="Bypass: requires OBS audio at 48 kHz, mono or stereo. Change Settings → Audio to use Opus Lab.";
+    }else if(outcome==Observation::no_engine){r.state="unavailable";detail="Bypass: no prepared codec.";}
+    else if(outcome==Observation::processed){r.state="processed";detail="Last audio block: processed (worker mode may use delayed dry on a missed deadline).";}
+    else{r.state="waiting";detail="Waiting for an audio block to adopt the prepared codec.";}
+    char format[160];
+    std::snprintf(format,sizeof format,"Prepared: %u Hz, %u channel(s), %s. Nominal delay: %.1f ms (%u samples). ",
+        r.rate,r.channels,f->accepted_async?"worker":"synchronous",r.rate?1000.*r.prepared/r.rate:0.,r.prepared);
+    r.text=std::string(format)+detail;
+    if(r.block_seen){
+        char delay[96];
+        std::snprintf(delay,sizeof delay," Last block delay: %.1f ms (%u samples).",r.rate?1000.*r.observed/r.rate:0.,r.observed);
+        r.text+=delay;
+    }
+    if(r.rejected)r.text+=" Latest settings preparation failed; previous prepared state retained.";
+    r.text+=" Snapshot on open/refresh; not proof of current audio activity. No OBS-wide compensation.";
+    return r;
 }
 void* create(obs_data_t* s,obs_source_t* ctx){
     auto f=std::make_unique<Source>();update(f.get(),s);
+    proc_handler_add(obs_source_get_proc_handler(ctx),
+        "void hyperdsp_opus_lab_status_v1(out string state, out string status, out int sample_rate, out int channels, out int prepared_latency_samples, out int observed_latency_samples, out bool block_seen, out bool settings_rejected)",
+        [](void* p,calldata_t* c){
+            auto r=runtime_status(static_cast<Source*>(p));
+            calldata_set_string(c,"state",r.state.c_str());calldata_set_string(c,"status",r.text.c_str());
+            calldata_set_int(c,"sample_rate",r.rate);calldata_set_int(c,"channels",r.channels);
+            calldata_set_int(c,"prepared_latency_samples",r.prepared);calldata_set_int(c,"observed_latency_samples",r.observed);
+            calldata_set_bool(c,"block_seen",r.block_seen);calldata_set_bool(c,"settings_rejected",r.rejected);
+        },f.get());
     proc_handler_add(obs_source_get_proc_handler(ctx),
         "void hyperdsp_opus_lab_stats_v1(out int encoded, out int lost, out int plc, out int fec, out int errors, out int bytes, out int latency_samples)",
         [](void* p,calldata_t* c){
@@ -92,8 +153,16 @@ void* create(obs_data_t* s,obs_source_t* ctx){
 }
 void destroy(void* p){delete static_cast<Source*>(p);}
 const char* name(void*){return "HyperDSP Opus Lab";}
-obs_properties_t* properties(void*){
+obs_properties_t* properties(void* data){
     auto* p=obs_properties_create();
+    auto* status=obs_properties_add_text(p,"runtime_status",runtime_status(static_cast<Source*>(data)).text.c_str(),OBS_TEXT_INFO);
+    obs_property_text_set_info_word_wrap(status,true);
+    if(data)obs_properties_add_button2(p,"runtime_refresh","Refresh runtime status",[](obs_properties_t* props,obs_property_t*,void* ptr){
+        auto* status=obs_properties_get(props,"runtime_status");
+        if(!status)return false;
+        obs_property_set_description(status,runtime_status(static_cast<Source*>(ptr)).text.c_str());
+        return true;
+    },data);
     obs_properties_add_text(p,"notice","48 kHz mono/stereo only. Intentional codec delay (~46.5 ms synchronous, ~86.5 ms worker); no OBS-wide latency compensation. Settings changes and timestamp gaps re-prime the codec. Use for creative effects or speech experiments, not sample-accurate capture.",OBS_TEXT_INFO);
     auto* async=obs_properties_add_bool(p,"async_codec","Process codec on worker (adds 40 ms)");
     obs_property_set_long_description(async,"Bounded worker queues and timestamp-aligned delayed dry fallback if the result misses its presentation deadline. Existing synchronous scenes retain their original delay.");
@@ -123,9 +192,14 @@ obs_audio_data* process(void* ptr,obs_audio_data* audio){
     const auto start=std::chrono::steady_clock::now();
     auto* p=f->handoff.consume();
     obs_audio_info ai{};
-    if(!p||(!p->engine&&!p->async)||!obs_get_audio_info(&ai)||ai.samples_per_sec!=p->rate||
-       get_audio_channels(ai.speakers)!=p->channels||!audio->data[0]||(p->channels==2&&!audio->data[1])){
-        f->contiguous=false;f->async_active=0;publish(*f,{},0);return audio;
+    auto bypass=Observation::none;
+    if(!p)bypass=Observation::no_engine;
+    else if(!p->engine&&!p->async)bypass=Observation::unsupported;
+    else if(!obs_get_audio_info(&ai))bypass=Observation::no_format;
+    else if(ai.samples_per_sec!=p->rate||get_audio_channels(ai.speakers)!=p->channels)bypass=Observation::format_changed;
+    else if(!audio->data[0]||(p->channels==2&&!audio->data[1]))bypass=Observation::missing_planes;
+    if(bypass!=Observation::none){
+        f->contiguous=false;f->async_active=0;publish(*f,{},0);observe(*f,p,bypass);return audio;
     }
     auto ts=audio->timestamp;
     // tolerate ordinary timestamp rounding/jitter; large gaps/rewinds
@@ -151,6 +225,7 @@ obs_audio_data* process(void* ptr,obs_audio_data* audio){
         p->engine->process(planes,audio->frames);
         publish(*f,p->engine->stats(),p->engine->latency_samples());
     }
+    observe(*f,p,Observation::processed,p->async?p->async->latency_samples():p->engine->latency_samples());
     const auto ns=uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
         std::chrono::steady_clock::now()-start).count());
     ++f->callback_count;

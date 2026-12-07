@@ -281,3 +281,22 @@ No full freshly built suite qualification claimed.
 No production install, publication, actual desktop interaction or
 broadcast-session qualification. Unrelated pre-existing retro/package
 edits are outside this checkpoint. See docs/effect-builder.md.
+
+## Opus Lab bypass and nominal delay visibility (2026-12-07)
+
+Suite UX FP-06/13 partial: native Properties runtime snapshot and explicit
+refresh, plus additive hyperdsp_opus_lab_status_v1. Prepared rate/channels,
+mode and nominal delay distinct from last observed block state/delay;
+unsupported format is explicit bypass, new generation waiting until
+consumed, preparation rejection reported separately. One packed lock-free
+atomic observation in audio callback; no new control mutex, allocation,
+logging or property updates in callback. Existing DSP/timing semantics and
+legacy procedures retained. RED actual module missing status/refresh.
+GREEN rebuilt all nine Opus CTests, including five actual OBS paths:
+48 kHz synchronous/worker/DRED and unsupported 44.1 kHz mono/48 kHz 5.1.
+Bypass tests verify output audio arrives, zero codec counters/delay,
+correct prepared format and actual observed block. Nominal delays
+46.5/86.5/126.5 ms in tested modes; not measured end-to-end A/V latency.
+No continuous activity/disabled-filter monitor or live desktop GUI
+qualification, no full 96-test suite rerun. Existing unrelated retro
+runtime/package changes excluded. No live install/push.

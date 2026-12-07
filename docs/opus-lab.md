@@ -29,6 +29,25 @@ host buffers; no hard realtime/deadline or allocation-free libopus claim.
 Avoid timing-critical live use until profiled. No graph node or automatic
 catalog entry yet; add via the native OBS filter picker.
 
+Native Properties show a runtime snapshot with the prepared OBS sample rate,
+channel count, processing mode and nominal delay in milliseconds and samples.
+Use **Refresh runtime status** after audio arrives or settings change. Unsupported
+formats explicitly report bypass and zero codec delay; a supported newly
+prepared generation reports waiting until the audio callback adopts it.
+The last observed block's outcome and delay are distinct from the prepared
+delay. The readout reports missing planes, format changes and preparation
+rejection where observed. It is not continuous activity monitoring, measured
+end-to-end latency, or a guarantee that a disabled/idle filter is processing.
+Worker fallback can still deliver delayed dry audio.
+
+The optional control-path procedure `hyperdsp_opus_lab_status_v1` returns
+state, status, sample_rate, channels, prepared_latency_samples,
+observed_latency_samples, block_seen and settings_rejected.
+State describes the prepared generation and its last observed block.
+The callback publishes a single packed lock-free observation (generation,
+outcome, delay); formatting and the prepared-state mutex are control-path
+only. Existing stats/timing/recovery procedures are unchanged.
+
 Stats procedure hyperdsp_opus_lab_stats_v1 returns encoded, lost, plc, fec,
 errors, bytes and latency_samples. Counts cover the active stream segment;
 lost counts resolved pending packets, not the final outstanding packet.
