@@ -15,24 +15,24 @@ Both deterministic effect plugins may optionally consume data published by eithe
 
 The first verified target is the microphone coloration filter: dynamic, condenser, ribbon, telephone, vintage radio, tape and dry bypass, with spectral sweep and resonance controls. These are procedural tones, not measured microphone reproductions. Profile stages use fixed-capacity storage and settings are adopted at block boundaries without a processing mutex.
 
-All eight platform/SDK jobs passed at source checkpoint `9026c97` in the [verified Actions run](https://github.com/myrqyry/hyperdsp/actions/runs/46092205201) (OBS 32.2.0 and 33.0.3; Linux x86_64, Windows x64, macOS Intel and Apple Silicon). The run produced eight downloadable test packages. Choose the package matching your installed OBS and architecture; CI artifacts are not tagged releases and may expire. The post-merge repeatability fixes are included in that successful run, including the 59-case regression and package gates. The native build retains
-LADSPA hosting, Clock Sync and the Qt Effect Builder; Windows/macOS native device playback
-for the isolated audition panel remains outstanding. See [CI qualification](docs/ci.md).
+See [CI qualification](docs/ci.md) for the required test and package gates,
+local and hosted results by source checkpoint, and platform limitations.
 
 ## Build and test (Linux)
 
-Requires a C++20 compiler, CMake, OBS development headers, libobs, Jansson development headers/library, and LADSPA SDK headers (on Mint: libjansson-dev and ladspa-sdk; Convolution and Clock Sync use libsamplerate0-dev). Run `tests/verify.sh` for a fresh Debug build and the configured CTest suite, including numerical DSP checks and real libobs audio capture. Qt widget tests require the Effect Builder dependencies (Qt 6 Widgets), not a separate Qt Test module; LADSPA integration and CLI fixture tests require the SDK `amp.so` test plugin and Python 3. No model, download, physical audio device or neural dependency is needed.
+Requires a C/C++ toolchain with C++20 support, CMake 3.20 or later, OBS development headers, libobs, Jansson and libsamplerate development headers/libraries, and LADSPA SDK headers (on Mint: libjansson-dev, libsamplerate0-dev and ladspa-sdk). Convolution requires libsamplerate even with Clock Sync disabled. Run `tests/verify.sh` for a fresh Debug build and the configured CTest suite, including numerical DSP checks and real libobs audio capture. Qt widget tests require Qt 6 Widgets and the OBS frontend development library, not a separate Qt Test module. The LADSPA SDK `amp.so` fixture enables the LADSPA integration cases; the scanner and CLI fixture tests also require Python 3. No physical audio device is needed.
+
+With the Qt frontend enabled, the default build uses Python 3 to fetch and build the pinned eSpeak NG renderer. For an offline build, configure CMake with `-DHYPERDSP_RETRO_RUNTIME_ARCHIVE=/path/to/espeak-ng-1.52.0.tar.gz` or omit the renderer with `-DHYPERDSP_BUILD_RETRO_RUNTIME=OFF`. These are direct CMake options; `tests/verify.sh` uses the defaults. See [Retro Speech](docs/retro-speech.md#computer-voice-families).
 
 On a headless Linux host with Xvfb available, run `xvfb-run -a tests/verify.sh` to provide a display for libobs.
 
 ### Shared CI packages
 
 [Shared OBS plugin CI](.github/workflows/ci.yml) targets Linux x86-64, Windows x64, macOS Intel and Apple Silicon
-with pinned OBS 32.2.0 and 33.0.3 SDKs. The current inventory has 63 configured tests, including
-Qt Effect Builder, Clock Sync, real libobs audio and LADSPA discovery,
-are required. The versioned packages contain the plugin, all 11 graph
-presets, licensing and the installed effect-library/scanner tools.
-The CI tests the extracted package as well as the build tree.
+with pinned OBS 32.2.0 and 33.0.3 SDKs. The versioned packages include the
+plugin, graph presets, licensing, the bundled speech renderer and the
+effect-library/scanner tools. See [CI qualification](docs/ci.md) for the
+required test inventory and package checks.
 OBS32 uses `bin/64bit/hyperdsp.so`; OBS33 uses `hyperdsp.so` at the
 plugin root. For local CMake installs, choose
 `-DHYPERDSP_PACKAGE_LAYOUT=legacy` (default) or `modern` for the
@@ -41,7 +41,7 @@ Windows packages use the corresponding native DLL layout; macOS packages use a s
 
 ## Real-time processing
 
-All 15 OBS filter adapters now adopt prepared settings or engines at block boundaries without a HyperDSP processing mutex or contention-induced dry fallback. Ordinary edits preserve DSP history; explicit structural changes can reset state and are not crossfaded. Control-side serialization, OBS host locks and third-party plugin behavior are separate. Graph/standalone telemetry publishes bounded snapshots without waiting on readers. Linux [callback profiling](docs/realtime-profiling.md) covers all adapters, allocation auditing, multiple sample rates/layouts, concurrent updates and real OBS mixer capture. The optimized FFT reduced measured spectral and graph callback CPU substantially; this is not a universal deadline guarantee.
+The OBS adapters covered by the [real-time refactor and callback profiling](docs/realtime-profiling.md) adopt prepared settings or engines at block boundaries without a HyperDSP processing mutex or contention-induced dry fallback. Ordinary edits preserve DSP history; structural changes can reset state. Graph and Convolution offer explicit crossfades for compatible replacements. Control-side serialization, OBS host locks and third-party plugin behavior are separate. Graph/standalone telemetry publishes bounded snapshots without waiting on readers. The Linux profiling includes allocation auditing, multiple sample rates/layouts, concurrent updates and real OBS mixer capture; it does not establish a universal deadline guarantee.
 
 ## Clock Sync
 
@@ -173,7 +173,7 @@ Add **HyperDSP Color** for tanh saturation, cubic soft clipping, hard clipping, 
 
 Nonlinear modes offer optional 2× or 4× filtered oversampling using windowed-sinc FIR interpolation and decimation. Both modes delay the signal by 24 base-rate samples; the parallel dry path is aligned internally. This is not OBS-wide latency compensation. Bitcrushing intentionally preserves aliasing and does not oversample. Changing effect type or oversampling resets state rather than crossfading.
 
-Four shared modulation routes control drive, bit depth, sample hold, wet/dry and output amplitude in destination units, including optional Sight and Sound inputs. As with other native effects, the underlying engine is independent of OBS and can be reused in future effect graphs. See [color verification](docs/color.md).
+Four shared modulation routes control drive, bit depth, sample hold, wet/dry and output amplitude in destination units, including optional Sight and Sound inputs. The standalone filter and graph nodes share the same Color engine. See [color verification](docs/color.md).
 
 ## Native time effects
 
@@ -235,6 +235,8 @@ Select **Sidechain audio peak** in Dynamics, Color, Time, Space, Spectral or For
 
 Both native filters and LADSPA routes can select **Sound category confidence** as a modulation source. Choose the attached Sound classifier by its parent/filter UUID (shown with its display name), enter the exact category label, choose a destination and set signed depth/amount. A negative depth can attenuate or close an effect when the selected category becomes active. Sound must already be producing category scores; HyperDSP neither starts inference nor loads a model. Without Sound, an unavailable category, a disabled/detached source or a stale snapshot, the external contribution returns to zero and the underlying effect stays active at its base settings.
 
+For a compatible Sound Micro VAD producer, select its channel and use the `Voice activity` category. See [Sound interop](docs/sound-interop.md#micro-vad-producer-2026-12-06) for the picker and fallback behavior.
+
 The adapter reads the existing `sound_signal_read_v1` category stream via libobs on a single shared external-signal background polling thread (nominally every 100 ms). The audio path consumes a timestamped atomic score snapshot and ramps changes over 10 ms. Snapshots older than 500 ms on the consumer side are discarded, in addition to Sound's own availability/expiry checks. Polling is serial; a stalled producer can delay other subscribers, whose snapshots then also expire. No required Sound dependency, shared C++ ABI, model execution or producer call from the audio callback. The category entry is currently exact-label text, not a category browser. See [interop verification](docs/sound-interop.md).
 
 ### Optional Sight visual signals
@@ -245,7 +247,7 @@ The adapter validates procedure version, buffer size, sequence, dimensions, kind
 
 ### Unified effect inventory
 
-The shared native mode registry drives all twelve native OBS filter selectors and lists 45 processing modes (excluding bypass). The `hyperdsp-effects` tool combines this registry with the local scanned LADSPA catalog, without opening any plugin or starting OBS:
+The shared native mode registry drives the selectors for the twelve [effect library](docs/effect-library.md) families. The `hyperdsp-effects` tool combines this registry with the local scanned LADSPA catalog, without opening any plugin or starting OBS:
 
 ```sh
 build/hyperdsp-effects --search "pitch"
@@ -329,7 +331,3 @@ external SDK or alternate build required in chip mode. Select the
 synthesis engine and a register-programmed instrument preset in OBS.
 See [Chip Lab](docs/chip-lab.md).
 The chip-specific library offers 402 mode/preset combinations, including all OPLL instrument-table selections and original FM, SID, pulse, wavetable and noise patches. Native register overrides include FM operator envelopes and levels, SID filter/ADSR, pulse duty, waveform and noise controls. Successful sound edits preserve the enabled ALSA input port, although held notes are released.
-
-### Shared CI
-
-OBS 32/33 uses shared engine revision `47121f8` for SDK, build, CTest and archive mechanics. HyperDSP retains its exact 84-case inventory, native loader, portable dependency and speech runtime checks, and extracted-module/scanner/CLI verification. Hosted qualification remains required.

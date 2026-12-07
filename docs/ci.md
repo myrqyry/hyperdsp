@@ -1,17 +1,23 @@
 # CI qualification
 
-Shared obs-plugin-ci pin e9eb704437e606721ee92d7d064c4b8168fd8f53.
+The [workflow](../.github/workflows/ci.yml) pins the shared obs-plugin-ci
+engine for SDK provisioning, builds, CTest and archive tooling.
 Full profile: OBS 32.2.0 and 33.0.3 on Linux x86-64, Windows x64, macOS Intel and macOS Apple Silicon.
-The first HyperDSP CI workflow originally required all 54 named tests; the current inventory is 63; the
-JUnit gate rejects missing, extra, skipped or failed tests. Qt Builder,
-Clock Sync and LADSPA SDK fixture support must remain enabled.
-The caller uses the shared SDK shell recipe, Rust pack and payload-manifest
-commands instead of local archive writers. Versioned runtime packages
-retain the required trusted project-built helper tools, 11 graph presets
-and license. Source is exported from HEAD without agent/project-state
-files; the manifest verifies the actual binary archive payload.
+The [caller](../.github/scripts/ci-native.py) requires the exact
+[84-case inventory](../tests/ci-test-inventory.txt); the JUnit gate rejects
+missing, extra, skipped or failed tests. Qt Builder, Clock Sync and the
+LADSPA amplifier fixture are required. The package checks cover the
+staged native module and installed scanner/CLI, bundled speech renderer
+and data, graph presets and license notices. Linux exercises the
+extracted archive; Windows checks SDK DLL staging and loads the module
+in a fresh process. Source is exported from HEAD without `AGENTS.md` or
+`.meristem/`; the manifest verifies the binary archive payload.
 
 ## Current qualification
+
+The expanded inventory has a [local Linux Release checkpoint](sound-interop.md#mainline-reconciliation-and-installed-acceptance-2026-12-06): 84/84 at `7b794b9` with concurrent working-tree changes included. That checkpoint does not qualify the expanded inventory on the hosted matrix. The earlier eight-target pass at `9026c97` (59 cases per target) is recorded under [post-merge repeatability corrections](#post-merge-repeatability-corrections). CI artifacts may expire; use the package for your OBS version and architecture. The isolated audition panel does not provide native Windows or macOS device playback.
+
+## PR #2 qualification checkpoint
 
 PR #2 merged at 5a09e5c. The exact final PR head 2b7dafe passed [run 46088111680](https://github.com/myrqyry/hyperdsp/actions/runs/46088111680), following the all-green [run 46084707743](https://github.com/myrqyry/hyperdsp/actions/runs/46084707743) at c6fea47.
 

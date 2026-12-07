@@ -59,9 +59,12 @@ The module resolves the renderer only from its own OBS data path and
 passes that directory explicitly for voice data. Missing files fail
 clearly without falling back to the host installation. The worker
 bounds rendering time and output and validates mono PCM16 WAV.
-Build-time optional HYPERDSP_RETRO_RUNTIME_ARCHIVE permits a cached
-copy of the pinned source. Developers can disable the runtime using
-HYPERDSP_BUILD_RETRO_RUNTIME=OFF; DSP-only builds do not include it.
+The build requires Python 3 for `tools/build-retro-runtime.py`, which
+downloads the pinned source unless CMake is configured with
+`-DHYPERDSP_RETRO_RUNTIME_ARCHIVE=/path/to/espeak-ng-1.52.0.tar.gz`.
+The recipe verifies the checksum in either case. Developers can disable
+the renderer with `-DHYPERDSP_BUILD_RETRO_RUNTIME=OFF`; DSP-only builds
+do not include it.
 
 In the installed 1.51 reference and bundled 1.52.0 OBS tests, output for HELLO was distinct across
 these seven voices; Klatt 6 matched Klatt 1 byte for byte and is not
