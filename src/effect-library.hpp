@@ -66,6 +66,16 @@ inline constexpr NativeMode formant_modes[]={
     {0,"Bypass","Utility","Unprocessed audio"},
     {1,"Vowel morph","Resonators","Interpolate illustrative vowel resonances"},
     {2,"Custom resonator bank","Resonators","Three independently tunable bands"}};
+inline constexpr NativeMode pedal_modes[]={
+    {0,"Bypass","Utility","Unprocessed audio"},
+    {1,"Classic overdrive","Guitar / Pedals","Soft clipping and tonal shaping"},
+    {2,"Vintage hard distortion","Guitar / Pedals","Hard clipping and tone controls"},
+    {3,"Vintage fuzz","Guitar / Pedals","Asymmetric nonlinear fuzz"},
+    {4,"Chainsaw metal","Guitar / Pedals","Two-stage high-gain clipping and EQ"},
+    {5,"Sustainer","Guitar / Pedals","Compression and sustain"},
+    {6,"Pedal phaser","Guitar / Pedals","Swept phase effect"},
+    {7,"Manual wah","Guitar / Pedals","Expression-controlled resonant bandpass"},
+    {8,"Performance wah","Guitar / Pedals","Audio-driven expression and rhythmic response"}};
 inline constexpr NativeFamily native_families[]={
     {"hyperdsp_mic_filter","HyperDSP Microphone DSP","mic_type",mic_modes},
     {"hyperdsp_native_filter","HyperDSP Filter","mode",filter_modes},
@@ -78,7 +88,8 @@ inline constexpr NativeFamily native_families[]={
     {"hyperdsp_time_filter","HyperDSP Time","mode",time_modes},
     {"hyperdsp_space_filter","HyperDSP Space","mode",space_modes},
     {"hyperdsp_spectral_filter","HyperDSP Spectral","mode",spectral_modes},
-    {"hyperdsp_formant_filter","HyperDSP Formant","mode",formant_modes}};
+    {"hyperdsp_formant_filter","HyperDSP Formant","mode",formant_modes},
+    {"hyperdsp_pedal_filter","HyperDSP Pedals","mode",pedal_modes}};
 inline void add_native_modes(obs_property_t* property,std::span<const NativeMode> modes){
     for(auto& m:modes)obs_property_list_add_int(property,m.name,m.value);
 }

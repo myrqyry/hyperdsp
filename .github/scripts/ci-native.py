@@ -149,6 +149,8 @@ def stage(root, installed, stage_root, target, version):
             assets[f'data/licenses/{component}/{name}'] = root/'third_party'/component/name
     for name in ('License.txt', 'PROVENANCE.md'):
         assets['data/licenses/stella-tia/'+name] = root/'third_party/stella-tia'/name
+    for name in ("LICENSE", "PROVENANCE.md"):
+        assets["data/licenses/cvdsp/"+name] = root/"third_party/cvdsp"/name
     expected = {module, *(installed / name for name in assets), *(installed/'tools'/tool for tool in tools)}
     entries = list(installed.rglob('*'))
     if any(p.is_symlink() for p in entries) or {p for p in entries if p.is_file()} != expected:

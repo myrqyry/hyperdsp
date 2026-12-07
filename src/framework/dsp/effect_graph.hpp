@@ -59,7 +59,7 @@ class PreparedGraph {
 public:
     // All settings are plain fixed-size data. The control owner prepares a
     // complete latest-wins target; audio alone modifies the running engines.
-    using BaseSettings=std::variant<std::monostate,float,ColorSettings,SpectralSettings,FilterSettings,DynamicsSettings,MultibandSettings,StereoSettings,TransientSettings,BandTransientSettings,DynamicEqSettings,TimeSettings,SpaceSettings,FormantSettings,MicSettings>;
+    using BaseSettings=std::variant<std::monostate,float,PedalSettings,ColorSettings,SpectralSettings,FilterSettings,DynamicsSettings,MultibandSettings,StereoSettings,TransientSettings,BandTransientSettings,DynamicEqSettings,TimeSettings,SpaceSettings,FormantSettings,MicSettings>;
     struct ParameterEntry {BaseSettings base;uint64_t version=0;};
     struct ParameterSnapshot {
         std::array<ParameterEntry,16> nodes{};
@@ -68,7 +68,7 @@ public:
     static_assert(std::is_trivially_copyable_v<ParameterSnapshot>);
 private:
     struct Node {
-        std::variant<GainNode,std::unique_ptr<Color>,std::unique_ptr<Spectral>,std::unique_ptr<NativeFilter>,std::unique_ptr<Dynamics>,std::unique_ptr<Multiband>,std::unique_ptr<Stereo>,std::unique_ptr<Transient>,std::unique_ptr<BandTransient>,std::unique_ptr<DynamicEq>,std::unique_ptr<TimeEffect>,std::unique_ptr<Space>,std::unique_ptr<Formant>,std::unique_ptr<MicNode>,std::unique_ptr<LadspaEngine>> engine{GainNode{}};
+        std::variant<GainNode,std::unique_ptr<Pedal>,std::unique_ptr<Color>,std::unique_ptr<Spectral>,std::unique_ptr<NativeFilter>,std::unique_ptr<Dynamics>,std::unique_ptr<Multiband>,std::unique_ptr<Stereo>,std::unique_ptr<Transient>,std::unique_ptr<BandTransient>,std::unique_ptr<DynamicEq>,std::unique_ptr<TimeEffect>,std::unique_ptr<Space>,std::unique_ptr<Formant>,std::unique_ptr<MicNode>,std::unique_ptr<LadspaEngine>> engine{GainNode{}};
         std::function<void(const Values&)> apply;
         ParameterEntry parameters;
         bool mapped=false;
@@ -146,6 +146,7 @@ private:
                 if(it==after.end()||!std::isfinite(it->second)||it->second<gain_min||it->second>gain_max)return false;
                 base=float(it->second);return true;
             }
+            else if constexpr(std::is_same_v<S,PedalSettings>)return patch_fields(base,S{},pedal_parameters,before,after);
             else if constexpr(std::is_same_v<S,ColorSettings>)return patch_fields(base,S{},color_parameters,before,after);
             else if constexpr(std::is_same_v<S,SpectralSettings>)return patch_fields(base,S{},spectral_parameters,before,after);
             else if constexpr(std::is_same_v<S,FilterSettings>)return patch_fields(base,S{},native_parameters,before,after);
@@ -316,6 +317,12 @@ public:
                 }
                 auto& gain=std::get<GainNode>(n.engine);
                 gain.ramp=std::max(1u,rate/100);gain.gain.reset(std::pow(10.f,db/20));
+            }else if(mode(spec.effect,"native:hyperdsp_pedal_filter:",m,8)){
+                PedalSettings settings;settings.mode=m;
+                for(auto& [k,v]:spec.params)if(!assign_parameter(settings,pedal_parameters,k,v))return fail("Invalid pedal parameter: "+k);
+                auto engine=std::make_unique<Pedal>();
+                if(!bind_native(n,engine.get(),settings,pedal_parameters,mappings[i],g->values_))return fail("Invalid pedal binding");
+                engine->reset(rate,channels,settings);n.engine=std::move(engine);
             }else if(mode(spec.effect,"native:hyperdsp_color_filter:",m,6)){
                 ColorSettings settings;settings.mode=ColorMode(m);
                 for(auto& [k,v]:spec.params){

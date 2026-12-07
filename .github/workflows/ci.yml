@@ -21,5 +21,5 @@ jobs:
       retry-safe-engine-artifacts: true
       retry-safe-artifacts: true
       verify-source-payload: true
-      minimum-tests: 84
+      minimum-tests: 86
       source-package: true

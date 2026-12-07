@@ -55,6 +55,8 @@ opus-dred
 opus-dred-obs
 opus-lab
 opus-obs
+pedal-core
+pedal-obs
 portable-discovery
 reactive-source
 realtime-handoff

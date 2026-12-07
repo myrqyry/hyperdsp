@@ -1,5 +1,6 @@
 #pragma once
 #include "color.hpp"
+#include "pedal.hpp"
 #include "spectral.hpp"
 #include "native_filter.hpp"
 #include "dynamics.hpp"
@@ -24,6 +25,15 @@ template<class S> struct FloatParameter {
     float& get(S& s)const{return member?s.*member:(s.*array)[index];}
     float get(const S& s)const{return member?s.*member:(s.*array)[index];}
 };
+inline constexpr FloatParameter<PedalSettings> pedal_parameters[]={
+    {"amount","Amount",0,1,.01,"",&PedalSettings::amount},
+    {"tone","Tone / resonance",0,1,.01,"",&PedalSettings::tone},
+    {"rate_hz","Phaser rate",.1,10,.1," Hz",&PedalSettings::rate_hz},
+    {"expression","Pedal position",0,1,.01,"",&PedalSettings::expression},
+    {"bpm","Expression tempo",40,240,1," BPM",&PedalSettings::bpm},
+    {"input_db","Input gain",-24,24,.1," dB",&PedalSettings::input_db},
+    {"mix","Wet / dry",0,1,.01,"",&PedalSettings::wet},
+    {"output_db","Output gain",-24,24,.1," dB",&PedalSettings::output_db}};
 inline constexpr FloatParameter<ColorSettings> color_parameters[]={
     {"drive","Drive",-24,36,.1," dB",&ColorSettings::drive},
     {"bits","Bit depth",2,16,1," bits",&ColorSettings::bits},

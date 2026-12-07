@@ -117,3 +117,18 @@ Use entries like:
   render and native properties/OBS capture, not physical hardware or
   listening quality. Manual override keys are shared within chip families;
   named user patch banks and in-place editing remain follow-up.
+
+## 2026-12-06 — AUDIO_DSP pedal integration
+
+- Selectively vendor 34 MIT headers from AUDIO_DSP revision
+  140ab06b36baf0ea354776583f719fca78af5331. Add seven real pedal
+  processors plus Performance Wah using the upstream ExpressionEngine.
+  Standalone and graph use the same parameter schema; 54 native modes.
+- Native-rate-only processing, correct upstream hardcoded 8x preparation
+  for this adapter, zero default fuzz bias for silent-channel behavior.
+  Do not expose oversampling without proper filter/latency qualification.
+  Independent channel state, 64-sample fixed analysis windows, local
+  expression clock. No VST SDK import or replacement of existing host.
+- Evidence and limits in docs/pedals.md. All 86 registered cases passed
+  across full and focused runs; pedal-core also sanitized. Preserve
+  existing unrelated working-tree edits and package test changes.
