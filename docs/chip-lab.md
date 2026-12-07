@@ -159,6 +159,35 @@ SID patches use static pulse widths, not PWM or filter modulation.
 Names describe intended timbral character; no claim of exact
 instrument likeness or physical listening qualification.
 
+## Instrument properties layout
+
+Native OBS properties inherit the active frontend theme, including
+Colorway. Instrument selection and the active preset come first, then
+Performance (mono, gain, audition, panic) and MIDI & engine status.
+SoundFont file/runtime controls are shown only for the SoundFont engine.
+
+Chip-specific sound design panels follow: FM routing and individual
+operator slots, or oscillator/waveform, amplitude envelope, filter,
+and noise/percussion, as supported by the selected chip. Discrete
+waveform, filter, pulse duty, noise and FM routing selectors use
+named choices and an explicit Use preset entry. Numeric register
+controls keep -1 for preset inheritance and hardware-specific ranges.
+No setting keys, preset IDs, register values or synthesis behavior
+are changed. Sound edits still release held notes. Bass Finger shows
+string character, envelope, dynamics/drive and tone EQ instead.
+
+Qualification: native property tree and choice-value checks across
+all 38 selectable engines; actual OBS frontend opened in an isolated
+profile with the user's current Colorway theme and exercised SID, FM,
+Bass Finger and SoundFont selection. Native grouping and controls
+rendered with inherited theme; group-title contrast against the
+existing patterned theme remains a theme-level issue. No custom
+stylesheet or theme modification. Full Linux suite 91/91 before final
+selector grouping polish; final property-tree checks 38/38 and native
+chip/bass audio regression tests 2/2 passed again. Installed module
+verified against the staged build. The frontend test reported two
+remaining allocations on exit; their cause is not established.
+
 ## Native chip controls
 
 Select an engine in the OBS source properties. The native FM routing,

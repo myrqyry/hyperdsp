@@ -3,6 +3,7 @@
 #include <callback/calldata.h>
 #include <atomic>
 #include <array>
+#include <vector>
 #include <cmath>
 #include <chrono>
 #include <thread>
@@ -18,7 +19,7 @@ struct Capture{
     }
 };
 int main(int argc,char**argv){
-    if(argc!=3||!obs_startup("en-US",nullptr,nullptr))return 1;
+    if((argc!=3&&argc!=4)||!obs_startup("en-US",nullptr,nullptr))return 1;
     obs_audio_info ai{};ai.samples_per_sec=48000;ai.speakers=SPEAKERS_STEREO;
     if(!obs_reset_audio(&ai))return 2;
     obs_module_t* module=nullptr;if(obs_open_module(&module,argv[1],argv[2])!=MODULE_SUCCESS||!obs_init_module(module))return 3;
@@ -46,7 +47,9 @@ int main(int argc,char**argv){
         bool passed=bank&&obs_property_list_item_count(bank)==expected&&mono&&obs_property_visible(mono)==(engine>0);
         for(const auto &e:settings_checks)if(e.engine==engine){
             auto* prop=obs_properties_get(p,e.key);
-            passed=passed&&prop&&obs_property_visible(prop)&&obs_property_int_max(prop)==e.max;
+            passed=passed&&prop&&obs_property_visible(prop)&&(obs_property_get_type(prop)==OBS_PROPERTY_LIST?
+                obs_property_list_item_count(prop)==size_t(e.max+2)&&obs_property_list_item_int(prop,e.max+1)==e.max:
+                obs_property_int_max(prop)==e.max);
         }
         if(engine==0||engine==21||engine==27){
             auto* op4=obs_properties_get(p,"chip_op4attack");
@@ -58,6 +61,45 @@ int main(int argc,char**argv){
         }
         obs_properties_destroy(p);return passed;
     };
+    // The actual native OBS property tree is the UI contract.
+    auto section_has=[](obs_properties_t* p,const char* section,const char* key){
+        auto* group=obs_properties_get(p,section);
+        return group&&obs_property_get_type(group)==OBS_PROPERTY_GROUP&&obs_properties_get(obs_property_group_content(group),key);
+    };
+    auto choices=[](obs_property_t* p,int max){
+        if(!p||obs_property_get_type(p)!=OBS_PROPERTY_LIST||obs_property_list_item_count(p)!=size_t(max+2))return false;
+        for(int v=-1;v<=max;++v)if(obs_property_list_item_int(p,v+1)!=v)return false;
+        return std::string(obs_property_list_item_name(p,0))=="Use preset";
+    };
+    for(int engine=0;engine<=37;++engine){
+        int actual=engine==37?1000:engine;obs_data_set_int(s,"engine",actual);
+        auto* p=obs_source_properties(source);obs_properties_apply_settings(p,s);
+        bool valid=section_has(p,"instrument_selection","engine")&&section_has(p,"instrument_selection","chip_preset")&&section_has(p,"instrument_selection","bass_preset")&&section_has(p,"instrument_selection","chip_edit_hint")&&section_has(p,"instrument_performance","gain")&&section_has(p,"instrument_performance","audition")
+            &&section_has(p,"instrument_performance","panic")&&section_has(p,"instrument_midi","refresh");
+        auto visible=[&](const char* key){auto* prop=obs_properties_get(p,key);return prop&&obs_property_visible(prop);};
+        valid=valid&&visible("instrument_soundfont")== (engine==0)&&visible("chip_mono")== (engine>0&&engine<37);
+        valid=valid&&section_has(p,"chip_oscillator_controls","chip_sidwave")&&section_has(p,"chip_envelope_controls","chip_sidattack")
+            &&section_has(p,"chip_filter_controls","chip_sidcutoff")&&section_has(p,"chip_noise_controls","chip_gbnoisewidth");
+        valid=valid&&section_has(p,"bass_character_controls","bass_tone")&&section_has(p,"bass_envelope_controls","bass_attack")
+            &&section_has(p,"bass_eq_controls","bass_mid")&&section_has(p,"bass_dynamics_controls","bass_compression");
+        valid=valid&&visible("bass_character_controls")== (engine==37)&&visible("chip_edit_hint")== (engine>0&&engine<37)&&visible("bass_edit_hint")== (engine==37);
+        // Performance/MIDI controls must precede the detailed sound panels.
+        std::vector<std::string> sections;
+        for(auto* prop=obs_properties_first(p);prop;){
+            sections.emplace_back(obs_property_name(prop));
+            if(!obs_property_next(&prop))break;
+        }
+        valid=valid&&sections.size()>5&&sections[0]=="instrument_selection"&&sections[1]=="instrument_soundfont"&&sections[2]=="instrument_performance"&&sections[3]=="instrument_midi";
+        if(engine==18||engine==19||engine==32)valid=valid&&choices(obs_properties_get(p,"chip_duty"),engine==32?7:3);
+        if(engine>=21&&engine<=24)valid=valid&&choices(obs_properties_get(p,"chip_sidwave"),15)&&choices(obs_properties_get(p,"chip_sidfilter"),7);
+        if(engine==19||engine==20||engine==25||engine==26||engine==34)valid=valid&&choices(obs_properties_get(p,"chip_wave"),3);
+        if(engine==17)valid=valid&&choices(obs_properties_get(p,"chip_snnoise"),7);
+        if(engine==19)valid=valid&&choices(obs_properties_get(p,"chip_gbnoisewidth"),1);
+        if(engine==1||engine==3)valid=valid&&choices(obs_properties_get(p,"chip_fmalgorithm"),engine==3?1:7);
+        std::printf("INSTRUMENT_LAYOUT engine=%d pass=%d\n",actual,valid);
+        ok=ok&&valid;obs_properties_destroy(p);
+    }
+    if(argc==4){obs_set_output_source(1,nullptr);obs_source_dec_active(source);obs_source_release(source);obs_data_release(s);obs_shutdown();return ok?0:6;}
     ok=check_properties(0)&&ok;
     for(unsigned engine=1;engine<=36;++engine){
         ok=check_properties(engine)&&ok;

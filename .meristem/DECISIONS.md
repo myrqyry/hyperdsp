@@ -178,3 +178,17 @@ Use entries like:
 - 36-mode core, targeted sanitizer, actual OBS pitch separation and
   ALSA subscription preservation passed; full suite 91/91. Installed
   with rollback. Alternate melodic slot selection remains follow-up.
+
+## 2026-12-06 — Instrument properties organization
+
+- Keep native OBS properties and theme inheritance. Group engine/preset,
+  performance, MIDI/status, and family-specific musical controls;
+  split Bass Finger into string character, envelope, dynamics and EQ.
+  Named discrete register selections preserve the existing integer keys
+  and values, including -1 inheritance. No DSP or preset-ID changes.
+- All 38 native property layouts checked; actual isolated OBS frontend
+  exercised four engine families with active Colorway theme. Existing
+  group-title contrast on textured backgrounds is a theme concern.
+  91/91 regression tests before final group placement; final focused
+  chip/bass native tests 2/2 and properties 38/38 passed. Installed with
+  rollback. No theme edits or new UI framework.

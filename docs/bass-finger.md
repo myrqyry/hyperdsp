@@ -12,7 +12,8 @@ timbres, not measured instrument replicas. The synth uses a triangle
 and a sine sub one octave lower, dynamic low-pass filtering, ADSR,
 compression, three EQ bands and deterministic finger noise/humanization.
 
-The **Bass voice** group exposes tone, attack (0.5–40 ms), release
+The **String character**, **Amplitude envelope**, **Dynamics & drive**
+and **Tone EQ** groups expose tone, attack (0.5–40 ms), release
 (10–400 ms), velocity sensitivity, compression, drive, three EQ bands,
 finger noise and humanization. Normalized EQ values 0–1 map to
 -12 to +12 dB (0.5 is flat). Use -1 to inherit the selected recipe.
