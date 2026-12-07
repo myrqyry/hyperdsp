@@ -104,6 +104,13 @@ int main(int argc,char**argv){
         ok=preserved&&send(72)&&ok;double after_audio=measure(300);
         std::printf("CHIP_ALSA_EDIT endpoint=%d:%d preserved=%d before=%g after=%g\n",after.first,after.second,preserved,before_audio,after_audio);
         ok=ok&&before_audio>.005&&after_audio>.0005&&after_audio<before_audio;
+        obs_data_set_int(settings,"chip_op4level",-1);
+        obs_data_set_bool(settings,"chip_mono",true);obs_source_update(source,settings);
+        ok=wait_status(true)&&ok;
+        bool mono_preserved=endpoint()==before;
+        ok=mono_preserved&&send(69)&&ok;double mono_audio=measure(350);
+        std::printf("CHIP_ALSA_MONO preserved=%d audio=%g\n",mono_preserved,mono_audio);
+        ok=ok&&mono_audio>.005;
         snd_seq_close(sender);
     }else ok=false;
     obs_set_output_source(1,nullptr);obs_source_dec_active(source);

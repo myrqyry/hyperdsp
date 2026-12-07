@@ -2,6 +2,7 @@
 #include <obs-module.h>
 #include <callback/calldata.h>
 #include <atomic>
+#include <array>
 #include <cmath>
 #include <chrono>
 #include <thread>
@@ -41,7 +42,8 @@ int main(int argc,char**argv){
         auto* bank=obs_properties_get(p,"chip_preset");
         unsigned expected=engine==0?0:engine>=27&&engine<=30?16:
             engine<=15||engine>=21&&engine<=24||engine==31?12:engine==20?10:8;
-        bool passed=bank&&obs_property_list_item_count(bank)==expected;
+        auto* mono=obs_properties_get(p,"chip_mono");
+        bool passed=bank&&obs_property_list_item_count(bank)==expected&&mono&&obs_property_visible(mono)==(engine>0);
         for(const auto &e:settings_checks)if(e.engine==engine){
             auto* prop=obs_properties_get(p,e.key);
             passed=passed&&prop&&obs_property_visible(prop)&&obs_property_int_max(prop)==e.max;
@@ -92,5 +94,38 @@ int main(int argc,char**argv){
     double glass=measure(300);
     std::printf("CHIP_OBS_BANK organ=%g glass=%g pass=%d\n",organ,glass,organ>.005&&glass>.001&&std::abs(organ-glass)>.0005);
     ok=ok&&organ>.005&&glass>.001&&std::abs(organ-glass)>.0005;
+    // Real poly versus mono capture: two non-harmonically-related notes,
+    // followed by last-note restoration. Project both pitches from actual
+    // output frames rather than interpreting loudness as polyphony.
+    struct PitchCapture {
+        unsigned n=0;double s[2]{},c[2]{};
+        static void receive(void* p,obs_source_t*,const audio_data* audio,bool){
+            auto& self=*static_cast<PitchCapture*>(p);
+            auto* x=reinterpret_cast<const float*>(audio->data[0]);if(!x)return;
+            constexpr double hz[]={261.625565,391.995436};
+            for(unsigned i=0;i<audio->frames;++i,++self.n)for(unsigned j=0;j<2;++j){
+                double phase=6.283185307179586*hz[j]*self.n/48000;
+                self.s[j]+=x[i]*std::sin(phase);self.c[j]+=x[i]*std::cos(phase);
+            }
+        }
+    };
+    auto pitches=[&](){
+        std::this_thread::sleep_for(200ms);PitchCapture c;
+        obs_source_add_audio_capture_callback(source,PitchCapture::receive,&c);
+        std::this_thread::sleep_for(400ms);
+        obs_source_remove_audio_capture_callback(source,PitchCapture::receive,&c);
+        return std::array<double,2>{std::hypot(c.s[0],c.c[0])/std::max(1u,c.n),std::hypot(c.s[1],c.c[1])/std::max(1u,c.n)};
+    };
+    obs_data_set_int(s,"chip_preset",0);obs_source_update(source,s);
+    ok=wait_ready()&&midi(0x90,60,110)&&midi(0x90,67,110)&&ok;
+    auto poly=pitches();
+    obs_data_set_bool(s,"chip_mono",true);obs_source_update(source,s);
+    ok=wait_ready()&&midi(0x90,60,110)&&midi(0x90,67,110)&&ok;
+    auto mono=pitches();
+    ok=midi(0x80,67,0)&&ok;
+    auto restored=pitches();
+    bool single=poly[0]>.002&&poly[1]>.002&&mono[1]>.002&&mono[0]<mono[1]*.1&&restored[0]>.002&&restored[1]<restored[0]*.1;
+    std::printf("CHIP_OBS_MONO poly=%g,%g mono=%g,%g restored=%g,%g pass=%d\n",poly[0],poly[1],mono[0],mono[1],restored[0],restored[1],single);
+    ok=ok&&single;
     obs_set_output_source(1,nullptr);obs_source_dec_active(source);obs_source_release(source);obs_data_release(s);obs_shutdown();return ok?0:5;
 }

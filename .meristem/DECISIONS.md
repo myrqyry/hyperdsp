@@ -166,3 +166,15 @@ Use entries like:
   normalization. Qualify fixed-delay dry/learn/reduce, unity
   reconstruction, learn profile bounds and retention first; prefer
   existing spectral framework rather than another unqualified STFT.
+
+## 2026-12-06 — Chip Lab monophonic voice mode
+
+- Add per-source chip_mono (default false), available on all 36 chips.
+  Last-note priority across MIDI channels, captured per-key programs,
+  sustain and fallback to older held notes. Reuse one melodic slot or
+  exclusive reserved noise slot. Retrigger, no portamento or legato;
+  reset physical chip state on slot change while preserving key stack
+  and controllers. Panic clears remembered keys. No engine/preset ID changes.
+- 36-mode core, targeted sanitizer, actual OBS pitch separation and
+  ALSA subscription preservation passed; full suite 91/91. Installed
+  with rollback. Alternate melodic slot selection remains follow-up.

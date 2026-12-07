@@ -564,6 +564,11 @@ class ChipInstrument final:public Instrument {
     unsigned rate_,native_rate_=0,count_=0,initial_patch_;
     float gain_;
     ChipSettings settings_;
+    bool mono_=false;
+    struct HeldKey{uint64_t age=0;unsigned velocity=0,program=0;bool held=false;};
+    std::array<std::array<HeldKey,128>,16> mono_keys_{};
+    int mono_slot_=-1;
+    bool mono_gate_=false;
     unsigned param(ChipSetting f,unsigned fallback)const{return settings_.get(kind_,f,fallback);}
     unsigned op_param(unsigned op,unsigned field,unsigned fallback)const{return param(ChipSetting(unsigned(ChipSetting::Op1Multiple)+op*6+field),fallback);}
     const ChipPreset& preset(unsigned program)const{return chip_presets(kind_)[program%chip_presets(kind_).size()];}
@@ -860,7 +865,35 @@ class ChipInstrument final:public Instrument {
         }
     }
     void off(unsigned v){key(v,false);voices_[v].held=voices_[v].sustained=voices_[v].pending=false;}
+    unsigned mono_voice(unsigned ch,unsigned program)const{
+        return (layout_==Layout::SN||is_console())&&(ch==9||preset(program).noise)?count_-1:0;
+    }
+    void start_voice(unsigned v,unsigned ch,unsigned note,unsigned velocity,unsigned program){
+        if(voices_[v].note>=0)off(v);
+        voices_[v]={int(note),ch,velocity,preset(program).base,true,false,key_delay_,++age_,program};
+        if(layout_==Layout::SCC)scc_wave(v);
+        console_wave(v);patch(v);frequency(v,false);key(v,false);
+    }
+    void select_mono(bool retrigger=false){
+        uint64_t best=0;unsigned ch=0,note=0;
+        for(unsigned c=0;c<16;++c)for(unsigned n=0;n<128;++n)
+            if(mono_keys_[c][n].age>best){best=mono_keys_[c][n].age;ch=c;note=n;}
+        if(!best){
+            if(mono_gate_)off(unsigned(mono_slot_));
+            mono_gate_=false;return;
+        }
+        const auto& k=mono_keys_[ch][note];
+        unsigned slot=mono_voice(ch,k.program);
+        if(mono_gate_&&!retrigger&&mono_slot_==int(slot)&&voices_[slot].channel==ch&&voices_[slot].note==int(note))return;
+        // Dedicated noise slots are physical voices too. Reset the chip
+        // only on slot changes, so no prior tone/release can coexist
+        // with percussion. Retain the logical key stack and controllers.
+        if(mono_slot_>=0&&mono_slot_!=int(slot))reset_chip();
+        mono_slot_=int(slot);mono_gate_=true;
+        start_voice(slot,ch,note,k.velocity,k.program);
+    }
     void note_on(unsigned ch,unsigned note,unsigned velocity){
+        if(mono_){mono_keys_[ch][note]={++age_,velocity,channels_[ch].patch,true};select_mono(true);return;}
         unsigned v=0;
         if((layout_==Layout::SN||is_console())&&(ch==9||preset(channels_[ch].patch).noise)){v=count_-1;goto chosen;}
         for(unsigned i=0;i<tone_count_;++i)if(voices_[i].note==int(note)&&voices_[i].channel==ch&&(voices_[i].held||voices_[i].sustained)){v=i;goto chosen;}
@@ -870,10 +903,7 @@ class ChipInstrument final:public Instrument {
             if((active(voices_[v])&&!active(voices_[i]))||(active(voices_[v])==active(voices_[i])&&voices_[i].age<voices_[v].age))v=i;
         }
         chosen:
-        if(voices_[v].note>=0)off(v);
-        voices_[v]={int(note),ch,velocity,preset(channels_[ch].patch).base,true,false,key_delay_,++age_,channels_[ch].patch};
-        if(layout_==Layout::SCC)scc_wave(v);
-        console_wave(v);patch(v);frequency(v,false);key(v,false);
+        start_voice(v,ch,note,velocity,channels_[ch].patch);
     }
     void tick(){
         auto output=core_->tick();float l=output[0],r=output[1];
@@ -887,7 +917,7 @@ class ChipInstrument final:public Instrument {
         for(unsigned i=0;i<count_;++i)if(voices_[i].pending&&!--voices_[i].pending)key(i,true);
     }
 public:
-    ChipInstrument(ChipKind kind,unsigned rate,float gain,unsigned preset=0,ChipSettings settings={}):kind_(kind),rate_(rate),initial_patch_(std::min<unsigned>(preset,chip_presets(kind).size()-1)),gain_(gain),settings_(settings){
+    ChipInstrument(ChipKind kind,unsigned rate,float gain,unsigned preset=0,ChipSettings settings={},bool monophonic=false):kind_(kind),rate_(rate),initial_patch_(std::min<unsigned>(preset,chip_presets(kind).size()-1)),gain_(gain),settings_(settings),mono_(monophonic){
         if(rate<8000||rate>96000||!std::isfinite(gain)||gain<0||gain>1)throw std::invalid_argument("Invalid chip rate or gain");
         for(unsigned i=0;i<physical_.size();++i)physical_[i]=i;
         switch(kind){
@@ -935,8 +965,9 @@ public:
         panic();
     }
     unsigned native_rate()const{return native_rate_;}
-    unsigned polyphony()const{return count_;}
-    void panic()override{
+    unsigned polyphony()const{return mono_?1:count_;}
+private:
+    void reset_chip(){
         core_->reset();
         if(kind_==ChipKind::OPL3||kind_==ChipKind::YMF289B)write(0x105,1);
         if(kind_==ChipKind::YM2608||kind_==ChipKind::YMF288)write(0x29,0x80);
@@ -969,10 +1000,15 @@ public:
                 (op_param(0,4,0)<<4)|op_param(0,5,10),(op_param(1,4,0)<<4)|op_param(1,5,10)};
             for(unsigned i=0;i<8;++i)write(i,data[i]);
         }
-        voices_={};console_volume_={};for(auto& c:channels_)c.sustain=false;
+        voices_={};console_volume_={};
         history_={};last_={};dc_={};
         // Prime DC removal to the reset DAC idle level.
         if(kind_==ChipKind::YM2612)last_=core_->tick();
+    }
+public:
+    void panic()override{
+        reset_chip();mono_keys_={};mono_slot_=-1;mono_gate_=false;
+        for(auto& c:channels_)c.sustain=false;
     }
     bool midi(MidiMessage m)override{
         if(!m.valid())return false;
@@ -980,12 +1016,31 @@ public:
         switch(m.status&0xf0){
         case 0x90:if(m.data2){note_on(ch,m.data1,m.data2);return true;}[[fallthrough]];
         case 0x80:
+            if(mono_){
+                auto& k=mono_keys_[ch][m.data1];
+                if(k.held){k.held=false;if(!c.sustain)k={};select_mono();}
+                return true;
+            }
             for(unsigned i=0;i<count_;++i){auto& v=voices_[i];if(v.note==int(m.data1)&&v.channel==ch&&v.held){v.held=false;if(c.sustain)v.sustained=true;else off(i);}}return true;
         case 0xc0:c.patch=m.data1%chip_presets(kind_).size();return true;
         case 0xe0:c.bend=m.data1|(m.data2<<7);for(unsigned i=0;i<count_;++i)if(voices_[i].channel==ch&&(voices_[i].held||voices_[i].sustained))frequency(i,!voices_[i].pending);return true;
         case 0xb0:
-            if(m.data1==64){c.sustain=m.data2>=64;if(!c.sustain)for(unsigned i=0;i<count_;++i)if(voices_[i].channel==ch&&voices_[i].sustained)off(i);return true;}
-            if(m.data1==120||m.data1==123){for(unsigned i=0;i<count_;++i)if(voices_[i].note>=0&&voices_[i].channel==ch){off(i);if(m.data1==120){voices_[i].velocity=0;patch(i);}}return true;}
+            if(m.data1==64){
+                c.sustain=m.data2>=64;
+                if(!c.sustain){
+                    if(mono_){for(auto& k:mono_keys_[ch])if(!k.held)k={};select_mono();}
+                    else for(unsigned i=0;i<count_;++i)if(voices_[i].channel==ch&&voices_[i].sustained)off(i);
+                }return true;
+            }
+            if(m.data1==120||m.data1==123){
+                if(mono_){
+                    mono_keys_[ch]={};
+                    if(m.data1==120&&mono_slot_>=0&&voices_[unsigned(mono_slot_)].channel==ch){
+                        reset_chip();mono_slot_=-1;mono_gate_=false;
+                    }
+                    select_mono();return true;
+                }
+                for(unsigned i=0;i<count_;++i)if(voices_[i].note>=0&&voices_[i].channel==ch){off(i);if(m.data1==120){voices_[i].velocity=0;patch(i);}}return true;}
             if(m.data1==7)c.volume=m.data2;else if(m.data1==10)c.pan=m.data2;else if(m.data1==11)c.expression=m.data2;else return false;
             for(unsigned i=0;i<count_;++i)if(voices_[i].note>=0&&voices_[i].channel==ch)patch(i);return true;
         default:return false;

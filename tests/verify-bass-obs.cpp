@@ -37,7 +37,8 @@ int main(int argc,char**argv){
     props=obs_source_properties(source);obs_properties_apply_settings(props,s);
     auto* presets=obs_properties_get(props,"bass_preset");
     auto* tone=obs_properties_get(props,"bass_tone");auto* chip=obs_properties_get(props,"chip_preset");
-    ok=ok&&presets&&obs_property_visible(presets)&&obs_property_list_item_count(presets)==6&&tone&&obs_property_visible(tone)&&chip&&!obs_property_visible(chip);
+    auto* mono=obs_properties_get(props,"chip_mono");
+    ok=ok&&mono&&!obs_property_visible(mono)&&presets&&obs_property_visible(presets)&&obs_property_list_item_count(presets)==6&&tone&&obs_property_visible(tone)&&chip&&!obs_property_visible(chip);
     obs_properties_destroy(props);
     auto wait_ready=[&](){
         for(unsigned i=0;i<200;++i){calldata_t d;calldata_init(&d);proc_handler_call(proc,"hyperdsp_instrument_status_v1",&d);

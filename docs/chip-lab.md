@@ -100,6 +100,33 @@ mode, percussion mode, custom register editor or Furnace module loader.
 The chip cores provide those lower-level capabilities where applicable,
 but they are not exposed as supported features yet.
 
+## Monophonic voice mode
+
+Enable **Monophonic (one note at a time)** in the instrument properties
+for any of the 36 chip engines. The default is off, preserving existing
+polyphonic scenes. Mono mode uses last-note priority across all 16
+logical MIDI channels; releasing the latest key returns to the newest
+remaining held or sustained key. Each remembered key retains velocity
+and the program selected at its note-on. Channel pitch bend, volume,
+expression, pan (where supported), sustain, All Notes Off, All Sound
+Off and source panic retain their existing controls.
+
+A single melodic hardware slot is reused and retriggered, including
+when returning to a held key. On SN76489/NES/GB/HuC6280, the reserved
+noise voice replaces the melodic voice for percussion or a dedicated
+noise preset; switching physical slots resets chip state to prevent
+overlapping tails. Other chips use the first melodic slot and their
+existing per-voice percussion handling. Mono mode does not provide
+a choice of alternate melodic hardware slots (such as NES triangle
+or VRC6 saw), legato envelopes or pitch glide. The final released note
+can retain its normal chip envelope tail. This limits voice count,
+not stereo panning or FM operator count.
+
+Switching mode replaces the worker-owned synth and releases held
+notes; healthy enabled ALSA subscriptions survive. The checkbox is
+hidden for SoundFont and Bass Finger. No scene or MIDI routing changes
+are necessary.
+
 ## Instrument libraries
 
 36 selectable modes expose 402 chip/preset combinations (258 new entries
@@ -443,3 +470,17 @@ ALSA subscription/replacement test. Staged license/provenance and
 runtime dependency checks passed. The tested binary was installed
 without interrupting the existing OBS process, preserving speech assets
 and a rollback copy; the running OBS session needs restart.
+
+### Monophonic mode qualification
+
+All 36 chip modes pass note replacement/restoration, sustain, cross-channel
+note arbitration, percussion and panic with identical 1/317-sample
+partition output against an explicit single-voice event sequence.
+The focused ASan/UBSan test passes with the adapter instrumented and
+unchanged core objects linked. Native libobs verifies the checkbox
+visibility and actual YM2612 pitch separation in poly/mono/restored
+states. The separate Linux SoundFont/ALSA fixture verifies that enabling
+mono retains the subscription and subsequent playback. Full Linux suite
+91/91 passed. Installed staged module byte parity, runtime dependencies
+and preserved speech assets verified. Physical playing/listening and
+other-platform qualification remain open.

@@ -340,5 +340,5 @@ Game Music Emu, reSID, emu2212 and Stella TIA emulation cores (including SID 658
 PAL/NTSC and Konami SCC/SCC+). No SoundFont,
 external SDK or alternate build required in chip mode. Select the
 synthesis engine and a register-programmed instrument preset in OBS.
-See [Chip Lab](docs/chip-lab.md).
+See [Chip Lab](docs/chip-lab.md). All chip modes support an optional monophonic last-note-priority voice mode. Existing scenes remain polyphonic.
 The chip-specific library offers 402 mode/preset combinations, including all OPLL instrument-table selections and original FM, SID, pulse, wavetable and noise patches. Native register overrides include FM operator envelopes and levels, SID filter/ADSR, pulse duty, waveform and noise controls. Successful sound edits preserve the enabled ALSA input port, although held notes are released.

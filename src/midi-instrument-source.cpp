@@ -21,7 +21,7 @@ struct Config{
     std::string path;
     float gain=.3f;
     unsigned rate=48000,engine=0,chip_preset=0;
-    bool alsa=false;
+    bool alsa=false,chip_mono=false;
     ChipSettings chip_settings;
     BassSettings bass_settings;unsigned bass_preset=0;
     bool operator==(const Config&)const=default;
@@ -164,7 +164,7 @@ struct State{
                         engine=std::make_unique<BassInstrument>(change.rate,change.gain,change.bass_preset,change.bass_settings);
                         result="Bass Finger ready";
                     }else if(change.engine){
-                        engine=std::make_unique<ChipInstrument>(ChipKind(change.engine-1),change.rate,change.gain,change.chip_preset,change.chip_settings);
+                        engine=std::make_unique<ChipInstrument>(ChipKind(change.engine-1),change.rate,change.gain,change.chip_preset,change.chip_settings,change.chip_mono);
                         result=std::string(chip_names[change.engine-1])+" ready";
                     }else if(!change.path.empty()){
                         engine=std::make_unique<FluidInstrument>(change.path,change.rate,change.gain);
@@ -202,7 +202,7 @@ struct State{
         }
     }
 };
-void defaults(obs_data_t* s){obs_data_set_default_int(s,"engine",0);obs_data_set_default_int(s,"chip_preset",0);obs_data_set_default_double(s,"gain",.3);obs_data_set_default_bool(s,"alsa_midi",false);for(const auto& spec:chip_setting_specs)obs_data_set_default_int(s,spec.key,-1);obs_data_set_default_int(s,"bass_preset",0);for(auto& f:bass_fields)obs_data_set_default_double(s,f.key,-1);}
+void defaults(obs_data_t* s){obs_data_set_default_int(s,"engine",0);obs_data_set_default_int(s,"chip_preset",0);obs_data_set_default_bool(s,"chip_mono",false);obs_data_set_default_double(s,"gain",.3);obs_data_set_default_bool(s,"alsa_midi",false);for(const auto& spec:chip_setting_specs)obs_data_set_default_int(s,spec.key,-1);obs_data_set_default_int(s,"bass_preset",0);for(auto& f:bass_fields)obs_data_set_default_double(s,f.key,-1);}
 void update(void* p,obs_data_t* s){
     Config c;c.path=obs_data_get_string(s,"soundfont");double gain=obs_data_get_double(s,"gain");c.gain=float(std::isfinite(gain)?std::clamp(gain,0.,1.):.3);
     auto selected=obs_data_get_int(s,"engine");
@@ -215,6 +215,7 @@ void update(void* p,obs_data_t* s){
         }
     }
     c.chip_preset=unsigned(std::clamp<int64_t>(obs_data_get_int(s,"chip_preset"),0,c.engine&&c.engine<=chip_count?chip_presets(ChipKind(c.engine-1)).size()-1:0));
+    c.chip_mono=c.engine>0&&c.engine<=chip_count&&obs_data_get_bool(s,"chip_mono");
     if(c.engine&&c.engine<=chip_count)for(unsigned f=0;f<unsigned(ChipSetting::Count);++f){
         auto field=ChipSetting(f);int max=chip_setting_max(ChipKind(c.engine-1),field);
         if(max>=0)c.chip_settings.set(field,int(std::clamp<int64_t>(obs_data_get_int(s,chip_setting_specs[f].key),-1,max)));
@@ -302,6 +303,9 @@ obs_properties_t* properties(void* p){
     const char* labels[]={"Sine","FM Bass","FM Bell","FM Lead"};
     for(unsigned i=0;i<4;++i)obs_property_list_add_int(preset,labels[i],i);
     obs_property_set_long_description(preset,"MIDI program changes select the chip-specific instrument library.");
+    auto* mono=obs_properties_add_bool(props,"chip_mono","Monophonic (one note at a time)");
+    obs_property_set_long_description(mono,"Last-note priority. Release the newest note to resume an older held note; notes retrigger the chip envelope. Includes percussion. Switching voice mode releases held notes but preserves a healthy ALSA input.");
+    obs_property_set_visible(mono,false);
     obs_property_set_modified_callback(engine,[](obs_properties_t* props,obs_property_t*,obs_data_t* settings){
         const auto k=obs_data_get_int(settings,"engine");
         const bool bass=k==bass_engine_id,chip=k>0&&k<=chip_count;
@@ -311,6 +315,7 @@ obs_properties_t* properties(void* p){
             if(auto* prop=obs_properties_get(props,key))obs_property_set_visible(prop,!chip&&!bass);
         auto* preset=obs_properties_get(props,"chip_preset");
         obs_property_set_visible(preset,chip);
+        obs_property_set_visible(obs_properties_get(props,"chip_mono"),chip);
         obs_property_list_clear(preset);
         if(chip){
             auto bank=chip_presets(ChipKind(k-1));
