@@ -1,6 +1,7 @@
 #pragma once
 #include "color.hpp"
 #include "pedal.hpp"
+#include "amp.hpp"
 #include "spectral.hpp"
 #include "native_filter.hpp"
 #include "dynamics.hpp"
@@ -25,6 +26,18 @@ template<class S> struct FloatParameter {
     float& get(S& s)const{return member?s.*member:(s.*array)[index];}
     float get(const S& s)const{return member?s.*member:(s.*array)[index];}
 };
+inline constexpr FloatParameter<AmpSettings> amp_parameters[]={
+    {"drive","Preamp drive",0,36,.1," dB",&AmpSettings::drive},
+    {"bass","Bass",0,1,.01,"",&AmpSettings::bass},
+    {"mid","Mid",0,1,.01,"",&AmpSettings::mid},
+    {"treble","Treble",0,1,.01,"",&AmpSettings::treble},
+    {"presence","Presence",0,1,.01,"",&AmpSettings::presence},
+    {"bias","Triode bias",-.25,.25,.01,"",&AmpSettings::bias},
+    {"plate","Plate voltage",50,500,1," V",&AmpSettings::plate},
+    {"power_drive","Power stage drive",-12,24,.1," dB",&AmpSettings::power_drive},
+    {"input_db","Input gain",-24,24,.1," dB",&AmpSettings::input_db},
+    {"mix","Wet / dry",0,1,.01,"",&AmpSettings::wet},
+    {"output_db","Output gain",-24,24,.1," dB",&AmpSettings::output_db}};
 inline constexpr FloatParameter<PedalSettings> pedal_parameters[]={
     {"amount","Amount",0,1,.01,"",&PedalSettings::amount},
     {"tone","Tone / resonance",0,1,.01,"",&PedalSettings::tone},

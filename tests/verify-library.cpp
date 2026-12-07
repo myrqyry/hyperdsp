@@ -37,7 +37,7 @@ int main(int argc,char** argv){
         if(defaults)obs_data_release(defaults);
         return equal;
     };
-    ok=ok&&parity("hyperdsp_pedal_filter",hyperdsp::PedalSettings{},hyperdsp::pedal_parameters)&&parity("hyperdsp_color_filter",hyperdsp::ColorSettings{},hyperdsp::color_parameters)&&
+    ok=ok&&parity("hyperdsp_amp_filter",hyperdsp::AmpSettings{},hyperdsp::amp_parameters)&&parity("hyperdsp_pedal_filter",hyperdsp::PedalSettings{},hyperdsp::pedal_parameters)&&parity("hyperdsp_color_filter",hyperdsp::ColorSettings{},hyperdsp::color_parameters)&&
         parity("hyperdsp_spectral_filter",hyperdsp::SpectralSettings{},hyperdsp::spectral_parameters)&&
         parity("hyperdsp_mic_filter",hyperdsp::MicSettings{},hyperdsp::mic_parameters)&&
         parity("hyperdsp_native_filter",hyperdsp::FilterSettings{},hyperdsp::native_parameters)&&
@@ -58,7 +58,7 @@ int main(int argc,char** argv){
         ok=ok&&ids.insert(e.id).second&&!e.name.empty()&&!e.category.empty();
         if(e.format=="native")++native;else if(e.format=="ladspa")++external;
     }
-    ok=ok&&native==modes&&native==54&&external==2;
+    ok=ok&&native==modes&&native==67&&external==2;
     auto mono=hyperdsp::effect_library(hyperdsp::read_catalog(argv[3]),1);
     unsigned incompatible=0;for(auto& e:mono)if(!e.compatible)++incompatible;
     ok=ok&&incompatible==2;

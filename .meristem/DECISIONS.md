@@ -132,3 +132,19 @@ Use entries like:
 - Evidence and limits in docs/pedals.md. All 86 registered cases passed
   across full and focused runs; pedal-core also sanitized. Preserve
   existing unrelated working-tree edits and package test changes.
+
+## 2026-12-06 — AUDIO_DSP modular amplifier
+
+- Add 13 native amp/tone/preamp/power modes to standalone and graph,
+  67 native modes in 14 families. Import 11 additional required MIT
+  headers, not the upstream complete amp/cabinet wrapper. Cabinet WAV
+  loading uses existing separate Convolution filter; no bundled IRs.
+- Native-rate triode path and zero-input operating-point subtraction
+  preserve bias curvature without silent-channel DC transients. Do not
+  claim exact circuit or oversampled upstream parity. Canonical
+  multi-digit mode IDs now accepted; leading zeros remain rejected.
+- All new core/graph/libobs checks and targeted ASan/UBSan pass.
+  Full run 87/88, existing SID8580 NTSC panic silence intermittently
+  failed; isolated chip-obs and repeated direct core diagnosis pass.
+  Root cause not established; preserve this uncertainty. See
+  docs/amplifier.md for evidence and installation boundary.

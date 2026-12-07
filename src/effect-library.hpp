@@ -76,6 +76,21 @@ inline constexpr NativeMode pedal_modes[]={
     {6,"Pedal phaser","Guitar / Pedals","Swept phase effect"},
     {7,"Manual wah","Guitar / Pedals","Expression-controlled resonant bandpass"},
     {8,"Performance wah","Guitar / Pedals","Audio-driven expression and rhythmic response"}};
+inline constexpr NativeMode amp_modes[]={
+    {0,"Bypass","Utility","Unprocessed audio"},
+    {1,"American clean","Guitar / Amplifiers","6L6 power stage, American-style tone stack"},
+    {2,"British crunch","Guitar / Amplifiers","Two triodes and EL34 power stage"},
+    {3,"Modern high gain","Guitar / Amplifiers","Three triodes and KT88 power stage"},
+    {4,"British chime","Guitar / Amplifiers","EL84 power stage and chime tone stack"},
+    {5,"American tone stack","Guitar / Amplifiers","Fender-inspired EQ network"},
+    {6,"British tone stack","Guitar / Amplifiers","Marshall-inspired EQ network"},
+    {7,"Modern tone stack","Guitar / Amplifiers","Mesa-inspired EQ network"},
+    {8,"Chime tone stack","Guitar / Amplifiers","Vox-inspired EQ network"},
+    {9,"Triode preamp","Guitar / Amplifiers","Independent tube preamp"},
+    {10,"EL34 power amp","Guitar / Amplifiers","Push-pull EL34 coloration"},
+    {11,"6L6 power amp","Guitar / Amplifiers","Push-pull 6L6 coloration"},
+    {12,"KT88 power amp","Guitar / Amplifiers","Push-pull KT88 coloration"},
+    {13,"EL84 power amp","Guitar / Amplifiers","Push-pull EL84 coloration"}};
 inline constexpr NativeFamily native_families[]={
     {"hyperdsp_mic_filter","HyperDSP Microphone DSP","mic_type",mic_modes},
     {"hyperdsp_native_filter","HyperDSP Filter","mode",filter_modes},
@@ -89,7 +104,8 @@ inline constexpr NativeFamily native_families[]={
     {"hyperdsp_space_filter","HyperDSP Space","mode",space_modes},
     {"hyperdsp_spectral_filter","HyperDSP Spectral","mode",spectral_modes},
     {"hyperdsp_formant_filter","HyperDSP Formant","mode",formant_modes},
-    {"hyperdsp_pedal_filter","HyperDSP Pedals","mode",pedal_modes}};
+    {"hyperdsp_pedal_filter","HyperDSP Pedals","mode",pedal_modes},
+    {"hyperdsp_amp_filter","HyperDSP Amplifier","mode",amp_modes}};
 inline void add_native_modes(obs_property_t* property,std::span<const NativeMode> modes){
     for(auto& m:modes)obs_property_list_add_int(property,m.name,m.value);
 }

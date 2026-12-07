@@ -93,7 +93,7 @@ int main(){
     s.nodes[1].params["oversample"]=3;ok=ok&&!g.replace(s,48000,2,error);
     // Each remaining native mode must compile and actually process audio.
     const std::pair<const char*,int> families[]={{"mic_modeler_filter",6},{"hyperdsp_native_filter",9},
-        {"hyperdsp_dynamics_filter",4},{"hyperdsp_multiband_filter",1},{"hyperdsp_stereo_filter",1},{"hyperdsp_transient_filter",2},{"hyperdsp_dynamic_eq_filter",1},{"hyperdsp_time_filter",5},{"hyperdsp_space_filter",2},{"hyperdsp_formant_filter",2},{"hyperdsp_pedal_filter",8}};
+        {"hyperdsp_dynamics_filter",4},{"hyperdsp_multiband_filter",1},{"hyperdsp_stereo_filter",1},{"hyperdsp_transient_filter",2},{"hyperdsp_dynamic_eq_filter",1},{"hyperdsp_time_filter",5},{"hyperdsp_space_filter",2},{"hyperdsp_formant_filter",2},{"hyperdsp_pedal_filter",8},{"hyperdsp_amp_filter",13}};
     for(auto [family,count]:families)for(int mode=1;mode<=count;++mode){
         GraphSpec native{{{std::string("native:")+family+":"+std::to_string(mode),{},{{-1,1}}}},0};
         GraphRuntime a,b;
@@ -116,6 +116,12 @@ int main(){
         bool pass=finite&&partition<2e-6&&energy>1e-8&&(identity||delta>1e-3)&&(cross||right_energy<1e-10);
         std::printf("GRAPH_NATIVE %s:%d energy=%g delta=%g partition=%g right=%g pass=%d\n",family,mode,energy,delta,partition,right_energy,pass);
         ok=ok&&pass;
+    }
+    // Multi-digit mode IDs are canonical; reject ambiguous zero-padded
+    // variants and modes outside the declared family range.
+    for(const char* id:{"native:hyperdsp_amp_filter:01","native:hyperdsp_amp_filter:014","native:hyperdsp_amp_filter:14","native:hyperdsp_amp_filter:10x"}){
+        GraphSpec invalid_amp{{{id,{},{{-1,1}}}},0};
+        ok=ok&&!PreparedGraph::prepare(invalid_amp,48000,2,error);
     }
     GraphSpec wrong{{{"native:hyperdsp_space_filter:1",{{"stages",3}},{{-1,1}}}},0};
     ok=ok&&!g.replace(wrong,48000,2,error);

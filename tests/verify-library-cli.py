@@ -7,10 +7,10 @@ cli, catalog = sys.argv[1:]
 def run(*args):
     return json.loads(subprocess.check_output([cli, "--catalog", catalog, "--json", *args], text=True))
 result=run()
-assert result["schema"]==1 and len(result["effects"])==56
-assert sum(e["format"]=="native" for e in result["effects"])==54
-assert len({e["id"] for e in result["effects"]})==56
-assert sum(e["graph_supported"] for e in result["effects"])==56
+assert result["schema"]==1 and len(result["effects"])==69
+assert sum(e["format"]=="native" for e in result["effects"])==67
+assert len({e["id"] for e in result["effects"]})==69
+assert sum(e["graph_supported"] for e in result["effects"])==69
 wah=next(e for e in result["effects"] if e["id"]=="native:hyperdsp_pedal_filter:8")
 assert wah["graph_supported"] and wah["latency_known"] and all(p["bindable"] for p in wah["parameters"])
 assert next(p for p in wah["parameters"] if p["key"]=="bpm")["default"]==120
@@ -68,9 +68,9 @@ with tempfile.TemporaryDirectory() as temp:
     data["effects"].append(data["effects"][0])
     path.write_text(json.dumps(data))
     stale=json.loads(subprocess.check_output([cli,"--catalog",str(path),"--json"],text=True))
-    assert len(stale["effects"])==56
+    assert len(stale["effects"])==69
     assert sum(not e["compatible"] for e in stale["effects"])==1
     missing=json.loads(subprocess.check_output([cli,"--catalog",str(Path(temp)/"absent.json"),"--json"],text=True))
-    assert len(missing["effects"])==54
+    assert len(missing["effects"])==67
 assert subprocess.run([cli,"--channels","0"],capture_output=True).returncode==2
 print("LIBRARY_CLI_PASS=1")

@@ -42,6 +42,8 @@ inline void graph_metadata(obs_data_t* item,const hyperdsp::EffectEntry& e,unsig
             if(c.toggle){const unsigned choices[]={0,1};choice_parameter(params,k.c_str(),c.name.c_str(),unsigned(initial),choices);}
             else number_parameter(params,k.c_str(),c.name.c_str(),c.min,c.max,c.integer?1:.001,initial,"",!c.integer);
         }
+    }else if(e.source=="hyperdsp_amp_filter"){
+        parameter_list(params,AmpSettings{},amp_parameters);
     }else if(e.source=="hyperdsp_pedal_filter"){
         parameter_list(params,PedalSettings{},pedal_parameters);
     }else if(e.source=="hyperdsp_color_filter"){
