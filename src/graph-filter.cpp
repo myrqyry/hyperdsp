@@ -10,6 +10,7 @@
 #include "framework/dsp/realtime_handoff.hpp"
 #include "framework/dsp/graph_transition.hpp"
 #include <cstring>
+#include <cstdio>
 namespace {
 using namespace hyperdsp;
 constexpr const char* empty_graph=R"({"schema":1,"nodes":[],"output":-1})";
@@ -434,9 +435,37 @@ void monitor_read_v3(void* ptr,calldata_t* data){
     if(!obs_source_enabled(f->source)){f->monitor.invalidate();return;}
     calldata_set_bool(data,"available",f->monitor.read(frame,os_gettime_ns()));
 }
+// Control-path snapshot. Pollers never wait for graph preparation, and
+// the audio callback does not acquire this lock or publish new telemetry.
+void graph_status(void* ptr,calldata_t* data){
+    auto* f=static_cast<Source*>(ptr);
+    calldata_set_bool(data,"available",false);
+    if(!f||!f->source)return;
+    std::unique_lock control(f->control,std::try_to_lock);
+    if(!control.owns_lock())return;
+    const auto* state=f->accepted_state.get();
+    auto* settings=obs_source_get_settings(f->source);
+    const bool differs=settings&&state&&(f->accepted!=obs_data_get_string(settings,"graph_json")||
+        state->budget!=latency_budget(settings));
+    if(settings)obs_data_release(settings);
+    obs_audio_info ai{};
+    const bool format_matches=state&&obs_get_audio_info(&ai)&&ai.samples_per_sec==state->rate&&get_audio_channels(ai.speakers)==state->channels;
+    calldata_set_bool(data,"has_graph",state!=nullptr);
+    calldata_set_bool(data,"saved_differs",differs);
+    calldata_set_bool(data,"enabled",obs_source_enabled(f->source));
+    calldata_set_bool(data,"format_matches",format_matches);
+    calldata_set_bool(data,"audio_adopted",state&&f->audio_revision.load(std::memory_order_acquire)==state->revision);
+    calldata_set_bool(data,"crossfade_pending",f->crossfade&&!f->crossfade->complete());
+    calldata_set_bool(data,"latency_known",state&&state->graph->latency_known());
+    calldata_set_int(data,"sample_rate",state?state->rate:0);
+    calldata_set_int(data,"latency_samples",state?state->latency():0);
+    calldata_set_string(data,"accepted_graph",f->accepted.c_str());
+    calldata_set_string(data,"last_error",f->error.c_str());
+    calldata_set_bool(data,"available",true);
+}
 void discover_actions(void*,calldata_t*);
 void invoke_action(void*,calldata_t*);
-void* create(obs_data_t* s,obs_source_t* source){auto p=std::make_unique<Source>();p->source=source;proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_apply_v1(in string graph, in bool validate_only, out bool ok, out string status)",builder_apply,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_patch_v1(in string expected_graph, in string graph, out bool ok, out string status)",builder_patch,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v1(in ptr frame, out bool available)",monitor_read,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v2(in ptr frame, out bool available)",monitor_read_v2,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v3(in ptr frame, out bool available)",monitor_read_v3,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void mqr_source_actions_v1(out string json)",discover_actions,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void mqr_source_action_v1(string id, out bool accepted)",invoke_action,p.get());update(p.get(),s);return p.release();}
+void* create(obs_data_t* s,obs_source_t* source){auto p=std::make_unique<Source>();p->source=source;proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_status_v1(out bool available, out bool has_graph, out bool saved_differs, out bool enabled, out bool format_matches, out bool audio_adopted, out bool crossfade_pending, out bool latency_known, out int sample_rate, out int latency_samples, out string accepted_graph, out string last_error)",graph_status,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_apply_v1(in string graph, in bool validate_only, out bool ok, out string status)",builder_apply,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_patch_v1(in string expected_graph, in string graph, out bool ok, out string status)",builder_patch,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v1(in ptr frame, out bool available)",monitor_read,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v2(in ptr frame, out bool available)",monitor_read_v2,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v3(in ptr frame, out bool available)",monitor_read_v3,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void mqr_source_actions_v1(out string json)",discover_actions,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void mqr_source_action_v1(string id, out bool accepted)",invoke_action,p.get());update(p.get(),s);return p.release();}
 void destroy(void* p){delete static_cast<Source*>(p);}
 const char* name(void*){return "HyperDSP Graph";}
 bool restore_working_graph(obs_properties_t*,obs_property_t*,void* ptr){
@@ -547,14 +576,14 @@ obs_properties_t* properties(void* p){
             for(unsigned i=0;i<2;++i){std::string raw,error;Parameters values;preset_valid[i]=read_recovery(settings,raw,values,error,preset_keys[i]);}
             obs_data_release(settings);
         }
-        unsigned latency=0;
+        unsigned latency=0,rate=0;
         std::string error;
         {
             std::lock_guard lock(f->control);
             has_graph=bool(f->accepted_state);error=f->error;
             if(has_graph){
                 const auto& graph=*f->accepted_state->graph;
-                controls=graph.controls();latency=f->accepted_state->latency();latency_known=graph.latency_known();
+                controls=graph.controls();latency=f->accepted_state->latency();rate=f->accepted_state->rate;latency_known=graph.latency_known();
             }
         }
         if(has_graph){
@@ -578,8 +607,13 @@ obs_properties_t* properties(void* p){
             auto* slider=obs_properties_add_float_slider(props,key.c_str(),c.name.c_str(),0,1,.01);
             obs_property_set_long_description(slider,"Exposed graph control: mapped to one or more internal parameters. Reactive routes add to this base value. No graph rebuild.");
         }
-        if(!error.empty())status+=" Last error: "+error;
-        else if(has_graph)status+=" Known fixed latency: "+std::to_string(latency)+" samples."+(latency_known?"":" Additional LADSPA latency is unknown and uncompensated.");
+        if(has_graph){
+            char delay[100];
+            std::snprintf(delay,sizeof delay," Accepted graph latency: %.1f ms (%u samples).",rate?1000.*latency/rate:0.,latency);
+            status+=delay;
+            if(!latency_known)status+=" Additional LADSPA latency is unknown and uncompensated.";
+        }else status+=" No accepted graph; audio passes through.";
+        if(!error.empty())status+=" Last filter error: "+error;
     }
     obs_property_set_long_description(json,status.c_str());return props;
 }

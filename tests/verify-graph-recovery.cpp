@@ -136,7 +136,18 @@ int main(int argc,char**argv){
     obs_source_update(filter,latency_settings);
     obs_data_release(latency_settings);
     auto budget_retained=measure();
+    auto check_status=[&](bool has_graph,bool differs,int latency){
+        calldata_t c{};calldata_init(&c);
+        bool ok=proc_handler_call(obs_source_get_proc_handler(filter),"hyperdsp_graph_status_v1",&c)&&
+            calldata_bool(&c,"available")&&calldata_bool(&c,"has_graph")==has_graph&&
+            calldata_bool(&c,"saved_differs")==differs&&calldata_int(&c,"latency_samples")==latency;
+        if(has_graph)ok=ok&&calldata_int(&c,"sample_rate")==48000&&calldata_bool(&c,"latency_known")&&
+            calldata_bool(&c,"audio_adopted")&&std::string_view(calldata_string(&c,"accepted_graph"))==graph;
+        calldata_free(&c);return ok;
+    };
+    bool status_ok=check_status(true,true,512);
     recreate();auto budget_recovered=measure();
+    status_ok=check_status(true,true,512)&&status_ok;
     bool budget_ok=click("restore_working_graph");
     latency_settings=obs_source_get_settings(filter);
     budget_ok=budget_ok&&obs_data_get_int(latency_settings,"graph_latency_samples")==512;
@@ -189,10 +200,11 @@ int main(int argc,char**argv){
     if(kept_values)obs_data_release(kept_values);
     if(kept)obs_data_release(kept);
     obs_data_release(corrupt_settings);obs_data_release(saved_corrupt);obs_data_release(corrupt);
-    bool ok=preset_ok&&restore_clicked&&restored_draft&&std::abs(restored_button-good)<.002&&
+    bool ok=status_ok&&preset_ok&&restore_clicked&&restored_draft&&std::abs(restored_button-good)<.002&&
         no_restore&&kept_record&&std::abs(corrupt_audio-.282843)<.002&&draft&&slider&&std::abs(good-.141757)<.002&&std::abs(live-good)<.002&&
         std::abs(recovered-good)<.002&&std::abs(changed-.0356078)<.002&&
         std::abs(macro-changed)<.002&&std::abs(bypass-.282843)<.002;
+    std::printf("GRAPH_STATUS_PASS=%d\n",status_ok);
     std::printf("GRAPH_RESTORE_BUTTON clicked=%d draft=%d rms=%g corrupt=%g record_preserved=%d\n",restore_clicked,restored_draft,restored_button,corrupt_audio,kept_record);
     std::printf("GRAPH_RECOVERY good=%g live=%g restored=%g changed=%g macro=%g empty=%g draft=%d slider=%d pass=%d\n",good,live,recovered,changed,macro,bypass,draft,slider,ok);
     obs_set_output_source(1,nullptr);obs_source_dec_active(source);obs_source_filter_remove(source,filter);

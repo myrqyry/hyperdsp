@@ -199,6 +199,19 @@ The graph reads the original unprocessed input for linked audio detectors and ad
 
 Core regression verifies a 2 Hz LFO across two gain stages, zero partition error between 777-sample blocks and single samples, input envelope, external snapshots, and rejection of invalid route definitions. Actual libobs contract-fixture tests give Sound confidence .5 RMS .0710484 and Sight hand X .75 RMS .141756, both falling back to .0178462 on unavailable signals. This is real OBS procedure and audio integration, not a live inference or CPU qualification.
 
+## Accepted graph status
+
+The additive control-path procedure `hyperdsp_graph_status_v1` returns
+available, has_graph, saved_differs, enabled, format_matches, audio_adopted,
+crossfade_pending, latency_known, sample_rate, latency_samples,
+accepted_graph and last_error. A failed try-lock returns available=false.
+Saved divergence compares the stored graph text and latency budget against
+the accepted state, not macro overrides. Structural adoption uses the
+existing audio revision; this is not a fresh signal or parameter-completion
+test. The native filter Properties description retains accepted latency
+in samples and milliseconds even when a filter error is present.
+No audio callback changes or global synchronization adjustments.
+
 ## Persistent recovery
 
 The OBS source save callback writes a per-filter graph_last_good object with schema 1, the accepted graph JSON, and all accepted manual macro values. A separate graph_last_good_latency_samples setting records the accepted fixed output budget without changing the backward-compatible record schema. The editable graph_json and draft settings are not overwritten by this save. On a fresh filter creation, HyperDSP first attempts the draft and only then attempts the recovery record if the draft fails. The backup is validated through the same graph compiler, local LADSPA catalog admission and control validation, and has no authority to bypass those checks. Malformed/missing records or missing external dependencies can prevent recovery; in that case the filter remains dry and the record is retained. Successful empty graphs intentionally replace the recovery record on the next save. Old scenes without a recovery record continue to work if their draft is valid.

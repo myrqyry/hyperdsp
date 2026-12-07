@@ -1241,6 +1241,12 @@ EffectBuilder::EffectBuilder(QWidget* parent,QString storagePath,QString bundled
         if(sources.isEmpty())attachMenu->addAction("Add an audio source in OBS first")->setEnabled(false);
     });
     targetRow->addWidget(target_,1);targetRow->addWidget(attach);targetRow->addWidget(refresh);targetRow->addWidget(load);root->addLayout(targetRow);
+    appliedStatus_=new QLabel("No graph filter selected",this);
+    appliedStatus_->setObjectName("appliedGraphStatus");
+    appliedStatus_->setTextFormat(Qt::PlainText);
+    appliedStatus_->setWordWrap(true);
+    root->addWidget(appliedStatus_);
+    connect(target_,&QComboBox::currentIndexChanged,this,[this]{rejectedDraft_.clear();rejectedTarget_.clear();refreshAppliedStatus();});
     auto* tools=new QHBoxLayout;
     auto* open=button("Import","importGraph",this),*save=button("Export","exportGraph",this),*validate=button("Validate","validateGraph",this),*applyBtn=button("Apply","applyGraph",this);
     undoDraft_=button("Undo","undoDraft",this);redoDraft_=button("Redo","redoDraft",this);
@@ -1388,7 +1394,9 @@ EffectBuilder::EffectBuilder(QWidget* parent,QString storagePath,QString bundled
     recoverAtStartup();refreshPresets();
     autosave_.setInterval(500);connect(&autosave_,&QTimer::timeout,this,[this]{saveRecovery();});autosave_.start();
     targetRefresh_.setInterval(1000);
-    connect(&targetRefresh_,&QTimer::timeout,this,[this]{if(isVisible()&&!target_->view()->isVisible())refreshTargets();});
+    connect(&targetRefresh_,&QTimer::timeout,this,[this]{
+        if(isVisible()&&!target_->view()->isVisible()){refreshTargets();refreshAppliedStatus();}
+    });
     targetRefresh_.start();
 }
 EffectBuilder::~EffectBuilder(){
@@ -1585,8 +1593,45 @@ void EffectBuilder::refreshPresets(){
         auto* item=new QListWidgetItem(p.name+" · Local",presets_);item->setData(Qt::UserRole,p.id);item->setData(Qt::UserRole+1,false);
     }
 }
+void EffectBuilder::refreshAppliedStatus(){
+    if(!appliedStatus_)return;
+    using Ref=std::unique_ptr<obs_source_t,decltype(&obs_source_release)>;
+    Ref target(find_target(target_),obs_source_release);
+    QString text,detail;
+    if(!target)text="No graph filter selected";
+    else{
+        calldata_t d{};calldata_init(&d);
+        if(!proc_handler_call(obs_source_get_proc_handler(target.get()),"hyperdsp_graph_status_v1",&d)||!calldata_bool(&d,"available"))
+            text="Accepted graph status unavailable · retrying";
+        else{
+            const bool has=calldata_bool(&d,"has_graph");
+            const auto bytes=QJsonDocument(draft_).toJson(QJsonDocument::Compact);
+            const bool rejected=!rejectedDraft_.isEmpty()&&bytes==rejectedDraft_&&target_->currentData().toStringList()==rejectedTarget_;
+            if(rejected)text="Draft rejected";
+            else if(has&&QJsonDocument::fromJson(calldata_string(&d,"accepted_graph")).object()==draft_)text="Draft matches accepted graph";
+            else text="Draft not applied";
+            if(!has)text+=" · No accepted graph";
+            else{
+                const auto latency=calldata_int(&d,"latency_samples"),rate=calldata_int(&d,"sample_rate");
+                text+=QString(" · Accepted: %1 ms (%2 samples)").arg(rate>0?1000.*latency/rate:0.,0,'f',1).arg(latency);
+                if(!calldata_bool(&d,"latency_known"))text+=" + unknown external delay";
+                if(calldata_bool(&d,"saved_differs"))text+=" · Saved draft differs";
+                if(!calldata_bool(&d,"enabled"))text+=" · Disabled";
+                else if(!calldata_bool(&d,"format_matches"))text+=" · Audio format mismatch (bypass)";
+                else if(!calldata_bool(&d,"audio_adopted"))text+=" · Awaiting audio adoption";
+                else if(calldata_bool(&d,"crossfade_pending"))text+=" · Crossfade pending";
+            }
+            const char* error=calldata_string(&d,"last_error");
+            if(error&&*error){text+=" · Filter error";detail=QString::fromUtf8(error)+"\n";}
+            detail+="Accepted graph metadata, not a live signal or end-to-end latency measurement. Audio adoption refers to the structural graph; use Monitor for fresh audio.";
+        }
+        calldata_free(&d);
+    }
+    if(appliedStatus_->text()!=text)appliedStatus_->setText(text);
+    appliedStatus_->setToolTip(detail);
+}
 void EffectBuilder::message(const QString& s,bool error){
-    statusError_=error;status_->setText(error?"Error: "+s:s);refreshTheme();
+    statusError_=error;status_->setText(error?"Error: "+s:s);refreshAppliedStatus();refreshTheme();
 }
 void EffectBuilder::scheduleThemeRefresh(){
     if(!status_||themeRefreshPending_)return;
@@ -1743,7 +1788,7 @@ QJsonObject EffectBuilder::metadata(const QString& id)const{
     for(auto e:inventory_)if(e.toObject().value("id").toString()==id)return e.toObject();
     return {{"id",id},{"name",id}};
 }
-void EffectBuilder::setDraft(const QJsonObject& d){disarmLiveEdit();undoHistory_.clear();redoHistory_.clear();refreshHistory();draft_=d;positions_.clear();{QSignalBlocker b(macros_);macros_->clear();}selected_=d.value("output").toInt(-1);redraw();inspect();fitCanvas();}
+void EffectBuilder::setDraft(const QJsonObject& d){disarmLiveEdit();undoHistory_.clear();redoHistory_.clear();refreshHistory();draft_=d;positions_.clear();{QSignalBlocker b(macros_);macros_->clear();}selected_=d.value("output").toInt(-1);redraw();inspect();fitCanvas();refreshAppliedStatus();}
 void EffectBuilder::fitCanvas(){
     graph_->resetTransform();
     const auto bounds=scene_->sceneRect();
@@ -2370,6 +2415,8 @@ void EffectBuilder::apply(bool validateOnly){
     calldata_t data;calldata_init(&data);calldata_set_string(&data,"graph",bytes.constData());calldata_set_bool(&data,"validate_only",validateOnly);
     bool called=proc_handler_call(obs_source_get_proc_handler(target),"hyperdsp_graph_apply_v1",&data);
     bool ok=called&&calldata_bool(&data,"ok");
+    if(ok){rejectedDraft_.clear();rejectedTarget_.clear();}
+    else if(!validateOnly){rejectedDraft_=bytes;rejectedTarget_=target_->currentData().toStringList();}
     const char* status=nullptr;calldata_get_string(&data,"status",&status);
     message(status?QString::fromUtf8(status):"Graph transaction unavailable.",!ok);
     calldata_free(&data);obs_source_release(target);

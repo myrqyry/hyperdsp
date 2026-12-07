@@ -300,3 +300,20 @@ correct prepared format and actual observed block. Nominal delays
 No continuous activity/disabled-filter monitor or live desktop GUI
 qualification, no full 96-test suite rerun. Existing unrelated retro
 runtime/package changes excluded. No live install/push.
+
+## Effect Builder accepted graph status (2026-12-07)
+
+Suite UX FP-06/13: additive graph_status_v1 reads accepted graph definition,
+budget-derived latency/rate, external latency knowledge, saved divergence,
+last filter error, structural audio revision and transition status via
+existing control metadata. Try-lock reports unavailable on contention.
+Builder readout separately reports draft match/not applied/rejected for
+the selected UUID and accepted nominal delay; visible-only refresh uses
+existing target timer. Native filter JSON description shows accepted delay
+even when an error is present. No audio callback changes or auto-restore.
+RED widget regression missing status; GREEN actual module and Qt widget
+plus actual recovery audio regression (rejected 256-sample budget retains
+512 samples at 48 kHz, including save/recreation). Six additional graph
+core/OBS/modulation/control/preset/storage tests passed; 8/8 focused total.
+No full-suite rerun, live desktop layout or A/V compensation qualification.
+Unrelated existing retro/package edits preserved; no install/push.

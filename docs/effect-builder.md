@@ -32,6 +32,25 @@ Choose **Attach graph** to select an existing audio input by name and add a new,
 
 Verification: the Qt Widgets event-driver regression uses the actual widget and real libobs source/filter, searches and adds Hard clipping, edits drive, validates without publishing, applies via the production graph procedure, rejects invalid output without changing settings, and adds an actual weighted parallel edge to a second node. Rendered widget screenshot inspected at 880×620; isolated OBS startup with temporary config and staged installation logged successful dock registration. The real Qt viewport test also drags a node, verifies unchanged DSP JSON, deletes and reconnects a parallel cable, rejects duplicate/cyclic cables, reroutes output and rejects the disconnected draft on Apply, restores the output and protects the sole input cable. A rendered 880×620 screenshot after moving the node was inspected. The graph edit regression additionally exercises weighted interior deletion, fan-out, index/binding/position remapping, route cleanup, limit/cycle/malformed-reference rejection, output-cable insertion, undo/redo and redo invalidation, parameter changes and single-step drag undo, canvas shortcuts, and non-topological dependency layout. The 1000×720 layout render was inspected. A real libobs audio/monitor regression inserts a gain node on the output cable, edits it to -6 dB, verifies unity gain before Apply, the exact -6 dB amplitude after Apply, unchanged applied output after Undo, and unity restored only after a second Apply. The Linux Release suite passed 63/63; the extended audio regression passed separately on the same production binary. This does not prove full live desktop interaction, preview or every external effect. The Attach graph action also has a production-module Qt/libobs regression covering attachment, empty applied graph, retained draft, explicit Apply, distinct filter identities, and refusal to retarget a removed selection. Community library integration remains future work.
 
+### Accepted graph status
+
+The readout beneath the target picker separates the editable draft from
+the selected filter's last accepted graph. It compares the draft JSON
+with the actual accepted definition, not the saved OBS draft. A rejected
+Apply is identified for that draft and target; the previous accepted
+latency remains visible. External changes are discovered during the
+existing visible-only one-second refresh. The accepted latency is shown
+in samples and milliseconds at the prepared sample rate; additional
+unknown external delay, saved graph/budget divergence, filter errors,
+disabled state, format mismatch, pending structural adoption and
+crossfade are distinguished where applicable. A busy control path reports
+status unavailable and retries rather than waiting on preparation.
+
+This is accepted graph metadata, not a claim that audio is currently
+flowing, that a parameter ramp has completed or that A/V is compensated.
+Use Monitor for fresh signal evidence. The readout never applies the draft
+or restores a graph automatically.
+
 ## Live parameters
 
 In Inspector, enable **Live parameters** only after applying or loading the exact

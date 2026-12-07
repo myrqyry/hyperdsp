@@ -1085,7 +1085,8 @@ int main(int argc,char** argv){
             {"effect","gain"},{"inputs",QJsonArray{QJsonObject{{"source",-1},{"weight",1}}}},
             {"params",QJsonObject{{"gain_db",-6}}}}}},{"output",0}};
         editor.setDraft(authored);
-        bool attached=parent&&attach&&attach->menu()&&target&&apply;
+        auto* appliedStatus=editor.findChild<QLabel*>("appliedGraphStatus");
+        bool attached=parent&&attach&&attach->menu()&&target&&apply&&appliedStatus;
         if(attached){
             auto* menu=attach->menu();
             QMetaObject::invokeMethod(menu,"aboutToShow",Qt::DirectConnection);
@@ -1108,6 +1109,24 @@ int main(int argc,char** argv){
                 const auto applied=QJsonDocument::fromJson(obs_data_get_string(settings,"graph_json")).object();
                 obs_data_release(settings);
                 attached&=applied==authored;
+                attached&=appliedStatus->text().contains("Draft matches accepted graph");
+                settings=obs_source_get_settings(added);
+                obs_data_set_int(settings,"graph_latency_samples",512);
+                obs_source_update(added,settings);
+                obs_data_release(settings);
+                widget_events.qWait(1100);
+                attached&=appliedStatus->text().contains("10.7 ms")&&appliedStatus->text().contains("512 samples");
+                auto invalid=authored;invalid["output"]=9;
+                editor.setDraft(invalid);apply->click();
+                attached&=appliedStatus->text().contains("Draft rejected")&&appliedStatus->text().contains("512 samples");
+                settings=obs_source_get_settings(added);
+                attached&=QJsonDocument::fromJson(obs_data_get_string(settings,"graph_json")).object()==authored;
+                obs_data_release(settings);
+                editor.setDraft(authored);
+                attached&=appliedStatus->text().contains("Draft matches accepted graph")&&!appliedStatus->text().contains("Draft rejected");
+                obs_source_set_enabled(added,false);widget_events.qWait(1100);
+                attached&=appliedStatus->text().contains("Disabled");
+                obs_source_set_enabled(added,true);
                 // A second deliberate attachment has its own identity and
                 // does not replace the already applied filter.
                 QMetaObject::invokeMethod(menu,"aboutToShow",Qt::DirectConnection);

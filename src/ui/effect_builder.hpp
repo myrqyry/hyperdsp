@@ -8,6 +8,7 @@
 #include <QPointF>
 #include "builder_storage.hpp"
 #include <QTimer>
+#include <QStringList>
 class QCheckBox;class QPainterPath;class QVBoxLayout;class QDoubleSpinBox;class QPushButton;class QComboBox;class QLineEdit;class QListWidget;class QGraphicsView;class QGraphicsScene;class QLabel;class QFormLayout;class QTableWidget;class QScrollArea;
 namespace hyperdsp {
 class EffectBuilder final:public QWidget {
@@ -95,6 +96,10 @@ private:
     int duckingControl(const QJsonObject&)const;
     void changeDuckingDepth(double);
     void removeRoute();
+    QLabel* appliedStatus_=nullptr;
+    QByteArray rejectedDraft_;
+    QStringList rejectedTarget_;
+    void refreshAppliedStatus();
     QLabel* status_=nullptr;
     bool statusError_=false,themeRefreshPending_=false;
     void scheduleThemeRefresh();
