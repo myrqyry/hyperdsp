@@ -1,4 +1,5 @@
 #include "framework/dsp/song_composer.hpp"
+#include "framework/dsp/song_midi_export.hpp"
 #include <cstdio>
 #include <cmath>
 #include <vector>
@@ -67,6 +68,37 @@ int main(){
     Song song; song.bpm=123;song.bars=2;song.order[0]=0;song.order[1]=1;
     song.tracks[0]={1,0,80};song.tracks[1]={17,0,60};
     song.patterns[0][0][0]={60,100};song.patterns[1][1][0]={69,100};
+    // SMF format 1, 480 PPQN, conductor and four separate tracks.
+    auto midi=encode_song_midi(song);
+    if(midi.size()<14||midi.substr(0,14)!=std::string("MThd\0\0\0\6\0\1\0\5\1\xe0",14))return 40;
+    auto bad=song;bad.bpm=0;if(!encode_song_midi(bad).empty())return 41;
+    // Parse every chunk and delta independently, with strict end and note checks.
+    size_t cursor=14;
+    auto byte=[&](){return static_cast<unsigned char>(midi.at(cursor++));};
+    for(unsigned t=0;t<5;++t){
+        if(midi.substr(cursor,4)!="MTrk")return 42;cursor+=4;
+        unsigned size=0;for(int i=0;i<4;++i)size=(size<<8)|byte();
+        size_t end=cursor+size;unsigned tick=0,notes=0,offs=0;bool tempo=false,ended=false;
+        while(cursor<end){
+            unsigned delta=0;int count=0;unsigned v;
+            do{v=byte();delta=(delta<<7)|(v&127);if(++count>4)return 43;}while(v&128);
+            tick+=delta;auto type=byte();
+            if(type==255){auto meta=byte(),length=byte();
+                if(meta==81){if(t!=0||tick||length!=3)return 44;unsigned us=0;for(int i=0;i<3;++i)us=(us<<8)|byte();if(us!=487805)return 45;tempo=true;}
+                else if(meta==47){if(length||tick!=3840||cursor!=end)return 46;ended=true;}
+                else cursor+=length;
+            }else if((type&240)==144||(type&240)==128){
+                if(t==0||(type&15)!=t-1)return 47;
+                unsigned note=byte(),vel=byte();bool on=(type&240)==144;
+                if(t>2||note!=(t==1?60u:69u)||tick!=(t==1?0u:1920u)+(on?0:90)||vel!=(on?100u:0u))return 48;
+                if(on)++notes;else ++offs;
+            }else if((type&240)==176){byte();byte();}
+            else return 49;
+        }
+        if(cursor!=end||!ended||(t==0&&!tempo)||notes!=(t==1||t==2?1u:0u)||offs!=notes)return 50;
+    }
+    if(cursor!=midi.size())return 51;
+    std::puts("COMPOSER_MIDI format/tempo/tracks/absolute ticks/gate pass");
     Song parsed;auto bytes=encode_song(song);
     if(!decode_song(bytes,parsed)||parsed!=song||decode_song("{}",parsed)||parsed!=song)return 1;
     // Existing saved schema-1 arrangements remain readable.

@@ -1,6 +1,7 @@
 #include "song_composer_dialog.hpp"
 #include "controls/step_grid.hpp"
 #include "framework/dsp/song_composer.hpp"
+#include "framework/dsp/song_midi_export.hpp"
 #include <obs-module.h>
 #include <QApplication>
 #include <QDialog>
@@ -20,6 +21,8 @@
 #include <QScrollArea>
 #include <optional>
 #include <QFileDialog>
+#include <QSaveFile>
+#include <QMessageBox>
 #include <QFileInfo>
 #include <QFontMetrics>
 #include <QMimeData>
@@ -105,6 +108,25 @@ class ComposerDialog final:public QDialog{
             obs_data_set_string(patch,"song",encoded.c_str());obs_source_update(source,patch);obs_data_release(patch);base_=draft_;
         }
         obs_source_release(source);refresh();return true;
+    }
+    void exportMidi(){
+        const auto bytes=encode_song_midi(draft_);
+        if(bytes.empty()){QMessageBox::warning(this,"MIDI export","Complete the song settings before exporting.");return;}
+        auto path=QFileDialog::getSaveFileName(this,"Export song as MIDI","song.mid","Standard MIDI File (*.mid *.midi)");
+        if(path.isEmpty())return;
+        if(QFileInfo(path).suffix().isEmpty())path+=".mid";
+        const auto ext=QFileInfo(path).suffix().toLower();
+        if(ext!="mid"&&ext!="midi"){QMessageBox::warning(this,"MIDI export","Use a .mid or .midi filename.");return;}
+        const auto canonical=QFileInfo(path).canonicalFilePath();
+        if(!canonical.isEmpty())for(const auto& track:draft_.tracks)
+            if(!track.sample_path.empty()&&QFileInfo(QString::fromUtf8(track.sample_path.c_str())).canonicalFilePath()==canonical){
+                QMessageBox::warning(this,"MIDI export","Cannot replace a source sample.");return;
+            }
+        QSaveFile file(path);file.setDirectWriteFallback(false);
+        if(!file.open(QIODevice::WriteOnly)||file.write(bytes.data(),qint64(bytes.size()))!=qint64(bytes.size())||!file.commit()){
+            QMessageBox::warning(this,"MIDI export","Could not write MIDI file: "+file.errorString());return;
+        }
+        QMessageBox::information(this,"MIDI export","Exported the current arrangement as MIDI. Reassign instruments and sample triggers in your DAW; audio and chip presets are not embedded.");
     }
     void send(bool play,int pat){
         if(play&&!save())return;
@@ -199,6 +221,9 @@ public:
         }
         main->addWidget(playlist);
         auto* footer=new QHBoxLayout;state_=new QLabel;state_->setWordWrap(true);footer->addWidget(state_,1);
+        auto* exportButton=button("songExportMidi","Export MIDI",footer);
+        exportButton->setToolTip("Export the current draft arrangement, without saving or changing playback.");
+        connect(exportButton,&QPushButton::clicked,this,[this]{exportMidi();});
         auto* reload=button("songReload","Reload",footer);save_=button("songSave","Save song",footer);save_->setToolTip("Save note edits live at the next step. Tempo, instrument or arrangement changes stop playback.");main->addLayout(footer);
         connect(reload,&QPushButton::clicked,this,[this]{if(auto* s=obs_weak_source_get_source(weak_)){base_=draft_=read(s);obs_source_release(s);sync();}});
         connect(save_,&QPushButton::clicked,this,[this]{save();});

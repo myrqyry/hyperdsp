@@ -271,3 +271,16 @@ Use entries like:
 - Native file picker/drop button; no copying or embedded assets.
   Missing file preparation fails closed; Play retries. Preserve
   original synth and convolution behavior. See docs/song-composer.md.
+
+## 2026-12-06 — Composer interoperability references
+
+- Helio (GPL-3.0) and Nota (AGPL-3.0) are design/interoperability
+  references, not runtime dependencies. Preserve inherited GPL-2.0.
+- Add format-1 MIDI export of the current draft with conductor track,
+  distinct channel tracks, exact grid/gate/tempo, levels, C4 sample
+  triggers and muted-track omission. Native Qt atomic save; no changes
+  to source settings, transport or schema.
+- Songsee (MIT, Go) is a candidate for offline music analysis; next
+  bridge is native WAV export, with native DSP for live features.
+- Core and native composer export tests green; do not install this
+  build with unrelated concurrent modulation changes. No push.

@@ -1,0 +1,54 @@
+#pragma once
+#include "song_composer.hpp"
+namespace hyperdsp {
+// Standard MIDI File format 1; the conductor track carries tempo and meter.
+// No General MIDI program mapping is fabricated for native chip presets.
+inline std::string encode_song_midi(const Song& song){
+    if(!valid_song(song))return {};
+    constexpr unsigned ppqn=480,stepTicks=ppqn/4,gateTicks=stepTicks*3/4;
+    const unsigned endTick=song.bars*song_steps*stepTicks;
+    auto big=[](std::string& out,uint32_t n,unsigned bytes){
+        for(unsigned i=bytes;i>0;--i)out.push_back(char((n>>((i-1)*8))&255));
+    };
+    auto delta=[](std::string& out,unsigned n){
+        unsigned char v[4];unsigned count=0;v[count++]=n&127;
+        while((n>>=7)!=0)v[count++]=(n&127)|128;
+        while(count)out.push_back(char(v[--count]));
+    };
+    auto event=[](std::string& out,std::initializer_list<unsigned> bytes){for(auto b:bytes)out.push_back(char(b));};
+    auto meta=[&](std::string& out,unsigned dt,unsigned type,std::string_view bytes){
+        delta(out,dt);event(out,{255,type});delta(out,unsigned(bytes.size()));out.append(bytes);
+    };
+    std::string out="MThd";big(out,6,4);big(out,1,2);big(out,song_tracks+1,2);big(out,ppqn,2);
+    auto chunk=[&](const std::string& data){out+="MTrk";big(out,uint32_t(data.size()),4);out+=data;};
+    std::string conductor;
+    meta(conductor,0,3,"HyperDSP Song Composer");
+    std::string tempo;big(tempo,(60000000u+song.bpm/2)/song.bpm,3);
+    meta(conductor,0,81,tempo);meta(conductor,0,88,std::string("\x04\x02\x18\x08",4));
+    meta(conductor,endTick,47,{});chunk(conductor);
+    for(unsigned t=0;t<song_tracks;++t){
+        const auto& track=song.tracks[t];std::string data;
+        std::string name="Track "+std::to_string(t+1)+" - ";
+        if(track.engine==sample_engine_id)name+="WAV trigger";
+        else if(track.engine==bass_engine_id)name+="Bass Finger";
+        else name+=chip_names[track.engine-1];
+        meta(data,0,3,name);
+        delta(data,0);event(data,{0xb0|t,7,(track.volume*127+50)/100});
+        unsigned last=0;
+        if(track.volume)for(unsigned bar=0;bar<song.bars;++bar){
+            const auto& row=song.patterns[song.order[bar]][t];
+            for(unsigned s=0;s<song_steps;++s){
+                const auto cell=row[s];if(cell.note<0)continue;
+                const unsigned start=(bar*song_steps+s)*stepTicks;
+                // Sample tracks have no pitch semantics in OBS; export a
+                // consistent C4 trigger on the channel for reassignment.
+                const unsigned note=track.engine==sample_engine_id?60:unsigned(cell.note);
+                delta(data,start-last);event(data,{0x90|t,note,unsigned(cell.velocity)});
+                delta(data,gateTicks);event(data,{0x80|t,note,0});last=start+gateTicks;
+            }
+        }
+        meta(data,endTick-last,47,{});chunk(data);
+    }
+    return out;
+}
+}

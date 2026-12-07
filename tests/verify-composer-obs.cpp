@@ -11,6 +11,11 @@
 #include <QDropEvent>
 #include <QUrl>
 #include <QFile>
+#include <QFileDialog>
+#include <QMessageBox>
+#include <QTimer>
+#include <QDir>
+#include "framework/dsp/song_midi_export.hpp"
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -29,6 +34,7 @@ struct Capture{
     }
 };
 int main(int argc,char** argv){
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc,argv);WidgetEvents events;
     if(argc!=3||!obs_startup("en-US",nullptr,nullptr))return 1;
     obs_audio_info ai{};ai.samples_per_sec=48000;ai.speakers=SPEAKERS_STEREO;
@@ -109,14 +115,38 @@ int main(int argc,char** argv){
     spin("songVelocity")->setValue(100);
     combo("songPattern")->setCurrentIndex(1);spin("songNote")->setValue(67);btn("songStep1_0")->click();btn("songStep1_4")->click();btn("songStep1_8")->click();btn("songStep1_12")->click();
     combo("songBar1")->setCurrentIndex(1);
+    // Export the unsaved draft through the real file dialog and atomic writer.
+    QTemporaryDir exportDir;auto midiPath=exportDir.filePath("arrangement.mid");
+    auto beforeExport=read();
+    QTimer exportTimer;unsigned ticks=0;bool selected=false,confirmed=false;
+    QObject::connect(&exportTimer,&QTimer::timeout,[&]{
+        ++ticks;
+        for(auto* widget:QApplication::topLevelWidgets()){
+            if(auto* file=qobject_cast<QFileDialog*>(widget);file&&file->isVisible()&&!selected){
+                selected=true;file->selectFile(midiPath);QMetaObject::invokeMethod(file,"accept",Qt::QueuedConnection);
+            }
+            if(auto* box=qobject_cast<QMessageBox*>(widget);box&&box->isVisible()){
+                confirmed=box->icon()==QMessageBox::Information;box->accept();
+            }
+        }
+        if(ticks>100)if(auto* modal=qobject_cast<QDialog*>(QApplication::activeModalWidget()))modal->reject();
+    });
+    exportTimer.start(20);btn("songExportMidi")->click();exportTimer.stop();
+    QFile midiFile(midiPath);bool opened=midiFile.open(QIODevice::ReadOnly);
+    std::printf("COMPOSER_EXPORT_UI before=%d file=%d entries=%s\n",ok,opened,qPrintable(QDir(exportDir.path()).entryList(QDir::Files).join(",")));
+    ok=ok&&selected&&confirmed&&opened;
+    auto midiBytes=midiFile.readAll();midiFile.close();
+    ok=ok&&read()==beforeExport&&status("playing")==0;
+    std::printf("COMPOSER_EXPORT_UI selected=%d confirmed=%d bytes=%lld\n",selected,confirmed,static_cast<long long>(midiBytes.size()));
+
     ok=ok&&read()==generated;btn("songSave")->click();
-    auto saved=read();ok=ok&&saved.bpm==240&&saved.bars==2&&saved.order[1]==1&&saved.patterns[0][0][0].note==60&&saved.patterns[0][2][4].note==48&&saved.patterns[1][1][8].note==67;
+    auto saved=read();ok=ok&&midiBytes.toStdString()==encode_song_midi(saved);ok=ok&&saved.bpm==240&&saved.bars==2&&saved.order[1]==1&&saved.patterns[0][0][0].note==60&&saved.patterns[0][2][4].note==48&&saved.patterns[1][1][8].note==67;
     combo("songPattern")->setCurrentIndex(0);btn("songPlayPattern")->click();ok=wait("playing",1)&&ok;
     double pattern=measure(600);ok=ok&&pattern>.002;
     btn("songStop")->click();ok=wait("playing",0)&&ok;events.qWait(200);double silence=measure(200);ok=ok&&silence<.00001;
     btn("songPlay")->click();ok=wait("playing",1)&&ok;
-    double first=measure(600);ok=ok&&first>.002&&wait("bar",1);
-    double second=measure(500);ok=ok&&second>.002&&wait("playing",0);
+    double first=measure(600);ok=wait("bar",1)&&first>.002&&ok;
+    double second=measure(500);ok=wait("playing",0)&&second>.002&&ok;
     events.qWait(150);double ended=measure(150);ok=ok&&ended<.00001;
     dialog->close();events.qWait(100);dialog=open();
     ok=ok&&dialog&&spin("songBpm")->value()==240&&btn("songStep0_0")->isChecked()&&combo("songBar1")->currentIndex()==1;

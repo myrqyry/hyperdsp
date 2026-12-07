@@ -171,3 +171,48 @@ composition at 44.1/48/96 kHz, checks latest-wins and invalid
 rejection, and verifies queued edits survive Stop/Play. Both focused
 tests pass; no full suite, installed module or physical listening
 qualification for this slice.
+
+## Standard MIDI export
+
+**Export MIDI** writes the current draft arrangement to a Standard MIDI
+File (format 1, 480 PPQN, 4/4 conductor track plus four named instrument
+tracks). The exported song includes tempo, repeated pattern order,
+sixteenth-note positions, the current 75% gate, MIDI velocity and channel
+volume. Each track uses its own MIDI channel; muted tracks have no note
+events. WAV channels export C4 triggers, because pitch is not used by the
+one-shot engine. Reassign sample instruments and synth patches in the
+destination DAW; the MIDI file does not embed rendered audio, samples or
+hardware chip presets. No General MIDI program number is inferred.
+Export does not save the OBS draft, change the transport or edit the source.
+The file picker confirms replacements; QSaveFile commits atomically and
+the export rejects an existing destination that resolves to a source
+sample. No new runtime dependency.
+
+## Interoperability references (2026-12-06)
+
+- [Helio Sequencer](https://github.com/helio-fm/helio-sequencer):
+  C++/JUCE, GPL-3.0; use its uncluttered piano roll, scale/microtonal
+  tools and musical-editing workflow as design references. MIDI files
+  are the interop boundary rather than embedding JUCE.
+- [Nota](https://github.com/nota-daw/Nota): C# desktop DAW, AGPL-3.0;
+  arrangement and session views, per-track device chains, modulation,
+  automation, clip editing and a local optional MCP interface. Useful
+  references for the existing HyperDSP graph, Macro Strip and Synapse.
+  Keep the native OBS UI and engine; do not copy GPL-3.0 or AGPL-3.0
+  implementation into inherited GPL-2.0 code without license review.
+- [Songsee](https://github.com/openclaw/songsee): MIT Go file-analysis
+  CLI with spectrogram, mel, chroma, HPSS, self-similarity, loudness,
+  tempogram, MFCC and flux visualizations. Suitable for offline sample
+  and exported-song analysis. WAV export from the native SongPlayer
+  is the next interoperability boundary. Use existing native FFT
+  and worker-side feature extraction for live OBS data; do not invoke
+  a file-rendering CLI from an audio callback. Songsee itself is not
+  installed or integrated yet.
+
+MIDI verification: core test independently parses SMF chunk lengths,
+tempo, channel events, absolute ticks, note gates and end-of-track;
+native Qt/libobs fixture drives the export file picker, reads the
+written file, checks bytes against the subsequently saved arrangement,
+and verifies unchanged source/transport. Both composer tests pass.
+No third-party code imported. Full suite and installation not claimed
+for this checkout because separate modulation work is in progress.
