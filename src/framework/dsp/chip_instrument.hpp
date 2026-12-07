@@ -25,6 +25,8 @@
 #include <mutex>
 #include <stdexcept>
 #include <span>
+#include <string>
+#include <string_view>
 #include <initializer_list>
 namespace hyperdsp {
 enum class ChipKind : unsigned {YM2612,YM2151,OPL3,YM3438,YMF276,YM2164,YM3526,YM3812,Y8950,YMF289B,YM2203,YM2608,YM2610,YM2610B,YMF288,YM2149,SN76489,NES,GameBoy,PCEngine,SID6581,SID8580,SID6581NTSC,SID8580NTSC,SCC,SCCPlus,YM2413,YM2423,YMF281,VRC7,YM2414,VRC6,POKEY,Namco163,Sunsoft5B,TIA};
@@ -132,8 +134,33 @@ inline constexpr int chip_setting_max(ChipKind k,ChipSetting field){
     }
 }
 static_assert(std::size(chip_setting_specs)==unsigned(ChipSetting::Count));
+inline constexpr int chip_wave_max(ChipKind k){
+    return chip_scc(k)?255:k==ChipKind::PCEngine?31:k==ChipKind::GameBoy||k==ChipKind::Namco163?15:-1;
+}
+inline constexpr const char* chip_wave_key(ChipKind k){
+    switch(k){case ChipKind::GameBoy:return "chip_custom_gb";case ChipKind::PCEngine:return "chip_custom_hes";
+    case ChipKind::SCC:return "chip_custom_scc";case ChipKind::SCCPlus:return "chip_custom_sccplus";
+    case ChipKind::Namco163:return "chip_custom_n163";default:return nullptr;}
+}
+inline std::string encode_chip_wave(const std::array<unsigned,32>& samples){
+    std::string out;out.reserve(64);constexpr char hex[]="0123456789abcdef";
+    for(auto v:samples){v=std::min(v,255u);out+=hex[v>>4];out+=hex[v&15];}return out;
+}
+inline bool decode_chip_wave(ChipKind k,std::string_view text,std::array<unsigned,32>& samples){
+    int max=chip_wave_max(k);if(max<0||text.size()!=64)return false;
+    auto hex=[](char c){return c>='0'&&c<='9'?c-'0':c>='a'&&c<='f'?c-'a'+10:c>='A'&&c<='F'?c-'A'+10:-1;};
+    std::array<unsigned,32> candidate{};
+    for(unsigned i=0;i<32;++i){int a=hex(text[2*i]),b=hex(text[2*i+1]);if(a<0||b<0||a*16+b>max)return false;candidate[i]=unsigned(a*16+b);}
+    samples=candidate;return true;
+}
+inline unsigned chip_factory_wave(ChipKind k,unsigned p,unsigned i){
+    if(chip_scc(k))return unsigned(128+(p==0?(i<16?100:-100):p==1?(i<8?100:-100):p==2?(i<16?int(i)*12-96:276-int(i)*12):int(i)*6-96));
+    if(k==ChipKind::PCEngine)return p==0?(i<16?31:0):p==1?(i<8?31:0):p==2?(i<16?i*2:(31-i)*2):i;
+    return p==0?(i<16?15:0):p==1?(i<8?15:0):p==2?(i<16?i:31-i):i/2;
+}
 struct ChipSettings{
     std::array<int,unsigned(ChipSetting::Count)> values{};
+    std::array<unsigned,32> wave{};bool custom_wave=false;
     constexpr ChipSettings(){values.fill(-1);}
     bool operator==(const ChipSettings&)const=default;
     constexpr void set(ChipSetting field,int value){if(unsigned(field)<values.size())values[unsigned(field)]=value;}
@@ -651,13 +678,13 @@ class ChipInstrument final:public Instrument {
         if(layout_==Layout::GB&&v==2){
             write(0xff1a,0);
             for(unsigned i=0;i<16;++i){
-                auto shape=[&](unsigned x){unsigned p=voice_param(v,ChipSetting::Wave,voices_[v].patch);return p==0?(x<16?15u:0u):p==1?(x<8?15u:0u):p==2?(x<16?x:31-x):x/2;};
+                auto shape=[&](unsigned x){return settings_.custom_wave?std::min(settings_.wave[x],15u):chip_factory_wave(kind_,voice_param(v,ChipSetting::Wave,voices_[v].patch),x);};
                 write(0xff30+i,(shape(i*2)<<4)|shape(i*2+1));
             }
         }else if(layout_==Layout::HES&&v<5){
             write(0x800,v);write(0x804,0x40);write(0x804,0);
             for(unsigned i=0;i<32;++i){
-                unsigned p=voice_param(v,ChipSetting::Wave,voices_[v].patch);unsigned val=p==0?(i<16?31:0):p==1?(i<8?31:0):p==2?(i<16?i*2:(31-i)*2):i;
+                unsigned p=voice_param(v,ChipSetting::Wave,voices_[v].patch);unsigned val=settings_.custom_wave?std::min(settings_.wave[i],31u):chip_factory_wave(kind_,p,i);
                 write(0x806,val);
             }
         }
@@ -687,7 +714,7 @@ class ChipInstrument final:public Instrument {
         unsigned p=kind_==ChipKind::SCC&&v>=3?0:voice_param(v,ChipSetting::Wave,voices_[v].patch);
         unsigned bank=kind_==ChipKind::SCC&&v==4?3:v;
         for(unsigned i=0;i<32;++i){
-            int val=p==0?(i<16?100:-100):p==1?(i<8?100:-100):p==2?(i<16?int(i)*12-96:276-int(i)*12):int(i)*6-96;
+            int val=int(settings_.custom_wave&&(kind_==ChipKind::SCCPlus||v<3)?std::min(settings_.wave[i],255u):chip_factory_wave(kind_,p,i))-128;
             write(bank*32+i,unsigned(uint8_t(int8_t(val))));
         }
     }
@@ -757,7 +784,7 @@ class ChipInstrument final:public Instrument {
             unsigned n=unsigned(std::clamp(std::lround(hz*15*65536*8*32/1789773.),512l,262143l));
             unsigned base=0x40+v*8;
             write(base,n&255);write(base+2,(n>>8)&255);write(base+4,0xe0|(n>>16));
-            write(base+6,voice_param(v,ChipSetting::Wave,voice.patch)*32);return;
+            write(base+6,settings_.custom_wave?0:voice_param(v,ChipSetting::Wave,voice.patch)*32);return;
         }
         if(layout_==Layout::FME7){
             unsigned n=unsigned(std::clamp(std::lround(1789773./(32*hz)),4l,4095l));
@@ -866,7 +893,8 @@ class ChipInstrument final:public Instrument {
     }
     void off(unsigned v){key(v,false);voices_[v].held=voices_[v].sustained=voices_[v].pending=false;}
     unsigned mono_voice(unsigned ch,unsigned program)const{
-        return (layout_==Layout::SN||is_console())&&(ch==9||preset(program).noise)?count_-1:0;
+        if((layout_==Layout::SN||is_console())&&(ch==9||preset(program).noise))return count_-1;
+        return layout_==Layout::GB&&settings_.custom_wave?2:0;
     }
     void start_voice(unsigned v,unsigned ch,unsigned note,unsigned velocity,unsigned program){
         if(voices_[v].note>=0)off(v);
@@ -985,9 +1013,9 @@ private:
         if(layout_==Layout::FME7)write(7,0x38);
         if(layout_==Layout::N163){
             // Eight channels share the upper half of the 128-byte RAM;
-            // four immutable 32-sample, 4-bit waves occupy the lower half.
+            // four 32-sample, 4-bit waves occupy the lower half; custom uses bank 0.
             for(unsigned p=0;p<4;++p){
-                auto sample=[p](unsigned i){return p==0?(i<16?15u:0u):p==1?(i<8?15u:0u):p==2?(i<16?i:31-i):i/2;};
+                auto sample=[&,p](unsigned i){return p==0&&settings_.custom_wave?std::min(settings_.wave[i],15u):chip_factory_wave(kind_,p,i);};
                 for(unsigned i=0;i<16;++i)write(p*16+i,sample(i*2)|(sample(i*2+1)<<4));
             }
             write(0x7f,0x70);

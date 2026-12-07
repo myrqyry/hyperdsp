@@ -146,6 +146,38 @@ int main(int argc,char** argv){
             wave->setCurrentIndex(wave->findData(8));ok=ok&&preview->points().isEmpty()&&!pulse->isEnabled();
             reload->click();
         }
+        // Draw actual writable wave RAM through the visual editor.
+        patch=obs_data_create();obs_data_set_int(patch,"engine",19);obs_data_set_int(patch,"chip_preset",0);
+        obs_data_set_bool(patch,"chip_mono",true);obs_source_update(source,patch);obs_data_release(patch);
+        events.qWait(250);
+        auto* waveCanvas=dialog->findChild<QWidget*>("visualWaveMemory");
+        auto* flat=dialog->findChild<QPushButton*>("visualWaveFlat");
+        auto* factory=dialog->findChild<QPushButton*>("visualWaveFactory");
+        auto* sample=dialog->findChild<QSpinBox*>("visualWaveSample");
+        auto readWave=[&](const char* key){auto* s=obs_source_get_settings(source);std::string v=obs_data_get_string(s,key);obs_data_release(s);return v;};
+        ok=ok&&waveCanvas&&waveCanvas->isVisible()&&flat&&factory&&sample&&sample->maximum()==15;
+        if(waveCanvas&&flat&&factory&&sample&&apply&&reload){
+            flat->click();ok=ok&&readWave("chip_custom_gb").empty();
+            apply->click();ok=ok&&readWave("chip_custom_gb")==[](){std::string out;for(int i=0;i<32;++i)out+="07";return out;}();
+            events.qWait(250);auto* key=dialog->findChild<QPushButton*>("pianoKey0");
+            events.mousePress(key,Qt::LeftButton);events.qWait(250);double silent=measure(350);events.mouseRelease(key,Qt::LeftButton);
+            events.mousePress(waveCanvas,Qt::LeftButton,Qt::NoModifier,QPoint(18,14));
+            events.mouseMove(waveCanvas,QPoint(waveCanvas->width()/2,14));
+            events.mouseRelease(waveCanvas,Qt::LeftButton,Qt::NoModifier,QPoint(waveCanvas->width()/2,14));
+            auto prior=readWave("chip_custom_gb");apply->click();auto drawn=readWave("chip_custom_gb");
+            ok=ok&&drawn!=prior&&drawn.size()==64;
+            unsigned changedSamples=0;for(unsigned i=0;i+1<drawn.size();i+=2)if(drawn.substr(i,2)!=prior.substr(i,2))++changedSamples;
+            ok=ok&&changedSamples>=10;
+            std::printf("WAVE_EDITOR_DRAW changed=%u\n",changedSamples);
+            events.qWait(250);events.mousePress(key,Qt::LeftButton);events.qWait(250);double audible=measure(350);events.mouseRelease(key,Qt::LeftButton);
+            std::printf("WAVE_EDITOR_AUDIO flat=%g drawn=%g\n",silent,audible);
+            ok=ok&&silent<.001&&audible>.003;
+            sample->setValue(3);
+            patch=obs_data_create();obs_data_set_string(patch,"chip_custom_gb",prior.c_str());obs_source_update(source,patch);obs_data_release(patch);
+            apply->click();ok=ok&&readWave("chip_custom_gb")==prior;
+            reload->click();factory->click();apply->click();ok=ok&&readWave("chip_custom_gb").empty();
+            patch=obs_data_create();obs_data_set_int(patch,"chip_mono",false);obs_source_update(source,patch);obs_data_release(patch);
+        }
         // Restore fast FM for the established keyboard/audio checks.
         patch=obs_data_create();obs_data_set_int(patch,"engine",1);obs_data_set_int(patch,"chip_preset",0);obs_data_set_int(patch,"chip_fmalgorithm",-1);obs_source_update(source,patch);obs_data_release(patch);
         events.qWait(250);

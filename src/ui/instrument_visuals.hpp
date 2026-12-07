@@ -1,6 +1,7 @@
 #pragma once
 #include "controls/curve_canvas.hpp"
 #include "controls/signal_diagram.hpp"
+#include "controls/sample_canvas.hpp"
 #include "framework/dsp/chip_instrument.hpp"
 #include <obs-module.h>
 #include <QGroupBox>
@@ -18,20 +19,24 @@ namespace hyperdsp {
 class InstrumentVisuals final:public QGroupBox{
     struct Snapshot{
         int64_t engine=0,preset=0;
-        std::array<int,32> raw{};
+        std::array<int,33> raw{};
+        std::string customWave;
         bool operator==(const Snapshot&)const=default;
     };
     // Fixed model indices for the actual native settings.
     static constexpr ChipSetting field(unsigned i){
         constexpr ChipSetting first[]={CS::FmAlgorithm,CS::SidAttack,CS::SidDecay,CS::SidSustain,CS::SidRelease,CS::SidWave,CS::SidPulse,CS::FmFeedback};
-        return i<8?first[i]:ChipSetting(unsigned(CS::Op1Multiple)+i-8);
+        return i<8?first[i]:i==32?CS::Wave:ChipSetting(unsigned(CS::Op1Multiple)+i-8);
     }
     static const char* key(unsigned i){return chip_setting_specs[unsigned(field(i))].key;}
 
     Snapshot base_,draft_;
     bool loaded_=false,dirty_=false;
     obs_weak_source_t* weak_;
-    QWidget *fm_,*sid_;
+    QWidget *fm_,*sid_,*memory_;
+    ui::SampleCanvas* samples_;
+    QSpinBox *sampleIndex_,*sampleValue_;
+    QLabel* memoryInfo_;
     QComboBox *algorithm_,*wave_,*operator_;
     QSpinBox* feedback_;
     std::array<QSpinBox*,6> operatorFields_{};
@@ -54,10 +59,15 @@ class InstrumentVisuals final:public QGroupBox{
     static ChipKind kind(const Snapshot& s){return ChipKind(s.engine-1);}
     static bool fm(const Snapshot& s){return valid(s)&&chip_fm(kind(s));}
     static bool sid(const Snapshot& s){return valid(s)&&chip_sid(kind(s));}
+    static bool memory(const Snapshot& s){return valid(s)&&chip_wave_max(kind(s))>=0;}
     static Snapshot read(obs_source_t* source){
         auto* settings=obs_source_get_settings(source);
         Snapshot s;s.engine=obs_data_get_int(settings,"engine");s.preset=obs_data_get_int(settings,"chip_preset");
         for(unsigned i=0;i<s.raw.size();++i)s.raw[i]=int(std::clamp<int64_t>(obs_data_get_int(settings,key(i)),-1,chip_setting_specs[unsigned(field(i))].max));
+        if(memory(s)){
+            std::array<unsigned,32> data{};
+            if(decode_chip_wave(kind(s),obs_data_get_string(settings,chip_wave_key(kind(s))),data))s.customWave=encode_chip_wave(data);
+        }
         obs_data_release(settings);return s;
     }
     int effective(unsigned i)const{
@@ -71,7 +81,8 @@ class InstrumentVisuals final:public QGroupBox{
         if(i==5)fallback=std::array<unsigned,4>{2,4,1,8}[preset.base];
         if(i==6)fallback=2048;
         if(i==7)fallback=chip_opl(k)?(preset.base==3?6:2):(preset.base==3?5:0);
-        if(i>=8){
+        if(i==32)fallback=preset.base;
+        if(i>=8&&i<32){
             unsigned op=(i-8)/6,param=(i-8)%6,p=preset.base;
             if(chip_opl(k)){
                 const unsigned defaults[]={op==0&&p==2?3u:1u,op==0?(p==0?63u:p==1?12u:p==2?18u:4u):6u,15u,p==2?5u:0u,p==2?8u:0u,8u};
@@ -163,14 +174,39 @@ class InstrumentVisuals final:public QGroupBox{
         pulse_->setEnabled(bool(wave&4));
         waveInfo_->setText(hint);
     }
+    std::array<unsigned,32> waveData()const{
+        std::array<unsigned,32> data{};
+        if(decode_chip_wave(kind(draft_),draft_.customWave,data))return data;
+        for(unsigned i=0;i<data.size();++i)data[i]=chip_factory_wave(kind(draft_),effective(32),i);
+        return data;
+    }
+    void renderMemory(){
+        auto data=waveData();unsigned max=unsigned(chip_wave_max(kind(draft_)));
+        QVector<unsigned> values;for(auto v:data)values.push_back(v);
+        samples_->setSamples(values,max);
+        QSignalBlocker b(sampleValue_);sampleValue_->setRange(0,int(max));sampleValue_->setValue(int(data[unsigned(sampleIndex_->value())]));
+        QString detail;
+        if(kind(draft_)==ChipKind::GameBoy)detail=" Wave channel only; mono mode uses that channel for pitched notes.";
+        else if(kind(draft_)==ChipKind::SCC)detail=" Voices A–C use custom wave; shared D/E retain their fixed wave.";
+        else if(kind(draft_)==ChipKind::Namco163)detail=" All notes use the custom shared wave in RAM bank 0.";
+        memoryInfo_->setText(QString("%1 · 32 samples · %2-bit%3").arg(draft_.customWave.empty()?"Preset":"Custom waveform").arg(max==255?8:max==31?5:4).arg(detail));
+    }
+    void editSample(int i,unsigned v){
+        if(!memory(draft_)||i<0||i>=32)return;
+        auto data=waveData();data[unsigned(i)]=std::min(v,unsigned(chip_wave_max(kind(draft_))));
+        draft_.customWave=encode_chip_wave(data);
+        {QSignalBlocker b(sampleIndex_);sampleIndex_->setValue(i);}
+        changed();
+    }
     void changed(){
         dirty_=draft_!=base_;apply_->setEnabled(dirty_);
         state_->setText(dirty_?"Draft · Apply to change the instrument (releases held notes).":"Source settings synchronized");
         if(fm(draft_)){renderDiagram();renderOperator();}
         if(sid(draft_)){renderCurve();renderWave();}
+        if(memory(draft_))renderMemory();
     }
     void sync(){
-        setVisible(fm(draft_)||sid(draft_));fm_->setVisible(fm(draft_));sid_->setVisible(sid(draft_));
+        setVisible(fm(draft_)||sid(draft_)||memory(draft_));fm_->setVisible(fm(draft_));sid_->setVisible(sid(draft_));memory_->setVisible(memory(draft_));
         if(fm(draft_)){
             QSignalBlocker block(algorithm_);algorithm_->clear();algorithm_->addItem("Use preset",-1);
             for(int i=0;i<=chip_setting_max(kind(draft_),CS::FmAlgorithm);++i)algorithm_->addItem(QString("Algorithm %1").arg(i),i);
@@ -199,6 +235,7 @@ class InstrumentVisuals final:public QGroupBox{
         if(obs_source_removed(source)||read(source)!=base_){obs_source_release(source);state_->setText("Source changed elsewhere. Reload before applying.");return;}
         auto* patch=obs_data_create();
         for(unsigned i=0;i<draft_.raw.size();++i)if(draft_.raw[i]!=base_.raw[i])obs_data_set_int(patch,key(i),draft_.raw[i]);
+        if(memory(draft_)&&draft_.customWave!=base_.customWave)obs_data_set_string(patch,chip_wave_key(kind(draft_)),draft_.customWave.c_str());
         obs_source_update(source,patch);obs_data_release(patch);obs_source_update_properties(source);obs_source_release(source);
         reload();
     }
@@ -268,6 +305,22 @@ public:
             if(index==2){adsr_[1]->setValue(quant(point.x()-a));adsr_[2]->setValue(std::clamp(int(std::lround(point.y()*15)),0,15));}
             if(index==4)adsr_[3]->setValue(quant(point.x()-a-d-.16));
         });
+        memory_=new QWidget(this);auto* m=new QVBoxLayout(memory_);m->setContentsMargins(0,0,0,0);m->setSpacing(8);
+        samples_=new ui::SampleCanvas(memory_);samples_->setObjectName("visualWaveMemory");samples_->setFixedHeight(150);m->addWidget(samples_);
+        samples_->setEdit([this](int i,unsigned v){editSample(i,v);});
+        auto* sampleForm=new QFormLayout;
+        sampleIndex_=new QSpinBox;sampleIndex_->setRange(0,31);sampleIndex_->setObjectName("visualWaveIndex");
+        sampleValue_=new QSpinBox;sampleValue_->setObjectName("visualWaveSample");
+        sampleForm->addRow("Sample index",sampleIndex_);sampleForm->addRow("Sample value",sampleValue_);m->addLayout(sampleForm);
+        connect(sampleIndex_,qOverload<int>(&QSpinBox::valueChanged),this,[this](int){if(memory(draft_))renderMemory();});
+        connect(sampleValue_,qOverload<int>(&QSpinBox::valueChanged),this,[this](int v){editSample(sampleIndex_->value(),unsigned(v));});
+        auto* shapes=new QHBoxLayout;auto* factory=new QPushButton("Use preset");factory->setObjectName("visualWaveFactory");
+        auto* flat=new QPushButton("Flat");flat->setObjectName("visualWaveFlat");auto* sine=new QPushButton("Sine");sine->setObjectName("visualWaveSine");
+        shapes->addWidget(factory);shapes->addWidget(flat);shapes->addWidget(sine);m->addLayout(shapes);
+        connect(factory,&QPushButton::clicked,this,[this]{draft_.customWave.clear();changed();});
+        connect(flat,&QPushButton::clicked,this,[this]{if(memory(draft_)){std::array<unsigned,32> data{};data.fill(unsigned(chip_wave_max(kind(draft_))/2));draft_.customWave=encode_chip_wave(data);changed();}});
+        connect(sine,&QPushButton::clicked,this,[this]{if(memory(draft_)){std::array<unsigned,32> data{};for(unsigned i=0;i<32;++i)data[i]=unsigned(std::lround((.5+.5*std::sin(6.283185307179586*i/32))*chip_wave_max(kind(draft_))));draft_.customWave=encode_chip_wave(data);changed();}});
+        memoryInfo_=new QLabel;memoryInfo_->setWordWrap(true);m->addWidget(memoryInfo_);layout->addWidget(memory_);
         connect(algorithm_,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int i){if(i>=0){draft_.raw[0]=algorithm_->itemData(i).toInt();changed();}});
         state_=new QLabel;state_->setWordWrap(true);layout->addWidget(state_);
         auto* buttons=new QHBoxLayout;reload_=new QPushButton("Reload");reload_->setObjectName("visualReload");

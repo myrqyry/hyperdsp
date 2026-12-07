@@ -223,6 +223,10 @@ void update(void* p,obs_data_t* s){
         auto field=ChipSetting(f);int max=chip_setting_max(ChipKind(c.engine-1),field);
         if(max>=0)c.chip_settings.set(field,int(std::clamp<int64_t>(obs_data_get_int(s,chip_setting_specs[f].key),-1,max)));
     }
+    if(c.engine>0&&c.engine<=chip_count){
+        auto kind=ChipKind(c.engine-1);
+        if(auto* key=chip_wave_key(kind))c.chip_settings.custom_wave=decode_chip_wave(kind,obs_data_get_string(s,key),c.chip_settings.wave);
+    }
     c.alsa=obs_data_get_bool(s,"alsa_midi");obs_audio_info ai{};if(obs_get_audio_info(&ai))c.rate=ai.samples_per_sec;
     static_cast<State*>(p)->update(std::move(c));
 }

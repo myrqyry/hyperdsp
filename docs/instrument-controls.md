@@ -112,3 +112,48 @@ inspected the final screenshot with no node/control text overlap.
 Installed with rollback. No theme changes, new modulation routing,
 arbitrary waveform editing, physical listening or cross-platform
 qualification. Timeline and Macro Strip unchanged in this pass.
+
+## Draw custom wave memory
+
+Game Boy, PC Engine, Konami SCC/SCC+, and Namco 163 expose the
+32-sample memory editor in **Play / edit instrument**. Draw directly
+on the sample bars or use the exact sample-index/value spin boxes.
+Fast pointer movement interpolates skipped sample cells. Sine and
+Flat create drafts; Use preset returns to the current factory
+waveform (including its existing wave-shape override). Apply commits
+the draft, releases held notes, and prepares the existing chip core
+with the new memory. The keyboard is the actual source, not a preview
+oscillator. No settings or audio updates while drawing.
+
+Per-source, per-chip settings use 64 hexadecimal characters encoding
+32 bounded unsigned samples. Empty means preset; invalid length,
+hex digits or out-of-range values fall back to the preset. Game Boy
+and Namco use 0–15, PC Engine 0–31, SCC/SCC+ 0–255 (offset by 128
+when written to signed 8-bit RAM). This is a single custom wave per
+engine, not a bank of editable per-MIDI-program waves. Program
+changes retain the custom override. Game Boy mono selects its
+dedicated wave channel; poly mode still allocates its pulse and
+wave channels as before. Standard SCC A–C use custom wave; D/E
+retain the existing fixed shared waveform. SCC+ and PC Engine
+write their per-voice wave memory. Namco uses RAM bank zero for
+all pitched voices without overwriting the channel-register region.
+No arbitrary wave editor for fixed-wave or FM chips.
+
+SampleCanvas (src/ui/controls/sample_canvas.hpp) is Qt-only and
+palette-aware, with a bounded quantized sample model and a caller
+owned edit callback. It is suitable for other discrete tables or
+modulation lanes, but no other plugin is changed in this pass.
+
+Verification: all five chip paths pass square/constant-wave audio,
+exact 1/317-frame partition equality and panic/replay; malformed
+encoding rejected. Native editor test checks draft isolation,
+16-sample interpolated drag, actual Game Boy mono source audio,
+conflict refusal and return to preset. Flat waves can produce a
+short onset DC transient; measured after settling, flat RMS
+3.8e-9 versus drawn RMS 0.0476. Isolated OBS frontend probe passed
+6/6; Game Boy screenshot inspected with the existing Colorway
+theme. No physical listening, other-platform qualification or
+new modulation engine.
+
+Full local Linux CTest 92/92; installed native editor/audio fixture
+passed. Rollback retained; existing speech assets preserved.

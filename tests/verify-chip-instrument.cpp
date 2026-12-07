@@ -30,6 +30,24 @@ static std::array<double,2> stereo_rms(ChipInstrument& s,unsigned blocks){
     for(auto& v:e)v=std::sqrt(v/(480*blocks));return e;
 }
 int main(){
+    for(auto k:{ChipKind::GameBoy,ChipKind::PCEngine,ChipKind::SCC,ChipKind::SCCPlus,ChipKind::Namco163}){
+        ChipSettings custom,flat;
+        const int max=chip_wave_max(k);
+        std::array<unsigned,32> samples{},zero{};
+        for(unsigned i=0;i<32;++i){samples[i]=i<16?unsigned(max):0;zero[i]=unsigned(max/2);}
+        auto encoded=encode_chip_wave(samples);
+        if(!decode_chip_wave(k,encoded,custom.wave)||custom.wave!=samples||!decode_chip_wave(k,encode_chip_wave(zero),flat.wave))return 90;
+        custom.custom_wave=flat.custom_wave=true;
+        std::array<unsigned,32> unchanged=samples;
+        if(decode_chip_wave(k,"bad",unchanged)||unchanged!=samples)return 91;
+        ChipInstrument a(k,48000,.6f,0,custom,true),b(k,48000,.6f,0,custom,true),c(k,48000,.6f,0,flat,true);
+        for(auto* p:{&a,&b,&c})p->midi({0x90,69,110});
+        auto x=render(a,24000,317),y=render(b,24000,1),z=render(c,24000,317);
+        std::printf("CUSTOM_WAVE chip=%u rms=%g flat=%g exact=%d\n",unsigned(k),rms(x,12000),rms(z,12000),x==y);
+        if(x!=y||rms(x,12000)<.005||rms(z,12000)>.001)return 92;
+        a.panic();a.midi({0x90,69,110});if(rms(render(a,24000,317),12000)<.005)return 93;
+    }
+
     for(auto chip:{ChipKind::YM2612,ChipKind::YM2151,ChipKind::OPL3,ChipKind::YM3438,ChipKind::YMF276,ChipKind::YM2164,ChipKind::YM3526,ChipKind::YM3812,ChipKind::Y8950,ChipKind::YMF289B,ChipKind::YM2203,ChipKind::YM2608,ChipKind::YM2610,ChipKind::YM2610B,ChipKind::YMF288}){
         ChipInstrument a(chip,48000,.6f,0),b(chip,48000,.6f,0);
         if(!a.midi({0x90,69,110})||!b.midi({0x90,69,110}))return 1;

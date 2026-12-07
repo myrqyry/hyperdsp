@@ -232,3 +232,16 @@ Use entries like:
   editor test after polish and on installed module, actual audio
   attenuation/restoration and themed OBS frontend probe 5/5.
   Installed with rollback. No Timeline edits or push.
+
+## 2026-12-06 — Writable chip waveform memory
+
+- Add a reusable Qt SampleCanvas with quantized freehand drawing
+  and interpolated skipped cells. Exact sample controls, sine/flat
+  seeds, preset fallback and conflict-checked draft Apply.
+- Persist one bounded 32-sample wave per supported engine and
+  source. Write native GB/HuC6280/SCC/SCC+/N163 RAM; custom GB mono
+  selects wave voice. Preserve standard SCC shared D/E waveform,
+  Namco register RAM and all existing default waveforms/IDs.
+- Core playback for five chips, native OBS editor and audio tests,
+  themed frontend probe pass. Constant-wave onset transient remains
+  normal DAC/DC removal behavior. See docs/instrument-controls.md.
