@@ -5,6 +5,7 @@
 #include "framework/dsp/song_midi_export.hpp"
 #include "framework/dsp/song_wav_export.hpp"
 #include "song_analysis_dialog.hpp"
+#include "song_sampler_dialog.hpp"
 #include <obs-module.h>
 #include <QApplication>
 #include <QDialog>
@@ -144,6 +145,7 @@ class ComposerDialog final:public QDialog{
     }
 
     std::array<SampleDropButton*,song_tracks> samples_{};
+    std::array<QPushButton*,song_tracks> sampleEditors_{};
     std::array<QComboBox*,song_bars> order_{};
     QTableWidget* playlist_=nullptr;
     int playingBar_=-1;
@@ -176,20 +178,21 @@ class ComposerDialog final:public QDialog{
     unsigned pattern()const{return unsigned(pattern_->currentIndex());}
     void presets(unsigned t){
         QSignalBlocker block(presets_[t]);auto& track=draft_.tracks[t];auto* p=presets_[t];p->clear();
-        if(track.engine==sample_engine_id)p->addItem("One-shot");
+        if(track.engine==sample_engine_id)p->addItem("Sampler");
         else if(track.engine==bass_engine_id)for(auto& preset:bass_presets)p->addItem(preset.name);
         else for(auto& preset:chip_presets(ChipKind(track.engine-1)))p->addItem(preset.name);
         p->setCurrentIndex(int(track.preset));
     }
     void refresh(){
         for(unsigned r=0;r<song_tracks;++r)for(unsigned c=0;c<song_steps;++c){
-            auto v=draft_.patterns[pattern()][r][c];grid_->setCell(r,c,v.note>=0,v.note>=0&&draft_.tracks[r].engine==sample_engine_id?"Hit":noteName(v.note));
+            auto v=draft_.patterns[pattern()][r][c];grid_->setCell(r,c,v.note>=0,v.note>=0&&draft_.tracks[r].engine==sample_engine_id&&!draft_.tracks[r].sample.pitched?"Hit":noteName(v.note));
         }
         refreshPlaylist();refreshMixer();
         for(unsigned t=0;t<song_tracks;++t){
             const auto& track=draft_.tracks[t];auto* b=samples_[t];if(!b)continue;
             auto path=QString::fromUtf8(track.sample_path.c_str());
             bool active=track.engine==sample_engine_id;
+            sampleEditors_[t]->setEnabled(active&&!path.isEmpty());
             b->setText(active&&!path.isEmpty()?QFontMetrics(b->font()).elidedText(QFileInfo(path).fileName(),Qt::ElideMiddle,150):"Load WAV");
             b->setToolTip(active&&!path.isEmpty()?path+"\nClick or drop a WAV to replace.": "Click or drop a local WAV to turn this track into a drum sample.");
         }
@@ -353,16 +356,29 @@ public:
         for(unsigned t=0;t<song_tracks;++t){
             instruments->addWidget(new QLabel(QString::number(t+1)),t+1,0);
             auto* e=new QComboBox;e->setObjectName(QString("songEngine%1").arg(t));
-            for(unsigned i=0;i<chip_count;++i)e->addItem(chip_names[i],i+1);e->addItem("Bass Finger",bass_engine_id);e->addItem("WAV one-shot",sample_engine_id);
+            for(unsigned i=0;i<chip_count;++i)e->addItem(chip_names[i],i+1);e->addItem("Bass Finger",bass_engine_id);e->addItem("WAV sampler",sample_engine_id);
             auto* p=new QComboBox;p->setObjectName(QString("songPreset%1").arg(t));
             auto* v=spin(qPrintable(QString("songLevel%1").arg(t)),0,100,80);engines_[t]=e;presets_[t]=p;volumes_[t]=v;
             instruments->addWidget(e,t+1,1);instruments->addWidget(p,t+1,2);instruments->addWidget(v,t+1,3);
             auto* sample=new SampleDropButton(this,[this,t](QString path){
-                auto& track=draft_.tracks[t];track.sample_path=path.toUtf8().toStdString();track.engine=sample_engine_id;track.preset=0;
+                auto& track=draft_.tracks[t];if(track.sample_path!=path.toUtf8().toStdString())track.sample={};track.sample_path=path.toUtf8().toStdString();track.engine=sample_engine_id;track.preset=0;
                 {QSignalBlocker block(engines_[t]);engines_[t]->setCurrentIndex(engines_[t]->findData(sample_engine_id));}
                 presets(t);refresh();
             });sample->setObjectName(QString("songSample%1").arg(t));samples_[t]=sample;
-            instruments->addWidget(sample,t+1,4);
+            auto* sampleRow=new QHBoxLayout;sampleRow->setContentsMargins(0,0,0,0);sampleRow->addWidget(sample,1);
+            auto* edit=button(qPrintable(QString("songEditSample%1").arg(t)),"Edit",sampleRow);
+            sampleEditors_[t]=edit;edit->setToolTip("Edit sample waveform, trim, pitch and envelope");
+            connect(edit,&QPushButton::clicked,this,[this,t]{
+                if(auto* old=findChild<QDialog*>("songSamplerEditor")){old->raise();old->activateWindow();return;}
+                auto track=draft_.tracks[t];
+                if(track.engine!=sample_engine_id||track.sample_path.empty())return;
+                auto* editor=new ui::SongSamplerDialog(track.sample_path,track.sample,this,[this,t,track](const SampleSettings& next){
+                    auto& current=draft_.tracks[t];
+                    if(current.engine!=sample_engine_id||current.sample_path!=track.sample_path||current.sample!=track.sample)return false;
+                    current.sample=next;refresh();return true;
+                });editor->show();
+            });
+            instruments->addLayout(sampleRow,t+1,4);
 
             connect(e,&QComboBox::currentIndexChanged,this,[this,t](int){if(!syncing_){draft_.tracks[t].engine=engines_[t]->currentData().toUInt();draft_.tracks[t].preset=0;presets(t);refresh();}});
             connect(p,&QComboBox::currentIndexChanged,this,[this,t](int i){if(!syncing_&&i>=0){draft_.tracks[t].preset=unsigned(i);refresh();}});

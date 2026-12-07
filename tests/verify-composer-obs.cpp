@@ -16,6 +16,7 @@
 #include <QTimer>
 #include <QDir>
 #include <QLabel>
+#include <QCheckBox>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QSlider>
@@ -319,6 +320,35 @@ int main(int argc,char** argv){
     QApplication::sendEvent(drop,&enter);
     QDropEvent event(QPointF(5,5),Qt::CopyAction,&mime,Qt::LeftButton,Qt::NoModifier);QApplication::sendEvent(drop,&event);
     ok=ok&&enter.isAccepted()&&event.isAccepted()&&combo("songEngine0")->currentData().toUInt()==sample_engine_id;
+    auto* editSample=dialog->findChild<QPushButton*>("songEditSample0");
+    ok=editSample&&editSample->isEnabled()&&ok;
+    if(editSample){
+        editSample->click();events.qWait(100);
+        auto* editor=dialog->findChild<QDialog*>("songSamplerEditor");
+        if(!editor)return 9;
+        auto* wave=editor->findChild<QWidget*>("songSampleWaveform");
+        auto* info=editor->findChild<QLabel*>("songSampleInfo");
+        auto* pitch=editor->findChild<QCheckBox*>("songSamplePitched");
+        auto* start=editor->findChild<QSpinBox*>("songSampleStart");
+        auto* end=editor->findChild<QSpinBox*>("songSampleEnd");
+        auto* reverse=editor->findChild<QCheckBox*>("songSampleReverse");
+        auto* tune=editor->findChild<QSpinBox*>("songSampleTune");
+        auto* apply=editor->findChild<QPushButton*>("songSampleApply");
+        if(!wave||!info||!pitch||!start||!end||!reverse||!tune||!apply)return 10;
+        for(unsigned i=0;i<200&&!info->text().contains("seconds");++i)events.qWait(10);
+        ok=info->text().contains("seconds")&&ok;
+        // Move trim marker using the actual painted control.
+        events.mousePress(wave,Qt::LeftButton,Qt::NoModifier,QPoint(12,wave->height()/2));
+        events.mouseMove(wave,QPoint(12+(wave->width()-24)/4,wave->height()/2));
+        events.mouseRelease(wave,Qt::LeftButton,Qt::NoModifier,QPoint(12+(wave->width()-24)/4,wave->height()/2));
+        ok=start->value()>=240&&start->value()<=260&&ok;
+        start->setValue(100);end->setValue(900);pitch->setChecked(true);reverse->setChecked(true);tune->setValue(0);
+        auto before=read();apply->click();events.qWait(50);
+        ok=read()==before&&ok; // editor Apply changes the draft, not the source
+        btn("songSave")->click();auto shaped=read().tracks[0].sample;
+        ok=shaped.start==100&&shaped.end==900&&shaped.pitched&&shaped.reverse&&ok;
+        std::printf("COMPOSER_SAMPLER_UI waveform/trim/draft=%d\n",ok);
+    }
     // Isolate the sample from the existing FM layer.
     dialog->findChild<QSpinBox*>("songLevel2")->setValue(0);
     btn("songPlayPattern")->click();ok=wait("playing",1)&&ok;

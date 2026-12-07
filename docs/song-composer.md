@@ -55,7 +55,7 @@ timing. The UI polls transport state rather than driving the clock.
 A scheduling overrun beyond two blocks stops playback and reanchors
 timestamps rather than playing a burst of overdue notes.
 
-The bounded schema-5 JSON song setting (with schema-1 through 4 backward
+The bounded schema-6 JSON song setting (with schema-1 through 5 backward
 reading) stores tempo, track engine,
 preset, mixer level, pan, mute, solo and local WAV path, 8 x 4 x 16 pitch/velocity/length/chord cells, and the 32-bar
 pattern order. Malformed updates leave the previously accepted song
@@ -100,8 +100,9 @@ speech assets preserved. Rollback retained.
 ## WAV drum/sample channels
 
 Click **Load WAV** on a channel or drop a single local WAV onto its
-button. The engine becomes WAV one-shot, and active steps read Hit.
-Velocity scales the sample; note pitch is ignored. Each hit restarts
+button. The engine becomes WAV sampler, and active steps read Hit
+by default. Velocity scales the sample; note pitch is ignored unless
+Follow piano roll pitch is enabled in the sampler editor. Each hit restarts
 the same sample from its beginning, choking any previous hit on that
 channel. The sample plays past the normal synth note-off gate until
 its end or the next hit; Stop and the non-looping arrangement end
@@ -116,8 +117,8 @@ not in the render loop. Files remain at their original locations;
 the scene saves the absolute path, not the audio itself. Missing
 or invalid files fail preparation with status; restore the file
 and Play to retry or replace the path. No bundled samples, network
-downloads, pitch shifting, time stretching, overlap, trimming,
-waveform browser or file copying.
+downloads, independent time stretching, overlapping sample voices,
+waveform library browser or file copying. See the sampler editor below.
 
 Validation: schema-1 migration, stereo amplitude conversion,
 exact render partition parity, one-shot continuation after note-off,
@@ -387,3 +388,47 @@ shaping, larger channel counts and independent OBS outputs remain
 outstanding.
 
 Full configured Linux suite 96/96 and installed composer fixture passed.
+
+## Integrated sampler instrument
+
+Click Edit beside a loaded WAV channel in the rack. The sampler
+remains part of Song Composer, with no additional OBS source or
+mandatory runtime. A worker decodes the actual local sample and
+produces a bounded 512-bin stereo min/max waveform overview; drag
+either trim marker or enter normalized 0–1000 positions. The
+selected region is non-destructive. Follow piano roll pitch enables
+chromatic playback relative to the chosen MIDI root; transpose is
+available independently (-24 to +24 semitones). Reverse changes the
+direction of sample playback. Playback uses fractional linear
+interpolation, not independent pitch/time stretching or bandlimited
+pitch conversion.
+
+Follow note length enables gate-controlled playback and release.
+Loop repeats the trimmed region while the gate or release is active;
+the sample can wrap discontinuously (no loop crossfade or separate
+loop points yet). Attack, decay and release are 0–2000 ms, sustain
+0–100%. Without Follow note length, the hit continues to the region
+end and note-off is ignored. Each channel is monophonic, retrigger
+replaces the previous hit, and natural sample end stops immediately.
+Stop and song end panic the instrument. With pitch enabled, the rack
+shows note names and MIDI export retains pitch rather than fixed C4.
+WAV export follows the actual sampler. No arbitrary chord polyphony,
+sample slicing, library browser or independent preview playback.
+
+Apply to draft updates only the selected channel's sampler settings;
+Save/Play commits the song. Changing sample controls requires a
+player rebuild and stops playback on Save. Replacing the WAV resets
+the sampler controls. The editor rejects a stale channel/path/settings
+snapshot. Schema 6 stores bounded sampler controls; schema 1–5
+load with original one-shot behavior. No new external dependencies.
+
+Core tests check exact reversed and trimmed PCM, octave-duration
+conversion, buffer partition equality, loop sustain, ADSR release,
+invalid ranges and schema-5 migration. Actual native OBS fixture
+checks waveform loading, marker dragging, draft isolation, persisted
+settings and sequenced audio. Isolated themed OBS frontend probe
+passed 8/8; screenshot inspected. No physical listening or hosted
+cross-platform qualification.
+
+Full configured Linux suite 96/96 before final waveform contrast adjustment;
+staged and installed native composer fixtures passed afterward.

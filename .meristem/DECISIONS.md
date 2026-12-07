@@ -343,3 +343,15 @@ Use entries like:
   the theme. MIDI/WAV export reflects saved mixer settings.
 - Continue composition priorities: sample shaping, channel management
   and per-channel effects; no new unrelated analysis work.
+
+## 2026-12-07 — Sequencer-integrated sampler
+
+- User explicitly wants the sampler inside the sequencer, not a
+  separate source. Add per-channel waveform trim, chromatic root,
+  transpose, reverse, note gate, trimmed-region looping and ADSR.
+- Schema 6 preserves old one-shot defaults. Reuse bounded local WAV
+  decode; render worker uses one fractional-cursor voice per channel.
+  Draft-only sample editor and conflict guard, no new runtime/source.
+- Native core and OBS editing/audio tests pass. Remaining sampler
+  limitations: monophonic retrigger, linear interpolation, no
+  separate loop points/crossfade, slicing or sample library.

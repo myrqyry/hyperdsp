@@ -108,6 +108,43 @@ int main(){ {
     {std::ofstream f(file,std::ios::binary);auto put=[&](uint32_t n,unsigned count){for(unsigned i=0;i<count;++i)f.put(char(n>>(8*i)));};
      f.write("RIFF",4);put(36+6000*4,4);f.write("WAVEfmt ",8);put(16,4);put(1,2);put(2,2);put(24000,4);put(96000,4);put(4,2);put(16,2);
      f.write("data",4);put(6000*4,4);for(unsigned i=0;i<6000;++i){int16_t a=int16_t(std::sin(6.283185307179586*440*i/24000)*16384);put(uint16_t(a),2);put(uint16_t(a/2),2);}}
+    {
+        SampleSettings config;config.pitched=true;config.start=250;config.end=750;
+        config.tune=12;config.reverse=true;
+        SampleInstrument shaped(platform::utf8_path(file),48000,1.f,config);
+        shaped.midi({0x90,60,127});std::vector<float> l(6000),r(6000);
+        shaped.render(l.data(),r.data(),6000);
+        if(rms(l,100,2900)<.2||rms(l,3001,6000)!=0)return 87;
+        auto audio=load_sample_audio(platform::utf8_path(file),48000);
+        for(unsigned i=0;i<3000;++i)if(l[i]!=audio[0][8999-i*2]||r[i]!=audio[1][8999-i*2])return 93;
+        SampleInstrument split(platform::utf8_path(file),48000,1.f,config);
+        split.midi({0x90,60,127});std::vector<float> sl(6000),sr(6000);
+        for(unsigned i=0;i<6000;){auto n=std::min(317u,6000-i);split.render(sl.data()+i,sr.data()+i,n);i+=n;}
+        if(l!=sl||r!=sr)return 94;
+
+        // Octave transposition halves the trimmed duration.
+        SampleSettings gated;gated.pitched=true;gated.loop=true;gated.gated=true;
+        gated.attack=10;gated.decay=10;gated.sustain=50;gated.release=20;
+        SampleInstrument sustain(platform::utf8_path(file),48000,1.f,gated);
+        sustain.midi({0x90,72,127});sustain.render(l.data(),r.data(),6000);
+        if(rms(l,0,100)>.09||rms(l,2000,5000)<.1)return 88;
+        sustain.render(l.data(),r.data(),6000);
+        if(rms(l,2000,5000)<.1)return 89;
+        sustain.midi({0x80,72,0});sustain.render(l.data(),r.data(),6000);
+        if(rms(l,0,400)<.025||rms(l,1000,6000)!=0)return 90;
+        Song settings;settings.tracks[0]={sample_engine_id,0,100,platform::utf8_path(file)};
+        settings.tracks[0].sample=config;
+        Song decodedSample;if(!decode_song(encode_song(settings),decodedSample)||decodedSample!=settings)return 91;
+        auto bytes=encode_song(settings);
+        auto* v5=json_loads(bytes.c_str(),0,nullptr);json_object_set_new(v5,"schema",json_integer(5));
+        auto* tracks=json_object_get(v5,"tracks");
+        for(unsigned t=0;t<song_tracks;++t)json_array_remove(json_array_get(tracks,t),7);
+        char* old=json_dumps(v5,JSON_COMPACT);json_decref(v5);
+        auto legacy=settings;legacy.tracks[0].sample={};
+        bool ok=old&&decode_song(old,decodedSample)&&decodedSample==legacy;std::free(old);if(!ok)return 95;
+        settings.tracks[0].sample.start=750;if(valid_song(settings))return 92;
+        std::puts("COMPOSER_SAMPLER trim/pitch/reverse/loop/ADSR and persistence pass");
+    }
     Song sample;sample.tracks[0]={sample_engine_id,0,100,platform::utf8_path(file)};sample.patterns[0][0][0]={60,127};sample.patterns[0][0][4]={60,127};
     Song copy;
     if(!decode_song(encode_song(sample),copy)||copy!=sample)return 10;
@@ -190,7 +227,7 @@ int main(){ {
     // Existing saved schema-1 arrangements remain readable.
     auto* legacy=json_loads(bytes.c_str(),0,nullptr);json_object_set_new(legacy,"schema",json_integer(1));
     auto* tracks=json_object_get(legacy,"tracks");
-    for(unsigned i=0;i<song_tracks;++i){auto* track=json_array_get(tracks,i);for(int j=6;j>=3;--j)json_array_remove(track,j);}
+    for(unsigned i=0;i<song_tracks;++i){auto* track=json_array_get(tracks,i);for(int j=7;j>=3;--j)json_array_remove(track,j);}
     auto* patterns=json_object_get(legacy,"patterns");
     for(unsigned p=0;p<song_patterns;++p)for(unsigned t=0;t<song_tracks;++t)for(unsigned s=0;s<song_steps;++s)
         {auto* cell=json_array_get(json_array_get(json_array_get(patterns,p),t),s);json_array_remove(cell,3);json_array_remove(cell,2);}
@@ -200,7 +237,7 @@ int main(){ {
     if(!migrated)return 15;
     auto* v2=json_loads(bytes.c_str(),0,nullptr);json_object_set_new(v2,"schema",json_integer(2));
     auto* cells=json_object_get(v2,"patterns");
-    auto* oldTracks=json_object_get(v2,"tracks");for(unsigned i=0;i<song_tracks;++i)for(int j=6;j>=4;--j)json_array_remove(json_array_get(oldTracks,i),j);
+    auto* oldTracks=json_object_get(v2,"tracks");for(unsigned i=0;i<song_tracks;++i)for(int j=7;j>=4;--j)json_array_remove(json_array_get(oldTracks,i),j);
     for(unsigned p=0;p<song_patterns;++p)for(unsigned t=0;t<song_tracks;++t)for(unsigned i=0;i<song_steps;++i)
         {auto* cell=json_array_get(json_array_get(json_array_get(cells,p),t),i);json_array_remove(cell,3);json_array_remove(cell,2);}
     char* old2=json_dumps(v2,JSON_COMPACT);json_decref(v2);

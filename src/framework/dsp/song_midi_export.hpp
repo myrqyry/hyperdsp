@@ -45,7 +45,7 @@ inline std::string encode_song_midi(const Song& song){
                 // Sample tracks have no pitch semantics in OBS; export a
                 // consistent C4 trigger on the channel for reassignment.
                 auto pitches=song_pitches(track,cell);
-                if(track.engine==sample_engine_id)pitches={60,-1,-1};
+                if(track.engine==sample_engine_id&&!track.sample.pitched)pitches={60,-1,-1};
                 unsigned dt=start-last;
                 for(int pitch:pitches)if(pitch>=0){delta(data,dt);event(data,{0x90|t,unsigned(pitch),unsigned(cell.velocity)});dt=0;}
                 const unsigned finish=unsigned(song_tick(bar*song_steps+s,song_gate_units(row,s),song.swing));
