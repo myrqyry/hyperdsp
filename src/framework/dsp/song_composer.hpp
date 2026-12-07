@@ -39,8 +39,24 @@ inline unsigned song_gate_units(const std::array<SongStep,song_steps>& row,unsig
 struct SongTrack{
     unsigned engine=1,preset=0,volume=80;
     std::string sample_path;
+    int pan=0;
+    bool mute=false,solo=false;
     bool operator==(const SongTrack&)const=default;
 };
+struct SongMixChannel{
+    unsigned volume=80;int pan=0;bool mute=false,solo=false;
+    bool operator==(const SongMixChannel&)const=default;
+};
+using SongMix=std::array<SongMixChannel,song_tracks>;
+using SongPeaks=std::array<std::array<float,2>,song_tracks>;
+inline bool valid_song_mix(const SongMix& mix){
+    for(auto m:mix)if(m.volume>100||m.pan< -100||m.pan>100)return false;
+    return true;
+}
+inline bool song_audible(const SongMix& mix,unsigned t){
+    return !mix[t].mute&&mix[t].volume&&
+        (mix[t].solo||std::none_of(mix.begin(),mix.end(),[](auto m){return m.solo;}));
+}
 inline unsigned song_preset_count(unsigned engine){
     return engine==sample_engine_id?1:engine==bass_engine_id?unsigned(bass_presets.size()):engine>0&&engine<=chip_count?unsigned(chip_presets(ChipKind(engine-1)).size()):0;
 }
@@ -82,14 +98,22 @@ struct Song{
     std::array<unsigned,song_bars> order{};
     bool operator==(const Song&)const=default;
 };
+inline SongMix song_mix(const Song& song){
+    SongMix mix{};
+    for(unsigned t=0;t<song_tracks;++t){auto& v=song.tracks[t];mix[t]={v.volume,v.pan,v.mute,v.solo};}
+    return mix;
+}
 inline bool song_polyphonic(const Song& song,unsigned track){
     for(const auto& p:song.patterns)for(const auto& cell:p[track])
         if(song_pitches(song.tracks[track],cell)[1]>=0)return true;
     return false;
 }
 inline bool same_song_layout(const Song& a,const Song& b){
-    if(a.bpm!=b.bpm||a.bars!=b.bars||a.swing!=b.swing||a.tracks!=b.tracks||a.order!=b.order)return false;
-    for(unsigned t=0;t<song_tracks;++t)if(song_polyphonic(a,t)!=song_polyphonic(b,t))return false;
+    if(a.bpm!=b.bpm||a.bars!=b.bars||a.swing!=b.swing||a.order!=b.order)return false;
+    for(unsigned t=0;t<song_tracks;++t){
+        const auto& x=a.tracks[t];const auto& y=b.tracks[t];
+        if(x.engine!=y.engine||x.preset!=y.preset||x.sample_path!=y.sample_path||song_polyphonic(a,t)!=song_polyphonic(b,t))return false;
+    }
     return true;
 }
 inline bool valid_song_patterns(const SongPatterns& patterns){
@@ -98,17 +122,17 @@ inline bool valid_song_patterns(const SongPatterns& patterns){
     return true;
 }
 inline bool valid_song(const Song& s){
-    if(s.bpm<40||s.bpm>300||s.bars<1||s.bars>song_bars||s.swing>100)return false;
+    if(s.bpm<40||s.bpm>300||s.bars<1||s.bars>song_bars||s.swing>100||!valid_song_mix(song_mix(s)))return false;
     for(auto t:s.tracks)if(!song_preset_count(t.engine)||t.preset>=song_preset_count(t.engine)||t.volume>100||t.sample_path.size()>4096||t.sample_path.find(char(0))!=std::string::npos||(t.engine==sample_engine_id&&!platform::absolute_library_path(t.sample_path)))return false;
     for(auto p:s.order)if(p>=song_patterns)return false;
     return valid_song_patterns(s.patterns);
 }
 inline std::string encode_song(const Song& s){
     if(!valid_song(s))return {};
-    auto* root=json_object();json_object_set_new(root,"schema",json_integer(4));json_object_set_new(root,"bpm",json_integer(s.bpm));json_object_set_new(root,"bars",json_integer(s.bars));json_object_set_new(root,"swing",json_integer(s.swing));
+    auto* root=json_object();json_object_set_new(root,"schema",json_integer(5));json_object_set_new(root,"bpm",json_integer(s.bpm));json_object_set_new(root,"bars",json_integer(s.bars));json_object_set_new(root,"swing",json_integer(s.swing));
     auto* tracks=json_array();auto* patterns=json_array();auto* order=json_array();
     json_object_set_new(root,"tracks",tracks);json_object_set_new(root,"patterns",patterns);json_object_set_new(root,"order",order);
-    for(auto t:s.tracks)json_array_append_new(tracks,json_pack("[iiis]",int(t.engine),int(t.preset),int(t.volume),t.sample_path.c_str()));
+    for(auto t:s.tracks)json_array_append_new(tracks,json_pack("[iiisi bb]",int(t.engine),int(t.preset),int(t.volume),t.sample_path.c_str(),t.pan,int(t.mute),int(t.solo)));
     for(auto p:s.order)json_array_append_new(order,json_integer(p));
     for(auto& p:s.patterns){
         auto* pattern=json_array();json_array_append_new(patterns,pattern);
@@ -125,16 +149,21 @@ inline bool decode_song(std::string_view bytes,Song& result){
     auto integer=[](json_t* v,int lo,int hi,int& out){if(!json_is_integer(v))return false;auto n=json_integer_value(v);if(n<lo||n>hi)return false;out=int(n);return true;};
     auto array=[](json_t* v,unsigned n){return json_is_array(v)&&json_array_size(v)==n;};
     Song candidate;int n=0,schema=0;
-    if(!integer(json_object_get(root,"schema"),1,4,schema)||!integer(json_object_get(root,"bpm"),40,300,n))return false;
+    if(!integer(json_object_get(root,"schema"),1,5,schema)||!integer(json_object_get(root,"bpm"),40,300,n))return false;
     candidate.bpm=unsigned(n);if(!integer(json_object_get(root,"bars"),1,song_bars,n))return false;candidate.bars=unsigned(n);
     if(schema>=4){if(!integer(json_object_get(root,"swing"),0,100,n))return false;candidate.swing=unsigned(n);}
     auto* tracks=json_object_get(root,"tracks");auto* patterns=json_object_get(root,"patterns");auto* order=json_object_get(root,"order");
     if(!array(tracks,song_tracks)||!array(patterns,song_patterns)||!array(order,song_bars))return false;
     for(unsigned i=0;i<song_tracks;++i){auto* t=json_array_get(tracks,i);int e,p,v;
-        if(!array(t,schema==1?3:4)||!integer(json_array_get(t,0),1,schema==1?bass_engine_id:sample_engine_id,e)||!integer(json_array_get(t,1),0,127,p)||!integer(json_array_get(t,2),0,100,v))return false;
+        if(!array(t,schema>=5?7:schema==1?3:4)||!integer(json_array_get(t,0),1,schema==1?bass_engine_id:sample_engine_id,e)||!integer(json_array_get(t,1),0,127,p)||!integer(json_array_get(t,2),0,100,v))return false;
         candidate.tracks[i]={unsigned(e),unsigned(p),unsigned(v)};
         if(schema>=2){auto* path=json_array_get(t,3);if(!json_is_string(path)||json_string_length(path)>4096)return false;
             candidate.tracks[i].sample_path.assign(json_string_value(path),json_string_length(path));}
+        if(schema>=5){
+            int pan=0;auto* mute=json_array_get(t,5);auto* solo=json_array_get(t,6);
+            if(!integer(json_array_get(t,4),-100,100,pan)||!json_is_boolean(mute)||!json_is_boolean(solo))return false;
+            candidate.tracks[i].pan=pan;candidate.tracks[i].mute=json_is_true(mute);candidate.tracks[i].solo=json_is_true(solo);
+        }
     }
     for(unsigned i=0;i<song_bars;++i){if(!integer(json_array_get(order,i),0,song_patterns-1,n))return false;candidate.order[i]=unsigned(n);}
     for(unsigned p=0;p<song_patterns;++p){
@@ -191,6 +220,15 @@ class SongPlayer{
     std::array<std::unique_ptr<Instrument>,song_tracks> voices_;
     std::array<std::array<int,3>,song_tracks> held_{};
     std::array<float,960> l_{},r_{};
+    SongMix mix_{};
+    SongPeaks current_{},target_{},peaks_{};
+    unsigned ramp_=0;
+    void targets(){
+        for(unsigned t=0;t<song_tracks;++t){
+            float v=song_audible(mix_,t)?mix_[t].volume/100.f:0.f;
+            target_[t]={v*(1-std::max(0,mix_[t].pan)/100.f),v*(1-std::max(0,-mix_[t].pan)/100.f)};
+        }
+    }
     std::array<uint64_t,song_tracks> off_{};
     bool playing_=false,loop_=false;
     int pattern_=-1;
@@ -205,7 +243,7 @@ class SongPlayer{
         for(unsigned t=0;t<song_tracks;++t){
             const auto& row=song_.patterns[pat][t];
             auto cell=row[step_%song_steps];
-            if(cell.note>=0&&song_.tracks[t].volume){
+            if(cell.note>=0){
                 release(t);off_[t]=boundary(step_,song_gate_units(row,unsigned(step_%song_steps)));
                 held_[t]=song_pitches(song_.tracks[t],cell);
                 for(int pitch:held_[t])if(pitch>=0)voices_[t]->midi({0x90,unsigned(pitch),unsigned(cell.velocity)});
@@ -216,8 +254,9 @@ public:
     SongPlayer(const Song& song,unsigned rate):song_(song),rate_(rate){
         if(!valid_song(song)||rate<8000||rate>96000)throw std::invalid_argument("Invalid song or sample rate");
         for(auto& h:held_)h.fill(-1);
+        mix_=song_mix(song);targets();current_=target_;
         for(unsigned t=0;t<song_tracks;++t){auto v=song.tracks[t];
-            float gain=.22f*v.volume/100;
+            float gain=.22f;
             if(v.engine==sample_engine_id)voices_[t]=std::make_unique<SampleInstrument>(v.sample_path,rate,gain);
             else if(v.engine==bass_engine_id)voices_[t]=std::make_unique<BassInstrument>(rate,gain,v.preset);
             else voices_[t]=std::make_unique<ChipInstrument>(ChipKind(v.engine-1),rate,gain,v.preset,ChipSettings{},!song_polyphonic(song,t));
@@ -233,8 +272,16 @@ public:
         else{song_.patterns=patterns;pending_patterns_.reset();}
         return true;
     }
+    bool set_mix(const SongMix& mix){
+        if(!valid_song_mix(mix))return false;
+        if(mix==mix_)return true;
+        mix_=mix;targets();ramp_=playing_?std::max(1u,rate_/200):0;
+        if(!ramp_)current_=target_;
+        return true;
+    }
+    const SongPeaks& peaks()const{return peaks_;}
     bool patterns_pending()const{return pending_patterns_.has_value();}
-    void stop(){playing_=false;for(auto& h:held_)h.fill(-1);for(auto& v:voices_)v->panic();apply_patterns();}
+    void stop(){playing_=false;peaks_={};current_=target_;ramp_=0;for(auto& h:held_)h.fill(-1);for(auto& v:voices_)v->panic();apply_patterns();}
     void start(int pattern,bool loop){
         stop();if(pattern< -1||pattern>=int(song_patterns))return;
         pattern_=pattern;loop_=loop;frame_=step_=0;playing_=true;begin();
@@ -245,6 +292,7 @@ public:
     unsigned pattern()const{return pattern_>=0?unsigned(pattern_):song_.order[bar()];}
     void render(float* left,float* right,unsigned count){
         std::fill_n(left,count,0.f);std::fill_n(right,count,0.f);
+        peaks_={};
         unsigned offset=0;
         while(playing_&&offset<count){
             for(unsigned t=0;t<song_tracks;++t)if(held_[t][0]>=0&&frame_>=off_[t])release(t);
@@ -256,8 +304,20 @@ public:
             }
             for(unsigned t=0;t<song_tracks;++t)if(held_[t][0]>=0)edge=std::min(edge,off_[t]);
             unsigned n=unsigned(std::min<uint64_t>({count-offset,l_.size(),edge-frame_}));
-            for(auto& voice:voices_)if(voice->render(l_.data(),r_.data(),n))
-                for(unsigned i=0;i<n;++i){left[offset+i]+=l_[i];right[offset+i]+=r_[i];}
+            // All channels keep advancing, including muted ones. The
+            // shared ramp is evaluated by frame, not block partition.
+            for(unsigned t=0;t<song_tracks;++t)if(voices_[t]->render(l_.data(),r_.data(),n)){
+                auto gain=current_[t];
+                for(unsigned i=0;i<n;++i){
+                    if(i<ramp_)for(unsigned c=0;c<2;++c)gain[c]+=(target_[t][c]-gain[c])/float(ramp_-i);
+                    else gain=target_[t];
+                    float l=l_[i]*gain[0],r=r_[i]*gain[1];
+                    peaks_[t][0]=std::max(peaks_[t][0],std::abs(l));peaks_[t][1]=std::max(peaks_[t][1],std::abs(r));
+                    left[offset+i]+=l;right[offset+i]+=r;
+                }
+                current_[t]=gain;
+            }
+            ramp_-=std::min(ramp_,n);
             for(unsigned i=0;i<n;++i){
                 left[offset+i]=std::clamp(left[offset+i],-1.f,1.f);
                 right[offset+i]=std::clamp(right[offset+i],-1.f,1.f);

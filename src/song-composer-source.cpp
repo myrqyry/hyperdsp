@@ -17,7 +17,8 @@ struct Composer{
     std::condition_variable cv;
     Song song;
     unsigned rate=48000;
-    uint64_t revision=1,command=0,patternRevision=0;
+    uint64_t revision=1,command=0,patternRevision=0,mixRevision=0;
+    SongPeaks meters{};
     bool patternPending=false;
     bool closing=false,ready=false,playing=false,requested=false,loop=true;
     int pattern=-1;
@@ -36,9 +37,11 @@ struct Composer{
         std::lock_guard lock(mutex);
         if(song==draft&&rate==r)return;
         if(ready&&rate==r&&same_song_layout(song,draft)){
-            song.patterns=draft.patterns;++patternRevision;patternPending=true;message="Ready";cv.notify_all();return;
+            if(song.patterns!=draft.patterns){++patternRevision;patternPending=true;}
+            if(song_mix(song)!=song_mix(draft))++mixRevision;
+            song=std::move(draft);message="Ready";cv.notify_all();return;
         }
-        song=draft;rate=r;++revision;++command;++patternRevision;patternPending=false;requested=false;ready=false;playing=false;message="Preparing instruments";cv.notify_all();
+        song=draft;rate=r;++revision;++command;++patternRevision;++mixRevision;meters={};patternPending=false;requested=false;ready=false;playing=false;message="Preparing instruments";cv.notify_all();
     }
     bool transport(bool play,int p,bool repeat){
         std::lock_guard lock(mutex);
@@ -48,31 +51,32 @@ struct Composer{
     }
     void run(){
         std::unique_ptr<SongPlayer> player;
-        uint64_t applied=0,seen=0,appliedPatterns=0,timestamp=0,remainder=0;
+        uint64_t applied=0,seen=0,appliedPatterns=0,appliedMix=0,timestamp=0,remainder=0;
         unsigned r=48000;
         auto next=Clock::now();bool wasActive=false;
         std::array<float,960> left{},right{};
         for(;;){
-            Song draft;std::optional<SongPatterns> edits;uint64_t rev=0,cmd=0,patrev=0;bool start=false,repeat=false;int selected=-1;
+            Song draft;std::optional<SongPatterns> edits;std::optional<SongMix> mix;uint64_t rev=0,cmd=0,patrev=0,mixrev=0;bool start=false,repeat=false;int selected=-1;
             {
                 std::unique_lock lock(mutex);
                 if(closing)return;
-                if(applied!=revision){draft=song;rev=revision;r=rate;patrev=patternRevision;}
+                if(applied!=revision){draft=song;rev=revision;r=rate;patrev=patternRevision;mixrev=mixRevision;}
                 else if(!active()||!player){
-                    if(wasActive&&player){player->stop();requested=false;++command;playing=false;}
+                    if(wasActive&&player){player->stop();requested=false;++command;playing=false;meters={};}
                     wasActive=false;cv.wait_for(lock,std::chrono::milliseconds(20));continue;
                 }else if(Clock::now()<next){
                     cv.wait_until(lock,next);continue;
                 }else{
                     cmd=command;start=requested;repeat=loop;selected=pattern;
                     if(appliedPatterns!=patternRevision){edits=song.patterns;patrev=patternRevision;}
+                    if(appliedMix!=mixRevision){mix=song_mix(song);mixrev=mixRevision;}
                 }
             }
             if(rev){
                 std::string error;
                 try{player=std::make_unique<SongPlayer>(draft,r);}
                 catch(const std::exception& e){player.reset();error=e.what();}
-                applied=rev;appliedPatterns=patrev;wasActive=false;
+                applied=rev;appliedPatterns=patrev;appliedMix=mixrev;wasActive=false;
                 std::lock_guard lock(mutex);
                 if(revision==rev){ready=bool(player);playing=false;message=ready?"Ready":error;if(!ready)requested=false;}
                 continue;
@@ -84,6 +88,7 @@ struct Composer{
                 if(wasActive){player->stop();std::lock_guard lock(mutex);if(command==seen){requested=false;start=false;}}
             }
             wasActive=true;
+            if(mix){player->set_mix(*mix);appliedMix=mixrev;}
             if(edits){player->replace_patterns(*edits);appliedPatterns=patrev;}
             if(cmd!=seen){if(start)player->start(selected,repeat);else player->stop();seen=cmd;}
             player->render(left.data(),right.data(),frames);
@@ -93,7 +98,10 @@ struct Composer{
             {
                 std::lock_guard lock(mutex);
                 emit=active()&&!closing&&revision==applied&&command==seen;
-                if(emit){playing=player->playing();bar=player->bar();step=player->step();currentPattern=player->pattern();patternPending=appliedPatterns!=patternRevision||player->patterns_pending();if(!playing)requested=false;}
+                if(emit){playing=player->playing();bar=player->bar();step=player->step();currentPattern=player->pattern();patternPending=appliedPatterns!=patternRevision||player->patterns_pending();if(!playing){requested=false;meters={};}
+                    else for(unsigned t=0;t<song_tracks;++t)for(unsigned ch=0;ch<2;++ch)
+                        meters[t][ch]=std::max(player->peaks()[t][ch],meters[t][ch]*.90f);
+                }
             }
             if(emit)obs_source_output_audio(source,&audio);
             const auto numer=uint64_t(frames)*1000000000+remainder;timestamp+=numer/r;remainder=numer%r;next+=interval;
@@ -108,6 +116,13 @@ void status(void* p,calldata_t* d){
     calldata_set_bool(d,"ready",c.ready);calldata_set_bool(d,"playing",c.playing);
     calldata_set_int(d,"bar",c.bar);calldata_set_int(d,"step",c.step);calldata_set_int(d,"pattern",c.currentPattern);calldata_set_string(d,"status",c.patternPending&&c.message=="Ready"?"Pattern edits queued":c.message.c_str());
 }
+void mixer_meter(void* p,calldata_t* d){
+    auto& c=*static_cast<Composer*>(p);std::lock_guard lock(c.mutex);
+    auto t=calldata_int(d,"track");bool ok=t>=0&&t<int(song_tracks);
+    calldata_set_bool(d,"valid",ok);
+    calldata_set_float(d,"left",ok?c.meters[unsigned(t)][0]:0);
+    calldata_set_float(d,"right",ok?c.meters[unsigned(t)][1]:0);
+}
 void discover(void*,calldata_t* d){calldata_set_string(d,"json",R"([{"id":"play_song","label":"Play song"},{"id":"stop_song","label":"Stop song"}])");}
 void action(void* p,calldata_t* d){
     const char* id=calldata_string(d,"id");std::string_view a=id?id:"";
@@ -119,6 +134,7 @@ void* create(obs_data_t* s,obs_source_t* source){
         auto* proc=obs_source_get_proc_handler(source);
         proc_handler_add(proc,"void hyperdsp_composer_transport_v1(bool play, int pattern, bool loop, out bool accepted)",transport,c.get());
         proc_handler_add(proc,"void hyperdsp_composer_status_v1(out bool ready, out bool playing, out int bar, out int step, out int pattern, out string status)",status,c.get());
+        proc_handler_add(proc,"void hyperdsp_composer_meter_v1(int track, out bool valid, out float left, out float right)",mixer_meter,c.get());
         proc_handler_add(proc,"void mqr_source_actions_v1(out string json)",discover,c.get());
         proc_handler_add(proc,"void mqr_source_action_v1(string id, out bool accepted)",action,c.get());
         c->worker=std::thread([p=c.get()]{try{p->run();}catch(const std::exception& e){std::lock_guard lock(p->mutex);p->ready=p->playing=false;p->message=e.what();}});

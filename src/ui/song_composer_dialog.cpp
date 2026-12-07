@@ -31,6 +31,8 @@
 #include <QSaveFile>
 #include <QMessageBox>
 #include <QProgressDialog>
+#include <QSlider>
+#include <QProgressBar>
 #include <atomic>
 #include <thread>
 #include <QFileInfo>
@@ -107,6 +109,40 @@ class ComposerDialog final:public QDialog{
     QPushButton* save_;
     std::array<QComboBox*,song_tracks> engines_{},presets_{};
     std::array<QSpinBox*,song_tracks> volumes_{};
+    std::array<QSlider*,song_tracks> mixerVolume_{};
+    std::array<QSpinBox*,song_tracks> mixerPan_{};
+    std::array<QPushButton*,song_tracks> mixerMute_{},mixerSolo_{};
+    std::array<QLabel*,song_tracks> mixerName_{},mixerVolumeLabel_{};
+    std::array<std::array<QProgressBar*,2>,song_tracks> mixerMeter_{};
+    void refreshMixer(){
+        for(unsigned t=0;t<song_tracks;++t){
+            if(!mixerVolume_[t])continue;
+            auto& track=draft_.tracks[t];
+            QSignalBlocker a(mixerVolume_[t]),b(mixerPan_[t]),c(mixerMute_[t]),d(mixerSolo_[t]),e(volumes_[t]);
+            mixerVolume_[t]->setValue(int(track.volume));mixerVolumeLabel_[t]->setText(QString("%1%").arg(track.volume));volumes_[t]->setValue(int(track.volume));
+            mixerPan_[t]->setValue(track.pan);mixerMute_[t]->setChecked(track.mute);mixerSolo_[t]->setChecked(track.solo);
+            mixerName_[t]->setText(QString("Track %1\n%2").arg(t+1).arg(engines_[t]->currentText()));
+        }
+    }
+    // Commit only the touched mixer field, not the rest of the draft.
+    template<class Field,class Value>
+    void changeMixer(unsigned t,Field field,Value value){
+        auto* source=obs_weak_source_get_source(weak_);
+        if(!source)return;
+        if(obs_source_removed(source)||read(source)!=base_){
+            obs_source_release(source);refreshMixer();state_->setText("Song changed elsewhere. Reload before mixing.");return;
+        }
+        auto next=base_;
+        next.tracks[t].*field=value;
+        if(!valid_song(next)){obs_source_release(source);refreshMixer();return;}
+        if(next!=base_){
+            auto bytes=encode_song(next);auto* patch=obs_data_create();
+            obs_data_set_string(patch,"song",bytes.c_str());obs_source_update(source,patch);obs_data_release(patch);base_=std::move(next);
+        }
+        draft_.tracks[t].*field=value;
+        obs_source_release(source);refresh();
+    }
+
     std::array<SampleDropButton*,song_tracks> samples_{};
     std::array<QComboBox*,song_bars> order_{};
     QTableWidget* playlist_=nullptr;
@@ -149,7 +185,7 @@ class ComposerDialog final:public QDialog{
         for(unsigned r=0;r<song_tracks;++r)for(unsigned c=0;c<song_steps;++c){
             auto v=draft_.patterns[pattern()][r][c];grid_->setCell(r,c,v.note>=0,v.note>=0&&draft_.tracks[r].engine==sample_engine_id?"Hit":noteName(v.note));
         }
-        refreshPlaylist();
+        refreshPlaylist();refreshMixer();
         for(unsigned t=0;t<song_tracks;++t){
             const auto& track=draft_.tracks[t];auto* b=samples_[t];if(!b)continue;
             auto path=QString::fromUtf8(track.sample_path.c_str());
@@ -278,6 +314,19 @@ class ComposerDialog final:public QDialog{
         grid_->setPlayhead(playing&&pat==pattern()?int(calldata_int(&d,"step")):-1);
         if(roll_)roll_->setPlayhead(playing&&pat==pattern()?int(calldata_int(&d,"step")):-1);
         setPlaylistPlayhead(playing?std::clamp(int(calldata_int(&d,"bar")),0,int(song_bars)-1):-1);
+        for(unsigned t=0;t<song_tracks;++t){
+            calldata_t meter;calldata_init(&meter);calldata_set_int(&meter,"track",t);
+            bool ok=playing&&proc_handler_call(obs_source_get_proc_handler(source),"hyperdsp_composer_meter_v1",&meter)&&calldata_bool(&meter,"valid");
+            for(unsigned ch=0;ch<2;++ch){
+                double peak=ok?calldata_float(&meter,ch?"right":"left"):0;
+                double db=peak>0?20*std::log10(peak):-60;
+                if(!std::isfinite(db))db=-60;
+                mixerMeter_[t][ch]->setValue(int(std::clamp(db,-60.,0.)+60));
+                mixerMeter_[t][ch]->setToolTip(QString("%1 dBFS").arg(std::max(db,-60.),0,'f',1));
+            }
+            calldata_free(&meter);
+        }
+
         QString info=playing?QString("Playing · bar %1 · pattern %2 · step %3").arg(calldata_int(&d,"bar")+1).arg(pat+1).arg(calldata_int(&d,"step")+1):QString::fromUtf8(calldata_string(&d,"status")?calldata_string(&d,"status"):"");
         if(playing&&QString::fromUtf8(calldata_string(&d,"status")?calldata_string(&d,"status"):"")=="Pattern edits queued")
             info+=" · Applying at next step";
@@ -369,7 +418,37 @@ public:
         auto* scroll=new QScrollArea;roll_=new ui::PianoRoll;roll_->setObjectName("songPianoRoll");scroll->setWidget(roll_);scroll->setWidgetResizable(true);
         scroll->setMinimumHeight(260);rollLayout->addWidget(scroll,1);
         rollInfo_=new QLabel;rollInfo_->setWordWrap(true);rollLayout->addWidget(rollInfo_);
-        tabs->addTab(rollPage,"Piano roll");main->addWidget(tabs);
+        tabs->addTab(rollPage,"Piano roll");
+        auto* mixerPage=new QWidget;auto* mixerLayout=new QVBoxLayout(mixerPage);
+        auto* mixerHint=new QLabel("Live mixer · changes are saved immediately. Other draft edits remain unsaved.");mixerHint->setWordWrap(true);mixerLayout->addWidget(mixerHint);
+        auto* strips=new QHBoxLayout;
+        for(unsigned t=0;t<song_tracks;++t){
+            auto* strip=new QGroupBox;auto* column=new QVBoxLayout(strip);
+            auto* title=new QLabel;title->setAlignment(Qt::AlignCenter);title->setWordWrap(true);mixerName_[t]=title;column->addWidget(title);
+            auto* center=new QHBoxLayout;
+            auto* fader=new QSlider(Qt::Vertical);fader->setRange(0,100);fader->setTracking(false);fader->setMinimumHeight(115);fader->setObjectName(QString("songMixerVolume%1").arg(t));
+            fader->setAccessibleName(QString("Track %1 volume").arg(t+1));mixerVolume_[t]=fader;center->addWidget(fader,1,Qt::AlignHCenter);
+            for(unsigned ch=0;ch<2;++ch){
+                auto* m=new QProgressBar;m->setOrientation(Qt::Vertical);m->setRange(0,60);m->setTextVisible(false);m->setFixedWidth(12);
+                m->setMinimumHeight(115);m->setObjectName(QString("songMixerMeter%1%2").arg(t).arg(ch?"R":"L"));m->setAccessibleName(ch?"Right peak meter":"Left peak meter");
+                mixerMeter_[t][ch]=m;center->addWidget(m);
+            }
+            column->addLayout(center);
+            auto* label=new QLabel;label->setAlignment(Qt::AlignCenter);column->addWidget(label);
+            auto* pan=spin(qPrintable(QString("songMixerPan%1").arg(t)),-100,100,0);pan->setPrefix("Pan ");mixerPan_[t]=pan;column->addWidget(pan);
+            auto* flags=new QHBoxLayout;
+            auto* mute=button(qPrintable(QString("songMixerMute%1").arg(t)),"Mute",flags);mute->setCheckable(true);mixerMute_[t]=mute;
+            auto* solo=button(qPrintable(QString("songMixerSolo%1").arg(t)),"Solo",flags);solo->setCheckable(true);mixerSolo_[t]=solo;
+            column->addLayout(flags);strips->addWidget(strip,1);
+            // Label tracks the same rack level, including programmatic reloads.
+            connect(fader,&QSlider::valueChanged,this,[this,t,label](int v){label->setText(QString("%1%").arg(v));changeMixer(t,&SongTrack::volume,unsigned(v));});
+            connect(pan,&QSpinBox::valueChanged,this,[this,t](int v){changeMixer(t,&SongTrack::pan,v);});
+            connect(mute,&QPushButton::toggled,this,[this,t](bool v){changeMixer(t,&SongTrack::mute,v);});
+            connect(solo,&QPushButton::toggled,this,[this,t](bool v){changeMixer(t,&SongTrack::solo,v);});
+            // Blocked signals in refreshMixer must still update the readout.
+            mixerVolumeLabel_[t]=label;
+        }
+        mixerLayout->addLayout(strips);mixerLayout->addStretch();tabs->addTab(mixerPage,"Mixer");main->addWidget(tabs);
         roll_->setCallbacks([this](const ui::PianoRoll::Row& row,int i){rollRow()=row;if(i>=0)rollSelected_=i;refresh();},[this](int i){selectRoll(i);});
         connect(rollTrack_,&QComboBox::currentIndexChanged,this,[this](int){roll_->cancelGesture();rollSelected_=0;refresh();});
         connect(rollStep_,&QSpinBox::valueChanged,this,[this](int i){selectRoll(i-1);});

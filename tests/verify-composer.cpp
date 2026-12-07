@@ -15,7 +15,30 @@ static std::vector<float> render(SongPlayer& player,unsigned frames,unsigned blo
     return a;
 }
 static double rms(const std::vector<float>& a,unsigned l,unsigned r){double s=0;for(unsigned i=l;i<r;++i)s+=a[i]*a[i];return std::sqrt(s/(r-l));}
-int main(){
+int main(){ {
+    Song mix;mix.tracks[0]={17,0,100};for(unsigned t=1;t<song_tracks;++t)mix.tracks[t].volume=0;
+    mix.patterns[0][0][0]={60,100,64};mix.patterns[0][1][0]={67,100,64};
+    SongPlayer mixing(mix,48000);mixing.start(0,true);
+    std::array<float,960> left{},right{};
+    mixing.render(left.data(),right.data(),960);
+    auto controls=song_mix(mix);controls[0].pan=-100;
+    if(!mixing.set_mix(controls))return 80;
+    mixing.render(left.data(),right.data(),960);
+    if(mixing.peaks()[0][0]<.001||mixing.peaks()[0][1]<.001)return 81; // ramp includes earlier stereo
+    mixing.render(left.data(),right.data(),960);
+    if(mixing.peaks()[0][0]<.001||mixing.peaks()[0][1]!=0||!mixing.playing())return 82;
+    controls[0].mute=true;mixing.set_mix(controls);mixing.render(left.data(),right.data(),960);mixing.render(left.data(),right.data(),960);
+    if(mixing.peaks()[0][0]!=0||!mixing.playing())return 83;
+    controls[0].mute=false;controls[0].pan=0;controls[1].solo=true;controls[1].volume=100;mixing.set_mix(controls);
+    mixing.render(left.data(),right.data(),960);mixing.render(left.data(),right.data(),960);
+    if(mixing.peaks()[0][0]!=0||mixing.peaks()[1][0]<.001||!mixing.playing())return 84;
+    mix.tracks[0].pan=-100;mix.tracks[0].mute=true;mix.tracks[1].solo=true;
+    Song mixed;if(!decode_song(encode_song(mix),mixed)||mixed!=mix)return 85;
+    auto dry=mix;dry.tracks[0].pan=0;dry.tracks[0].mute=false;dry.tracks[1].solo=false;
+    if(!same_song_layout(dry,mix))return 86;
+    std::puts("COMPOSER_MIX live gain, pan, mute, solo, meters and persistence pass");
+    }
+
     Song groove;groove.swing=100;groove.tracks[0]={1,0,100};for(unsigned t=1;t<song_tracks;++t)groove.tracks[t].volume=0;
     groove.patterns[0][0][1]={60,100,4,SongChord::Major};
     Song decoded;if(!decode_song(encode_song(groove),decoded)||decoded!=groove)return 70;
@@ -167,7 +190,7 @@ int main(){
     // Existing saved schema-1 arrangements remain readable.
     auto* legacy=json_loads(bytes.c_str(),0,nullptr);json_object_set_new(legacy,"schema",json_integer(1));
     auto* tracks=json_object_get(legacy,"tracks");
-    for(unsigned i=0;i<song_tracks;++i)json_array_remove(json_array_get(tracks,i),3);
+    for(unsigned i=0;i<song_tracks;++i){auto* track=json_array_get(tracks,i);for(int j=6;j>=3;--j)json_array_remove(track,j);}
     auto* patterns=json_object_get(legacy,"patterns");
     for(unsigned p=0;p<song_patterns;++p)for(unsigned t=0;t<song_tracks;++t)for(unsigned s=0;s<song_steps;++s)
         {auto* cell=json_array_get(json_array_get(json_array_get(patterns,p),t),s);json_array_remove(cell,3);json_array_remove(cell,2);}
@@ -177,6 +200,7 @@ int main(){
     if(!migrated)return 15;
     auto* v2=json_loads(bytes.c_str(),0,nullptr);json_object_set_new(v2,"schema",json_integer(2));
     auto* cells=json_object_get(v2,"patterns");
+    auto* oldTracks=json_object_get(v2,"tracks");for(unsigned i=0;i<song_tracks;++i)for(int j=6;j>=4;--j)json_array_remove(json_array_get(oldTracks,i),j);
     for(unsigned p=0;p<song_patterns;++p)for(unsigned t=0;t<song_tracks;++t)for(unsigned i=0;i<song_steps;++i)
         {auto* cell=json_array_get(json_array_get(json_array_get(cells,p),t),i);json_array_remove(cell,3);json_array_remove(cell,2);}
     char* old2=json_dumps(v2,JSON_COMPACT);json_decref(v2);

@@ -40,7 +40,7 @@ source actions also work without it.
   Save note-only edits during playback to apply them at the next
   sixteenth-note boundary without restarting the transport or
   reloading instruments. The status shows queued edits until
-  adoption. Tempo, instrument, level, sample, song length and
+  adoption. Tempo, swing, instrument, sample, song length and
   arrangement changes still stop playback; play again to audition
   those changes. Play itself explicitly restarts the transport.
 
@@ -55,9 +55,9 @@ timing. The UI polls transport state rather than driving the clock.
 A scheduling overrun beyond two blocks stops playback and reanchors
 timestamps rather than playing a burst of overdue notes.
 
-The bounded schema-4 JSON song setting (with schema-1 through 3 backward
+The bounded schema-5 JSON song setting (with schema-1 through 4 backward
 reading) stores tempo, track engine,
-preset, level and local WAV path, 8 x 4 x 16 pitch/velocity/length/chord cells, and the 32-bar
+preset, mixer level, pan, mute, solo and local WAV path, 8 x 4 x 16 pitch/velocity/length/chord cells, and the 32-bar
 pattern order. Malformed updates leave the previously accepted song
 in the worker. Playback is not saved as a running transport state.
 The source exposes hyperdsp_composer_transport_v1 (pattern -1 for
@@ -178,7 +178,7 @@ qualification for this slice.
 File (format 1, 480 PPQN, 4/4 conductor track plus four named instrument
 tracks). The exported song includes tempo, repeated pattern order,
 sixteenth-note positions, the effective variable note gate, MIDI velocity and channel
-volume. Each track uses its own MIDI channel; muted tracks have no note
+volume and pan. Each track uses its own MIDI channel; muted or non-soloed tracks have no note
 events. WAV channels export C4 triggers, because pitch is not used by the
 one-shot engine. Reassign sample instruments and synth patches in the
 destination DAW; the MIDI file does not embed rendered audio, samples or
@@ -352,5 +352,38 @@ verify render partition equality. The real Qt/libobs fixture edits a
 chord, saves swing, plays the pattern and checks audio output. Actual
 themed OBS frontend probe passed 8/8 and screenshot inspected.
 No physical audio listening or independent overlapping-note claim.
+
+Full configured Linux suite 96/96 and installed composer fixture passed.
+
+## Live channel mixer
+
+The Mixer tab provides four instrument strips with level faders,
+stereo balance (-100 to 100), Mute, Solo and post-mix stereo peak
+meters. Level faders commit on release; pan and switches commit
+immediately. Multiple solo channels can play together; mute takes
+precedence over solo. Mixer edits save only the touched field to
+the current source, leaving unrelated composition drafts unsaved.
+The rack level still edits the draft; Save applies it without
+restarting playback. External source changes require reload rather
+than overwriting the accepted song.
+
+The worker owns the instrument mix. Every voice advances even when
+muted; gain and balance changes use a sample-counted 5 ms ramp.
+Center balance leaves both stereo channels intact; hard balance
+attenuates the opposite channel (no crossfeed or equal-power pan).
+The meters measure the post-channel gain signal before the final
+sum, show -60 to 0 dBFS, and decay between peaks. Meter values are
+published through hyperdsp_composer_meter_v1, without GUI access
+from the rendering worker. MIDI exports level and balance as CC7
+and CC10 and omits inaudible tracks; WAV uses the actual mix.
+Older song schemas default to center, unmuted and unsoloed.
+
+Core tests verify live gain/balance, mute, solo, channel peaks and
+serialization. The native OBS test verifies silence while muted,
+restoration while the transport remains running, and no accidental
+commit of unsaved notes. Actual themed OBS frontend probe 9/9
+passed; screenshot inspected. Per-channel effect chains, sample
+shaping, larger channel counts and independent OBS outputs remain
+outstanding.
 
 Full configured Linux suite 96/96 and installed composer fixture passed.

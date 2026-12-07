@@ -26,6 +26,7 @@ inline std::string encode_song_midi(const Song& song){
     std::string tempo;big(tempo,(60000000u+song.bpm/2)/song.bpm,3);
     meta(conductor,0,81,tempo);meta(conductor,0,88,std::string("\x04\x02\x18\x08",4));
     meta(conductor,endTick,47,{});chunk(conductor);
+    const auto mix=song_mix(song);
     for(unsigned t=0;t<song_tracks;++t){
         const auto& track=song.tracks[t];std::string data;
         std::string name="Track "+std::to_string(t+1)+" - ";
@@ -34,8 +35,9 @@ inline std::string encode_song_midi(const Song& song){
         else name+=chip_names[track.engine-1];
         meta(data,0,3,name);
         delta(data,0);event(data,{0xb0|t,7,(track.volume*127+50)/100});
+        delta(data,0);event(data,{0xb0|t,10,unsigned((track.pan+100)*127+100)/200});
         unsigned last=0;
-        if(track.volume)for(unsigned bar=0;bar<song.bars;++bar){
+        if(song_audible(mix,t))for(unsigned bar=0;bar<song.bars;++bar){
             const auto& row=song.patterns[song.order[bar]][t];
             for(unsigned s=0;s<song_steps;++s){
                 const auto cell=row[s];if(cell.note<0)continue;

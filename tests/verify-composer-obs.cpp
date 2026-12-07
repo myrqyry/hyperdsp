@@ -18,6 +18,8 @@
 #include <QLabel>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QSlider>
+#include <QProgressBar>
 #include <QImage>
 #include "framework/dsp/song_midi_export.hpp"
 #include "framework/dsp/song_wav_export.hpp"
@@ -269,6 +271,30 @@ int main(int argc,char** argv){
     ok=ok&&midiBytes.toStdString()==encode_song_midi(saved);ok=ok&&saved.bpm==240&&saved.bars==2&&saved.order[1]==1&&saved.patterns[0][0][0].note==60&&saved.patterns[0][2][4].note==48&&saved.patterns[1][1][8].note==67;
     combo("songPattern")->setCurrentIndex(0);btn("songPlayPattern")->click();ok=wait("playing",1)&&ok;
     double pattern=measure(600);ok=ok&&pattern>.002;
+    auto* mixerTabs=dialog->findChild<QTabWidget*>("songEditorTabs");
+    auto* fader=dialog->findChild<QSlider*>("songMixerVolume0");
+    auto* pan=dialog->findChild<QSpinBox*>("songMixerPan0");
+    auto* mute=dialog->findChild<QPushButton*>("songMixerMute0");
+    auto* solo=dialog->findChild<QPushButton*>("songMixerSolo0");
+    auto* meter=dialog->findChild<QProgressBar*>("songMixerMeter0L");
+    ok=mixerTabs&&fader&&pan&&mute&&solo&&meter&&ok;
+    if(fader&&pan&&mute&&solo&&meter){
+        mixerTabs->setCurrentIndex(2);events.qWait(160);
+        ok=meter->value()>0&&ok;
+        // A pending note draft must not be saved by a mixer edit.
+        mixerTabs->setCurrentIndex(0);btn("songStep0_1")->click();mixerTabs->setCurrentIndex(2);
+        pan->setValue(-100);fader->setValue(35);solo->click();
+        events.qWait(180);auto applied=read();
+        ok=applied.tracks[0].pan==-100&&applied.tracks[0].volume==35&&applied.tracks[0].solo&&applied.patterns==saved.patterns&&status("playing")==1&&ok;
+        mute->click();events.qWait(200);double muted=measure(180);
+        ok=muted<.00001&&status("playing")==1&&read().tracks[0].mute&&ok;
+        mute->click();events.qWait(180);double restored=measure(350);ok=restored>.001&&status("playing")==1&&ok;
+        solo->click();pan->setValue(0);fader->setValue(int(saved.tracks[0].volume));
+        mixerTabs->setCurrentIndex(0);btn("songStep0_1")->click();
+        ok=read()==saved&&ok;
+        std::printf("COMPOSER_MIX_UI live=%d muted=%g restored=%g\n",ok,muted,restored);
+    }
+
     btn("songStop")->click();ok=wait("playing",0)&&ok;events.qWait(200);double silence=measure(200);ok=ok&&silence<.00001;
     btn("songPlay")->click();ok=wait("playing",1)&&ok;
     double first=measure(600);ok=wait("bar",1)&&first>.002&&ok;

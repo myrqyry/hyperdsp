@@ -332,3 +332,14 @@ Use entries like:
   timing, and persistence. No arbitrary independent note polyphony.
 - Remain focused on composing: channel mixer and sample shaping are
   still pending, as are independent overlapping notes and effects.
+
+## 2026-12-07 — Composer channel mixer
+
+- Schema 5 adds persisted balance, mute and solo alongside volume.
+  Mixer-only updates preserve playback and pending notes, commit
+  only the touched field, and use a 5 ms sample-counted ramp.
+- All voices advance while muted; post-channel stereo peak telemetry
+  is exposed through a bounded procedure. Native Qt strips follow
+  the theme. MIDI/WAV export reflects saved mixer settings.
+- Continue composition priorities: sample shaping, channel management
+  and per-channel effects; no new unrelated analysis work.
