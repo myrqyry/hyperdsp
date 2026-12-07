@@ -92,6 +92,16 @@ int main(int argc,char** argv){
     btn("songPlayPattern")->click();ok=wait("playing",1)&&ok;
     double generatedAudio=measure(600);ok=ok&&generatedAudio>.002;
     btn("songStop")->click();ok=wait("playing",0)&&ok;
+    // Empty playing loop -> notes -> empty loop, without pressing Play again.
+    btn("songClearPattern")->click();btn("songPlayPattern")->click();
+    ok=wait("playing",1)&&ok;events.qWait(150);ok=ok&&measure(150)<.00001;
+    spin("songRhythmHits")->setValue(16);btn("songGenerateRhythm")->click();btn("songSave")->click();
+    events.qWait(150);ok=ok&&status("playing")==1&&status("ready")==1;
+    double liveAudio=measure(350);ok=ok&&liveAudio>.002&&status("playing")==1;
+    btn("songClearPattern")->click();btn("songSave")->click();events.qWait(350);
+    double liveSilence=measure(150);ok=ok&&liveSilence<.00001&&status("playing")==1;
+    std::printf("COMPOSER_LIVE_OBS edited=%g cleared=%g playing=%d\n",liveAudio,liveSilence,status("playing"));
+    btn("songStop")->click();ok=wait("playing",0)&&ok;
     spin("songLevel2")->setValue(65);
     generated=read();
     std::printf("COMPOSER_EUCLIDEAN_OBS generated audio=%g\n",generatedAudio);

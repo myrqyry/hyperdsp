@@ -121,6 +121,8 @@ class ComposerDialog final:public QDialog{
         bool playing=calldata_bool(&d,"playing");auto pat=calldata_int(&d,"pattern");
         grid_->setPlayhead(playing&&pat==pattern()?int(calldata_int(&d,"step")):-1);
         QString info=playing?QString("Playing · bar %1 · pattern %2 · step %3").arg(calldata_int(&d,"bar")+1).arg(pat+1).arg(calldata_int(&d,"step")+1):QString::fromUtf8(calldata_string(&d,"status")?calldata_string(&d,"status"):"");
+        if(playing&&QString::fromUtf8(calldata_string(&d,"status")?calldata_string(&d,"status"):"")=="Pattern edits queued")
+            info+=" · Applying at next step";
         if(!obs_source_active(source)||!obs_source_enabled(source))info="Activate the source in OBS to play.";
         if(conflict)info="Song changed elsewhere. Reload to discard the stale draft.";
         else if(!valid_song(draft_))info="Choose a WAV for each sample track.";
@@ -197,7 +199,7 @@ public:
         }
         main->addWidget(playlist);
         auto* footer=new QHBoxLayout;state_=new QLabel;state_->setWordWrap(true);footer->addWidget(state_,1);
-        auto* reload=button("songReload","Reload",footer);save_=button("songSave","Save song",footer);main->addLayout(footer);
+        auto* reload=button("songReload","Reload",footer);save_=button("songSave","Save song",footer);save_->setToolTip("Save note edits live at the next step. Tempo, instrument or arrangement changes stop playback.");main->addLayout(footer);
         connect(reload,&QPushButton::clicked,this,[this]{if(auto* s=obs_weak_source_get_source(weak_)){base_=draft_=read(s);obs_source_release(s);sync();}});
         connect(save_,&QPushButton::clicked,this,[this]{save();});
         connect(bpm_,&QSpinBox::valueChanged,this,[this](int n){if(!syncing_){draft_.bpm=unsigned(n);refresh();}});

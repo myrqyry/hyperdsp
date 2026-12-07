@@ -37,7 +37,12 @@ source actions also work without it.
 - Stop silences the player. Closing the composer window does not
   stop the saved song; this permits live broadcast use. Source
   deactivation stops playback; reactivation does not autoplay.
-  Saving a changed song stops playback; play again to audition it.
+  Save note-only edits during playback to apply them at the next
+  sixteenth-note boundary without restarting the transport or
+  reloading instruments. The status shows queued edits until
+  adoption. Tempo, instrument, level, sample, song length and
+  arrangement changes still stop playback; play again to audition
+  those changes. Play itself explicitly restarts the transport.
 
 ## Audio and storage contract
 
@@ -130,9 +135,9 @@ existing speech assets preserved. Rollback retained.
 The Euclidean rhythm control is an independent integer-spacing
 implementation inspired by Sonic Pi's `spread` workflow
 ([upstream core.rb](https://github.com/sonic-pi-net/sonic-pi/blob/dev/app/server/ruby/lib/sonicpi/lang/core.rb)).
-No upstream code or engine is vendored. Live pattern replacement,
-seeded variations, shared musical transport and timestamped event
-publishing remain separate future capabilities. Existing audio drift
+No upstream code or engine is vendored. Seeded variations, shared
+musical transport and timestamped event publishing remain separate
+future capabilities. Existing audio drift
 correction is not musical transport.
 
 Focused verification: composer-core exhausts all 17 hit counts and
@@ -142,3 +147,27 @@ behavior, and real OBS audio from the generated row with other rows
 silent (RMS 0.0075968 in the local run). Both focused tests passed.
 No full-suite, installed-module, or physical listening claim for
 this change.
+
+
+## Live note editing
+
+Pattern-only saves retain the prepared voices, clock, gate and current
+step. A bounded latest-wins pattern snapshot is transferred to the
+rendering worker, then adopted before the next note-on boundary. An
+already sounding note or sample is not retriggered by saving. Stop or
+a fresh Play adopts queued edits before the next start. An inactive
+source can retain an unapplied snapshot until its worker resumes;
+there is no automatic playback. Existing stale-draft protection,
+validation, source actions and saved schema are unchanged. Structural
+edits still rebuild the player. This is not a guarantee against OS
+scheduling overruns; the existing overrun stop policy remains.
+
+RED: old native module stopped the playing loop on Save and emitted
+no newly added notes. GREEN: native OBS fixture saves notes into a
+silent playing loop, hears generated audio (RMS 0.0134018), then
+clears the loop while playback remains active (RMS 2.45e-14).
+Core verification compares exact rendered samples with a reference
+composition at 44.1/48/96 kHz, checks latest-wins and invalid
+rejection, and verifies queued edits survive Stop/Play. Both focused
+tests pass; no full suite, installed module or physical listening
+qualification for this slice.

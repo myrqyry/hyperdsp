@@ -77,6 +77,32 @@ int main(){
     bool migrated=old&&decode_song(old,parsed)&&parsed==song;std::free(old);
     if(!migrated)return 15;
 
+    // Edits preserve the already-playing step, gate and instrument state.
+    Song original;original.tracks[0]={1,0,80};
+    original.patterns[0][0][0]={60,100};original.patterns[0][0][1]={62,100};
+    auto changed=original;changed.patterns[0][0][0]={72,90};changed.patterns[0][0][1]={67,100};
+    auto expected=changed;expected.patterns[0][0][0]=original.patterns[0][0][0];
+    for(unsigned rate:{44100u,48000u,96000u}){
+        SongPlayer live(original,rate),reference(expected,rate);
+        live.start(0,true);reference.start(0,true);
+        auto x=render(live,1000,317);
+        auto obsolete=original.patterns;obsolete[0][0][1]={80,100};
+        if(!live.replace_patterns(obsolete)||!live.replace_patterns(changed.patterns)||!live.patterns_pending())return 25;
+        auto invalid=changed.patterns;invalid[0][0][1].note=128;
+        if(live.replace_patterns(invalid))return 26;
+        auto edge=unsigned(uint64_t(rate)*60/(4*120));
+        auto mid=render(live,edge-1000,317);x.insert(x.end(),mid.begin(),mid.end());
+        if(!live.patterns_pending())return 27;
+        auto tail=render(live,edge,317);x.insert(x.end(),tail.begin(),tail.end());
+        if(live.patterns_pending()||!live.playing()||x!=render(reference,edge*2,1))return 28;
+        // Stop commits a queued pattern so the next play starts with the saved notes.
+        if(!live.replace_patterns(SongPatterns{}))return 29;
+        live.stop();if(live.patterns_pending())return 30;
+        live.start(0,true);auto cleared=render(live,edge*2,317);
+        // Chip reset can leave a tiny filter tail; require silence after settling.
+        if(rms(cleared,edge,edge*2)>.00001){std::printf("COMPOSER_LIVE restart residual=%g\n",rms(cleared,edge,edge*2));return 31;}
+    }
+    std::puts("COMPOSER_LIVE exact step boundary, latest wins, invalid rejection and stop pass");
     for(unsigned rate:{44100u,48000u,96000u}){
         SongPlayer a(song,rate),b(song,rate);
         a.start(-1,false);b.start(-1,false);

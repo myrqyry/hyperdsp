@@ -6,6 +6,7 @@
 #include <jansson.h>
 #include <string>
 #include <cstdlib>
+#include <optional>
 namespace hyperdsp {
 inline constexpr unsigned song_tracks=4,song_patterns=8,song_steps=16,song_bars=32;
 inline constexpr unsigned sample_engine_id=1001;
@@ -32,19 +33,27 @@ struct SongTrack{
 inline unsigned song_preset_count(unsigned engine){
     return engine==sample_engine_id?1:engine==bass_engine_id?unsigned(bass_presets.size()):engine>0&&engine<=chip_count?unsigned(chip_presets(ChipKind(engine-1)).size()):0;
 }
+using SongPatterns=std::array<std::array<std::array<SongStep,song_steps>,song_tracks>,song_patterns>;
 struct Song{
     unsigned bpm=120,bars=4;
     std::array<SongTrack,song_tracks> tracks{{{17,0,80},{19,0,65},{1,0,65},{bass_engine_id,0,70}}};
-    std::array<std::array<std::array<SongStep,song_steps>,song_tracks>,song_patterns> patterns{};
+    SongPatterns patterns{};
     std::array<unsigned,song_bars> order{};
     bool operator==(const Song&)const=default;
 };
+inline bool same_song_layout(const Song& a,const Song& b){
+    return a.bpm==b.bpm&&a.bars==b.bars&&a.tracks==b.tracks&&a.order==b.order;
+}
+inline bool valid_song_patterns(const SongPatterns& patterns){
+    for(const auto& p:patterns)for(const auto& t:p)for(auto v:t)
+        if(v.note< -1||v.note>127||v.velocity<1||v.velocity>127)return false;
+    return true;
+}
 inline bool valid_song(const Song& s){
     if(s.bpm<40||s.bpm>300||s.bars<1||s.bars>song_bars)return false;
     for(auto t:s.tracks)if(!song_preset_count(t.engine)||t.preset>=song_preset_count(t.engine)||t.volume>100||t.sample_path.size()>4096||t.sample_path.find(char(0))!=std::string::npos||(t.engine==sample_engine_id&&!platform::absolute_library_path(t.sample_path)))return false;
     for(auto p:s.order)if(p>=song_patterns)return false;
-    for(auto& p:s.patterns)for(auto& t:p)for(auto v:t)if(v.note< -1||v.note>127||v.velocity<1||v.velocity>127)return false;
-    return true;
+    return valid_song_patterns(s.patterns);
 }
 inline std::string encode_song(const Song& s){
     if(!valid_song(s))return {};
@@ -126,6 +135,8 @@ public:
 // no GUI timer or per-block rounding. Gate is 3/4 of a step.
 class SongPlayer{
     Song song_;unsigned rate_;
+    std::optional<SongPatterns> pending_patterns_;
+    void apply_patterns(){if(pending_patterns_){song_.patterns=*pending_patterns_;pending_patterns_.reset();}}
     std::array<std::unique_ptr<Instrument>,song_tracks> voices_;
     std::array<int,song_tracks> held_{};
     std::array<float,960> l_{},r_{};
@@ -158,7 +169,16 @@ public:
             else voices_[t]=std::make_unique<ChipInstrument>(ChipKind(v.engine-1),rate,gain,v.preset,ChipSettings{},true);
         }
     }
-    void stop(){playing_=false;gate_=false;held_.fill(-1);for(auto& v:voices_)v->panic();}
+    // The rendering worker is the sole owner. A bounded value copy is
+    // adopted at the next step, never halfway through a note or sample.
+    bool replace_patterns(const SongPatterns& patterns){
+        if(!valid_song_patterns(patterns))return false;
+        if(playing_)pending_patterns_=patterns;
+        else{song_.patterns=patterns;pending_patterns_.reset();}
+        return true;
+    }
+    bool patterns_pending()const{return pending_patterns_.has_value();}
+    void stop(){playing_=false;gate_=false;held_.fill(-1);for(auto& v:voices_)v->panic();apply_patterns();}
     void start(int pattern,bool loop){
         stop();if(pattern< -1||pattern>=int(song_patterns))return;
         pattern_=pattern;loop_=loop;frame_=step_=0;playing_=true;begin();
@@ -178,7 +198,7 @@ public:
                     ++step_;
                     if(step_>=total_steps()&&!loop_){stop();break;}
                     // Retain the continuous rational clock across loops.
-                    begin();
+                    apply_patterns();begin();
                 }
                 continue;
             }

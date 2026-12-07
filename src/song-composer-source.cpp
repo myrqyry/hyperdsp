@@ -17,7 +17,8 @@ struct Composer{
     std::condition_variable cv;
     Song song;
     unsigned rate=48000;
-    uint64_t revision=1,command=0;
+    uint64_t revision=1,command=0,patternRevision=0;
+    bool patternPending=false;
     bool closing=false,ready=false,playing=false,requested=false,loop=true;
     int pattern=-1;
     unsigned bar=0,step=0,currentPattern=0;
@@ -34,7 +35,10 @@ struct Composer{
         obs_audio_info info{};unsigned r=obs_get_audio_info(&info)?info.samples_per_sec:48000;
         std::lock_guard lock(mutex);
         if(song==draft&&rate==r)return;
-        song=draft;rate=r;++revision;++command;requested=false;ready=false;playing=false;message="Preparing instruments";cv.notify_all();
+        if(ready&&rate==r&&same_song_layout(song,draft)){
+            song.patterns=draft.patterns;++patternRevision;patternPending=true;message="Ready";cv.notify_all();return;
+        }
+        song=draft;rate=r;++revision;++command;++patternRevision;patternPending=false;requested=false;ready=false;playing=false;message="Preparing instruments";cv.notify_all();
     }
     bool transport(bool play,int p,bool repeat){
         std::lock_guard lock(mutex);
@@ -44,28 +48,31 @@ struct Composer{
     }
     void run(){
         std::unique_ptr<SongPlayer> player;
-        uint64_t applied=0,seen=0,timestamp=0,remainder=0;
+        uint64_t applied=0,seen=0,appliedPatterns=0,timestamp=0,remainder=0;
         unsigned r=48000;
         auto next=Clock::now();bool wasActive=false;
         std::array<float,960> left{},right{};
         for(;;){
-            Song draft;uint64_t rev=0,cmd=0;bool start=false,repeat=false;int selected=-1;
+            Song draft;std::optional<SongPatterns> edits;uint64_t rev=0,cmd=0,patrev=0;bool start=false,repeat=false;int selected=-1;
             {
                 std::unique_lock lock(mutex);
                 if(closing)return;
-                if(applied!=revision){draft=song;rev=revision;r=rate;}
+                if(applied!=revision){draft=song;rev=revision;r=rate;patrev=patternRevision;}
                 else if(!active()||!player){
                     if(wasActive&&player){player->stop();requested=false;++command;playing=false;}
                     wasActive=false;cv.wait_for(lock,std::chrono::milliseconds(20));continue;
                 }else if(Clock::now()<next){
                     cv.wait_until(lock,next);continue;
-                }else{cmd=command;start=requested;repeat=loop;selected=pattern;}
+                }else{
+                    cmd=command;start=requested;repeat=loop;selected=pattern;
+                    if(appliedPatterns!=patternRevision){edits=song.patterns;patrev=patternRevision;}
+                }
             }
             if(rev){
                 std::string error;
                 try{player=std::make_unique<SongPlayer>(draft,r);}
                 catch(const std::exception& e){player.reset();error=e.what();}
-                applied=rev;wasActive=false;
+                applied=rev;appliedPatterns=patrev;wasActive=false;
                 std::lock_guard lock(mutex);
                 if(revision==rev){ready=bool(player);playing=false;message=ready?"Ready":error;if(!ready)requested=false;}
                 continue;
@@ -77,6 +84,7 @@ struct Composer{
                 if(wasActive){player->stop();std::lock_guard lock(mutex);if(command==seen){requested=false;start=false;}}
             }
             wasActive=true;
+            if(edits){player->replace_patterns(*edits);appliedPatterns=patrev;}
             if(cmd!=seen){if(start)player->start(selected,repeat);else player->stop();seen=cmd;}
             player->render(left.data(),right.data(),frames);
             obs_source_audio audio{};audio.data[0]=reinterpret_cast<uint8_t*>(left.data());audio.data[1]=reinterpret_cast<uint8_t*>(right.data());
@@ -85,7 +93,7 @@ struct Composer{
             {
                 std::lock_guard lock(mutex);
                 emit=active()&&!closing&&revision==applied&&command==seen;
-                if(emit){playing=player->playing();bar=player->bar();step=player->step();currentPattern=player->pattern();if(!playing)requested=false;}
+                if(emit){playing=player->playing();bar=player->bar();step=player->step();currentPattern=player->pattern();patternPending=appliedPatterns!=patternRevision||player->patterns_pending();if(!playing)requested=false;}
             }
             if(emit)obs_source_output_audio(source,&audio);
             const auto numer=uint64_t(frames)*1000000000+remainder;timestamp+=numer/r;remainder=numer%r;next+=interval;
@@ -98,7 +106,7 @@ void transport(void* p,calldata_t* d){auto pat=calldata_int(d,"pattern");calldat
 void status(void* p,calldata_t* d){
     auto& c=*static_cast<Composer*>(p);std::lock_guard lock(c.mutex);
     calldata_set_bool(d,"ready",c.ready);calldata_set_bool(d,"playing",c.playing);
-    calldata_set_int(d,"bar",c.bar);calldata_set_int(d,"step",c.step);calldata_set_int(d,"pattern",c.currentPattern);calldata_set_string(d,"status",c.message.c_str());
+    calldata_set_int(d,"bar",c.bar);calldata_set_int(d,"step",c.step);calldata_set_int(d,"pattern",c.currentPattern);calldata_set_string(d,"status",c.patternPending&&c.message=="Ready"?"Pattern edits queued":c.message.c_str());
 }
 void discover(void*,calldata_t* d){calldata_set_string(d,"json",R"([{"id":"play_song","label":"Play song"},{"id":"stop_song","label":"Stop song"}])");}
 void action(void* p,calldata_t* d){
