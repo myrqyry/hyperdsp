@@ -13,6 +13,17 @@ struct SongStep{
     int note=-1,velocity=100;
     bool operator==(const SongStep&)const=default;
 };
+// Evenly spaced hits on the existing 16-step grid. Positive rotation
+// moves hits later in the bar; generated cells are ordinary editable notes.
+inline std::array<SongStep,song_steps> euclidean_song_row(unsigned hits,unsigned rotation,int note,int velocity){
+    if(hits>song_steps||note<0||note>127||velocity<1||velocity>127)
+        throw std::invalid_argument("Invalid rhythm generator settings");
+    std::array<SongStep,song_steps> row{};
+    rotation%=song_steps;
+    for(unsigned i=0;i<song_steps;++i)
+        if((i*hits)%song_steps<hits)row[(i+rotation)%song_steps]={note,velocity};
+    return row;
+}
 struct SongTrack{
     unsigned engine=1,preset=0,volume=80;
     std::string sample_path;

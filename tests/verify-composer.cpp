@@ -14,6 +14,30 @@ static std::vector<float> render(SongPlayer& player,unsigned frames,unsigned blo
 }
 static double rms(const std::vector<float>& a,unsigned l,unsigned r){double s=0;for(unsigned i=l;i<r;++i)s+=a[i]*a[i];return std::sqrt(s/(r-l));}
 int main(){
+    // Evenly distribute all possible hit counts, including empty/full rows.
+    for(unsigned hits=0;hits<=song_steps;++hits){
+        auto row=euclidean_song_row(hits,0,60,100);
+        std::vector<unsigned> active;
+        for(unsigned i=0;i<song_steps;++i)if(row[i].note>=0){
+            if(row[i]!=SongStep{60,100})return 20;
+            active.push_back(i);
+        }
+        if(active.size()!=hits)return 21;
+        for(unsigned j=0;j<hits;++j){
+            unsigned gap=(active[(j+1)%hits]+song_steps-active[j])%song_steps;
+            if(hits==1)gap=song_steps;
+            if(gap<song_steps/hits||gap>(song_steps+hits-1)/hits)return 22;
+        }
+        for(unsigned rotation=0;rotation<song_steps;++rotation){
+            auto shifted=euclidean_song_row(hits,rotation,60,100);
+            for(unsigned i=0;i<song_steps;++i)
+                if(shifted[(i+rotation)%song_steps]!=row[i])return 23;
+        }
+    }
+    auto five=euclidean_song_row(5,0,64,91);
+    for(unsigned i=0;i<song_steps;++i)
+        if((five[i].note>=0)!=(i==0||i==4||i==7||i==10||i==13))return 24;
+    std::puts("COMPOSER_EUCLIDEAN all hit counts, cyclic gaps, rotation pass");
     auto file=std::filesystem::temp_directory_path()/("hyperdsp-composer-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".wav");
     struct Cleanup{std::filesystem::path path;~Cleanup(){std::error_code ec;std::filesystem::remove(path,ec);}} cleanup{file};
     // A 250 ms, stereo 24 kHz PCM16 one-shot. Deliberately distinct channels.

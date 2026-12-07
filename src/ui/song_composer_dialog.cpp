@@ -168,6 +168,22 @@ public:
         connect(copy,&QPushButton::clicked,this,[this]{copied_=draft_.patterns[pattern()];paste_->setEnabled(true);});
         connect(paste_,&QPushButton::clicked,this,[this]{if(copied_){draft_.patterns[pattern()]=*copied_;refresh();}});
         auto* clear=button("songClearPattern","Clear pattern",brush);rackLayout->addLayout(brush);
+        auto* rhythm=new QHBoxLayout;
+        rhythm->addWidget(new QLabel("Euclidean rhythm"));
+        auto* rhythmTrack=new QComboBox;rhythmTrack->setObjectName("songRhythmTrack");
+        for(unsigned t=0;t<song_tracks;++t)rhythmTrack->addItem(QString("Track %1").arg(t+1));
+        rhythm->addWidget(rhythmTrack);
+        auto* hits=spin("songRhythmHits",0,song_steps,5);rhythm->addWidget(new QLabel("Hits"));rhythm->addWidget(hits);
+        auto* rotation=spin("songRhythmRotation",0,song_steps-1,0);rhythm->addWidget(new QLabel("Rotate"));rhythm->addWidget(rotation);
+        auto* generate=button("songGenerateRhythm","Generate rhythm",rhythm);
+        generate->setToolTip("Evenly space hits in the selected track of the current draft pattern, replacing that row. Uses Paint note and Velocity.");
+        rotation->setToolTip("Shift hits later by this many steps, wrapping around the bar.");
+        rhythm->addStretch();rackLayout->addLayout(rhythm);
+        connect(generate,&QPushButton::clicked,this,[this,rhythmTrack,hits,rotation]{
+            draft_.patterns[pattern()][unsigned(rhythmTrack->currentIndex())]=euclidean_song_row(
+                unsigned(hits->value()),unsigned(rotation->value()),note_->value(),velocity_->value());
+            refresh();
+        });
         grid_=new ui::StepGrid(song_tracks,song_steps,this);rackLayout->addWidget(grid_);main->addWidget(rack);
         grid_->setAction([this](unsigned r,unsigned c,bool on){draft_.patterns[pattern()][r][c]={on?note_->value():-1,velocity_->value()};refresh();});
         connect(pattern_,&QComboBox::currentIndexChanged,this,[this](int){refresh();});

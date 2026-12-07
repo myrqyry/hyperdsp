@@ -18,6 +18,13 @@ source actions also work without it.
   of four sixteenths form one 4/4 bar. Copy/Paste replaces the
   selected draft pattern with a copied pattern; Clear affects
   that draft only.
+- **Generate rhythm** evenly distributes 0–16 hits across one
+  selected track in the current draft pattern. Rotate shifts hits
+  later in the bar, wrapping at step 16. The generator replaces
+  only that row using the current paint note and velocity; zero
+  hits clears it. Generated cells remain individually editable,
+  and the existing Save/Play workflow commits them. No new
+  song format, dependency, or playback-clock change.
 - Set song length (1–32 bars) and choose a pattern for each bar.
   All four tracks play together. Track instruments and levels
   are shared across the eight patterns.
@@ -116,3 +123,22 @@ frontend (7/7). Existing convolution WAV tests remain green.
 Full local Linux CTest 94/94; installed native sampler/composer
 fixture passed. Staged module dependencies and byte parity verified;
 existing speech assets preserved. Rollback retained.
+
+
+## Sonic Pi inspiration
+
+The Euclidean rhythm control is an independent integer-spacing
+implementation inspired by Sonic Pi's `spread` workflow
+([upstream core.rb](https://github.com/sonic-pi-net/sonic-pi/blob/dev/app/server/ruby/lib/sonicpi/lang/core.rb)).
+No upstream code or engine is vendored. Live pattern replacement,
+seeded variations, shared musical transport and timestamped event
+publishing remain separate future capabilities. Existing audio drift
+correction is not musical transport.
+
+Focused verification: composer-core exhausts all 17 hit counts and
+16 rotations, including cyclic gap balance and exact note/velocity.
+The native composer-obs fixture verifies row isolation, draft/save
+behavior, and real OBS audio from the generated row with other rows
+silent (RMS 0.0075968 in the local run). Both focused tests passed.
+No full-suite, installed-module, or physical listening claim for
+this change.

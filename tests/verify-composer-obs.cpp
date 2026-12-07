@@ -69,9 +69,37 @@ int main(int argc,char** argv){
     btn("songCopyPattern")->click();combo("songPattern")->setCurrentIndex(2);btn("songPastePattern")->click();
     ok=ok&&btn("songStep0_0")->isChecked()&&btn("songStep2_4")->isChecked();
     btn("songClearPattern")->click();ok=ok&&!btn("songStep0_0")->isChecked();
+    // Generate into only the selected draft lane, then clear the temporary pattern.
+    btn("songStep2_0")->click();
+    combo("songRhythmTrack")->setCurrentIndex(1);
+    spin("songRhythmHits")->setValue(5);spin("songRhythmRotation")->setValue(2);
+    spin("songNote")->setValue(64);spin("songVelocity")->setValue(91);
+    btn("songGenerateRhythm")->click();
+    for(unsigned i=0;i<song_steps;++i){
+        bool hit=i==2||i==6||i==9||i==12||i==15;
+        ok=ok&&btn(qPrintable(QString("songStep1_%1").arg(i)))->isChecked()==hit;
+    }
+    ok=ok&&btn("songStep2_0")->isChecked()&&!btn("songStep0_0")->isChecked()&&read()==Song{};
+    btn("songSave")->click();
+    auto generated=read();
+    for(unsigned i=0;i<song_steps;++i){
+        bool hit=i==2||i==6||i==9||i==12||i==15;
+        ok=ok&&(generated.patterns[2][1][i].note>=0)==hit;
+        if(hit)ok=ok&&generated.patterns[2][1][i]==SongStep{64,91};
+    }
+    // Only the generated track can produce sound in this temporary pattern.
+    spin("songLevel2")->setValue(0);
+    btn("songPlayPattern")->click();ok=wait("playing",1)&&ok;
+    double generatedAudio=measure(600);ok=ok&&generatedAudio>.002;
+    btn("songStop")->click();ok=wait("playing",0)&&ok;
+    spin("songLevel2")->setValue(65);
+    generated=read();
+    std::printf("COMPOSER_EUCLIDEAN_OBS generated audio=%g\n",generatedAudio);
+    btn("songClearPattern")->click();
+    spin("songVelocity")->setValue(100);
     combo("songPattern")->setCurrentIndex(1);spin("songNote")->setValue(67);btn("songStep1_0")->click();btn("songStep1_4")->click();btn("songStep1_8")->click();btn("songStep1_12")->click();
     combo("songBar1")->setCurrentIndex(1);
-    ok=ok&&read()==Song{};btn("songSave")->click();
+    ok=ok&&read()==generated;btn("songSave")->click();
     auto saved=read();ok=ok&&saved.bpm==240&&saved.bars==2&&saved.order[1]==1&&saved.patterns[0][0][0].note==60&&saved.patterns[0][2][4].note==48&&saved.patterns[1][1][8].note==67;
     combo("songPattern")->setCurrentIndex(0);btn("songPlayPattern")->click();ok=wait("playing",1)&&ok;
     double pattern=measure(600);ok=ok&&pattern>.002;
