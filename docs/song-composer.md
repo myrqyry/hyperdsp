@@ -250,3 +250,46 @@ third-party source or required runtime dependency was installed.
 Live analysis routing and an integrated analysis viewer remain future
 work. This checkpoint is focused-tested, not a full-suite/installation
 claim.
+
+## Integrated Songsee analysis viewer
+
+Choose **Analyze song** to inspect an offline snapshot of the current
+draft in a separate native Qt window. Select all nine plots or one
+individual view, then Analyze. The overview legend identifies rows
+in Songsee's actual panel order. The image can be scrolled at full
+1200x900 resolution. It does not follow subsequent edits; close and
+reopen for a new draft snapshot.
+
+The helper is discovered only at the explicit private module config
+path tools/songsee (tools/songsee.exe on Windows). Missing executable
+status explains the exact location. No automatic downloads or PATH
+fallback. On Linux/macOS, run tools/install-songsee.sh with the
+absolute HyperDSP module config directory; Go and Git are needed
+only for this installation. It builds pinned Songsee revision
+f8c8fe2646180d3565245fbf07ddc3932560b23e and preserves helper and
+dependency license notices. Use TMPDIR for temporary build storage.
+The OBS plugin has no mandatory Go build dependency. Windows helper
+installation is not qualified by this script.
+
+The analysis worker renders through SongPlayer to a private temporary
+WAV, invokes Songsee using fixed arguments (no shell), and decodes
+only a bounded 1200x900 PNG. Songsee has a 60-second analysis deadline,
+two Go processors and a 256 MiB soft Go memory target, not a hard
+memory quota. Cancel or close stops the job and removes temporary
+files. The worker is joined on dialog destruction; sample loading
+and process startup can delay cancellation. No source settings or
+transport changes, no network uploads and no work on the audio/render
+callback. Native Qt controls inherit the theme; Songsee uses its
+own analysis palette. This is offline inspection, not live musical
+feature routing, editable data or a numerical tempo/key estimate.
+
+Verification: configured Linux CTest 96/96 before final legend polish;
+focused real Songsee Qt/libobs fixture passed after legend polish
+and on the installed module. Missing helper, all nine overview plots,
+individual chroma view, cancel, unchanged source/transport and
+composer playback checked. Actual isolated OBS frontend probe 6/6
+and overview screenshot inspected before legend polish. Pinned
+helper installed locally with provenance/license files; module
+staged and installed with rollback and existing speech assets
+preserved. No hosted cross-platform test or maximum-duration
+performance claim.

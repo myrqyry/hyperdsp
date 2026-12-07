@@ -296,3 +296,15 @@ Use entries like:
   temporarily on Windows drive; all nine visualizations produced
   from native rendered WAV, independently confirmed by ffprobe.
   No runtime integration or new dependency. Preserve concurrent work.
+
+## 2026-12-07 — Offline composer analysis
+
+- Separate native Songsee viewer for immutable draft snapshots,
+  all nine views, private temporary render, explicit private helper
+  location, fixed argument process, bounded image and deadline.
+  No mandatory runtime, automatic downloads, source mutation, or
+  real-time callback work. Pinned local helper installer with notices.
+- 96/96 configured CTest before legend polish; focused real-helper
+  fixture and installed binary passed afterward; native OBS frontend
+  6/6 before legend. Offline visuals only, not live feature signals.
+  See docs/song-composer.md.

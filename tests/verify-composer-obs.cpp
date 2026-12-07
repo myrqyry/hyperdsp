@@ -15,6 +15,8 @@
 #include <QMessageBox>
 #include <QTimer>
 #include <QDir>
+#include <QLabel>
+#include <QImage>
 #include "framework/dsp/song_midi_export.hpp"
 #include "framework/dsp/song_wav_export.hpp"
 #include <atomic>
@@ -37,7 +39,8 @@ struct Capture{
 int main(int argc,char** argv){
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc,argv);WidgetEvents events;
-    if(argc!=3||!obs_startup("en-US",nullptr,nullptr))return 1;
+    QTemporaryDir config;
+    if(argc!=3||!config.isValid()||!obs_startup("en-US",config.path().toUtf8().constData(),nullptr))return 1;
     obs_audio_info ai{};ai.samples_per_sec=48000;ai.speakers=SPEAKERS_STEREO;
     if(!obs_reset_audio(&ai))return 2;
     obs_module_t* module=nullptr;if(obs_open_module(&module,argv[1],argv[2])!=MODULE_SUCCESS||!obs_init_module(module))return 3;
@@ -161,6 +164,47 @@ int main(int argc,char** argv){
     auto wavBytes=wavFile.readAll();wavFile.close();
     ok=selected&&confirmed&&wavOpened&&read()==beforeExport&&status("playing")==0&&ok;
     std::printf("COMPOSER_WAV_UI selected=%d confirmed=%d bytes=%lld\n",selected,confirmed,static_cast<long long>(wavBytes.size()));
+    // Missing helper is a normal, visible state. Test the real helper
+    // separately when a pinned binary is supplied by the test operator.
+    btn("songAnalyze")->click();events.qWait(100);
+    auto* analysis=dialog->findChild<QDialog*>("songAnalysis");
+    auto* analysisStatus=dialog->findChild<QLabel*>("songAnalysisStatus");
+    ok=analysis&&analysisStatus&&analysisStatus->text().contains("not installed")&&ok;
+    if(analysis)analysis->close();events.qWait(30);
+    auto helper=qEnvironmentVariable("HYPERDSP_TEST_SONGSEE");
+    if(!helper.isEmpty()){
+        QString target=config.filePath("hyperdsp/tools/songsee");
+#ifdef _WIN32
+        target+=".exe";
+#endif
+        QDir().mkpath(QFileInfo(target).absolutePath());
+        ok=QFile::copy(helper,target)&&QFile::setPermissions(target,QFileDevice::ReadOwner|QFileDevice::WriteOwner|QFileDevice::ExeOwner)&&ok;
+        btn("songAnalyze")->click();events.qWait(100);
+        analysis=dialog->findChild<QDialog*>("songAnalysis");
+        auto* image=dialog->findChild<QLabel*>("songAnalysisImage");
+        analysisStatus=dialog->findChild<QLabel*>("songAnalysisStatus");
+        for(int i=0;i<500&&image&&image->pixmap().isNull();++i)events.qWait(10);
+        bool visible=image&&!image->pixmap().isNull()&&image->pixmap().size()==QSize(1200,900);
+        std::printf("COMPOSER_ANALYSIS image=%d status=%s\n",visible,analysisStatus?qPrintable(analysisStatus->text()):"missing");
+        ok=visible&&analysis&&analysisStatus&&analysisStatus->text().contains("Complete")&&read()==beforeExport&&status("playing")==0&&ok;
+        if(visible&&analysis){
+            auto overview=image->pixmap().toImage();
+            auto* modes=analysis->findChild<QComboBox*>("songAnalysisMode");
+            auto* run=analysis->findChild<QPushButton*>("songAnalysisRun");
+            auto* cancel=analysis->findChild<QPushButton*>("songAnalysisCancel");
+            ok=modes&&run&&cancel&&modes->count()==10&&ok;
+            if(modes&&run&&cancel){
+                modes->setCurrentIndex(modes->findData("chroma"));run->click();
+                for(int i=0;i<500&&image->pixmap().isNull();++i)events.qWait(10);
+                ok=!image->pixmap().isNull()&&image->pixmap().toImage()!=overview&&ok;
+                modes->setCurrentIndex(0);run->click();cancel->click();
+                for(int i=0;i<500&&!run->isEnabled();++i)events.qWait(10);
+                ok=run->isEnabled()&&analysisStatus->text()=="Canceled"&&image->pixmap().isNull()&&ok;
+                std::printf("COMPOSER_ANALYSIS modes/cancel=%d\n",ok);
+            }
+        }
+        if(analysis)analysis->close();events.qWait(30);
+    }
     ok=ok&&read()==generated;btn("songSave")->click();
     auto saved=read();std::string expectedWav;
     bool rendered=render_song_wav(saved,48000,[&](std::string_view b){expectedWav+=b;return true;},[](uint64_t,uint64_t){return true;});

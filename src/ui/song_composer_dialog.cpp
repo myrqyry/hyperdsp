@@ -3,6 +3,7 @@
 #include "framework/dsp/song_composer.hpp"
 #include "framework/dsp/song_midi_export.hpp"
 #include "framework/dsp/song_wav_export.hpp"
+#include "song_analysis_dialog.hpp"
 #include <obs-module.h>
 #include <QApplication>
 #include <QDialog>
@@ -297,6 +298,12 @@ public:
         auto* wavButton=button("songExportWav","Export WAV",footer);
         wavButton->setToolTip("Render the current draft to stereo 48 kHz WAV using the actual instruments.");
         connect(wavButton,&QPushButton::clicked,this,[this]{exportWav();});
+        auto* analyze=button("songAnalyze","Analyze song",footer);
+        analyze->setToolTip("Analyze an offline render of the current draft with local Songsee.");
+        connect(analyze,&QPushButton::clicked,this,[this]{
+            if(auto* previous=findChild<QDialog*>("songAnalysis")){previous->raise();previous->activateWindow();return;}
+            auto* viewer=new ui::SongAnalysisDialog(draft_,this);viewer->show();
+        });
         auto* reload=button("songReload","Reload",footer);save_=button("songSave","Save song",footer);save_->setToolTip("Save note edits live at the next step. Tempo, instrument or arrangement changes stop playback.");main->addLayout(footer);
         connect(reload,&QPushButton::clicked,this,[this]{if(auto* s=obs_weak_source_get_source(weak_)){base_=draft_=read(s);obs_source_release(s);sync();}});
         connect(save_,&QPushButton::clicked,this,[this]{save();});
