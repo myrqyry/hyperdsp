@@ -9,6 +9,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QSignalBlocker>
@@ -17,17 +18,30 @@ namespace hyperdsp {
 class InstrumentVisuals final:public QGroupBox{
     struct Snapshot{
         int64_t engine=0,preset=0;
-        std::array<int,7> raw{};
+        std::array<int,32> raw{};
         bool operator==(const Snapshot&)const=default;
     };
     // Fixed model indices for the actual native settings.
-    static constexpr ChipSetting fields[]={CS::FmAlgorithm,CS::SidAttack,CS::SidDecay,CS::SidSustain,CS::SidRelease,CS::SidWave,CS::SidPulse};
-    static const char* key(unsigned i){return chip_setting_specs[unsigned(fields[i])].key;}
+    static constexpr ChipSetting field(unsigned i){
+        constexpr ChipSetting first[]={CS::FmAlgorithm,CS::SidAttack,CS::SidDecay,CS::SidSustain,CS::SidRelease,CS::SidWave,CS::SidPulse,CS::FmFeedback};
+        return i<8?first[i]:ChipSetting(unsigned(CS::Op1Multiple)+i-8);
+    }
+    static const char* key(unsigned i){return chip_setting_specs[unsigned(field(i))].key;}
+
     Snapshot base_,draft_;
     bool loaded_=false,dirty_=false;
     obs_weak_source_t* weak_;
     QWidget *fm_,*sid_;
-    QComboBox *algorithm_,*wave_;
+    QComboBox *algorithm_,*wave_,*operator_;
+    QSpinBox* feedback_;
+    std::array<QSpinBox*,6> operatorFields_{};
+    ui::CurveCanvas* operatorCurve_;
+    QLabel* operatorInfo_;
+    int logicalOperator_=0;
+    unsigned slot()const{return unsigned(operator_->currentData().toInt());}
+    unsigned opIndex(unsigned param)const{return 8+slot()*6+param;}
+    unsigned logicalSlot(unsigned op)const{return chip_opl(kind(draft_))?op:std::array<unsigned,4>{0,2,1,3}[op];}
+
     QSpinBox* pulse_;
     ui::CurveCanvas* waveform_;
     QLabel* waveInfo_;
@@ -43,7 +57,7 @@ class InstrumentVisuals final:public QGroupBox{
     static Snapshot read(obs_source_t* source){
         auto* settings=obs_source_get_settings(source);
         Snapshot s;s.engine=obs_data_get_int(settings,"engine");s.preset=obs_data_get_int(settings,"chip_preset");
-        for(unsigned i=0;i<s.raw.size();++i)s.raw[i]=int(std::clamp<int64_t>(obs_data_get_int(settings,key(i)),-1,chip_setting_specs[unsigned(fields[i])].max));
+        for(unsigned i=0;i<s.raw.size();++i)s.raw[i]=int(std::clamp<int64_t>(obs_data_get_int(settings,key(i)),-1,chip_setting_specs[unsigned(field(i))].max));
         obs_data_release(settings);return s;
     }
     int effective(unsigned i)const{
@@ -56,8 +70,22 @@ class InstrumentVisuals final:public QGroupBox{
         if(i==4)fallback=2;
         if(i==5)fallback=std::array<unsigned,4>{2,4,1,8}[preset.base];
         if(i==6)fallback=2048;
-        ChipSettings overrides;overrides.set(fields[i],draft_.raw[i]);
-        return int(overrides.get(k,fields[i],preset.registers.get(k,fields[i],fallback)));
+        if(i==7)fallback=chip_opl(k)?(preset.base==3?6:2):(preset.base==3?5:0);
+        if(i>=8){
+            unsigned op=(i-8)/6,param=(i-8)%6,p=preset.base;
+            if(chip_opl(k)){
+                const unsigned defaults[]={op==0&&p==2?3u:1u,op==0?(p==0?63u:p==1?12u:p==2?18u:4u):6u,15u,p==2?5u:0u,p==2?8u:0u,8u};
+                fallback=defaults[param];
+            }else{
+                unsigned tl=p==0?(op==3?8u:127u):op==3?8u:p==1?28+op*8:p==2?24+op*6:20+op*8;
+                if(p==3&&op==1)tl=12;
+                const unsigned defaults[]={p==2?(op==0?3u:op==1?2u:1u):p==3&&op==0?2u:1u,tl,31u,p==2?10u:0u,p==2?8u:0u,10u};
+                fallback=defaults[param];
+            }
+        }
+
+        ChipSettings overrides;overrides.set(field(i),draft_.raw[i]);
+        return int(overrides.get(k,field(i),preset.registers.get(k,field(i),fallback)));
     }
     void renderDiagram(){
         const int a=effective(0);
@@ -94,7 +122,26 @@ class InstrumentVisuals final:public QGroupBox{
             nodes.push_back({{1,.5},"Out"});edges=routes[std::clamp(a,0,7)];
         }
         diagram_->setGraph(std::move(nodes),std::move(edges));
+        diagram_->setSelection(logicalOperator_);
         diagram_->setAccessibleName(QString("FM algorithm %1 routing, logical operator order").arg(a));
+    }
+    void renderOperator(){
+        const int max=chip_setting_max(kind(draft_),field(opIndex(2)));
+        auto duration=[](int rate,int limit){return .05+.20*(1.-double(rate)/limit);};
+        double a=duration(effective(opIndex(2)),max),d=duration(effective(opIndex(3)),max),r=duration(effective(opIndex(5)),15);
+        double sustain=1.-effective(opIndex(4))/15.;
+        operatorCurve_->setPoints({{0,0},{a,1},{a+d,sustain},{a+d+.16,sustain},{a+d+.16+r,0}},{1,2,4});
+        operatorInfo_->setText(QString("Slot %1 · Mult %2 · TL %3 · AR %4 · DR %5 · SL %6 · RR %7. Higher rate = faster; higher level = more attenuation. Shape is schematic, before velocity/volume.")
+            .arg(slot()+1).arg(effective(opIndex(0))).arg(effective(opIndex(1))).arg(effective(opIndex(2))).arg(effective(opIndex(3))).arg(effective(opIndex(4))).arg(effective(opIndex(5))));
+    }
+    void syncOperator(){
+        logicalOperator_=std::max(0,operator_->currentIndex());
+        for(unsigned i=0;i<6;++i){
+            QSignalBlocker b(operatorFields_[i]);unsigned idx=opIndex(i);
+            operatorFields_[i]->setRange(-1,chip_setting_max(kind(draft_),field(idx)));
+            operatorFields_[i]->setValue(draft_.raw[idx]);
+        }
+        renderDiagram();renderOperator();
     }
     void renderCurve(){
         const double a=.05+.20*effective(1)/15.,d=.05+.20*effective(2)/15.,s=effective(3)/15.,r=.05+.20*effective(4)/15.;
@@ -119,7 +166,7 @@ class InstrumentVisuals final:public QGroupBox{
     void changed(){
         dirty_=draft_!=base_;apply_->setEnabled(dirty_);
         state_->setText(dirty_?"Draft · Apply to change the instrument (releases held notes).":"Source settings synchronized");
-        if(fm(draft_))renderDiagram();
+        if(fm(draft_)){renderDiagram();renderOperator();}
         if(sid(draft_)){renderCurve();renderWave();}
     }
     void sync(){
@@ -128,6 +175,13 @@ class InstrumentVisuals final:public QGroupBox{
             QSignalBlocker block(algorithm_);algorithm_->clear();algorithm_->addItem("Use preset",-1);
             for(int i=0;i<=chip_setting_max(kind(draft_),CS::FmAlgorithm);++i)algorithm_->addItem(QString("Algorithm %1").arg(i),i);
             algorithm_->setCurrentIndex(algorithm_->findData(draft_.raw[0]));
+            QSignalBlocker ob(operator_),fb(feedback_);
+            int previous=std::max(0,operator_->currentIndex());operator_->clear();
+            int count=chip_opl(kind(draft_))?2:4;
+            for(int op=0;op<count;++op)operator_->addItem(QString("Operator %1 · slot %2").arg(op+1).arg(logicalSlot(op)+1),logicalSlot(op));
+            operator_->setCurrentIndex(std::min(previous,count-1));
+            feedback_->setValue(draft_.raw[7]);syncOperator();
+
         }
         if(sid(draft_)){
             for(unsigned i=0;i<4;++i){QSignalBlocker block(adsr_[i]);adsr_[i]->setValue(draft_.raw[i+1]);}
@@ -151,10 +205,38 @@ class InstrumentVisuals final:public QGroupBox{
 public:
     explicit InstrumentVisuals(obs_source_t* source,QWidget* parent=nullptr):QGroupBox("Sound design",parent),weak_(obs_source_get_weak_source(source)){
         auto* layout=new QVBoxLayout(this);
-        fm_=new QWidget(this);auto* f=new QVBoxLayout(fm_);f->setContentsMargins(0,0,0,0);
+        fm_=new QWidget(this);auto* f=new QVBoxLayout(fm_);f->setContentsMargins(0,0,0,0);f->setSpacing(8);
         algorithm_=new QComboBox;algorithm_->setObjectName("visualFmAlgorithm");f->addWidget(algorithm_);
-        diagram_=new ui::SignalDiagram;diagram_->setObjectName("visualFmDiagram");f->addWidget(diagram_);
-        f->addWidget(new QLabel("FM signal flow · logical operators, feedback not drawn"));layout->addWidget(fm_);
+        diagram_=new ui::SignalDiagram;diagram_->setObjectName("visualFmDiagram");diagram_->setFixedHeight(150);diagram_->setBottomInset(44);f->addWidget(diagram_);
+        diagram_->setToolTip("Select an operator in the diagram or dropdown. Feedback is not drawn.");f->addSpacing(18);
+        auto* fmForm=new QFormLayout;
+        feedback_=new QSpinBox;feedback_->setObjectName("visualFmFeedback");feedback_->setRange(-1,7);feedback_->setSpecialValueText("Preset");
+        operator_=new QComboBox;operator_->setObjectName("visualFmOperator");
+        fmForm->addRow("Feedback",feedback_);fmForm->addRow("Edit operator",operator_);f->addLayout(fmForm);
+        operatorCurve_=new ui::CurveCanvas;operatorCurve_->setObjectName("visualFmEnvelope");f->addWidget(operatorCurve_);
+        auto* opForm=new QGridLayout;
+        constexpr const char* opLabels[]={"Multiplier","Level","Attack","Decay","Sustain","Release"};
+        for(unsigned i=0;i<6;++i){
+            auto* spin=new QSpinBox;spin->setObjectName(QString("visualFm%1").arg(opLabels[i]));spin->setRange(-1,127);spin->setSpecialValueText("Preset");
+            spin->setToolTip(i==1||i==4?"Native attenuation; larger is quieter.":"Native chip register; Preset inherits the selected patch.");
+            auto* label=new QLabel(opLabels[i]);label->setBuddy(spin);opForm->addWidget(label,i/3*2,i%3);opForm->addWidget(spin,i/3*2+1,i%3);
+            operatorFields_[i]=spin;
+            connect(spin,qOverload<int>(&QSpinBox::valueChanged),this,[this,i](int v){draft_.raw[opIndex(i)]=v;changed();});
+        }
+        f->addLayout(opForm);operatorInfo_=new QLabel;operatorInfo_->setWordWrap(true);f->addWidget(operatorInfo_);
+        connect(feedback_,qOverload<int>(&QSpinBox::valueChanged),this,[this](int v){draft_.raw[7]=v;changed();});
+        connect(operator_,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int i){if(i>=0)syncOperator();});
+        diagram_->setNodeAction([this](int i){if(i>=0&&i<operator_->count())operator_->setCurrentIndex(i);});
+        operatorCurve_->setEdit([this](int index,QPointF point){
+            int max=chip_setting_max(kind(draft_),field(opIndex(2)));
+            auto duration=[](int rate,int limit){return .05+.20*(1.-double(rate)/limit);};
+            auto rate=[](double x,int limit){return std::clamp(int(std::lround((1.-(x-.05)/.20)*limit)),0,limit);};
+            double a=duration(effective(opIndex(2)),max),d=duration(effective(opIndex(3)),max);
+            if(index==1)operatorFields_[2]->setValue(rate(point.x(),max));
+            if(index==2){operatorFields_[3]->setValue(rate(point.x()-a,max));operatorFields_[4]->setValue(std::clamp(int(std::lround((1.-point.y())*15)),0,15));}
+            if(index==4)operatorFields_[5]->setValue(rate(point.x()-a-d-.16,15));
+        });
+        layout->addWidget(fm_);
         sid_=new QWidget(this);auto* s=new QVBoxLayout(sid_);s->setContentsMargins(0,0,0,0);
         auto* waveForm=new QFormLayout;
         wave_=new QComboBox;wave_->setObjectName("visualSidWave");wave_->addItem("Use preset",-1);

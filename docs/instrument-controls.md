@@ -82,5 +82,33 @@ frontend probe passed 5/5, with FM and SID screenshots inspected
 under the current copied Colorway theme
 (/tmp/hyperdsp-visual-ui.OLJUiE). Theme untouched. Installed with
 rollback and existing speech assets preserved. No physical listening
-or hosted cross-platform qualification. FM per-operator envelope
-editing and arbitrary waveform editing remain future work.
+or hosted cross-platform qualification. At that checkpoint FM per-operator envelope
+editing and arbitrary waveform editing were still future work.
+
+## FM operator editing
+
+The routing diagram now selects individual logical operators, with
+a native dropdown as a keyboard-accessible alternative. Two-operator
+OPL and four-operator Yamaha families expose the supported multiplier,
+attenuation, attack/decay/sustain/release register values and feedback.
+Logical operators 2 and 3 map to the existing reversed hardware
+register slots on OPN/OPM/OPZ; no DSP or preset keys changed.
+The schematic envelope uses higher rate = faster and higher
+attenuation = quieter, not SID's time-register direction. It does
+not model exact hardware envelope timing, key scaling, or feedback.
+Each operator's draft remains separate until Apply; native edits
+to the captured register fields or engine/preset prevent stale
+commits. SignalDiagram now has optional caller-supplied node selection
+and hit testing with palette-based selection highlighting. It can
+be reused without any synth-specific dependencies.
+
+Linux: the full suite passed 92/92 before final layout spacing;
+focused keyboard/editor fixture passed after final spacing and on
+the installed binary. Tests cover logical-to-register selection,
+two-operator bounds, independent operator edits, draft drag,
+conflict rejection and actual YM2612 carrier attenuation/restoration.
+Isolated OBS frontend FM/SID probe passed 5/5 after layout polish;
+inspected the final screenshot with no node/control text overlap.
+Installed with rollback. No theme changes, new modulation routing,
+arbitrary waveform editing, physical listening or cross-platform
+qualification. Timeline and Macro Strip unchanged in this pass.

@@ -218,3 +218,17 @@ Use entries like:
 - Full Linux 92/92, focused installed editor/playback test and isolated
   OBS theme probe 5/5. No claim of measured envelope or wave trace,
   FM feedback drawing or full instrument-family visual editor.
+
+## 2026-12-06 — FM operator visual editing
+
+- Add optional node selection/hit testing to reusable SignalDiagram.
+  Select logical FM operators with a native dropdown alternative;
+  preserve existing register ordering (logical middle operators
+  map to reversed slots for four-operator Yamaha families).
+- Operator-specific rate/attenuation/multiplier and feedback use
+  bounded draft values, exact register spinboxes and schematic curve
+  handles. No drag-time rebuild, no DSP changes or new routing.
+- Full Linux suite 92/92 before spacing polish, focused native
+  editor test after polish and on installed module, actual audio
+  attenuation/restoration and themed OBS frontend probe 5/5.
+  Installed with rollback. No Timeline edits or push.

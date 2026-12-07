@@ -83,6 +83,39 @@ int main(int argc,char** argv){
             apply->click();ok=ok&&read("chip_fmalgorithm")==2;
             reload->click();ok=ok&&algorithm->currentData().toInt()==2;
         }
+        auto* op=dialog->findChild<QComboBox*>("visualFmOperator");
+        auto* level=dialog->findChild<QSpinBox*>("visualFmLevel");
+        auto* ar=dialog->findChild<QSpinBox*>("visualFmAttack");
+        auto* fb=dialog->findChild<QSpinBox*>("visualFmFeedback");
+        auto* env=dynamic_cast<hyperdsp::ui::CurveCanvas*>(dialog->findChild<QWidget*>("visualFmEnvelope"));
+        auto* routing=dynamic_cast<hyperdsp::ui::SignalDiagram*>(dialog->findChild<QWidget*>("visualFmDiagram"));
+        ok=ok&&op&&level&&ar&&fb&&env&&routing;
+        if(op&&level&&ar&&fb&&env&&routing&&apply&&reload){
+            ok=ok&&op->count()==4&&ar->maximum()==31&&level->maximum()==127;
+            // OPN/OPM logical node 2 maps to physical register slot 3.
+            events.mouseClick(routing,Qt::LeftButton,Qt::NoModifier,routing->nodeCenter(1).toPoint());
+            ok=ok&&op->currentData().toInt()==2;
+            level->setValue(23);fb->setValue(4);
+            ok=ok&&read("chip_op3level")==-1&&read("chip_fmfeedback")==-1;
+            auto pos=env->mapPoint(env->points().at(1)).toPoint();
+            events.mousePress(env,Qt::LeftButton,Qt::NoModifier,pos);
+            events.mouseMove(env,env->mapPoint(QPointF(.25,1)).toPoint());
+            events.mouseRelease(env,Qt::LeftButton,Qt::NoModifier,env->mapPoint(QPointF(.25,1)).toPoint());
+            ok=ok&&ar->value()<=2&&read("chip_op3attack")==-1;
+            apply->click();ok=ok&&read("chip_op3level")==23&&read("chip_op2level")==-1&&read("chip_op3attack")<=2&&read("chip_fmfeedback")==4;
+            level->setValue(41);auto* external=obs_data_create();obs_data_set_int(external,"chip_op3level",17);
+            obs_source_update(source,external);obs_data_release(external);
+            apply->click();ok=ok&&read("chip_op3level")==17;reload->click();ok=ok&&level->value()==17;
+            auto* opl=obs_data_create();obs_data_set_int(opl,"engine",3);obs_source_update(source,opl);obs_data_release(opl);
+            events.qWait(200);
+            ok=ok&&op->count()==2&&level->maximum()==63&&ar->maximum()==15;
+            op->setCurrentIndex(1);level->setValue(63);apply->click();ok=ok&&read("chip_op2level")==63;
+            // Restore default overrides before the existing playback checks.
+            auto* clear=obs_data_create();for(auto k:{"chip_op2level","chip_op3level","chip_op3attack","chip_fmfeedback"})obs_data_set_int(clear,k,-1);
+            obs_source_update(source,clear);obs_data_release(clear);
+            reload->click();
+        }
+        std::printf("FM_OPERATOR_EDITOR mapping/drag/conflict=%d\n",ok);
         auto* patch=obs_data_create();obs_data_set_int(patch,"engine",21);obs_data_set_int(patch,"chip_preset",7);obs_source_update(source,patch);obs_data_release(patch);
         events.qWait(200);
         auto* attack=dialog->findChild<QSpinBox*>("visualSidAttack");
@@ -126,6 +159,18 @@ int main(int argc,char** argv){
             octave->setValue(5);events.qWait(350);double quiet=measure(200);
             events.mouseRelease(key,Qt::LeftButton);
             events.mousePress(key,Qt::LeftButton);double higher=measure(350);
+            events.mouseRelease(key,Qt::LeftButton);events.qWait(350);
+            // Change the audible carrier of the sine preset via the UI,
+            // then verify actual source audio (not only settings readback).
+            if(op&&level&&apply){
+                op->setCurrentIndex(3);level->setValue(127);apply->click();events.qWait(250);
+                events.mousePress(key,Qt::LeftButton);double muted=measure(350);
+                events.mouseRelease(key,Qt::LeftButton);
+                level->setValue(-1);apply->click();events.qWait(250);
+                events.mousePress(key,Qt::LeftButton);double restored=measure(350);
+                std::printf("FM_OPERATOR_AUDIO normal=%g attenuated=%g restored=%g\n",higher,muted,restored);
+                ok=ok&&muted<higher*.05&&restored>higher*.8;
+            }
             dialog->close();events.qWait(350);double closed=measure(200);
             std::printf("KEYBOARD held=%g octave_release=%g higher=%g close_release=%g\n",held,quiet,higher,closed);
             ok=ok&&held>.005&&higher>.005&&quiet<.001&&closed<.001;
