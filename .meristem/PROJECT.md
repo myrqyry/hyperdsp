@@ -260,3 +260,24 @@ intelligibility or historical fidelity improvement. Future work:
 speaker-specific measured geometry, refined acoustic boundaries and
 articulation, visual phoneme editor, text-input triggers, additional
 historical engines, SAM safety and listening. See docs/retro-speech.md.
+
+## Effect Builder direct attachment (2026-12-07)
+
+Suite UX FP-04: Attach graph menu lists existing audio input sources,
+rechecks the parent UUID, creates uniquely named empty HyperDSP Graph
+filters and selects the exact parent/filter UUID without applying or
+replacing the draft. Existing default unity graph/zero latency and explicit
+Apply boundary retained. New visible-only one-second inventory refresh
+preserves selected UUID, avoids unchanged list rebuild, and requires
+explicit target selection after removal. No native undo for attachment;
+remove through OBS Filters. RED production-module widget regression
+missing Attach action; GREEN actual module and widget rebuilt and
+effect-builder CTest passed, including empty graph, retained draft,
+explicit Apply, second distinct attachment, and removal without retarget.
+Seven additional rebuilt/current graph, storage and Chip Lab CTests
+passed. The attempted 94-test run was stopped after detecting stale test
+executables; the initially failing chip-obs passed after recompilation.
+No full freshly built suite qualification claimed.
+No production install, publication, actual desktop interaction or
+broadcast-session qualification. Unrelated pre-existing retro/package
+edits are outside this checkpoint. See docs/effect-builder.md.

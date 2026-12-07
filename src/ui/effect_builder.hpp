@@ -98,7 +98,9 @@ private:
     QLabel* status_=nullptr;
     bool statusError_=false,themeRefreshPending_=false;
     void scheduleThemeRefresh();
+    QTimer targetRefresh_;
     void refreshTargets();
+    void attachGraph(const QString& parentId);
     void refreshLibrary();
     void redraw();
     void redrawWires();

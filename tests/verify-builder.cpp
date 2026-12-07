@@ -4,6 +4,8 @@
 #include <QComboBox>
 #include <QCheckBox>
 #include <QPushButton>
+#include <QMenu>
+#include <QAction>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QGraphicsView>
@@ -1071,6 +1073,67 @@ int main(int argc,char** argv){
         std::printf("BUILDER_GRAPH_EDIT_PASS=%d\n",edit);ok&=edit;
     }
 
+    {
+        QTemporaryDir attachStorage;
+        auto* parent=obs_source_create("builder_test_audio","Attach test audio",nullptr,nullptr);
+        hyperdsp::EffectBuilder editor(nullptr,attachStorage.path(),QString::fromUtf8(argv[2])+"/examples/graphs");
+        editor.show();
+        auto* attach=editor.findChild<QPushButton*>("attachGraph");
+        auto* target=editor.findChild<QComboBox*>("target");
+        auto* apply=editor.findChild<QPushButton*>("applyGraph");
+        const QJsonObject authored{{"schema",1},{"nodes",QJsonArray{QJsonObject{
+            {"effect","gain"},{"inputs",QJsonArray{QJsonObject{{"source",-1},{"weight",1}}}},
+            {"params",QJsonObject{{"gain_db",-6}}}}}},{"output",0}};
+        editor.setDraft(authored);
+        bool attached=parent&&attach&&attach->menu()&&target&&apply;
+        if(attached){
+            auto* menu=attach->menu();
+            QMetaObject::invokeMethod(menu,"aboutToShow",Qt::DirectConnection);
+            QAction* choice=nullptr;
+            for(auto* action:menu->actions())
+                if(action->text()=="Attach test audio")choice=action;
+            attached=choice!=nullptr;
+            if(choice)choice->trigger();
+            auto* added=obs_source_get_filter_by_name(parent,"HyperDSP Graph");
+            attached&=added&&editor.draft()==authored&&target->currentData().toStringList().size()==2;
+            if(added){
+                auto* settings=obs_source_get_settings(added);
+                auto initial=QJsonDocument::fromJson(obs_data_get_string(settings,"graph_json")).object();
+                obs_data_release(settings);
+                attached&=initial.value("nodes").toArray().isEmpty()&&initial.value("output").toInt()==-1;
+                attached&=target->currentData().toStringList().last()==QString::fromUtf8(obs_source_get_uuid(added));
+                // Attaching does not apply the draft; the usual Apply path is explicit.
+                apply->click();
+                settings=obs_source_get_settings(added);
+                const auto applied=QJsonDocument::fromJson(obs_data_get_string(settings,"graph_json")).object();
+                obs_data_release(settings);
+                attached&=applied==authored;
+                // A second deliberate attachment has its own identity and
+                // does not replace the already applied filter.
+                QMetaObject::invokeMethod(menu,"aboutToShow",Qt::DirectConnection);
+                QAction* secondChoice=nullptr;
+                for(auto* action:menu->actions())
+                    if(action->text()=="Attach test audio")secondChoice=action;
+                if(secondChoice)secondChoice->trigger();
+                auto* second=obs_source_get_filter_by_name(parent,"HyperDSP Graph 2");
+                attached&=second&&editor.draft()==authored;
+                if(second){
+                    attached&=target->currentData().toStringList().last()==QString::fromUtf8(obs_source_get_uuid(second));
+                    obs_source_filter_remove(parent,second);obs_source_release(second);
+                }
+                settings=obs_source_get_settings(added);
+                attached&=QJsonDocument::fromJson(obs_data_get_string(settings,"graph_json")).object()==authored;
+                obs_data_release(settings);
+                obs_source_filter_remove(parent,added);obs_source_release(added);
+                widget_events.qWait(1200);
+                attached&=target->currentIndex()==-1;
+                widget_events.qWait(1200);
+                attached&=target->currentIndex()==-1;
+            }
+        }
+        std::printf("BUILDER_ATTACH_PASS=%d\n",attached);ok&=attached;
+        if(parent)obs_source_release(parent);
+    }
     obs_source_filter_remove(source,filter);obs_source_release(filter);obs_source_release(source);obs_shutdown();
     std::printf("BUILDER_WIDGET_PASS=%d\n",ok);return ok?0:1;
 }

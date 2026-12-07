@@ -23,6 +23,9 @@
 #include <QStyle>
 #include <QEvent>
 #include <QComboBox>
+#include <QAbstractItemView>
+#include <memory>
+#include <algorithm>
 #include <QCheckBox>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
@@ -1189,6 +1192,7 @@ obs_source_t* find_target(QComboBox* combo){
     auto parent=combo->currentData().toStringList();
     if(parent.size()!=2)return nullptr;
     auto* source=obs_get_source_by_uuid(parent[0].toUtf8().constData());if(!source)return nullptr;
+    if(obs_source_removed(source)){obs_source_release(source);return nullptr;}
     struct Find {QString id;obs_source_t* found=nullptr;};Find find{parent[1]};
     obs_source_enum_filters(source,[](obs_source_t*,obs_source_t* f,void* p){
         auto& target=*static_cast<Find*>(p);
@@ -1215,7 +1219,28 @@ EffectBuilder::EffectBuilder(QWidget* parent,QString storagePath,QString bundled
     auto* targetRow=new QHBoxLayout;
     target_=new QComboBox;target_->setObjectName("target");target_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);target_->setMinimumContentsLength(12);
     auto* refresh=button("Refresh","refreshTargets",this),*load=button("Load","loadTarget",this);
-    targetRow->addWidget(target_,1);targetRow->addWidget(refresh);targetRow->addWidget(load);root->addLayout(targetRow);
+    target_->setPlaceholderText("Select graph filter");
+    auto* attach=button("Attach graph","attachGraph",this);
+    attach->setToolTip("Attach an empty Graph filter to an audio source; the draft stays unapplied. Remove through OBS Filters if needed.");
+    auto* attachMenu=new QMenu(attach);attach->setMenu(attachMenu);
+    connect(attachMenu,&QMenu::aboutToShow,this,[this,attachMenu]{
+        attachMenu->clear();
+        QList<QPair<QString,QString>> sources;
+        obs_enum_sources([](void* data,obs_source_t* source){
+            if(!obs_source_removed(source)&&obs_source_get_type(source)==OBS_SOURCE_TYPE_INPUT&&
+                (obs_source_get_output_flags(source)&OBS_SOURCE_AUDIO))
+                static_cast<QList<QPair<QString,QString>>*>(data)->append({
+                    QString::fromUtf8(obs_source_get_name(source)),QString::fromUtf8(obs_source_get_uuid(source))});
+            return true;
+        },&sources);
+        std::sort(sources.begin(),sources.end(),[](const auto& a,const auto& b){return a.first.localeAwareCompare(b.first)<0;});
+        for(const auto& source:sources){
+            auto* action=attachMenu->addAction(source.first);
+            connect(action,&QAction::triggered,this,[this,id=source.second]{attachGraph(id);});
+        }
+        if(sources.isEmpty())attachMenu->addAction("Add an audio source in OBS first")->setEnabled(false);
+    });
+    targetRow->addWidget(target_,1);targetRow->addWidget(attach);targetRow->addWidget(refresh);targetRow->addWidget(load);root->addLayout(targetRow);
     auto* tools=new QHBoxLayout;
     auto* open=button("Import","importGraph",this),*save=button("Export","exportGraph",this),*validate=button("Validate","validateGraph",this),*applyBtn=button("Apply","applyGraph",this);
     undoDraft_=button("Undo","undoDraft",this);redoDraft_=button("Redo","redoDraft",this);
@@ -1359,12 +1384,15 @@ EffectBuilder::EffectBuilder(QWidget* parent,QString storagePath,QString bundled
         auto bytes=QJsonDocument(draft_).toJson();if(file.open(QIODevice::WriteOnly)&&file.write(bytes)==bytes.size()&&file.commit())message("Draft exported.");else message("Export failed.",true);
     });
     refreshTargets();inventory_=inventory();refreshLibrary();redraw();inspect();
-    message("Add a HyperDSP Graph filter to an audio source, then select it here. Edits are drafts until Apply.");
+    message("Select a Graph filter or use Attach graph. Edits are drafts until Apply.");
     recoverAtStartup();refreshPresets();
     autosave_.setInterval(500);connect(&autosave_,&QTimer::timeout,this,[this]{saveRecovery();});autosave_.start();
+    targetRefresh_.setInterval(1000);
+    connect(&targetRefresh_,&QTimer::timeout,this,[this]{if(isVisible()&&!target_->view()->isVisible())refreshTargets();});
+    targetRefresh_.start();
 }
 EffectBuilder::~EffectBuilder(){
-    liveEditTimer_.stop();autosave_.stop();saveRecovery();
+    targetRefresh_.stop();liveEditTimer_.stop();autosave_.stop();saveRecovery();
     disconnect(scene_,nullptr,this,nullptr);
     static_cast<Canvas*>(graph_)->themeChanged={};
     status_=nullptr;
@@ -1638,8 +1666,52 @@ void EffectBuilder::refreshTheme(){
 }
 void EffectBuilder::refreshTargets(){
     auto old=target_->currentData();std::vector<Target> targets;obs_enum_sources(collect_source,&targets);
-    target_->clear();for(auto& t:targets)target_->addItem(t.label,QStringList{t.parent,t.filter});
-    int index=target_->findData(old);if(index>=0)target_->setCurrentIndex(index);else if(requireExplicitTarget_||old.isValid()||targets.size()!=1)target_->setCurrentIndex(-1);
+    std::sort(targets.begin(),targets.end(),[](const auto& a,const auto& b){
+        if(a.label!=b.label)return a.label.localeAwareCompare(b.label)<0;
+        return a.filter<b.filter;
+    });
+    bool same=target_->count()==int(targets.size());
+    for(int i=0;same&&i<target_->count();++i)
+        same=target_->itemText(i)==targets[i].label&&target_->itemData(i).toStringList()==QStringList{targets[i].parent,targets[i].filter};
+    if(same)return;
+    {
+        QSignalBlocker block(target_);
+        target_->clear();for(auto& t:targets)target_->addItem(t.label,QStringList{t.parent,t.filter});
+        int index=target_->findData(old);
+        if(index>=0)target_->setCurrentIndex(index);
+        else{
+            if(old.isValid())requireExplicitTarget_=true;
+            target_->setCurrentIndex(!requireExplicitTarget_&&targets.size()==1?0:-1);
+        }
+    }
+    if(target_->currentData()!=old)emit target_->currentIndexChanged(target_->currentIndex());
+    else updateRouteFlow();
+}
+void EffectBuilder::attachGraph(const QString& parentId){
+    using Ref=std::unique_ptr<obs_source_t,decltype(&obs_source_release)>;
+    Ref parent(obs_get_source_by_uuid(parentId.toUtf8().constData()),obs_source_release);
+    if(!parent||obs_source_removed(parent.get())||obs_source_get_type(parent.get())!=OBS_SOURCE_TYPE_INPUT||
+        !(obs_source_get_output_flags(parent.get())&OBS_SOURCE_AUDIO)){
+        message("Audio source is no longer available. Open Attach graph again.",true);return;
+    }
+    QString name="HyperDSP Graph";
+    for(int i=2;;++i){
+        Ref existing(obs_source_get_filter_by_name(parent.get(),name.toUtf8().constData()),obs_source_release);
+        if(!existing)break;
+        name="HyperDSP Graph "+QString::number(i);
+    }
+    // Default graph is unity with zero latency. Never instantiate the
+    // authored draft or change existing filter settings during attachment.
+    Ref filter(obs_source_create_private("hyperdsp_graph_filter",name.toUtf8().constData(),nullptr),obs_source_release);
+    if(!filter){message("Could not create Graph filter.",true);return;}
+    disarmLiveEdit();
+    obs_source_filter_add(parent.get(),filter.get());
+    const auto id=QString::fromUtf8(obs_source_get_uuid(filter.get()));
+    refreshTargets();
+    const auto index=target_->findData(QStringList{parentId,id});
+    if(index<0){message("Could not find the attached Graph filter. Check OBS Filters.",true);return;}
+    target_->setCurrentIndex(index);
+    message("Empty Graph attached. Draft unchanged; Apply explicitly to process audio. Remove through OBS Filters if needed.");
 }
 QJsonArray EffectBuilder::inventory()const{
     obs_audio_info ai{};unsigned rate=48000,channels=2;
