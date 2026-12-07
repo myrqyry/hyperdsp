@@ -39,6 +39,7 @@ struct Composer{
     bool transport(bool play,int p,bool repeat){
         std::lock_guard lock(mutex);
         if(closing||(play&&(!active()||p< -1||p>=int(song_patterns))))return false;
+        if(play&&!ready&&message!="Preparing instruments"){++revision;message="Preparing instruments";}
         requested=play;pattern=p;loop=repeat;++command;cv.notify_all();return true;
     }
     void run(){
@@ -61,11 +62,12 @@ struct Composer{
                 }else{cmd=command;start=requested;repeat=loop;selected=pattern;}
             }
             if(rev){
+                std::string error;
                 try{player=std::make_unique<SongPlayer>(draft,r);}
-                catch(const std::exception& e){player.reset();std::lock_guard lock(mutex);message=e.what();}
+                catch(const std::exception& e){player.reset();error=e.what();}
                 applied=rev;wasActive=false;
                 std::lock_guard lock(mutex);
-                if(revision==rev){ready=bool(player);playing=false;if(ready)message="Ready";}
+                if(revision==rev){ready=bool(player);playing=false;message=ready?"Ready":error;if(!ready)requested=false;}
                 continue;
             }
             unsigned frames=r/100;

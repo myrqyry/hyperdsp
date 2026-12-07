@@ -5,6 +5,12 @@
 #include <QSpinBox>
 #include <QComboBox>
 #include <QPointer>
+#include <QTemporaryDir>
+#include <QMimeData>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QUrl>
+#include <QFile>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -81,6 +87,31 @@ int main(int argc,char** argv){
     auto* patch=obs_data_create();auto encoded=encode_song(external);obs_data_set_string(patch,"song",encoded.c_str());obs_source_update(source,patch);obs_data_release(patch);
     btn("songSave")->click();ok=ok&&read()==external;btn("songReload")->click();ok=ok&&spin("songBpm")->value()==200;
     btn("songPlayPattern")->click();ok=wait("playing",1)&&ok;
+    btn("songStop")->click();ok=wait("playing",0)&&ok;
+    QTemporaryDir temp;auto path=temp.filePath("drum.wav");
+    {QFile f(path);if(!f.open(QIODevice::WriteOnly))return 7;
+     QByteArray b;auto put=[&](uint32_t n,unsigned k){for(unsigned i=0;i<k;++i)b.append(char(n>>(8*i)));};
+     b.append("RIFF");put(36+12000,4);b.append("WAVEfmt ");put(16,4);put(1,2);put(1,2);put(48000,4);put(48000,4);put(1,2);put(8,2);b.append("data");put(12000,4);
+     for(unsigned i=0;i<12000;++i)b.append(char(128+int(60*std::sin(6.283185307179586*330*i/48000))));
+     if(f.write(b)!=b.size())return 8;}
+    auto* drop=btn("songSample0");QMimeData mime;mime.setUrls({QUrl::fromLocalFile(path)});
+    QDragEnterEvent enter(QPoint(5,5),Qt::CopyAction,&mime,Qt::LeftButton,Qt::NoModifier);
+    QApplication::sendEvent(drop,&enter);
+    QDropEvent event(QPointF(5,5),Qt::CopyAction,&mime,Qt::LeftButton,Qt::NoModifier);QApplication::sendEvent(drop,&event);
+    ok=ok&&enter.isAccepted()&&event.isAccepted()&&combo("songEngine0")->currentData().toUInt()==sample_engine_id;
+    // Isolate the sample from the existing FM layer.
+    dialog->findChild<QSpinBox*>("songLevel2")->setValue(0);
+    btn("songPlayPattern")->click();ok=wait("playing",1)&&ok;
+    auto sample=read();ok=ok&&sample.tracks[0].engine==sample_engine_id&&sample.tracks[0].sample_path==path.toStdString();
+    double sampleAudio=measure(500);ok=ok&&sampleAudio>.01;
+    btn("songStop")->click();ok=wait("playing",0)&&ok;events.qWait(150);ok=ok&&measure(150)<.00001;
+    // Missing sample fails closed; restoring the same file and pressing play retries.
+    auto missing=sample;missing.tracks[0].sample_path=path.toStdString()+".missing";
+    patch=obs_data_create();encoded=encode_song(missing);obs_data_set_string(patch,"song",encoded.c_str());obs_source_update(source,patch);obs_data_release(patch);
+    ok=wait("ready",0)&&ok;events.qWait(200);ok=ok&&status("playing")==0;
+    btn("songReload")->click();ok=QFile::copy(path,path+".missing")&&ok;
+    btn("songPlayPattern")->click();ok=wait("playing",1)&&ok;
+    std::printf("COMPOSER_SAMPLE_OBS audio=%g drop/retry=%d\n",sampleAudio,ok);
     obs_source_dec_active(source);obs_set_output_source(1,nullptr);ok=wait("playing",0)&&ok;
     dialog->close();events.qWait(50);
     obs_source_release(source);obs_data_release(s);obs_shutdown();

@@ -2,6 +2,9 @@
 #include <cstdio>
 #include <cmath>
 #include <vector>
+#include <filesystem>
+#include <fstream>
+#include <chrono>
 using namespace hyperdsp;
 static std::vector<float> render(SongPlayer& player,unsigned frames,unsigned block){
     std::vector<float> a(frames),b(frames);
@@ -11,11 +14,45 @@ static std::vector<float> render(SongPlayer& player,unsigned frames,unsigned blo
 }
 static double rms(const std::vector<float>& a,unsigned l,unsigned r){double s=0;for(unsigned i=l;i<r;++i)s+=a[i]*a[i];return std::sqrt(s/(r-l));}
 int main(){
+    auto file=std::filesystem::temp_directory_path()/("hyperdsp-composer-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".wav");
+    struct Cleanup{std::filesystem::path path;~Cleanup(){std::error_code ec;std::filesystem::remove(path,ec);}} cleanup{file};
+    // A 250 ms, stereo 24 kHz PCM16 one-shot. Deliberately distinct channels.
+    {std::ofstream f(file,std::ios::binary);auto put=[&](uint32_t n,unsigned count){for(unsigned i=0;i<count;++i)f.put(char(n>>(8*i)));};
+     f.write("RIFF",4);put(36+6000*4,4);f.write("WAVEfmt ",8);put(16,4);put(1,2);put(2,2);put(24000,4);put(96000,4);put(4,2);put(16,2);
+     f.write("data",4);put(6000*4,4);for(unsigned i=0;i<6000;++i){int16_t a=int16_t(std::sin(6.283185307179586*440*i/24000)*16384);put(uint16_t(a),2);put(uint16_t(a/2),2);}}
+    Song sample;sample.tracks[0]={sample_engine_id,0,100,platform::utf8_path(file)};sample.patterns[0][0][0]={60,127};sample.patterns[0][0][4]={60,127};
+    Song copy;
+    if(!decode_song(encode_song(sample),copy)||copy!=sample)return 10;
+    // Stereo playback uses the native rate-converted sample amplitudes,
+    // without the convolution loader's coefficient-density compensation.
+    SampleInstrument direct(platform::utf8_path(file),48000,1.f);
+    direct.midi({0x90,60,127});
+    std::vector<float> l(12000),r(12000);direct.render(l.data(),r.data(),12000);
+    auto left=rms(l,1000,11000),right=rms(r,1000,11000);
+    if(std::abs(left-.35355)>.005||std::abs(right-.17678)>.005)return 14;
+    SongPlayer sampler(sample,48000),sampler2(sample,48000);
+    sampler.start(0,false);sampler2.start(0,false);
+    auto shot=render(sampler,48000,317),same=render(sampler2,48000,1);
+    // Original sample duration is longer than a step, and must survive note-off.
+    if(shot!=same||rms(shot,7000,10000)<.03||rms(shot,15000,20000)>.00001||rms(shot,26000,30000)<.03)return 11;
+    sampler.stop();if(rms(render(sampler,480,317),0,480)!=0)return 12;
+    sample.tracks[0].sample_path=platform::utf8_path(file)+".missing";
+    try{SongPlayer missing(sample,48000);return 13;}catch(const std::exception&){}
+    std::printf("COMPOSER_SAMPLE rate conversion, one-shot tail, retrigger, exact partitions and missing file pass\n");
+
     Song song; song.bpm=123;song.bars=2;song.order[0]=0;song.order[1]=1;
     song.tracks[0]={1,0,80};song.tracks[1]={17,0,60};
     song.patterns[0][0][0]={60,100};song.patterns[1][1][0]={69,100};
     Song parsed;auto bytes=encode_song(song);
     if(!decode_song(bytes,parsed)||parsed!=song||decode_song("{}",parsed)||parsed!=song)return 1;
+    // Existing saved schema-1 arrangements remain readable.
+    auto* legacy=json_loads(bytes.c_str(),0,nullptr);json_object_set_new(legacy,"schema",json_integer(1));
+    auto* tracks=json_object_get(legacy,"tracks");
+    for(unsigned i=0;i<song_tracks;++i)json_array_remove(json_array_get(tracks,i),3);
+    char* old=json_dumps(legacy,JSON_COMPACT);json_decref(legacy);
+    bool migrated=old&&decode_song(old,parsed)&&parsed==song;std::free(old);
+    if(!migrated)return 15;
+
     for(unsigned rate:{44100u,48000u,96000u}){
         SongPlayer a(song,rate),b(song,rate);
         a.start(-1,false);b.start(-1,false);

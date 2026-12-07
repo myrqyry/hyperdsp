@@ -19,6 +19,12 @@
 #include <QSignalBlocker>
 #include <QScrollArea>
 #include <optional>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFontMetrics>
+#include <QMimeData>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <vector>
 namespace hyperdsp {
 namespace {
@@ -26,6 +32,22 @@ QString noteName(int n){
     static const char* names[]={"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
     return n<0?"·":QString("%1%2").arg(names[n%12]).arg(n/12-1);
 }
+class SampleDropButton final:public QPushButton{
+    std::function<void(QString)> selected_;
+    static QString sample(const QMimeData* mime){
+        if(!mime||!mime->hasUrls()||mime->urls().size()!=1||!mime->urls()[0].isLocalFile())return {};
+        auto path=mime->urls()[0].toLocalFile();QFileInfo f(path);
+        return f.isFile()&&f.suffix().compare("wav",Qt::CaseInsensitive)==0?f.absoluteFilePath():QString{};
+    }
+public:
+    explicit SampleDropButton(QWidget* parent,std::function<void(QString)> selected):QPushButton(parent),selected_(std::move(selected)){
+        setAcceptDrops(true);setAutoDefault(false);
+        connect(this,&QPushButton::clicked,this,[this]{auto path=QFileDialog::getOpenFileName(this,"Load drum sample",{},"WAV audio (*.wav *.WAV)");if(!path.isEmpty())selected_(path);});
+    }
+protected:
+    void dragEnterEvent(QDragEnterEvent* e)override{if(!sample(e->mimeData()).isEmpty())e->acceptProposedAction();else e->ignore();}
+    void dropEvent(QDropEvent* e)override{auto path=sample(e->mimeData());if(path.isEmpty()){e->ignore();return;}selected_(path);e->acceptProposedAction();}
+};
 class ComposerDialog final:public QDialog{
     obs_weak_source_t* weak_;
     Song base_,draft_;
@@ -40,6 +62,7 @@ class ComposerDialog final:public QDialog{
     QPushButton* save_;
     std::array<QComboBox*,song_tracks> engines_{},presets_{};
     std::array<QSpinBox*,song_tracks> volumes_{};
+    std::array<SampleDropButton*,song_tracks> samples_{};
     std::array<QComboBox*,song_bars> order_{};
     QTimer timer_;
     static Song read(obs_source_t* source){
@@ -48,16 +71,24 @@ class ComposerDialog final:public QDialog{
     unsigned pattern()const{return unsigned(pattern_->currentIndex());}
     void presets(unsigned t){
         QSignalBlocker block(presets_[t]);auto& track=draft_.tracks[t];auto* p=presets_[t];p->clear();
-        if(track.engine==bass_engine_id)for(auto& preset:bass_presets)p->addItem(preset.name);
+        if(track.engine==sample_engine_id)p->addItem("One-shot");
+        else if(track.engine==bass_engine_id)for(auto& preset:bass_presets)p->addItem(preset.name);
         else for(auto& preset:chip_presets(ChipKind(track.engine-1)))p->addItem(preset.name);
         p->setCurrentIndex(int(track.preset));
     }
     void refresh(){
         for(unsigned r=0;r<song_tracks;++r)for(unsigned c=0;c<song_steps;++c){
-            auto v=draft_.patterns[pattern()][r][c];grid_->setCell(r,c,v.note>=0,noteName(v.note));
+            auto v=draft_.patterns[pattern()][r][c];grid_->setCell(r,c,v.note>=0,v.note>=0&&draft_.tracks[r].engine==sample_engine_id?"Hit":noteName(v.note));
         }
         for(unsigned i=0;i<song_bars;++i)order_[i]->setEnabled(i<draft_.bars);
-        save_->setEnabled(draft_!=base_);
+        for(unsigned t=0;t<song_tracks;++t){
+            const auto& track=draft_.tracks[t];auto* b=samples_[t];if(!b)continue;
+            auto path=QString::fromUtf8(track.sample_path.c_str());
+            bool active=track.engine==sample_engine_id;
+            b->setText(active&&!path.isEmpty()?QFontMetrics(b->font()).elidedText(QFileInfo(path).fileName(),Qt::ElideMiddle,150):"Load WAV");
+            b->setToolTip(active&&!path.isEmpty()?path+"\nClick or drop a WAV to replace.": "Click or drop a local WAV to turn this track into a drum sample.");
+        }
+        save_->setEnabled(draft_!=base_&&valid_song(draft_));
     }
     void sync(){
         syncing_=true;bpm_->setValue(int(draft_.bpm));bars_->setValue(int(draft_.bars));
@@ -66,6 +97,7 @@ class ComposerDialog final:public QDialog{
         syncing_=false;refresh();
     }
     bool save(){
+        if(!valid_song(draft_)){state_->setText("Choose a WAV for every sample track before saving.");return false;}
         auto* source=obs_weak_source_get_source(weak_);if(!source)return false;
         if(obs_source_removed(source)||read(source)!=base_){obs_source_release(source);state_->setText("Song changed elsewhere. Reload before saving.");return false;}
         if(draft_!=base_){
@@ -91,6 +123,7 @@ class ComposerDialog final:public QDialog{
         QString info=playing?QString("Playing · bar %1 · pattern %2 · step %3").arg(calldata_int(&d,"bar")+1).arg(pat+1).arg(calldata_int(&d,"step")+1):QString::fromUtf8(calldata_string(&d,"status")?calldata_string(&d,"status"):"");
         if(!obs_source_active(source)||!obs_source_enabled(source))info="Activate the source in OBS to play.";
         if(conflict)info="Song changed elsewhere. Reload to discard the stale draft.";
+        else if(!valid_song(draft_))info="Choose a WAV for each sample track.";
         else if(draft_!=base_)info+=" · Unsaved draft";
         state_->setText(info);calldata_free(&d);obs_source_release(source);
     }
@@ -106,14 +139,21 @@ public:
         loop_=new QCheckBox("Loop song");transport->addWidget(loop_);transport->addStretch();main->addLayout(transport);
         connect(playPattern,&QPushButton::clicked,this,[this]{send(true,int(pattern()));});connect(playSong,&QPushButton::clicked,this,[this]{send(true,-1);});connect(stop,&QPushButton::clicked,this,[this]{send(false,-1);});
         auto* rack=new QGroupBox("Channel rack");auto* rackLayout=new QVBoxLayout(rack);
-        auto* instruments=new QGridLayout;instruments->addWidget(new QLabel("Track"),0,0);instruments->addWidget(new QLabel("Instrument"),0,1);instruments->addWidget(new QLabel("Preset"),0,2);instruments->addWidget(new QLabel("Level %"),0,3);
+        auto* instruments=new QGridLayout;instruments->addWidget(new QLabel("Track"),0,0);instruments->addWidget(new QLabel("Instrument"),0,1);instruments->addWidget(new QLabel("Preset"),0,2);instruments->addWidget(new QLabel("Level %"),0,3);instruments->addWidget(new QLabel("Sample (drop WAV)"),0,4);
         for(unsigned t=0;t<song_tracks;++t){
             instruments->addWidget(new QLabel(QString::number(t+1)),t+1,0);
             auto* e=new QComboBox;e->setObjectName(QString("songEngine%1").arg(t));
-            for(unsigned i=0;i<chip_count;++i)e->addItem(chip_names[i],i+1);e->addItem("Bass Finger",bass_engine_id);
+            for(unsigned i=0;i<chip_count;++i)e->addItem(chip_names[i],i+1);e->addItem("Bass Finger",bass_engine_id);e->addItem("WAV one-shot",sample_engine_id);
             auto* p=new QComboBox;p->setObjectName(QString("songPreset%1").arg(t));
-            auto* v=spin("songLevel",0,100,80);engines_[t]=e;presets_[t]=p;volumes_[t]=v;
+            auto* v=spin(qPrintable(QString("songLevel%1").arg(t)),0,100,80);engines_[t]=e;presets_[t]=p;volumes_[t]=v;
             instruments->addWidget(e,t+1,1);instruments->addWidget(p,t+1,2);instruments->addWidget(v,t+1,3);
+            auto* sample=new SampleDropButton(this,[this,t](QString path){
+                auto& track=draft_.tracks[t];track.sample_path=path.toUtf8().toStdString();track.engine=sample_engine_id;track.preset=0;
+                {QSignalBlocker block(engines_[t]);engines_[t]->setCurrentIndex(engines_[t]->findData(sample_engine_id));}
+                presets(t);refresh();
+            });sample->setObjectName(QString("songSample%1").arg(t));samples_[t]=sample;
+            instruments->addWidget(sample,t+1,4);
+
             connect(e,&QComboBox::currentIndexChanged,this,[this,t](int){if(!syncing_){draft_.tracks[t].engine=engines_[t]->currentData().toUInt();draft_.tracks[t].preset=0;presets(t);refresh();}});
             connect(p,&QComboBox::currentIndexChanged,this,[this,t](int i){if(!syncing_&&i>=0){draft_.tracks[t].preset=unsigned(i);refresh();}});
             connect(v,&QSpinBox::valueChanged,this,[this,t](int i){if(!syncing_){draft_.tracks[t].volume=unsigned(i);refresh();}});

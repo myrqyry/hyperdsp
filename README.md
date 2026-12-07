@@ -327,7 +327,7 @@ See [Runtime setup](docs/runtime-setup.md) and [MIDI instrument](docs/midi-instr
 ### Song Composer
 
 A pattern-first music composer audio source with a native 16-step
-channel rack, four chip/Bass Finger tracks, eight patterns and an
+channel rack, four chip/Bass Finger or WAV sample tracks, eight patterns and an
 editable 32-bar playlist. Songs persist with the OBS source and
 play through the actual instrument engines. See [Song Composer](docs/song-composer.md).
 

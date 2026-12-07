@@ -10,8 +10,8 @@ source actions also work without it.
 
 - Choose an engine and preset for each of the four channel-rack
   rows, and set its level (zero mutes). All 36 native chip modes
-  and six Bass Finger presets are available. Each track uses a
-  separate monophonic instrument instance.
+  and six Bass Finger presets are available, alongside WAV one-shots.
+  Each synth track uses a separate monophonic instrument instance.
 - Select one of eight patterns. Set the paint note (MIDI number)
   and velocity, then click steps to add notes; click an active
   step to erase it. Each step displays its note name. Four groups
@@ -35,7 +35,7 @@ source actions also work without it.
 ## Audio and storage contract
 
 The source owns one rendering worker, with four independent native
-chip/Bass Finger engines. It emits stereo planar audio through OBS,
+chip/Bass Finger or sample engines. It emits stereo planar audio through OBS,
 so normal OBS routing, mixing, monitoring and filters apply to the
 mixed source. Rational frame boundaries schedule sixteenth notes
 and fixed 75% gates inside audio blocks, independent of Qt timer
@@ -43,8 +43,9 @@ timing. The UI polls transport state rather than driving the clock.
 A scheduling overrun beyond two blocks stops playback and reanchors
 timestamps rather than playing a burst of overdue notes.
 
-The bounded schema-1 JSON song setting stores tempo, track engine,
-preset and level, 8 x 4 x 16 pitch/velocity cells, and the 32-bar
+The bounded schema-2 JSON song setting (with schema-1 backward
+reading) stores tempo, track engine,
+preset, level and local WAV path, 8 x 4 x 16 pitch/velocity cells, and the 32-bar
 pattern order. Malformed updates leave the previously accepted song
 in the worker. Playback is not saved as a running transport state.
 The source exposes hyperdsp_composer_transport_v1 (pattern -1 for
@@ -61,8 +62,7 @@ Macro Strip and HyperShaderFX, but neither is changed here.
 
 This is a first usable pattern/song composer, not a full DAW.
 Four fixed tracks, eight fixed one-bar patterns, one pattern per
-bar, one note per track/step, fixed gate, internal clock and preset
-instruments only. No sample/drum-file loader, SoundFont track,
+bar, one note per track/step, fixed gate, internal clock and preset synth instruments or WAV one-shots. No SoundFont track,
 piano roll, chord editor, swing, variable note lengths, MIDI
 recording/export, per-track OBS outputs, independent custom chip
 patch editor integration or Timeline synchronization. Chip noise
@@ -83,3 +83,36 @@ qualification.
 Full local Linux CTest 94/94; installed native composer fixture
 passed. Staged module dependencies and byte parity checked; existing
 speech assets preserved. Rollback retained.
+
+
+## WAV drum/sample channels
+
+Click **Load WAV** on a channel or drop a single local WAV onto its
+button. The engine becomes WAV one-shot, and active steps read Hit.
+Velocity scales the sample; note pitch is ignored. Each hit restarts
+the same sample from its beginning, choking any previous hit on that
+channel. The sample plays past the normal synth note-off gate until
+its end or the next hit; Stop and the non-looping arrangement end
+silence it immediately. Use separate channels for overlapping sounds.
+
+Supports mono/stereo PCM8/16/24/32 and IEEE float32 WAV, including
+supported extensible PCM/float subformats, 8–192 kHz input, up to
+10 seconds and 32 MiB per file. Offline bandlimited rate conversion
+preserves ordinary playback amplitude (unlike impulse-response
+coefficient conversion). Preparation runs on the source worker,
+not in the render loop. Files remain at their original locations;
+the scene saves the absolute path, not the audio itself. Missing
+or invalid files fail preparation with status; restore the file
+and Play to retry or replace the path. No bundled samples, network
+downloads, pitch shifting, time stretching, overlap, trimming,
+waveform browser or file copying.
+
+Validation: schema-1 migration, stereo amplitude conversion,
+exact render partition parity, one-shot continuation after note-off,
+retrigger and missing file tests; native Qt drag/drop into source,
+PCM8 audio, Stop, missing-file recovery and actual themed OBS
+frontend (7/7). Existing convolution WAV tests remain green.
+
+Full local Linux CTest 94/94; installed native sampler/composer
+fixture passed. Staged module dependencies and byte parity verified;
+existing speech assets preserved. Rollback retained.

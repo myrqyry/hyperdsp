@@ -259,3 +259,15 @@ Use entries like:
 - Scope remains fixed-size first slice; no sample loader, piano roll,
   external sync, chord editor or new Macro Strip runtime. See
   docs/song-composer.md for workflow and verification.
+
+## 2026-12-06 — Composer sample channels
+
+- Add WAV one-shot engine 1001 with per-track local path, preserving
+  existing engine IDs, schema-1 reading and existing patterns.
+- Reuse bounded WAV decoding and offline SRC; playback omits the
+  impulse-response density correction. PCM8 support for samples only.
+  Four tracks share original clock; retriggers restart a single
+  sample, ignore note-off and honor velocity and Stop.
+- Native file picker/drop button; no copying or embedded assets.
+  Missing file preparation fails closed; Play retries. Preserve
+  original synth and convolution behavior. See docs/song-composer.md.
