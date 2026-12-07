@@ -148,3 +148,21 @@ Use entries like:
   failed; isolated chip-obs and repeated direct core diagnosis pass.
   Root cause not established; preserve this uncertainty. See
   docs/amplifier.md for evidence and installation boundary.
+
+## 2026-12-06 — Bass Finger instrument
+
+- Add procedural monophonic AUDIO_DSP BassFingerVoice as engine 1000
+  in the existing MIDI Instrument source. Reserve separate ID range
+  from chip engines. Six original presets; eleven explicit overrides;
+  per-channel program and sustain, last-note priority across channels,
+  legato and pitch bend. Keep shared worker/procedures and healthy ALSA
+  endpoint. No new runtime or separate routing system.
+- Core, ASan/UBSan, actual OBS and virtual ALSA edit/engine-switch
+  qualification passed. Full Linux suite 90/90. Installed with backup;
+  physical listening/controller tests remain open. See docs/bass-finger.md.
+- AUDIO_DSP RealtimeNoiseReducer is a candidate, not integrated here.
+  Its learn/reduce transitions vary latency and Hann overlap-add
+  uses maximum-window-sum normalization rather than exact phase-wise
+  normalization. Qualify fixed-delay dry/learn/reduce, unity
+  reconstruction, learn profile bounds and retention first; prefer
+  existing spectral framework rather than another unqualified STFT.

@@ -324,6 +324,13 @@ runtimes are separately installed, not built into or bundled with HyperDSP.
 Use the engine-specific **Download**, **Add file** and **Open folder** controls in the source properties.
 See [Runtime setup](docs/runtime-setup.md) and [MIDI instrument](docs/midi-instrument.md).
 
+### Bass Finger
+
+The MIDI Instrument source also offers a procedural monophonic electric
+bass based on AUDIO_DSP, with six instrument presets, legato, sustain,
+pitch bend, velocity response, EQ, compression and finger noise. No
+SoundFont or external runtime is required. See [Bass Finger](docs/bass-finger.md).
+
 ### Chip Lab
 
 The MIDI Instrument source includes 36 selectable hardware-modeled FM, PSG and console audio

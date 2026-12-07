@@ -3,6 +3,8 @@ amp-obs
 band-energy
 band-transient
 band-transient-obs
+bass-instrument
+bass-obs
 beat-repeat
 builder-storage
 catalog-discovery

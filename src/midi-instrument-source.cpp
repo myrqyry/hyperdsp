@@ -4,6 +4,7 @@
 #include <callback/calldata.h>
 #include "framework/dsp/fluidsynth_instrument.hpp"
 #include "framework/dsp/chip_instrument.hpp"
+#include "framework/dsp/bass_instrument.hpp"
 #ifdef HYPERDSP_WITH_ALSA_MIDI
 #include <alsa/asoundlib.h>
 #endif
@@ -22,6 +23,7 @@ struct Config{
     unsigned rate=48000,engine=0,chip_preset=0;
     bool alsa=false;
     ChipSettings chip_settings;
+    BassSettings bass_settings;unsigned bass_preset=0;
     bool operator==(const Config&)const=default;
 };
 class MidiPort{
@@ -102,7 +104,7 @@ struct State{
         std::lock_guard lock(mutex);
         if(revision&&config==c)return;
         config=std::move(c);++revision;queue.panic();audition=false;ready=false;client=port=-1;
-        status=config.engine?"Preparing chip":config.path.empty()?"Select a SoundFont":"Loading SoundFont";cv.notify_all();
+        status=config.engine==bass_engine_id?"Preparing Bass Finger":config.engine?"Preparing chip":config.path.empty()?"Select a SoundFont":"Loading SoundFont";cv.notify_all();
     }
     bool is_active() const {return obs_source_active(source)&&obs_source_enabled(source)&&!obs_source_removed(source);}
     void activate(bool on){
@@ -158,7 +160,10 @@ struct State{
                 if(input){MidiQueue ignored;input->drain(ignored);}
                 std::string result="Select a SoundFont";
                 try{
-                    if(change.engine){
+                    if(change.engine==bass_engine_id){
+                        engine=std::make_unique<BassInstrument>(change.rate,change.gain,change.bass_preset,change.bass_settings);
+                        result="Bass Finger ready";
+                    }else if(change.engine){
                         engine=std::make_unique<ChipInstrument>(ChipKind(change.engine-1),change.rate,change.gain,change.chip_preset,change.chip_settings);
                         result=std::string(chip_names[change.engine-1])+" ready";
                     }else if(!change.path.empty()){
@@ -197,12 +202,20 @@ struct State{
         }
     }
 };
-void defaults(obs_data_t* s){obs_data_set_default_int(s,"engine",0);obs_data_set_default_int(s,"chip_preset",0);obs_data_set_default_double(s,"gain",.3);obs_data_set_default_bool(s,"alsa_midi",false);for(const auto& spec:chip_setting_specs)obs_data_set_default_int(s,spec.key,-1);}
+void defaults(obs_data_t* s){obs_data_set_default_int(s,"engine",0);obs_data_set_default_int(s,"chip_preset",0);obs_data_set_default_double(s,"gain",.3);obs_data_set_default_bool(s,"alsa_midi",false);for(const auto& spec:chip_setting_specs)obs_data_set_default_int(s,spec.key,-1);obs_data_set_default_int(s,"bass_preset",0);for(auto& f:bass_fields)obs_data_set_default_double(s,f.key,-1);}
 void update(void* p,obs_data_t* s){
     Config c;c.path=obs_data_get_string(s,"soundfont");double gain=obs_data_get_double(s,"gain");c.gain=float(std::isfinite(gain)?std::clamp(gain,0.,1.):.3);
-    c.engine=unsigned(std::clamp<int64_t>(obs_data_get_int(s,"engine"),0,chip_count));
-    c.chip_preset=unsigned(std::clamp<int64_t>(obs_data_get_int(s,"chip_preset"),0,c.engine?chip_presets(ChipKind(c.engine-1)).size()-1:0));
-    if(c.engine)for(unsigned f=0;f<unsigned(ChipSetting::Count);++f){
+    auto selected=obs_data_get_int(s,"engine");
+    c.engine=selected==bass_engine_id?bass_engine_id:unsigned(std::clamp<int64_t>(selected,0,chip_count));
+    if(c.engine==bass_engine_id){
+        c.bass_preset=unsigned(std::clamp<int64_t>(obs_data_get_int(s,"bass_preset"),0,bass_presets.size()-1));
+        for(auto& f:bass_fields){
+            double v=obs_data_get_double(s,f.key);
+            c.bass_settings.*f.member=std::isfinite(v)&&v>=0?float(std::clamp(v,double(f.min),double(f.max))):-1;
+        }
+    }
+    c.chip_preset=unsigned(std::clamp<int64_t>(obs_data_get_int(s,"chip_preset"),0,c.engine&&c.engine<=chip_count?chip_presets(ChipKind(c.engine-1)).size()-1:0));
+    if(c.engine&&c.engine<=chip_count)for(unsigned f=0;f<unsigned(ChipSetting::Count);++f){
         auto field=ChipSetting(f);int max=chip_setting_max(ChipKind(c.engine-1),field);
         if(max>=0)c.chip_settings.set(field,int(std::clamp<int64_t>(obs_data_get_int(s,chip_setting_specs[f].key),-1,max)));
     }
@@ -282,6 +295,7 @@ obs_properties_t* properties(void* p){
     auto* engine=obs_properties_add_list(props,"engine","Synthesis engine",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
     obs_property_list_add_int(engine,"SoundFont (FluidSynth)",0);
     for(unsigned i=0;i<chip_count;++i)obs_property_list_add_int(engine,chip_names[i],i+1);
+    obs_property_list_add_int(engine,"Bass Finger (procedural electric bass)",bass_engine_id);
     obs_runtime::add(props,obs_runtime::fluid);
     obs_properties_add_path(props,"soundfont","Local SoundFont",OBS_PATH_FILE,"SoundFont (*.sf2 *.sf3);;All files (*.*)",nullptr);
     auto* preset=obs_properties_add_list(props,"chip_preset","Chip instrument preset",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
@@ -289,14 +303,16 @@ obs_properties_t* properties(void* p){
     for(unsigned i=0;i<4;++i)obs_property_list_add_int(preset,labels[i],i);
     obs_property_set_long_description(preset,"MIDI program changes select the chip-specific instrument library.");
     obs_property_set_modified_callback(engine,[](obs_properties_t* props,obs_property_t*,obs_data_t* settings){
-        const bool chip=obs_data_get_int(settings,"engine")!=0;
+        const auto k=obs_data_get_int(settings,"engine");
+        const bool bass=k==bass_engine_id,chip=k>0&&k<=chip_count;
+        for(auto key:{"bass_preset","bass_controls"})if(auto* prop=obs_properties_get(props,key))obs_property_set_visible(prop,bass);
+        for(auto& f:bass_fields)if(auto* prop=obs_properties_get(props,f.key))obs_property_set_visible(prop,bass);
         for(auto key:{"runtime_location","runtime_download","runtime_folder","runtime_import","soundfont"})
-            if(auto* prop=obs_properties_get(props,key))obs_property_set_visible(prop,!chip);
+            if(auto* prop=obs_properties_get(props,key))obs_property_set_visible(prop,!chip&&!bass);
         auto* preset=obs_properties_get(props,"chip_preset");
         obs_property_set_visible(preset,chip);
         obs_property_list_clear(preset);
-        const auto k=obs_data_get_int(settings,"engine");
-        if(chip&&k>0&&k<=chip_count){
+        if(chip){
             auto bank=chip_presets(ChipKind(k-1));
             for(unsigned i=0;i<bank.size();++i)obs_property_list_add_int(preset,bank[i].name,i);
             if(obs_data_get_int(settings,"chip_preset")>=int64_t(bank.size()))obs_data_set_int(settings,"chip_preset",0);
@@ -306,6 +322,19 @@ obs_properties_t* properties(void* p){
         return true;
     });
     add_chip_controls(props);
+    auto* bass_preset=obs_properties_add_list(props,"bass_preset","Bass instrument preset",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+    for(unsigned i=0;i<bass_presets.size();++i)obs_property_list_add_int(bass_preset,bass_presets[i].name,i);
+    obs_property_set_long_description(bass_preset,"Monophonic, last-note priority. MIDI Program Change selects subsequent notes; overlapping notes use legato.");
+    auto* bass_group=obs_properties_create();
+    obs_property_set_visible(obs_properties_add_group(props,"bass_controls","Bass voice",OBS_GROUP_NORMAL,bass_group),false);
+    for(auto& f:bass_fields){
+        // Use a number field rather than a slider spanning the inherit
+        // sentinel and the much larger millisecond range.
+        auto* prop=obs_properties_add_float(bass_group,f.key,f.label,-1,f.max,f.step);
+        obs_property_set_long_description(prop,"-1 inherits the preset. Nonnegative edits override the preset; changes release held notes but preserve a healthy MIDI port.");
+        obs_property_set_visible(prop,false);
+    }
+    obs_property_set_visible(bass_preset,false);
     obs_properties_add_float_slider(props,"gain","Synth gain",0,1,.01);
 #ifdef HYPERDSP_WITH_ALSA_MIDI
     obs_properties_add_bool(props,"alsa_midi","Enable local ALSA MIDI input");

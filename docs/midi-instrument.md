@@ -96,3 +96,10 @@ Next: live gain changes without resetting notes, patch/bank browser,
 sample-offset scheduling, MIDI files, transport abstraction and physical
 controller qualification. Then add EmuSC (user-supplied ROM), other
 hardware backends and SpectMorph independently.
+
+## Bass Finger
+
+Select **Bass Finger (procedural electric bass)** in the same source. The
+shared worker, MIDI input, source procedures and audition/panic controls
+remain unchanged. See [Bass Finger](bass-finger.md) for the six presets,
+parameters, MIDI semantics and limitations.

@@ -11,3 +11,9 @@ PentodeStage subtract their zero-input operating point before DC removal
 to prevent silent-channel startup pops while retaining bias curvature.
 Do not enable upstream oversampling with this native-rate adaptation.
 No VST SDKs, OBS SDK, GUI, or bundled binaries imported.
+
+Bass Finger adds four transitive headers from the same pinned revision.
+The voice receives two small host-facing methods: pitch bend updates the
+oscillator frequencies without retriggering, and release time sets the
+existing ADSR release. Preset recipes and MIDI note arbitration are
+HyperDSP-owned; upstream synthesis and effects are otherwise unchanged.
