@@ -53,8 +53,8 @@ or restores a graph automatically.
 
 ## Live parameters
 
-In Inspector, enable **Live parameters** only after applying or loading the exact
-accepted graph for the selected target. Arming is a read-only check through the
+Above the editor tabs, enable **Live parameters** only after applying or loading
+the exact accepted graph for the selected target. Arming is a read-only check through the
 production patch procedure. A dirty or rejected target/draft, disabled/removed
 target, or pending structural fade cannot arm. Compatible native numeric parameter
 changes coalesce for 75 ms, then publish the complete validated parameter target
@@ -63,11 +63,16 @@ detector and modulation state; a mapped parameter still uses its macro's current
 effective value rather than overriding that mapping. There is no guarantee that
 every intentionally audible parameter change is click-free.
 
-Changing targets, Undo/Redo, replacing the document, explicitly applying, or
-making a non-live draft edit (including routing, fixed settings, macros, or
-layout changes) cancels any queued edit and disarms Live parameters. An
-incompatible or stale transaction also disarms and leaves the edited draft
-available for inspection/Apply. The switch is off on startup and is not persisted.
+A non-live draft edit (including routing, fixed settings, macros, or layout
+changes) cancels queued edits and pauses all live publication. The global
+control reads **Live paused · resume on Apply**; subsequent edits are draft-only.
+A successful explicit Apply rechecks live admission for the same selected
+target and resumes only if it is compatible. Unchecking the paused control
+cancels resumption. A rejected Apply, incompatible re-arm (including a
+pending structural crossfade), stale live transaction, target change,
+Undo/Redo or document replacement turns live mode off. No automatic retries
+or writes are scheduled by a paused mode. The switch is off on startup
+and is not persisted.
 Undo remains draft-only even after successful live changes. The target's accepted
 graph text is compared with the expected previously accepted text before every
 live transaction; an intervening external edit is not overwritten. Ordinary
@@ -76,7 +81,10 @@ explicit Apply also uses the in-place path when compatible. See
 
 The production widget regression checks coalesced gain edits, actual output
 amplitude, Undo/Apply, refusal to arm a dirty draft, rejection of stale edits
-following an external OBS update, and cancellation of an unsent edit by Undo.
+following an external OBS update, cancellation of an unsent edit by Undo,
+and paused structural edits with measured output before Apply, after Apply
+and after resumed parameter edits. It also checks opt-out, rejected Apply
+and target switching while paused.
 
 ## Proposed implementation order
 

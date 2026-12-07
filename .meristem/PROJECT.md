@@ -317,3 +317,20 @@ plus actual recovery audio regression (rejected 256-sample budget retains
 core/OBS/modulation/control/preset/storage tests passed; 8/8 focused total.
 No full-suite rerun, live desktop layout or A/V compensation qualification.
 Unrelated existing retro/package edits preserved; no install/push.
+
+## Effect Builder live editing pause/resume (2026-12-07)
+
+Suite UX FP-07: globally visible Live parameters control distinguishes
+draft-only, armed and paused/resume-on-Apply modes. Non-live edits stop
+queued patches and discard the live baseline, preserving explicit resume
+intent until a successful Apply to the same target. The existing read-only
+patch admission check gates resumption. Unchecking while paused, Undo/Redo,
+document replacement, target change, failed Apply or failed re-arm clears
+intent. Pending crossfade does not schedule a retry. No persisted mode or
+new audio callback work. RED actual widget/audio regression reproduced
+lost resume intent; GREEN rebuilt module and Qt test measured unchanged
+output before structural Apply, applied output and resumed numeric patch,
+opt-out, rejected Apply and target switch; eight focused graph/Builder
+CTests passed. Full optional suite, actual desktop layout and pending
+crossfade re-arm scenario not independently exercised in the new test.
+Unrelated retro/package changes excluded. No install/push.

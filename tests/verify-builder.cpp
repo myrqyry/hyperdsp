@@ -1064,6 +1064,52 @@ int main(int argc,char** argv){
                     if(gain)gain->setValue(-24);else live_ok=false;
                     undo->click();widget_events.qWait(180);
                     live_ok&=!liveEdit->isChecked()&&QJsonDocument::fromJson(live()).object()==external;
+                    // Keep the user's live intent through a structural draft,
+                    // but never send numeric patches until explicit Apply.
+                    liveEdit->setChecked(true);
+                    tabs->setCurrentIndex(0);search->setText("gain weighted");library->setCurrentRow(0);
+                    auto* add=editor.findChild<QPushButton*>("addNode");
+                    bool resume=add&&liveEdit->isChecked();
+                    if(add){
+                        add->click();
+                        resume&=liveEdit->isChecked()&&liveEdit->text().contains("paused",Qt::CaseInsensitive);
+                        gain=editor.findChild<QDoubleSpinBox*>("param_gain_db");
+                        if(gain)gain->setValue(-6);else resume=false;
+                        widget_events.qWait(180);
+                        resume&=QJsonDocument::fromJson(live()).object()==external&&signalMatches(std::pow(10.f,-9.f/20));
+                        apply->click();
+                        resume&=liveEdit->isChecked()&&!liveEdit->text().contains("paused",Qt::CaseInsensitive)&&signalMatches(std::pow(10.f,-15.f/20));
+                        gain=editor.findChild<QDoubleSpinBox*>("param_gain_db");
+                        if(gain)gain->setValue(-3);else resume=false;
+                        widget_events.qWait(180);
+                        resume&=signalMatches(std::pow(10.f,-12.f/20));
+                        // Opting out while paused must not re-arm on Apply.
+                        add->click();
+                        resume&=liveEdit->isChecked()&&liveEdit->text().contains("paused",Qt::CaseInsensitive);
+                        liveEdit->setChecked(false);apply->click();
+                        resume&=!liveEdit->isChecked()&&signalMatches(std::pow(10.f,-12.f/20));
+                        // A failed structural Apply must not arm a rejected draft.
+                        const auto accepted=editor.draft();
+                        liveEdit->setChecked(true);resume&=liveEdit->isChecked();
+                        auto* outputPicker=editor.findChild<QComboBox*>("outputNode");
+                        if(outputPicker){
+                            outputPicker->setCurrentIndex(outputPicker->findData(0));
+                            resume&=liveEdit->isChecked()&&liveEdit->text().contains("paused",Qt::CaseInsensitive);
+                            apply->click();
+                            resume&=!liveEdit->isChecked()&&QJsonDocument::fromJson(live()).object()==accepted;
+                        }else resume=false;
+                        editor.setDraft(accepted);liveEdit->setChecked(true);
+                        add->click();
+                        resume&=liveEdit->isChecked()&&liveEdit->text().contains("paused",Qt::CaseInsensitive);
+                        auto* targetPicker=editor.findChild<QComboBox*>("target");
+                        if(targetPicker){
+                            const auto index=targetPicker->currentIndex();
+                            targetPicker->setCurrentIndex(-1);
+                            targetPicker->setCurrentIndex(index);
+                            resume&=!liveEdit->isChecked()&&QJsonDocument::fromJson(live()).object()==accepted;
+                        }else resume=false;
+                    }
+                    std::printf("BUILDER_LIVE_RESUME_PASS=%d\n",resume);live_ok&=resume;
                 }else live_ok=false;
             }
             std::printf("BUILDER_LIVE_PARAMETER_PASS=%d\n",live_ok);edit&=live_ok;

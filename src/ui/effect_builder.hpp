@@ -37,6 +37,8 @@ private:
     QCheckBox* liveEdit_=nullptr;
     QTimer liveEditTimer_;
     QByteArray liveExpected_;
+    bool resumeLiveAfterApply_=false;
+    void refreshLiveMode();
     void disarmLiveEdit();
     void armLiveEdit(bool checked);
     void publishLiveEdit();

@@ -1288,10 +1288,11 @@ EffectBuilder::EffectBuilder(QWidget* parent,QString storagePath,QString bundled
     libLayout->addWidget(search_);libLayout->addWidget(library_,1);libLayout->addLayout(libButtons);
     tabs->addTab(libraryPanel,"Effects");
     auto* inspector=new QWidget;auto* inspectorLayout=new QVBoxLayout(inspector);inspectorLayout->setContentsMargins(3,3,3,3);
-    liveEdit_=new QCheckBox("Live parameters",inspector);
+    liveEdit_=new QCheckBox("Live parameters",this);
     liveEdit_->setObjectName("liveParameters");
     liveEdit_->setToolTip("Opt in after Apply or Load. Compatible numeric edits preserve running DSP history. Other draft changes disarm live editing.");
-    inspectorLayout->addWidget(liveEdit_);
+    root->insertWidget(2,liveEdit_); // visible regardless of the active editor tab
+    refreshLiveMode();
     liveEditTimer_.setSingleShot(true);liveEditTimer_.setInterval(75);
     connect(liveEdit_,&QCheckBox::toggled,this,[this](bool on){armLiveEdit(on);});
     connect(&liveEditTimer_,&QTimer::timeout,this,[this]{publishLiveEdit();});
@@ -1410,9 +1411,20 @@ void EffectBuilder::refreshHistory(){
     if(undoDraft_)undoDraft_->setEnabled(!undoHistory_.empty());
     if(redoDraft_)redoDraft_->setEnabled(!redoHistory_.empty());
 }
+void EffectBuilder::refreshLiveMode(){
+    if(!liveEdit_)return;
+    QSignalBlocker block(liveEdit_);
+    const bool armed=!liveExpected_.isEmpty();
+    liveEdit_->setChecked(armed||resumeLiveAfterApply_);
+    liveEdit_->setText(resumeLiveAfterApply_?"Live paused · resume on Apply":armed?"Live parameters · armed":"Live parameters · draft only");
+    liveEdit_->setToolTip(resumeLiveAfterApply_?
+        "All edits are draft-only until you explicitly Apply. Uncheck to stay in draft mode after Apply.":
+        armed?"Compatible numeric edits update the selected filter. Other edits pause live updates until Apply.":
+        "Enable after loading or applying the accepted graph. Only compatible numeric edits are sent live.");
+}
 void EffectBuilder::disarmLiveEdit(){
-    liveEditTimer_.stop();liveExpected_.clear();
-    if(liveEdit_){QSignalBlocker block(liveEdit_);liveEdit_->setChecked(false);}
+    liveEditTimer_.stop();liveExpected_.clear();resumeLiveAfterApply_=false;
+    refreshLiveMode();
 }
 bool EffectBuilder::sendLiveEdit(const QByteArray& next,QString& status){
     auto* target=find_target(target_);
@@ -1440,6 +1452,7 @@ void EffectBuilder::armLiveEdit(bool checked){
     }
     liveExpected_=raw;QString status;
     if(!sendLiveEdit(raw,status)){disarmLiveEdit();message(status,true);return;}
+    resumeLiveAfterApply_=false;refreshLiveMode();
     message("Live parameters armed. Compatible numeric edits update audio; structural edits remain drafts.");
 }
 void EffectBuilder::publishLiveEdit(){
@@ -1450,7 +1463,12 @@ void EffectBuilder::publishLiveEdit(){
 }
 void EffectBuilder::rememberDraft(bool liveParameter){
     liveEditTimer_.stop();
-    if(!liveParameter)disarmLiveEdit();
+    if(!liveParameter){
+        // Retain the existing explicit opt-in, but discard the pending
+        // patch and baseline. Only a successful Apply may arm again.
+        resumeLiveAfterApply_=resumeLiveAfterApply_||!liveExpected_.isEmpty();
+        liveExpected_.clear();refreshLiveMode();
+    }
     auto current=document();
     if(undoHistory_.empty()||undoHistory_.back().graph!=current.graph||undoHistory_.back().positions!=current.positions){
         if(undoHistory_.size()>=64)undoHistory_.erase(undoHistory_.begin());
@@ -1924,7 +1942,7 @@ void EffectBuilder::disconnectCable(int to,int row){
 void EffectBuilder::replaceNode(const QJsonObject& n,bool liveParameter){
     auto nodes=draft_.value("nodes").toArray();if(selected_<0||selected_>=nodes.size())return;
     if(nodes[selected_]==n)return;rememberDraft(liveParameter);nodes[selected_]=n;draft_["nodes"]=nodes;
-    if(liveParameter&&liveEdit_&&liveEdit_->isChecked())liveEditTimer_.start();
+    if(liveParameter&&!liveExpected_.isEmpty())liveEditTimer_.start();
 }
 void EffectBuilder::inspect(){
     while(parameters_->rowCount())parameters_->removeRow(0);
@@ -2409,6 +2427,8 @@ void EffectBuilder::loadTarget(){
     if(replaceDocument({doc.object(),{}, {}}))message("Loaded target draft. Live filter unchanged.");
 }
 void EffectBuilder::apply(bool validateOnly){
+    const bool resume=!validateOnly&&(resumeLiveAfterApply_||!liveExpected_.isEmpty());
+    const auto targetIdentity=target_->currentData();
     if(!validateOnly)disarmLiveEdit();
     auto* target=find_target(target_);if(!target){message("Select an existing HyperDSP Graph filter.",true);return;}
     auto bytes=QJsonDocument(draft_).toJson(QJsonDocument::Compact);
@@ -2418,8 +2438,16 @@ void EffectBuilder::apply(bool validateOnly){
     if(ok){rejectedDraft_.clear();rejectedTarget_.clear();}
     else if(!validateOnly){rejectedDraft_=bytes;rejectedTarget_=target_->currentData().toStringList();}
     const char* status=nullptr;calldata_get_string(&data,"status",&status);
-    message(status?QString::fromUtf8(status):"Graph transaction unavailable.",!ok);
+    const QString result=status?QString::fromUtf8(status):"Graph transaction unavailable.";
     calldata_free(&data);obs_source_release(target);
+    message(result,!ok);
+    if(ok&&resume&&target_->currentData()==targetIdentity){
+        // The same read-only patch admission check as an explicit arm.
+        // Pending fades or other incompatibility leave the mode off.
+        armLiveEdit(true);
+        if(!liveExpected_.isEmpty())message(result+" · Live parameters resumed.");
+        else message(result+" · Live parameters remain off; "+status_->text());
+    }
 }
 namespace {
 QPointer<EffectBuilder> dock;
