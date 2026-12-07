@@ -16,6 +16,20 @@ static std::vector<float> render(SongPlayer& player,unsigned frames,unsigned blo
 }
 static double rms(const std::vector<float>& a,unsigned l,unsigned r){double s=0;for(unsigned i=l;i<r;++i)s+=a[i]*a[i];return std::sqrt(s/(r-l));}
 int main(){
+    // Sustained note extends across empty steps, but not a later onset.
+    Song longNote;longNote.tracks[0]={17,0,100};longNote.patterns[0][0][0]={60,100,12};
+    Song roundTrip;if(!decode_song(encode_song(longNote),roundTrip)||roundTrip!=longNote)return 60;
+    SongPlayer extended(longNote,48000),reference(longNote,48000);
+    extended.start(0,false);reference.start(0,false);
+    auto sound=render(extended,30000,317);
+    if(sound!=render(reference,30000,1)||rms(sound,9000,15000)<.005||rms(sound,23000,28000)>.001)return 61;
+    longNote.patterns[0][0][2]={67,100};
+    if(song_gate_units(longNote.patterns[0][0],0)!=8)return 62;
+    longNote.patterns[0][0][15]={60,100,64};
+    if(song_gate_units(longNote.patterns[0][0],15)!=4)return 63;
+    longNote.patterns[0][0][0].length=0;if(valid_song(longNote))return 64;
+    std::puts("COMPOSER_LENGTH sustained audio, next onset/bar clipping and persistence pass");
+
     // Evenly distribute all possible hit counts, including empty/full rows.
     for(unsigned hits=0;hits<=song_steps;++hits){
         auto row=euclidean_song_row(hits,0,60,100);
@@ -68,7 +82,7 @@ int main(){
 
     Song song; song.bpm=123;song.bars=2;song.order[0]=0;song.order[1]=1;
     song.tracks[0]={1,0,80};song.tracks[1]={17,0,60};
-    song.patterns[0][0][0]={60,100};song.patterns[1][1][0]={69,100};
+    song.patterns[0][0][0]={60,100,12};song.patterns[1][1][0]={69,100};
     // SMF format 1, 480 PPQN, conductor and four separate tracks.
     auto midi=encode_song_midi(song);
     if(midi.size()<14||midi.substr(0,14)!=std::string("MThd\0\0\0\6\0\1\0\5\1\xe0",14))return 40;
@@ -91,7 +105,7 @@ int main(){
             }else if((type&240)==144||(type&240)==128){
                 if(t==0||(type&15)!=t-1)return 47;
                 unsigned note=byte(),vel=byte();bool on=(type&240)==144;
-                if(t>2||note!=(t==1?60u:69u)||tick!=(t==1?0u:1920u)+(on?0:90)||vel!=(on?100u:0u))return 48;
+                if(t>2||note!=(t==1?60u:69u)||tick!=(t==1?0u:1920u)+(on?0:t==1?360:90)||vel!=(on?100u:0u))return 48;
                 if(on)++notes;else ++offs;
             }else if((type&240)==176){byte();byte();}
             else return 49;
@@ -129,9 +143,21 @@ int main(){
     auto* legacy=json_loads(bytes.c_str(),0,nullptr);json_object_set_new(legacy,"schema",json_integer(1));
     auto* tracks=json_object_get(legacy,"tracks");
     for(unsigned i=0;i<song_tracks;++i)json_array_remove(json_array_get(tracks,i),3);
+    auto* patterns=json_object_get(legacy,"patterns");
+    for(unsigned p=0;p<song_patterns;++p)for(unsigned t=0;t<song_tracks;++t)for(unsigned s=0;s<song_steps;++s)
+        json_array_remove(json_array_get(json_array_get(json_array_get(patterns,p),t),s),2);
     char* old=json_dumps(legacy,JSON_COMPACT);json_decref(legacy);
-    bool migrated=old&&decode_song(old,parsed)&&parsed==song;std::free(old);
+    auto legacyExpected=song;legacyExpected.patterns[0][0][0].length=3;
+    bool migrated=old&&decode_song(old,parsed)&&parsed==legacyExpected;std::free(old);
     if(!migrated)return 15;
+    auto* v2=json_loads(bytes.c_str(),0,nullptr);json_object_set_new(v2,"schema",json_integer(2));
+    auto* cells=json_object_get(v2,"patterns");
+    for(unsigned p=0;p<song_patterns;++p)for(unsigned t=0;t<song_tracks;++t)for(unsigned i=0;i<song_steps;++i)
+        json_array_remove(json_array_get(json_array_get(json_array_get(cells,p),t),i),2);
+    char* old2=json_dumps(v2,JSON_COMPACT);json_decref(v2);
+    bool v2ok=old2&&decode_song(old2,parsed)&&parsed==legacyExpected;std::free(old2);
+    if(!v2ok)return 65;
+
 
     // Edits preserve the already-playing step, gate and instrument state.
     Song original;original.tracks[0]={1,0,80};

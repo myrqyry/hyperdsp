@@ -5,7 +5,7 @@ namespace hyperdsp {
 // No General MIDI program mapping is fabricated for native chip presets.
 inline std::string encode_song_midi(const Song& song){
     if(!valid_song(song))return {};
-    constexpr unsigned ppqn=480,stepTicks=ppqn/4,gateTicks=stepTicks*3/4;
+    constexpr unsigned ppqn=480,stepTicks=ppqn/4;
     const unsigned endTick=song.bars*song_steps*stepTicks;
     auto big=[](std::string& out,uint32_t n,unsigned bytes){
         for(unsigned i=bytes;i>0;--i)out.push_back(char((n>>((i-1)*8))&255));
@@ -44,6 +44,7 @@ inline std::string encode_song_midi(const Song& song){
                 // consistent C4 trigger on the channel for reassignment.
                 const unsigned note=track.engine==sample_engine_id?60:unsigned(cell.note);
                 delta(data,start-last);event(data,{0x90|t,note,unsigned(cell.velocity)});
+                const unsigned gateTicks=song_gate_units(row,s)*stepTicks/4;
                 delta(data,gateTicks);event(data,{0x80|t,note,0});last=start+gateTicks;
             }
         }

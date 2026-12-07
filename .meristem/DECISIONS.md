@@ -308,3 +308,15 @@ Use entries like:
   fixture and installed binary passed afterward; native OBS frontend
   6/6 before legend. Offline visuals only, not live feature signals.
   See docs/song-composer.md.
+
+## 2026-12-07 — Composition workflow priority
+
+- Keep work on the FruityLoops-inspired core, not adjacent analysis or
+  export features. Add piano roll and graphical playlist using the
+  same existing pattern/arrangement state. Schema 3 note lengths use
+  quarter-step units, default 3; preserve legacy schema 1/2. Sustain
+  across empty steps, clip to next onset/bar, share gate with MIDI.
+- Monophonic step lanes remain; no claim of chord editing or finished
+  DAW. Next core gaps include polyphonic note model, swing, channel
+  mixing and sample shaping. Full 96/96 before final UI changes,
+  focused native tests and installed verification passed afterward.

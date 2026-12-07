@@ -16,6 +16,8 @@
 #include <QTimer>
 #include <QDir>
 #include <QLabel>
+#include <QTabWidget>
+#include <QTableWidget>
 #include <QImage>
 #include "framework/dsp/song_midi_export.hpp"
 #include "framework/dsp/song_wav_export.hpp"
@@ -73,6 +75,38 @@ int main(int argc,char** argv){
     auto spin=[&](const char* name){auto* b=dialog->findChild<QSpinBox*>(name);if(!b)throw 5;return b;};
     auto combo=[&](const char* name){auto* b=dialog->findChild<QComboBox*>(name);if(!b)throw 5;return b;};
     spin("songBpm")->setValue(240);spin("songBars")->setValue(2);
+    // Native piano roll edits the very same cells as the channel rack.
+    auto* tabs=dialog->findChild<QTabWidget*>("songEditorTabs");
+    auto* roll=dialog->findChild<QWidget*>("songPianoRoll");
+    ok=tabs&&roll&&ok;
+    if(tabs&&roll){
+        tabs->setCurrentIndex(1);combo("songRollTrack")->setCurrentIndex(2);
+        // The roll expands to the viewport width.
+        int width=(roll->width()-54)/16;
+        auto point=[width](int step,int pitch){return QPoint(54+width*step+10,(127-pitch)*18+9);};
+        events.mouseClick(roll,Qt::LeftButton,Qt::NoModifier,point(1,64));
+        spin("songRollLength")->setValue(12);spin("songRollVelocity")->setValue(91);
+        events.mousePress(roll,Qt::LeftButton,Qt::NoModifier,point(1,64));
+        events.mouseMove(roll,point(3,67));events.mouseRelease(roll,Qt::LeftButton,Qt::NoModifier,point(3,67));
+        // Resize the right edge from three steps to four.
+        QPoint edge(54+width*6-3,(127-67)*18+9);
+        events.mousePress(roll,Qt::LeftButton,Qt::NoModifier,edge);
+        events.mouseMove(roll,edge+QPoint(width,0));events.mouseRelease(roll,Qt::LeftButton,Qt::NoModifier,edge+QPoint(width,0));
+        tabs->setCurrentIndex(0);
+        ok=ok&&btn("songStep2_3")->isChecked()&&!btn("songStep2_1")->isChecked()&&read()==Song{};
+        btn("songSave")->click();auto edited=read();
+        ok=ok&&edited.patterns[0][2][3]==SongStep{67,91,16};
+        tabs->setCurrentIndex(1);
+        events.mouseClick(roll,Qt::RightButton,Qt::NoModifier,point(3,67));
+        tabs->setCurrentIndex(0);btn("songSave")->click();
+        ok=ok&&read().patterns[0][2][3].note==-1;
+        std::printf("COMPOSER_ROLL draw/move/resize/delete/save=%d\n",ok);
+        // Restore the original empty state expected by the existing fixture.
+        auto* reset=obs_data_create();auto empty=encode_song(Song{});
+        obs_data_set_string(reset,"song",empty.c_str());obs_source_update(source,reset);obs_data_release(reset);
+        btn("songReload")->click();spin("songBpm")->setValue(240);spin("songBars")->setValue(2);
+        spin("songVelocity")->setValue(100);
+    }
     // Pattern 1: multiple notes/lanes; pattern 2: a different note.
     spin("songNote")->setValue(60);btn("songStep0_0")->click();btn("songStep0_4")->click();btn("songStep0_8")->click();btn("songStep0_12")->click();
     spin("songNote")->setValue(48);btn("songStep2_0")->click();btn("songStep2_4")->click();btn("songStep2_8")->click();btn("songStep2_12")->click();
@@ -118,7 +152,17 @@ int main(int argc,char** argv){
     btn("songClearPattern")->click();
     spin("songVelocity")->setValue(100);
     combo("songPattern")->setCurrentIndex(1);spin("songNote")->setValue(67);btn("songStep1_0")->click();btn("songStep1_4")->click();btn("songStep1_8")->click();btn("songStep1_12")->click();
-    combo("songBar1")->setCurrentIndex(1);
+    auto* playlist=dialog->findChild<QTableWidget*>("songPlaylist");
+    ok=playlist&&ok;
+    if(playlist){
+        events.mouseClick(playlist->viewport(),Qt::LeftButton,Qt::NoModifier,playlist->visualItemRect(playlist->item(1,1)).center());
+        ok=combo("songBar1")->currentIndex()==1&&playlist->item(1,1)->text()=="P2"&&playlist->item(0,1)->text().isEmpty()&&ok;
+        events.mouseClick(playlist->viewport(),Qt::LeftButton,Qt::NoModifier,playlist->visualItemRect(playlist->item(3,1)).center());
+        ok=combo("songBar1")->currentIndex()==3&&ok;
+        combo("songBar1")->setCurrentIndex(1);
+        ok=playlist->item(1,1)->text()=="P2"&&playlist->item(3,1)->text().isEmpty()&&ok;
+    }else combo("songBar1")->setCurrentIndex(1);
+    std::printf("COMPOSER_PLAYLIST graphic assignment/synchronized bar editor=%d\n",ok);
     // Export the unsaved draft through the real file dialog and atomic writer.
     QTemporaryDir exportDir;auto midiPath=exportDir.filePath("song.mid");
     auto beforeExport=read();

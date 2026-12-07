@@ -1,5 +1,6 @@
 #include "song_composer_dialog.hpp"
 #include "controls/step_grid.hpp"
+#include "controls/piano_roll.hpp"
 #include "framework/dsp/song_composer.hpp"
 #include "framework/dsp/song_midi_export.hpp"
 #include "framework/dsp/song_wav_export.hpp"
@@ -21,6 +22,10 @@
 #include <QLabel>
 #include <QSignalBlocker>
 #include <QScrollArea>
+#include <QScrollBar>
+#include <QTabWidget>
+#include <QTableWidget>
+#include <QHeaderView>
 #include <optional>
 #include <QFileDialog>
 #include <QSaveFile>
@@ -63,6 +68,29 @@ class ComposerDialog final:public QDialog{
     QPushButton* paste_=nullptr;
     bool syncing_=false;
     ui::StepGrid* grid_;
+    ui::PianoRoll* roll_=nullptr;
+    QComboBox* rollTrack_=nullptr;
+    QSpinBox *rollStep_=nullptr,*rollPitch_=nullptr,*rollLength_=nullptr,*rollVelocity_=nullptr;
+    QPushButton *rollInsert_=nullptr,*rollDelete_=nullptr;
+    QLabel* rollInfo_=nullptr;
+    int rollSelected_=0;
+    auto& rollRow(){return draft_.patterns[pattern()][unsigned(rollTrack_->currentIndex())];}
+    void selectRoll(int i){
+        if(i>=0)rollSelected_=i;
+        if(!roll_)return;
+        const auto v=rollRow()[rollSelected_];
+        QSignalBlocker a(rollStep_),b(rollPitch_),c(rollLength_),d(rollVelocity_);
+        rollStep_->setValue(rollSelected_+1);
+        rollPitch_->setValue(v.note>=0?v.note:note_->value());
+        rollLength_->setRange(1,(int(song_steps)-rollSelected_)*4);
+        rollLength_->setValue(v.length);
+        rollVelocity_->setValue(v.note>=0?v.velocity:velocity_->value());
+        roll_->setVelocity(rollVelocity_->value());roll_->setLength(rollLength_->value());
+        rollDelete_->setEnabled(v.note>=0);
+        roll_->setSelection(v.note>=0?rollSelected_:-1);
+        rollInfo_->setText(v.note<0?"Empty step · Add note":QString("%1 · %2 sixteenths · velocity %3").arg(noteName(v.note)).arg(song_gate_units(rollRow(),unsigned(rollSelected_))/4.0).arg(v.velocity));
+    }
+
     QSpinBox *bpm_,*bars_,*note_,*velocity_;
     QComboBox* pattern_;
     QCheckBox* loop_;
@@ -72,6 +100,30 @@ class ComposerDialog final:public QDialog{
     std::array<QSpinBox*,song_tracks> volumes_{};
     std::array<SampleDropButton*,song_tracks> samples_{};
     std::array<QComboBox*,song_bars> order_{};
+    QTableWidget* playlist_=nullptr;
+    int playingBar_=-1;
+    void refreshPlaylist(){
+        if(!playlist_)return;
+        for(unsigned bar=0;bar<song_bars;++bar){
+            const bool active=bar<draft_.bars;
+            QSignalBlocker b(order_[bar]);order_[bar]->setCurrentIndex(int(draft_.order[bar]));order_[bar]->setEnabled(active);
+            for(unsigned p=0;p<song_patterns;++p){
+                auto* item=playlist_->item(int(p),int(bar));
+                bool assigned=active&&draft_.order[bar]==p;
+                item->setText(assigned?QString("P%1").arg(p+1):QString{});
+                item->setBackground(assigned?playlist_->palette().highlight():active?playlist_->palette().base():playlist_->palette().alternateBase());
+                item->setForeground(assigned?playlist_->palette().highlightedText():playlist_->palette().text());
+                item->setFlags(active?Qt::ItemIsEnabled|Qt::ItemIsSelectable:Qt::NoItemFlags);
+            }
+        }
+    }
+    void setPlaylistPlayhead(int bar){
+        if(!playlist_||bar==playingBar_)return;
+        if(playingBar_>=0)playlist_->horizontalHeaderItem(playingBar_)->setText(QString::number(playingBar_+1));
+        playingBar_=bar;
+        if(bar>=0)playlist_->horizontalHeaderItem(bar)->setText(QString("▶ %1").arg(bar+1));
+    }
+
     QTimer timer_;
     static Song read(obs_source_t* source){
         Song result;auto* s=obs_source_get_settings(source);decode_song(obs_data_get_string(s,"song"),result);obs_data_release(s);return result;
@@ -88,7 +140,7 @@ class ComposerDialog final:public QDialog{
         for(unsigned r=0;r<song_tracks;++r)for(unsigned c=0;c<song_steps;++c){
             auto v=draft_.patterns[pattern()][r][c];grid_->setCell(r,c,v.note>=0,v.note>=0&&draft_.tracks[r].engine==sample_engine_id?"Hit":noteName(v.note));
         }
-        for(unsigned i=0;i<song_bars;++i)order_[i]->setEnabled(i<draft_.bars);
+        refreshPlaylist();
         for(unsigned t=0;t<song_tracks;++t){
             const auto& track=draft_.tracks[t];auto* b=samples_[t];if(!b)continue;
             auto path=QString::fromUtf8(track.sample_path.c_str());
@@ -96,7 +148,9 @@ class ComposerDialog final:public QDialog{
             b->setText(active&&!path.isEmpty()?QFontMetrics(b->font()).elidedText(QFileInfo(path).fileName(),Qt::ElideMiddle,150):"Load WAV");
             b->setToolTip(active&&!path.isEmpty()?path+"\nClick or drop a WAV to replace.": "Click or drop a local WAV to turn this track into a drum sample.");
         }
+        if(roll_){roll_->setRow(rollRow());selectRoll(rollSelected_);}
         save_->setEnabled(draft_!=base_&&valid_song(draft_));
+
     }
     void sync(){
         syncing_=true;bpm_->setValue(int(draft_.bpm));bars_->setValue(int(draft_.bars));
@@ -213,6 +267,8 @@ class ComposerDialog final:public QDialog{
         calldata_t d;calldata_init(&d);proc_handler_call(obs_source_get_proc_handler(source),"hyperdsp_composer_status_v1",&d);
         bool playing=calldata_bool(&d,"playing");auto pat=calldata_int(&d,"pattern");
         grid_->setPlayhead(playing&&pat==pattern()?int(calldata_int(&d,"step")):-1);
+        if(roll_)roll_->setPlayhead(playing&&pat==pattern()?int(calldata_int(&d,"step")):-1);
+        setPlaylistPlayhead(playing?std::clamp(int(calldata_int(&d,"bar")),0,int(song_bars)-1):-1);
         QString info=playing?QString("Playing · bar %1 · pattern %2 · step %3").arg(calldata_int(&d,"bar")+1).arg(pat+1).arg(calldata_int(&d,"step")+1):QString::fromUtf8(calldata_string(&d,"status")?calldata_string(&d,"status"):"");
         if(playing&&QString::fromUtf8(calldata_string(&d,"status")?calldata_string(&d,"status"):"")=="Pattern edits queued")
             info+=" · Applying at next step";
@@ -279,17 +335,70 @@ public:
                 unsigned(hits->value()),unsigned(rotation->value()),note_->value(),velocity_->value());
             refresh();
         });
-        grid_=new ui::StepGrid(song_tracks,song_steps,this);rackLayout->addWidget(grid_);main->addWidget(rack);
+        grid_=new ui::StepGrid(song_tracks,song_steps,this);rackLayout->addWidget(grid_);
+        auto* tabs=new QTabWidget;tabs->setObjectName("songEditorTabs");tabs->addTab(rack,"Channel rack");
+        auto* rollPage=new QWidget;auto* rollLayout=new QVBoxLayout(rollPage);
+        auto* rollBar=new QHBoxLayout;rollTrack_=new QComboBox;rollTrack_->setObjectName("songRollTrack");
+        for(unsigned t=0;t<song_tracks;++t)rollTrack_->addItem(QString("Track %1").arg(t+1));
+        rollBar->addWidget(rollTrack_);
+        auto* rollPattern=new QComboBox;for(unsigned i=0;i<song_patterns;++i)rollPattern->addItem(QString("Pattern %1").arg(i+1));
+        rollBar->addWidget(rollPattern);
+        connect(pattern_,&QComboBox::currentIndexChanged,rollPattern,&QComboBox::setCurrentIndex);
+        connect(rollPattern,&QComboBox::currentIndexChanged,pattern_,&QComboBox::setCurrentIndex);
+        rollStep_=spin("songRollStep",1,16,1);rollPitch_=spin("songRollPitch",0,127,60);
+        rollLength_=spin("songRollLength",1,64,3);rollVelocity_=spin("songRollVelocity",1,127,100);
+        for(auto pair:{std::pair<const char*,QSpinBox*>{"Step",rollStep_},{"Pitch",rollPitch_},{"Length (1/64 bar)",rollLength_},{"Velocity",rollVelocity_}}){
+            rollBar->addWidget(new QLabel(pair.first));rollBar->addWidget(pair.second);
+        }
+        rollInsert_=button("songRollInsert","Add / update",rollBar);rollDelete_=button("songRollDelete","Delete",rollBar);
+        rollLayout->addLayout(rollBar);
+        auto* scroll=new QScrollArea;roll_=new ui::PianoRoll;roll_->setObjectName("songPianoRoll");scroll->setWidget(roll_);scroll->setWidgetResizable(true);
+        scroll->setMinimumHeight(260);rollLayout->addWidget(scroll,1);
+        rollInfo_=new QLabel;rollInfo_->setWordWrap(true);rollLayout->addWidget(rollInfo_);
+        tabs->addTab(rollPage,"Piano roll");main->addWidget(tabs);
+        roll_->setCallbacks([this](const ui::PianoRoll::Row& row,int i){rollRow()=row;if(i>=0)rollSelected_=i;refresh();},[this](int i){selectRoll(i);});
+        connect(rollTrack_,&QComboBox::currentIndexChanged,this,[this](int){roll_->cancelGesture();rollSelected_=0;refresh();});
+        connect(rollStep_,&QSpinBox::valueChanged,this,[this](int i){selectRoll(i-1);});
+        connect(velocity_,&QSpinBox::valueChanged,roll_,&ui::PianoRoll::setVelocity);
+        auto editSelected=[this]{auto& v=rollRow()[rollSelected_];if(v.note>=0){v={rollPitch_->value(),rollVelocity_->value(),rollLength_->value()};refresh();}};
+        connect(rollPitch_,&QSpinBox::valueChanged,this,[editSelected](int){editSelected();});
+        connect(rollLength_,&QSpinBox::valueChanged,this,[this,editSelected](int n){roll_->setLength(n);editSelected();});
+        connect(rollVelocity_,&QSpinBox::valueChanged,this,[this,editSelected](int n){roll_->setVelocity(n);editSelected();});
+        connect(rollInsert_,&QPushButton::clicked,this,[this]{rollRow()[rollSelected_]={rollPitch_->value(),rollVelocity_->value(),rollLength_->value()};refresh();});
+        connect(rollDelete_,&QPushButton::clicked,this,[this]{rollRow()[rollSelected_]={};refresh();});
+        connect(tabs,&QTabWidget::currentChanged,this,[scroll](int i){if(i==1&&scroll->verticalScrollBar()->value()==0)scroll->ensureVisible(0,(127-60)*ui::PianoRoll::rowHeight,0,120);});
+
         grid_->setAction([this](unsigned r,unsigned c,bool on){draft_.patterns[pattern()][r][c]={on?note_->value():-1,velocity_->value()};refresh();});
-        connect(pattern_,&QComboBox::currentIndexChanged,this,[this](int){refresh();});
+        connect(pattern_,&QComboBox::currentIndexChanged,this,[this](int){roll_->cancelGesture();refresh();});
         connect(clear,&QPushButton::clicked,this,[this]{draft_.patterns[pattern()]={};refresh();});
-        auto* playlist=new QGroupBox("Song playlist · one pattern per bar");auto* list=new QGridLayout(playlist);
-        bars_=spin("songBars",1,song_bars,4);list->addWidget(new QLabel("Length (bars)"),0,0,1,2);list->addWidget(bars_,0,2,1,2);
+        auto* playlist=new QGroupBox("Song playlist · one pattern per bar");auto* arrangement=new QVBoxLayout(playlist);
+        auto* arrangeBar=new QHBoxLayout;bars_=spin("songBars",1,song_bars,4);
+        arrangeBar->addWidget(new QLabel("Length (bars)"));arrangeBar->addWidget(bars_);
+        arrangeBar->addWidget(new QLabel("Click a pattern lane at a bar to arrange it."),1);
+        auto* exact=new QCheckBox("Bar assignments");arrangeBar->addWidget(exact);arrangement->addLayout(arrangeBar);
+        playlist_=new QTableWidget(song_patterns,song_bars);playlist_->setObjectName("songPlaylist");
+        playlist_->setAccessibleName("Song arrangement, rows are patterns and columns are bars");
+        playlist_->setEditTriggers(QAbstractItemView::NoEditTriggers);playlist_->setSelectionMode(QAbstractItemView::SingleSelection);
+        playlist_->horizontalHeader()->setSectionResizeMode(QHeaderView::Fixed);playlist_->horizontalHeader()->setDefaultSectionSize(36);
+        playlist_->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);playlist_->verticalHeader()->setDefaultSectionSize(23);
+        playlist_->setMinimumHeight(240);playlist_->setMaximumHeight(260);
+        for(unsigned p=0;p<song_patterns;++p){
+            playlist_->setVerticalHeaderItem(int(p),new QTableWidgetItem(QString("P%1").arg(p+1)));
+            for(unsigned bar=0;bar<song_bars;++bar){
+                auto* cell=new QTableWidgetItem;cell->setTextAlignment(Qt::AlignCenter);playlist_->setItem(int(p),int(bar),cell);
+                if(!p)playlist_->setHorizontalHeaderItem(int(bar),new QTableWidgetItem(QString::number(bar+1)));
+            }
+        }
+        arrangement->addWidget(playlist_);
+        auto* exactPage=new QWidget;auto* list=new QGridLayout(exactPage);
         for(unsigned i=0;i<song_bars;++i){
             auto* p=new QComboBox;p->setObjectName(QString("songBar%1").arg(i));for(unsigned n=0;n<song_patterns;++n)p->addItem(QString("P%1").arg(n+1));order_[i]=p;
-            list->addWidget(new QLabel(QString::number(i+1)),1+int(i/8)*2,int(i%8));list->addWidget(p,2+int(i/8)*2,int(i%8));
+            list->addWidget(new QLabel(QString::number(i+1)),int(i/8)*2,int(i%8));list->addWidget(p,1+int(i/8)*2,int(i%8));
             connect(p,&QComboBox::currentIndexChanged,this,[this,i](int n){if(!syncing_&&n>=0){draft_.order[i]=unsigned(n);refresh();}});
         }
+        arrangement->addWidget(exactPage);exactPage->hide();connect(exact,&QCheckBox::toggled,exactPage,&QWidget::setVisible);
+        auto assign=[this](int p,int bar){if(p>=0&&p<int(song_patterns)&&bar>=0&&bar<int(draft_.bars)){draft_.order[bar]=unsigned(p);refresh();}};
+        connect(playlist_,&QTableWidget::cellClicked,this,assign);connect(playlist_,&QTableWidget::cellActivated,this,assign);
         main->addWidget(playlist);
         auto* footer=new QHBoxLayout;state_=new QLabel;state_->setWordWrap(true);footer->addWidget(state_,1);
         auto* exportButton=button("songExportMidi","Export MIDI",footer);

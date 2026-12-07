@@ -50,14 +50,14 @@ The source owns one rendering worker, with four independent native
 chip/Bass Finger or sample engines. It emits stereo planar audio through OBS,
 so normal OBS routing, mixing, monitoring and filters apply to the
 mixed source. Rational frame boundaries schedule sixteenth notes
-and fixed 75% gates inside audio blocks, independent of Qt timer
+and variable note gates (default 75% of a sixteenth) inside audio blocks, independent of Qt timer
 timing. The UI polls transport state rather than driving the clock.
 A scheduling overrun beyond two blocks stops playback and reanchors
 timestamps rather than playing a burst of overdue notes.
 
-The bounded schema-2 JSON song setting (with schema-1 backward
+The bounded schema-3 JSON song setting (with schema-1 and 2 backward
 reading) stores tempo, track engine,
-preset, level and local WAV path, 8 x 4 x 16 pitch/velocity cells, and the 32-bar
+preset, level and local WAV path, 8 x 4 x 16 pitch/velocity/length cells, and the 32-bar
 pattern order. Malformed updates leave the previously accepted song
 in the worker. Playback is not saved as a running transport state.
 The source exposes hyperdsp_composer_transport_v1 (pattern -1 for
@@ -74,8 +74,8 @@ Macro Strip and HyperShaderFX, but neither is changed here.
 
 This is a first usable pattern/song composer, not a full DAW.
 Four fixed tracks, eight fixed one-bar patterns, one pattern per
-bar, one note per track/step, fixed gate, internal clock and preset synth instruments or WAV one-shots. No SoundFont track,
-piano roll, chord editor, swing, variable note lengths, MIDI
+bar, one note onset per track/step, variable gate, internal clock and preset synth instruments or WAV one-shots. No SoundFont track,
+chord editor, swing, sub-step note onset, MIDI
 recording/export, per-track OBS outputs, independent custom chip
 patch editor integration or Timeline synchronization. Chip noise
 presets remain available. No automatic playback or demo insertion.
@@ -177,7 +177,7 @@ qualification for this slice.
 **Export MIDI** writes the current draft arrangement to a Standard MIDI
 File (format 1, 480 PPQN, 4/4 conductor track plus four named instrument
 tracks). The exported song includes tempo, repeated pattern order,
-sixteenth-note positions, the current 75% gate, MIDI velocity and channel
+sixteenth-note positions, the effective variable note gate, MIDI velocity and channel
 volume. Each track uses its own MIDI channel; muted tracks have no note
 events. WAV channels export C4 triggers, because pitch is not used by the
 one-shot engine. Reassign sample instruments and synth patches in the
@@ -293,3 +293,33 @@ helper installed locally with provenance/license files; module
 staged and installed with rollback and existing speech assets
 preserved. No hosted cross-platform test or maximum-duration
 performance claim.
+
+## Piano roll and graphical playlist
+
+Switch between Channel rack and Piano roll tabs. The roll edits the
+same selected pattern and instrument lane, with all 128 MIDI pitches,
+vertical scrolling, width-adaptive grid, and a live step cursor.
+Click an empty onset to add a note, drag its body to move pitch/time,
+drag the right edge to resize, or right-click/Delete to remove.
+Moving onto an occupied onset is rejected, not overwritten. Exact
+step, pitch, velocity and length controls also allow keyboard entry.
+One length unit is 1/64 bar (one quarter of a sixteenth); default 3.
+Notes sustain over empty steps, end at the next onset or bar end,
+and retain their scheduled note-off when a live edit is queued.
+Old schema-1/2 arrangements load with the original length 3.
+MIDI export uses the same effective gate; WAV and live playback share
+the native player. Sample one-shots still ignore pitch and note-off.
+
+Click a pattern lane under a bar in the graphical playlist to assign
+that pattern. Set length explicitly to enable more bars. The optional
+Bar assignments panel edits the identical order; playback highlights
+the active bar. Still one pattern per bar and one onset per track per
+sixteenth; no chords, arbitrary clip layering, or cross-bar ties.
+
+Verification: core sustained-audio and partition equality, clipping,
+schema migrations, MIDI note-off timing and native UI drawing, moving,
+resizing, deleting and playlist assignments. Full 96-test Linux
+suite passed before final playlist and width polish; focused composer
+tests and installed-binary fixture passed afterward. Actual themed OBS
+frontend probe passed 7/7, screenshot inspected. No theme changes,
+new runtime dependencies or unrelated changes committed.
