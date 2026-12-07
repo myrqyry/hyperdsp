@@ -42,6 +42,16 @@ int main(){
     const bool timing=near(half_attack,.5)&&near(attack,1)&&near(half_release,.5)&&near(release,0);
     std::printf("SIDECHAIN_TIMING half_attack=%g attack=%g half_release=%g release=%g pass=%d\n",half_attack,attack,half_release,release,timing);
     ok=ok&&timing;
+    ModulationMatrix crowd;
+    crowd.configure(0,48000,{12,0,0,1,-.5,20,350,0},true);
+    crowd.external_values({1,0,0,0});
+    for(int i=0;i<960;++i)frame=crowd.next(x,2);
+    const bool crowd_active=near(frame.sum(0),-.5);
+    crowd.external_values({0,0,0,0});
+    for(int i=0;i<8400;++i)frame=crowd.next(x,2);
+    const bool crowd_release=near(frame.sum(0),-.25);
+    std::printf("CROWD_MATRIX active=%d release=%d\n",crowd_active,crowd_release);
+    ok=ok&&crowd_active&&crowd_release;
     // Compare matrix output against independently advanced followers.
     // Each follower must retain its own attack/release history even
     // when routes start late, are retargeted, or change source.

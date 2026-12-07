@@ -29,6 +29,9 @@ int main(){
     b.configure(3,6,"source/filter","Music");
     CHECK(slot(a,2)==slot(b,2)&&slot(a,2)!=slot(b,3));
     a.configure(0,0,"","");CHECK(!slot(a,0)&&slot(a,1)==slot(b,0));
+    a.configure(0,12,"","");
+    b.configure(0,12,"ignored stale source","ignored category");
+    CHECK(slot(a,0)&&slot(a,0)==slot(b,0));
     a=ExternalInputs{};b=ExternalInputs{};
     CHECK(obs_startup("en-US",nullptr,nullptr));
     obs_audio_info ai{};ai.samples_per_sec=48000;ai.speakers=SPEAKERS_STEREO;

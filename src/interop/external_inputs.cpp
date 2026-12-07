@@ -1,4 +1,5 @@
 #include "external_inputs.hpp"
+#include "audience_envelope_v1.hpp"
 #include <callback/proc.h>
 #include <callback/signal.h>
 #include <atomic>
@@ -247,6 +248,18 @@ void poll(){
             }
             auto start=now_ms();
             float score=0;
+            if(job->source==12){
+                // Preserve the producer clock, not the polling time. This
+                // subscription is shared across all audience routes.
+                synapse::AudienceEnvelopeV1 frame{};
+                uint64_t packed=0;
+                if(synapse::read_audience_v1(frame)){
+                    packed=(frame.timestamp_ns/1000000ULL<<16)|
+                        uint64_t(std::lround(frame.level*65535.f));
+                }
+                job->snapshot.store(packed,std::memory_order_release);
+                continue;
+            }
             if(job->source==6)score=read_score(*job);
             else if(job->source==7)score=motion_value(*job);
             else{
@@ -315,7 +328,8 @@ void ExternalInputs::configure(unsigned slot,int source,const char* channel,cons
     if(slot>=slots_.size())return;
     auto& s=slots_[slot];
     std::string c=channel?channel:"",k=category?category:"";
-    if(source<6||source>11||c.empty()||c.size()>(source>=8?96u:160u)||(source==6&&(k.empty()||k.size()>256))){s.reset();return;}
+    if(source==12){c.clear();k.clear();}
+    if(source<6||source>12||(source!=12&&c.empty())||c.size()>(source>=8?96u:160u)||(source==6&&(k.empty()||k.size()>256))){s.reset();return;}
     // Only the classifier consumes a category. Sharing subscriptions
     // prevents repeated capture callbacks and polling for identical inputs.
     if(source!=6)k.clear();
@@ -343,7 +357,8 @@ std::array<float,modulation_slots> ExternalInputs::snapshot()const{
     for(unsigned i=0;i<slots_.size();++i)if(slots_[i]){
         const auto& sub=*slots_[i];
         const auto v=(sub.sidechain?sub.sidechain->snapshot:sub.snapshot).load(std::memory_order_acquire),stamp=v>>16;
-        if(stamp&&now>=stamp&&now-stamp<=(sub.sidechain?150u:500u)&&
+        const auto clock=sub.source==12?os_gettime_ns()/1000000ULL:now;
+        if(stamp&&clock>=stamp&&clock-stamp<=(sub.source==12?749u:sub.sidechain?150u:500u)&&
             (!sub.sidechain||!sub.sidechain->removed.load(std::memory_order_acquire)))result[i]=float(v&65535)/65535.f;
     }
     return result;

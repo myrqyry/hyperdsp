@@ -1963,8 +1963,8 @@ void EffectBuilder::removeBinding(){
 }
 namespace {
 constexpr const char* routeSources[]={"","LFO","Input envelope","Bass energy","Mid energy","Treble energy",
-    "Sound category confidence","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak"};
-QString routeSourceName(int id){return id>=1&&id<=11?QString::fromUtf8(routeSources[id]):QString("Unknown source (%1)").arg(id);}
+    "Sound category confidence","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak","Audience participation (Synapse)"};
+QString routeSourceName(int id){return id>=1&&id<=12?QString::fromUtf8(routeSources[id]):QString("Unknown source (%1)").arg(id);}
 int channelDomain(int source){return source==6?6:source==7?7:source>=8&&source<=10?8:source==11?11:0;}
 }
 QWidget* EffectBuilder::makeRoutePanel(){
@@ -2006,7 +2006,7 @@ QWidget* EffectBuilder::makeRoutePanel(){
     routeDirection_=new QLabel;routeDirection_->setObjectName("routeDirection");
     routeDirection_->setTextFormat(Qt::PlainText);routeDirection_->setWordWrap(true);
     routeSource_=combo("routeSource","Driven by");
-    for(int i=1;i<=11;++i)routeSource_->addItem(routeSourceName(i),i);
+    for(int i=1;i<=12;++i)routeSource_->addItem(routeSourceName(i),i);
     routeChannel_=combo("routeChannel","Controlling input");
     refreshChannels_=button("Refresh inputs","refreshRouteChannels",panel);routeForm_->addWidget(refreshChannels_);routeRows_[refreshChannels_]=refreshChannels_;
     routeTarget_=combo("routeTarget","Changes control");
@@ -2088,16 +2088,16 @@ void EffectBuilder::inspectRoute(){
         routeRows_.at(field)->setVisible(visible);
     };
     show(routeShape_,active&&source==1);show(routeRate_,active&&source==1);
-    show(routeAttack_,active&&((source>=2&&source<=5)||source==11));
-    show(routeRelease_,active&&((source>=2&&source<=5)||source==11));
+    show(routeAttack_,active&&((source>=2&&source<=5)||source==11||source==12));
+    show(routeRelease_,active&&((source>=2&&source<=5)||source==11||source==12));
     const int duck=active?duckingControl(r):-1;
     show(routeDuckingDepth_,duck>=0);
     if(duck>=0){
         QSignalBlocker block(routeDuckingDepth_);
         routeDuckingDepth_->setValue(-draft_.value("controls").toArray()[duck].toObject().value("bindings").toArray()[0].toObject().value("low").toDouble());
     }
-    routeAttack_->setToolTip(source==11?"Time to ramp to a higher peak.":"Detector attack time constant.");
-    routeRelease_->setToolTip(source==11?"Time to ramp to a lower peak (after missing packets expire, if stopped).":"Detector release time constant.");
+    routeAttack_->setToolTip(source>=11?"Time to ramp to a higher signal.":"Detector attack time constant.");
+    routeRelease_->setToolTip(source>=11?"Time to ramp to a lower signal (including expiry).":"Detector release time constant.");
     show(routeSensitivity_,active&&source>=3&&source<=5);
     show(routeChannel_,active&&channelDomain(source)!=0);show(refreshChannels_,active&&channelDomain(source)!=0);
     show(routeCategory_,active&&source==6);
