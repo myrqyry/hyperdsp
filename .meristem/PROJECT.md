@@ -9,6 +9,12 @@ Standalone deterministic audio effects, DSP plugin host and native music instrum
 - The optional Qt 6/OBS frontend in `src/ui/` provides the [Effect Builder](../docs/effect-builder.md) and [standalone live analysis](../docs/filter-analysis.md). Drafts are separate from applied audio and require explicit Apply. Standalone analysis covers Dynamics, Multiband, Dynamic EQ, and Transient; the last three have interactive controls. DSP-only builds retain processing without the GUI. [Clock Sync](../docs/clock-sync.md) is standalone because it changes frame counts and timestamps.
 - `src/interop/` consumes optional Sound confidence and Sight motion/hand data through versioned OBS procedures. See the [Sound](../docs/sound-interop.md) and [Sight](../docs/sight-interop.md) contracts. Keep producer access off the audio callback and preserve safe fallback when producers or fresh signals are unavailable.
 
+## CLAP qualification (2026-12-07)
+
+- `hyperdsp-clap-probe` uses the pinned official CLAP 1.2.7 SDK to list descriptors, inspect buses and parameters, and execute a bounded offline PCM test with optional plain-value parameter event. The separate `scan-clap.py` discovers descriptors in per-library subprocesses and atomically writes a separate CLAP catalog. This is not yet an OBS graph or instrument backend. See [CLAP qualification](../docs/clap-qualification.md).
+- Local Mint discovery found 212 descriptors across 37 libraries with zero probe failures. The installed DISTRHO 3 Band EQ processed 16,384 stereo frames; its master parameter at −6 dB reduced RMS from 0.08837557 to 0.04418778. The CMake CLAP ABI and scanner tests passed. No cross-platform execution or live real-time qualification yet.
+- For live hosting preserve the existing graph control/audio ownership boundary. CLAP requires a stable main-thread owner per instance, explicit audio-thread lifecycle, a shared DSO registry with no init/deinit concurrent with other instances, callback/restart handling and latency/state/port contracts. Do not treat the isolated tool as a real-time backend or admit its catalog to the graph prematurely.
+
 ## Native instruments and composition (2026-12-07)
 
 - [MIDI Instrument / Chip Lab](../docs/midi-instrument.md) shares the native instrument framework, 36 selectable chip modes, Bass Finger and optional local SoundFont runtime. Chip controls retain hardware-specific behavior; see [Chip Lab](../docs/chip-lab.md).

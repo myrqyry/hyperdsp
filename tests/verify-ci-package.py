@@ -13,7 +13,8 @@ if version not in ("32.2.0", "33.0.3"):
     raise SystemExit("Unsupported version")
 graphs = {p.relative_to(ROOT / "examples/graphs").as_posix(): p for p in (ROOT / "examples/graphs").rglob("*.json")}
 expected = {module, "LICENSE", "data/LICENSE", "tools/hyperdsp-ladspa-probe",
-            "tools/hyperdsp-effects", "tools/scan-ladspa.py"} | {f"data/graphs/{n}" for n in graphs}
+            "tools/hyperdsp-effects", "tools/scan-ladspa.py", "tools/hyperdsp-clap-probe",
+            "tools/scan-clap.py", "data/licenses/clap/LICENSE", "data/licenses/clap/PROVENANCE.md"} | {f"data/graphs/{n}" for n in graphs}
 runtime_line = next(line for line in (build / "CMakeCache.txt").read_text().splitlines()
                     if line.startswith("HYPERDSP_RETRO_RUNTIME_DIR:INTERNAL="))
 runtime = Path(runtime_line.split("=", 1)[1])
@@ -77,6 +78,9 @@ for name in ("License.txt", "PROVENANCE.md"):
 for name in ("LICENSE", "PROVENANCE.md"):
     if (plugin / "data/licenses/cvdsp" / name).read_bytes() != (ROOT / "third_party/cvdsp" / name).read_bytes():
         raise SystemExit("CV_DSP notice mismatch: " + name)
+for name in ("LICENSE", "PROVENANCE.md"):
+    if (plugin / "data/licenses/clap" / name).read_bytes() != (ROOT / "third_party/clap" / name).read_bytes():
+        raise SystemExit("CLAP notice mismatch: " + name)
 for name, source in runtime_assets.items():
     if (plugin / name).read_bytes() != source.read_bytes():
         raise SystemExit(f"Voice runtime asset mismatch: {name}")
@@ -94,11 +98,15 @@ for name, source in graphs.items():
         raise SystemExit(f"Preset mismatch: {name}")
 if (plugin / "tools/scan-ladspa.py").read_bytes() != (ROOT / "tools/scan-ladspa.py").read_bytes():
     raise SystemExit("Scanner script mismatch")
-for tool in ("hyperdsp-ladspa-probe", "hyperdsp-effects"):
+if (plugin / "tools/scan-clap.py").read_bytes() != (ROOT / "tools/scan-clap.py").read_bytes():
+    raise SystemExit("CLAP scanner script mismatch")
+for tool in ("hyperdsp-ladspa-probe", "hyperdsp-effects", "hyperdsp-clap-probe"):
     if not os.access(plugin / "tools" / tool, os.X_OK):
         raise SystemExit(f"Tool executable mode lost: {tool}")
 subprocess.run(["xvfb-run", "-a", str(build / "verify-catalog-obs"), str(plugin / module), str(plugin / "data"), "/usr/lib/ladspa/amp.so"], check=True)
 catalog = output / "catalog.json"
 subprocess.run([sys.executable, str(plugin / "tools/scan-ladspa.py"), "--probe", str(plugin / "tools/hyperdsp-ladspa-probe"), "--output", str(catalog), "/usr/lib/ladspa/amp.so"], check=True)
 subprocess.run([sys.executable, str(ROOT / "tests/verify-library-cli.py"), str(plugin / "tools/hyperdsp-effects"), str(catalog)], check=True)
+subprocess.run([sys.executable, str(ROOT / "tests/verify-clap-probe.py"), str(plugin / "tools/hyperdsp-clap-probe"), str(build / "hyperdsp-clap-fixture.clap")], check=True)
+subprocess.run([sys.executable, str(ROOT / "tests/verify-clap-discovery.py"), str(plugin / "tools/scan-clap.py"), str(plugin / "tools/hyperdsp-clap-probe"), str(build / "hyperdsp-clap-fixture.clap")], check=True)
 print(f"Verified extracted {version} layout, installed scanner, effect CLI and {len(graphs)} presets")

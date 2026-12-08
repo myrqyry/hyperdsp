@@ -285,6 +285,19 @@ python3 tools/scan-ladspa.py --probe build/hyperdsp-ladspa-probe
 
 A failed probe launch, missing explicit path, entirely inaccessible nonempty LADSPA_PATH, or all-failed probe scan preserves the previous catalog. Mixed-success scans retain only successful descriptors and record failed paths. The scanner atomically writes `ladspa-catalog.json` in the OBS plugin configuration directory; the CLI follows the platform defaults described in [external effect discovery](docs/external-effects.md). The installed script and probe are under the plugin's tools directory. The build tree copies the script next to the module for development. Python 3 is needed for discovery, not for audio processing. See [external effect discovery](docs/external-effects.md).
 
+### CLAP discovery and audio qualification
+
+The installed `hyperdsp-clap-probe` and `scan-clap.py` tools discover CLAP descriptors, inspect audio buses and parameter ranges, and test real audio processing in a separate process. For example, using a locally installed Linux plugin:
+
+```sh
+python3 tools/scan-clap.py --probe build/hyperdsp-clap-probe
+build/hyperdsp-clap-probe list /usr/lib/clap/3BandEQ.clap
+build/hyperdsp-clap-probe inspect /usr/lib/clap/3BandEQ.clap studio.kx.distrho.MVerb
+build/hyperdsp-clap-probe check /usr/lib/clap/3BandEQ.clap studio.kx.distrho.MVerb 3 -6
+```
+
+This is a qualification tool, not live CLAP hosting in OBS. Instruments, native plugin GUIs, state restoration, main-thread lifecycle integration with the live graph, and macOS CLAP bundles are not supported yet. See [CLAP qualification](docs/clap-qualification.md).
+
 ## Migration status
 
 HyperDSP registers its own standalone microphone source ID `hyperdsp_mic_filter`, retaining the settings keys and existing graph effect IDs. Sound can keep its historical `mic_modeler_filter` while existing scenes remain unchanged. This avoids a registration collision irrespective of load order.
@@ -295,7 +308,7 @@ Removing the old Mic DSP implementation from Sound still requires coordinated sc
 
 ## Direction
 
-An OBS DSP host with optional Faust and Csound programmable filters and native audio plugin hosting (LADSPA implemented; CLAP/LV2 hosting candidates). JSFX integration needs a license compatibility review before linking YSFX (Apache-2.0) to the inherited GPL-2.0 code. Separate [DPF exports](exports/dpf/README.md) expose the Time engine in LADSPA, LV2, CLAP and VST3 formats; export does not imply hosting support. The optional [RtAudio audition tool](docs/rtaudio.md) reuses convolution outside OBS. See [the development roadmap](docs/roadmap.md) for the agreed broader direction and current implementation boundary.
+An OBS DSP host with optional Faust and Csound programmable filters and native audio plugin hosting (LADSPA implemented; CLAP discovery and isolated audio qualification implemented; live CLAP/LV2 hosting pending). JSFX integration needs a license compatibility review before linking YSFX (Apache-2.0) to the inherited GPL-2.0 code. Separate [DPF exports](exports/dpf/README.md) expose the Time engine in LADSPA, LV2, CLAP and VST3 formats; export does not imply hosting support. The optional [RtAudio audition tool](docs/rtaudio.md) reuses convolution outside OBS. See [the development roadmap](docs/roadmap.md) for the agreed broader direction and current implementation boundary.
 
 ## Provenance
 

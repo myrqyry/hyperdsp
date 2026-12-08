@@ -12,6 +12,8 @@ catalog-obs
 chip-instrument
 chip-mono
 chip-obs
+clap-discovery
+clap-probe
 clock-obs
 clock-sync
 color

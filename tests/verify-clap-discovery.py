@@ -1,0 +1,44 @@
+"""Real descriptor discovery plus failure-safe catalog replacement."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+scanner, probe, plugin = map(Path, sys.argv[1:])
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    nested = root / "nested"
+    nested.mkdir()
+    fixture = nested / "gain.clap"
+    shutil.copy2(plugin, fixture)
+    if sys.platform != "win32":
+        (root / "alias.clap").symlink_to(fixture)
+    output = root / "catalog.json"
+    def run(*paths, worker=probe):
+        return subprocess.run([sys.executable, str(scanner), "--probe", str(worker),
+                               "--output", str(output), *map(str, paths)], capture_output=True, text=True)
+    def success(*paths):
+        result = run(*paths)
+        assert result.returncode == 0, result.stderr
+        return json.loads(output.read_text())
+    data = success(root)
+    assert data["schema"] == 1 and len(data["plugins"]) == 1 and not data["failed"], data
+    assert data["plugins"][0]["id"] == "org.hyperdsp.test.gain", data
+    previous = output.read_bytes()
+    bad = root / "bad.clap"
+    bad.write_bytes(b"not a plugin")
+    assert run(bad).returncode != 0 and output.read_bytes() == previous
+    assert run(root/"missing").returncode != 0 and output.read_bytes() == previous
+    broken = root/"bad-probe.exe"
+    broken.write_bytes(b"not an executable")
+    broken.chmod(0o755)
+    assert run(root,worker=broken).returncode != 0 and output.read_bytes() == previous
+    mixed = success(root)
+    assert len(mixed["plugins"]) == 1 and len(mixed["failed"]) == 1, mixed
+    empty = root/"empty"
+    empty.mkdir()
+    assert success(empty)["plugins"] == []
+    print("CLAP_DISCOVERY_PASS=1")
