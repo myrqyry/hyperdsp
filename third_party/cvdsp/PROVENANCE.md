@@ -17,3 +17,6 @@ The voice receives two small host-facing methods: pitch bend updates the
 oscillator frequencies without retriggering, and release time sets the
 existing ADSR release. Preset recipes and MIDI note arbitration are
 HyperDSP-owned; upstream synthesis and effects are otherwise unchanged.
+
+DCBlocker usage-example comment: reworded a documentation ellipsis to
+avoid a false positive in the repository shipping check. No DSP code changed.

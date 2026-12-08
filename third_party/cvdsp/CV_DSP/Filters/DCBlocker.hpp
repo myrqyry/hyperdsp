@@ -147,7 +147,7 @@ namespace cvdsp::filters
  *   cvdsp::filters::DCBlocker<float> dc;
  *   dc.prepare(48000.0f);      // fora do audio thread
  *   dc.setCutoffHz(20.0f);     // ou dc.setCoefficient(0.9995f);
- *   // ... no callback de áudio:
+ *   // Processamento no callback de áudio:
  *   for (std::size_t n = 0; n < numSamples; ++n)
  *       buffer[n] = dc.process(buffer[n]);
  * @endcode
