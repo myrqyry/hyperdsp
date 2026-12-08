@@ -1,6 +1,7 @@
 #include "framework/dsp/clock_sync.hpp"
 #include <cstdio>
 #include <cmath>
+#include <limits>
 using namespace hyperdsp;
 int main(){
     bool ok=true;
@@ -58,6 +59,36 @@ int main(){
             output+=out.frames;input+=frames;
         }
         ok=ok&&input>=output&&input-output<256;
+    }
+    // A one-channel interleaved converter already produces planar audio.
+    // Its application-owned scratch must not reserve a redundant output plane.
+    ClockSync monoScratch;
+    ok=ok&&monoScratch.prepare(48000,1,1,1000)&&
+        monoScratch.scratchSamples()==ClockSync::max_frames+ClockSync::capacity;
+    ClockSync stereoScratch;
+    ok=ok&&stereoScratch.prepare(48000,2,1,1000)&&
+        stereoScratch.scratchSamples()==2*(ClockSync::max_frames+2*ClockSync::capacity);
+    // Verify exact output against a second mono engine receiving explicitly
+    // sanitized input, including zero-frame priming and discontinuity reset.
+    for(unsigned quality=0;quality<3;++quality){
+        ClockSync a,b;ok=ok&&a.prepare(48000,1,quality,1000)&&b.prepare(48000,1,quality,1000);
+        std::array<float,8192> dirty{},clean{};
+        const float* da[]={dirty.data()},*cb[]={clean.data()};
+        uint64_t count=0;
+        for(unsigned block=0;block<32;++block){
+            unsigned frames=std::array<unsigned,5>{1,120,480,8192,257}[block%5];
+            for(unsigned j=0;j<frames;++j){
+                clean[j]=dirty[j]=float(std::sin(double(count+j)*.037));
+                if(j%37==0){clean[j]=0;dirty[j]=j%2?std::numeric_limits<float>::infinity():std::numeric_limits<float>::quiet_NaN();}
+            }
+            auto ts=1000000000000ULL+count*1000000000ULL/48000+(block>=16?1000000000ULL:0);
+            auto x=a.process(da,frames,ts),y=b.process(cb,frames,ts);
+            ok=ok&&x.valid&&y.valid&&x.frames==y.frames&&x.timestamp==y.timestamp;
+            if(x.valid&&y.valid&&x.frames==y.frames)for(unsigned j=0;j<x.frames;++j)
+                ok=ok&&std::isfinite(x.data[0][j])&&x.data[0][j]==y.data[0][j];
+            count+=frames;
+        }
+        ok=ok&&a.diagnostics().relocks==1&&a.diagnostics().converter_failures==0;
     }
     // Input rate and packet arrival jitter are distinct from the PI correction.
     ClockSync measured;ok=measured.prepare(48000,1,0,100)&&ok;

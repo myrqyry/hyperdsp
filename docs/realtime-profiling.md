@@ -453,3 +453,28 @@ observations, not hard real-time guarantees. 192 kHz, multi-source,
 physical hardware, alternate CPUs/OSs and arbitrary IR content are not
 qualified by this matrix. Do not use the synthetic IRs as listening presets;
 their dense coefficients can produce large output gain.
+
+## Mono Clock Sync scratch reuse — 2026-12-07
+
+Mono converter output already has the required planar layout. Reuse its
+prepared packed buffer until the next callback; eliminate the extra 8,704
+float allocation (34 KiB, about one third of the application-owned mono
+scratch) and the per-packet output copy. Multichannel deinterleaving,
+input sanitation, converter quality, timestamps and the PI loop are unchanged.
+The new core test checks scratch capacity and exact equivalence to sanitized
+input across all three qualities, variable/maximum packet sizes, priming and
+reset. Linux actual libobs clock capture passed.
+
+Eight alternating-order mono benchmark runs (four before/four after,
+48 kHz, 120/480 frames, cold start, telemetry, concurrent no-op edits)
+plus a candidate stereo structural run: 36,000 callbacks across both builds,
+zero observed allocator/free calls, waveform/timestamp errors or callback
+budget overruns. Baseline is the preexisting local build binary, not a fresh
+isolated build of HEAD. Timing variation across runs does not establish a
+CPU speedup; the deterministic scratch/copy reduction is the benefit.
+An independent build against the exact previous and candidate headers
+compared 2,725,180 bytes of frame counts, timestamps and mono float output
+across all three qualities, variable/max packets, nonfinite inputs, drift
+and discontinuity. The serialized outputs matched byte-for-byte (SHA-256
+3e4d8e220b7ad21d40eddfcec08402c5a3c706163bcae2bbda765fc1404664a6).
+No claim about physical-device underruns or other DSP paths.

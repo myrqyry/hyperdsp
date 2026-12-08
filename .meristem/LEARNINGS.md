@@ -507,3 +507,23 @@ actual OBS test passed. Higher-resolution measured tract with
 original lengths, full vowel inventory and listening comparison
 remain open. MRI subject is not historical IBM 704/Dandy voice.
 No install/push; unrelated Builder edits preserved.
+
+## 2026-12-07 — Reuse converter output for mono
+
+Clock Sync uses libsamplerate's interleaved output directly for one channel;
+that is already planar. Preserve the existing prepared-state lifetime and
+input sanitization rather than introducing a global buffer pool. Removed
+8,704 floats (34 KiB) of mono scratch and one output copy per packet.
+Multichannel path unchanged. RED missing scratch diagnostic, GREEN rebuilt
+clock-sync and actual clock-obs tests; 36,000 audited callbacks across
+paired mono baseline/candidate and candidate stereo structural runs, no
+observed allocations/frees, errors or deadline overruns. Timing does not
+establish a CPU speedup; baseline preexisting local build. Other ongoing
+retro/surround edits preserved. No installation or publication.
+Independent exact old/new header builds serialized 2,725,180 bytes of
+frame counts, timestamps and mono samples; SHA-256 matched. Configured
+suite: 85/96 passed initially, 10 missing executables and stale CLI
+assertion. Rebuilt those targets and CLI; all 12 selected rerun cases
+(including catalog fixture dependency) passed, covering all 96 across
+both runs. Not a fresh rebuild of all test executables. Logs
+/tmp/hyperdsp-clock-mono-{full,missing-build,missing-ctest,paired,stereo,focused}.log.

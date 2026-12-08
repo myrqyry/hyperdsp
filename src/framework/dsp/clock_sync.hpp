@@ -37,10 +37,12 @@ public:
         int error=0;
         std::unique_ptr<SRC_STATE,Deleter> next(src_new(types[quality],int(channels),&error));
         if(!next)return false;
-        std::vector<float> input(max_frames*channels),packed(capacity*channels),planar(capacity*channels);
+        std::vector<float> input(max_frames*channels),packed(capacity*channels),planar(channels>1?capacity*channels:0);
         state_=std::move(next);input_.swap(input);packed_.swap(packed);planar_.swap(planar);
         rate_=rate;channels_=channels;limit_=limit_ppm*1e-6;relocks_=invalid_packets_=converter_failures_=0;reset(ResetReason::initial);return true;
     }
+    // Application-owned scratch only; converter-internal memory is excluded.
+    size_t scratchSamples()const noexcept{return input_.capacity()+packed_.capacity()+planar_.capacity();}
     void reset(ResetReason reason=ResetReason::external){
         if(state_)src_reset(state_.get());
         started_=false;anchor_=last_=produced_=consumed_=0;last_frames_=0;
@@ -107,7 +109,10 @@ public:
            fraction>max-anchor_-whole*1000000000ULL||
            uint64_t(out.frames)*1000000000ULL/rate_>max-anchor_-whole*1000000000ULL-fraction)return invalid();
         out.timestamp=anchor_+whole*1000000000ULL+fraction;
-        for(unsigned c=0;c<channels_;++c){
+        // For mono, packed output is already planar. The prepared engine
+        // owns it through the same next-callback boundary as planar_.
+        if(channels_==1)out.data[0]=packed_.data();
+        else for(unsigned c=0;c<channels_;++c){
             auto* dest=planar_.data()+c*capacity;out.data[c]=dest;
             for(unsigned j=0;j<out.frames;++j)dest[j]=packed_[j*channels_+c];
         }
