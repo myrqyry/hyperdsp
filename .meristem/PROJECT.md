@@ -1,13 +1,25 @@
 # HyperDSP
 
-Standalone deterministic audio effects and DSP plugin host for OBS. HyperDSP is the audio counterpart to HyperShader, not a Live Latent Lab submodule.
+Standalone deterministic audio effects, DSP plugin host and native music instruments/composition tools for OBS. HyperDSP is the audio counterpart to HyperShader, not a Live Latent Lab submodule.
 
 ## Current architecture
 
-- `CMakeLists.txt` builds a C++20 OBS module. `src/plugin-main.cpp` registers the filters; `src/engines/` and `src/framework/` hold reusable DSP and processing infrastructure beneath the OBS adapters. Shared effect metadata feeds native selectors, graph parameter validation, and the effect library. See [README](../README.md) and the [effect library contract](../docs/effect-library.md).
+- `CMakeLists.txt` builds a C++20 OBS module. `src/plugin-main.cpp` registers the sources and filters; `src/engines/` and `src/framework/` hold reusable DSP and processing infrastructure beneath the OBS adapters. Shared effect metadata feeds native selectors, graph parameter validation, and the effect library. See [README](../README.md) and the [effect library contract](../docs/effect-library.md).
 - The [effect graph](../docs/effect-graph.md) is a bounded, versioned serial/parallel graph with native effects, gain/weighted mixing, and locally cataloged LADSPA nodes. Prepare candidates off the real-time callback; reject invalid edits without displacing the accepted graph. Processing uses bounded, preallocated buffers. Alignment covers known fixed native latency, not arbitrary LADSPA latency or OBS-wide synchronization. LADSPA libraries execute trusted native code.
 - The optional Qt 6/OBS frontend in `src/ui/` provides the [Effect Builder](../docs/effect-builder.md) and [standalone live analysis](../docs/filter-analysis.md). Drafts are separate from applied audio and require explicit Apply. Standalone analysis covers Dynamics, Multiband, Dynamic EQ, and Transient; the last three have interactive controls. DSP-only builds retain processing without the GUI. [Clock Sync](../docs/clock-sync.md) is standalone because it changes frame counts and timestamps.
 - `src/interop/` consumes optional Sound confidence and Sight motion/hand data through versioned OBS procedures. See the [Sound](../docs/sound-interop.md) and [Sight](../docs/sight-interop.md) contracts. Keep producer access off the audio callback and preserve safe fallback when producers or fresh signals are unavailable.
+
+## Native instruments and composition (2026-12-07)
+
+- [MIDI Instrument / Chip Lab](../docs/midi-instrument.md) shares the native instrument framework, 36 selectable chip modes, Bass Finger and optional local SoundFont runtime. Chip controls retain hardware-specific behavior; see [Chip Lab](../docs/chip-lab.md).
+- [Sequencer and Song Composer](../docs/song-composer.md) are distinct audio source IDs, sharing the schema-6 SongPlayer and instrument engines. Sequencer owns the four-channel rack, eight patterns, piano roll, sampler, chord stacks, swing and mixer. Composer owns the 32-bar arrangement, song transport and exports. Explicit UUID-based import copies saved sequencer patterns/instruments/mix/tempo into the composer draft, preserving the arrangement; it is not a live link. Existing composer sources retain local pattern editing.
+- User wants these editors in native OBS Properties, with the sampler inline in the sequencer rather than a separate source or window. Qt host detection is guarded by a recognized native layout, source identity and property hint; native OK commits the draft, Cancel restores opening settings. Fallback editor available on unsupported hosts. No Aftermarket dependency or private OBS ABI linkage.
+- Each source renders on its own worker. Keep musical timing and DSP off the UI/render callback. Live mixer updates preserve transport and independent draft edits. Legacy schema 1–5 songs remain readable. Local WAV assets stay at their original paths. MIDI/WAV export and optional local Songsee analysis use the same arrangement; analysis is offline, not a live control signal.
+- Current priority is the FruityLoops-inspired composition workflow: expandable channels, independent polyphonic notes, richer arrangement/clip editing, sample library and slicing, per-channel effects and automation. Preserve the separate sequencer/composer workflow; avoid diverting into adjacent analysis tooling. See roadmap and feature requests.
+
+## Latest local qualification (2026-12-07)
+
+At a9245a7 the configured Linux Release suite passed 96/96, the isolated actual OBS frontend fixture passed 10/10 (including inline sampler, native OK/Cancel and transfer), and the installed libobs composer/sequencer audio fixture passed. Themed native interfaces were inspected. This is local evidence, not a new hosted cross-platform qualification. Earlier hosted CI results below are historical. No physical listening, live cross-source pattern synchronization or independent overlapping-note support is established.
 
 ## Verification and project authorities
 
@@ -20,7 +32,7 @@ Standalone deterministic audio effects and DSP plugin host for OBS. HyperDSP is 
 
 Sidechain UX direction: user wants setup to be dead simple and obvious even to someone comfortable with wiring. Prefer a named, directional connection and concrete quiet/loud outcomes over opaque signed depths or IDs. First slice adds shared native route summaries, Builder + Sidechain for existing macros and per-binding direction/value illustration (draft only); renames preserve UUID and missing sources remain explicit. User explicitly wants easy entry points with full professional editability, not hiding useful controls to look clean. The Builder's Lower volume when… appends ordinary graph gain/control/route objects without replacing the draft; direct dB-range edit updates the actual macro endpoint. Source 11 now exposes independent attack/release; all normal route/macro/node editors remain available. Next: live signal/contribution meters, optional visual control cables, sensitivity/threshold and no-existing-filter setup.
 
-## Current qualification (2026-11-27)
+## Earlier qualification (2026-11-27)
 
 The merged real-time refactor removes HyperDSP processing mutexes from all 15 adapters using bounded ownership handoff; telemetry is bounded and nonblocking for audio. Ordinary edits preserve state, structural replacement can reset it. [Profiling](../docs/realtime-profiling.md) records measured Linux callback allocation/timing and isolated mixer evidence. All eight hosted [CI targets](../docs/ci.md) passed 59 required cases and package verification at the final PR #2 head. Post-merge Apple Silicon Color fallback and LADSPA contention fixture corrections passed all eight native targets at 9026c97 in run 46092205201. Subsequent sidechain commits require their own qualification. This does not establish physical audio, live producer, extreme scheduling or native audition playback qualification. Historical milestones below are preserved as evidence, not current status.
 

@@ -125,6 +125,31 @@ Standalone conventional audio effects and hosting for OBS, with optional inputs 
 
 
 
+## Music composition: verified foundation and remaining work
+
+The native [Sequencer and Song Composer](song-composer.md) are separate
+OBS audio sources, sharing the same worker-owned player and schema-6
+settings. The sequencer provides four tracks, eight one-bar patterns,
+a step rack, piano roll, chord stacks, swing, Euclidean rhythm generation,
+sample waveform editing and live stereo mixing. The composer provides
+a 32-bar graphical arrangement and explicit saved-pattern import from a
+sequencer. Existing composer sources retain local pattern editing.
+Both use native Properties, with an inline sampler and native OK/Cancel
+on the verified Linux frontend. MIDI/WAV export and optional local Songsee
+analysis are available; the latter does not publish live musical signals.
+
+Composition remains the priority. Pending: adjustable channel/pattern
+capacity, independent overlapping notes and finer onset timing, richer
+clip placement/layering, sample audition/library/slicing/loop crossfades,
+per-channel effect chains and automation, MIDI recording, optional
+live sequencer linking and clock synchronization. These are not shipped
+features. Preserve independent source state, local-first instruments,
+native theme inheritance and backward compatibility.
+
+At a9245a7, 96/96 configured Linux CTests, 10/10 actual isolated frontend
+checks and installed audio fixture passed. Current hosted cross-platform
+qualification is still pending.
+
 ## Optional audio ecosystem interoperability
 
 Reference: [atkAudio Plugin for OBS](https://github.com/atkAudio/PluginForObsRelease/).

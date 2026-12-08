@@ -86,12 +86,13 @@ Macro Strip and HyperShaderFX, but neither is changed here.
 
 ## Scope and follow-up
 
-This is a first usable pattern/song composer, not a full DAW.
+This is a working pattern sequencer and song arrangement tool, not a full DAW.
 Four fixed tracks, eight fixed one-bar patterns, one pattern per
 bar, one note onset per track/step, variable gate, internal clock and preset synth instruments or WAV one-shots. No SoundFont track,
 independently overlapping note editor, sub-step note onset, MIDI
-recording/export, per-track OBS outputs, independent custom chip
-patch editor integration or Timeline synchronization. Chip noise
+recording, per-track OBS outputs, per-channel effect chains, independent
+custom chip patch editor integration or Timeline synchronization. MIDI
+and WAV export are implemented; see below. Chip noise
 presets remain available. No automatic playback or demo insertion.
 
 ## Verification
@@ -194,8 +195,8 @@ File (format 1, 480 PPQN, 4/4 conductor track plus four named instrument
 tracks). The exported song includes tempo, repeated pattern order,
 sixteenth-note positions, the effective variable note gate, MIDI velocity and channel
 volume and pan. Each track uses its own MIDI channel; muted or non-soloed tracks have no note
-events. WAV channels export C4 triggers, because pitch is not used by the
-one-shot engine. Reassign sample instruments and synth patches in the
+events. Unpitched WAV channels export C4 triggers; pitched sampler
+channels retain their MIDI note pitches. Reassign sample instruments and synth patches in the
 destination DAW; the MIDI file does not embed rendered audio, samples or
 hardware chip presets. No General MIDI program number is inferred.
 Export does not save the OBS draft, change the transport or edit the source.
@@ -323,7 +324,8 @@ Notes sustain over empty steps, end at the next onset or bar end,
 and retain their scheduled note-off when a live edit is queued.
 Old schema-1/2 arrangements load with the original length 3.
 MIDI export uses the same effective gate; WAV and live playback share
-the native player. Sample one-shots still ignore pitch and note-off.
+the native player. Sampler channels ignore pitch and note-off by default;
+Follow piano roll pitch and Follow note length enable these separately.
 
 Click a pattern lane under a bar in the graphical playlist to assign
 that pattern. Set length explicitly to enable more bars. The optional
@@ -430,7 +432,7 @@ WAV export follows the actual sampler. No arbitrary chord polyphony,
 sample slicing, library browser or independent preview playback.
 
 Apply to draft updates only the selected channel's sampler settings;
-Save/Play commits the song. Changing sample controls requires a
+Save/Play or native OK commits the song. Changing sample controls requires a
 player rebuild and stops playback on Save. Replacing the WAV resets
 the sampler controls. The editor rejects a stale channel/path/settings
 snapshot. Schema 6 stores bounded sampler controls; schema 1–5

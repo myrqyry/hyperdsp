@@ -330,10 +330,12 @@ See [Runtime setup](docs/runtime-setup.md) and [MIDI instrument](docs/midi-instr
 with editors in native OBS Properties. Save patterns in the sequencer, then
 import them into the composer for arrangement. Existing songs remain editable.
 
-A pattern-first music composer audio source with a native 16-step
-channel rack, four chip/Bass Finger or WAV sample tracks, eight patterns and an
-editable 32-bar playlist. Songs persist with the OBS source and
-play through the actual instrument engines. See [Song Composer](docs/song-composer.md).
+The sequencer includes a 16-step channel rack, piano roll, four
+chip/Bass Finger or WAV sampler tracks, eight patterns, swing, chord
+stacks and a live mixer. The composer arranges imported patterns in a
+32-bar playlist and exports MIDI or WAV. Both sources persist their own
+settings and play through the actual instrument engines. Imports are
+snapshots, not live links. See [Sequencer and Song Composer](docs/song-composer.md).
 
 ### Bass Finger
 
