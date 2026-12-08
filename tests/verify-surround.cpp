@@ -43,6 +43,17 @@ int main(){
  s.center=.2;s.spread=.8;s.output_db=-3;a.set(s);b.set(s);
  float* p[8];for(unsigned c=0;c<8;++c)p[c]=x[c].data();a.process(p,8,1500);
  for(unsigned i=0;i<1500;++i){for(unsigned c=0;c<8;++c)p[c]=&y[c][i];b.process(p,8,1);}
+ unsigned mismatches=0,first_channel=0,first_sample=0;
+ double partition_error=0;
+ for(unsigned c=0;c<8;++c)for(unsigned i=0;i<1500;++i){
+  if(x[c][i]!=y[c][i]){
+   if(!mismatches){first_channel=c;first_sample=i;}
+   ++mismatches;
+   partition_error=std::max(partition_error,std::abs(double(x[c][i])-double(y[c][i])));
+  }
+ }
+ if(mismatches)std::fprintf(stderr,"SURROUND_PARTITION mismatches=%u max_error=%.12g first_channel=%u first_sample=%u block=%a single=%a\n",
+     mismatches,partition_error,first_channel,first_sample,double(x[first_channel][first_sample]),double(y[first_channel][first_sample]));
  ok&=x==y&&error<4e-7&&delays==8;
  std::printf("SURROUND_CORE_PASS=%d fold_max_error=%g exact_delays=%u partition=%d\n",ok,error,delays,x==y);return ok?0:1;
 }

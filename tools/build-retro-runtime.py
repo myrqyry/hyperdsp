@@ -17,6 +17,25 @@ SHA256 = "bb4338102ff3b49a81423da8a1a158b420124b055b60fa76cfb4b18677130a23"
 def run(*args):
     subprocess.run([str(arg) for arg in args], check=True)
 
+def patch_compat_headers(source):
+    """Keep native include-next on GCC/Clang; select shims on MSVC."""
+    for name in ("endian", "unistd", "getopt"):
+        header = source / "src/include/compat" / (name + ".h")
+        contents = header.read_text()
+        old = f"#if __has_include_next(<{name}.h>)"
+        if contents.count(old) != 1 or not contents.rstrip().endswith("#endif"):
+            raise SystemExit(f"Unexpected upstream compatibility header: {name}")
+        contents = contents.replace(old,
+            "#if defined(__has_include_next)\n"
+            "#define HYPERDSP_ESPEAK_HAS_INCLUDE_NEXT(h) __has_include_next(h)\n"
+            "#else\n"
+            "#define HYPERDSP_ESPEAK_HAS_INCLUDE_NEXT(h) 0\n"
+            "#endif\n"
+            f"#if HYPERDSP_ESPEAK_HAS_INCLUDE_NEXT(<{name}.h>)", 1)
+        before, end = contents.rsplit("#endif", 1)
+        header.write_text(before + "#undef HYPERDSP_ESPEAK_HAS_INCLUDE_NEXT\n#endif" + end)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
@@ -48,6 +67,7 @@ def main():
             raise SystemExit("Unexpected upstream dependency configuration")
         deps.write_text(contents.replace(old,
             "if (DEFINED USE_LIBSONIC AND NOT USE_LIBSONIC)\n  set(HAVE_LIBSONIC OFF)\nelseif (SONIC_LIB AND SONIC_INC)", 1))
+        patch_compat_headers(source)
         build = work / "build"
         run("cmake", "-S", source, "-B", build,
             "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",

@@ -86,9 +86,12 @@ for name, source in runtime_assets.items():
         raise SystemExit(f"Voice runtime asset mismatch: {name}")
 if not os.access(plugin / "data/retro-runtime/espeak-ng", os.X_OK):
     raise SystemExit("Voice renderer executable mode lost")
-voice_env = dict(os.environ, PATH="/nonexistent", ESPEAK_DATA_PATH="/nonexistent")
-subprocess.run([str(build / "verify-retro-speech-obs"), str(plugin / module),
-                str(plugin / "data"), "OFF", "ON"], check=True, env=voice_env)
+# Xvfb and its helpers must start with the host PATH. Only the actual
+# libobs child gets the hermetic speech environment.
+subprocess.run(["xvfb-run", "-a", "/usr/bin/env", "PATH=/nonexistent",
+                "ESPEAK_DATA_PATH=/nonexistent",
+                str(build / "verify-retro-speech-obs"), str(plugin / module),
+                str(plugin / "data"), "OFF", "ON"], check=True)
 
 for name in ("LICENSE", "data/LICENSE"):
     if (plugin / name).read_bytes() != (ROOT / "LICENSE").read_bytes():
