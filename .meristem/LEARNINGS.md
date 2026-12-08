@@ -527,3 +527,7 @@ assertion. Rebuilt those targets and CLI; all 12 selected rerun cases
 (including catalog fixture dependency) passed, covering all 96 across
 both runs. Not a fresh rebuild of all test executables. Logs
 /tmp/hyperdsp-clock-mono-{full,missing-build,missing-ctest,paired,stereo,focused}.log.
+
+## 2026-12-07 — Plugin discovery failure versus empty inventory
+
+Element scanner review exposed the distinction between a failed scan and a valid empty result. HyperDSP now rejects probe launch errors, missing explicit CLI roots, entirely inaccessible nonempty LADSPA_PATH, and all-failed probe runs before atomic catalog replacement. Mixed results publish successful descriptors only and record failed libraries; do not persistently blacklist plugins based on scanner infrastructure failures. The real SDK amplifier and invalid-probe/library regression cases in `tests/verify-catalog-discovery.py` verify catalog preservation and valid empty scans.

@@ -66,8 +66,15 @@ def main():
         parser.error("build hyperdsp-ladspa-probe and pass --probe")
     configured = os.environ.get("LADSPA_PATH")
     roots = args.paths or ([Path(p).expanduser() for p in configured.split(os.pathsep) if p] if configured is not None else default_roots())
+    if args.paths and any(not (p.is_file() or p.is_dir()) for p in roots):
+        print("Explicit LADSPA scan path missing or inaccessible; catalog unchanged", file=sys.stderr)
+        return 1
+    if not args.paths and configured is not None and roots and not any(p.is_file() or p.is_dir() for p in roots):
+        print("No configured LADSPA_PATH roots accessible; catalog unchanged", file=sys.stderr)
+        return 1
     paths = library_candidates(roots)
     effects, failed = [], []
+    completed = 0
     for path in paths:
         if "\t" in str(path) or "\n" in str(path):
             continue
@@ -75,12 +82,18 @@ def main():
             proc = subprocess.run([str(args.probe.resolve()), str(path)], stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", timeout=3,
                                   cwd=tempfile.gettempdir())
-        except (subprocess.TimeoutExpired, OSError):
-            failed.append(str(path))
+        except OSError as exc:
+            # A worker launch failure is not evidence about any plugin. Do not
+            # publish a partial or empty catalog from an unreliable scan.
+            print(f"Could not launch LADSPA probe: {exc}; catalog unchanged", file=sys.stderr)
+            return 1
+        except subprocess.TimeoutExpired:
+            failed.append(path.as_posix())
             continue
         if proc.returncode:
-            failed.append(str(path))
+            failed.append(path.as_posix())
             continue
+        completed += 1
         current = None
         expected = None
         def finish():
@@ -108,6 +121,9 @@ def main():
                 expected=int(parts[4]);current["controls"]=[]
             effects.append(current)
         finish()
+    if failed and not completed:
+        print(f"All {len(failed)} LADSPA probes failed; catalog unchanged", file=sys.stderr)
+        return 1
     effects.sort(key=lambda e: (e["name"].casefold(), e["path"], e["label"]))
     args.output.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.NamedTemporaryFile(mode="w",dir=args.output.parent,delete=False) as f:
@@ -116,4 +132,4 @@ def main():
     os.replace(temp,args.output)
     print(f"{len(effects)} compatible descriptors from {len(paths)} libraries; {len(failed)} probes failed/skipped; {args.output}")
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

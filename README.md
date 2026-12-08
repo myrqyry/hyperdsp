@@ -283,7 +283,7 @@ For custom installs, set the platform-separated `LADSPA_PATH` (colon on POSIX, s
 python3 tools/scan-ladspa.py --probe build/hyperdsp-ladspa-probe
 ```
 
-The scanner atomically writes `ladspa-catalog.json` in the OBS plugin configuration directory; the CLI follows the platform defaults described in [external effect discovery](docs/external-effects.md). The installed script and probe are under the plugin's tools directory. The build tree copies the script next to the module for development. Python 3 is needed for discovery, not for audio processing. See [external effect discovery](docs/external-effects.md).
+A failed probe launch, missing explicit path, entirely inaccessible nonempty LADSPA_PATH, or all-failed probe scan preserves the previous catalog. Mixed-success scans retain only successful descriptors and record failed paths. The scanner atomically writes `ladspa-catalog.json` in the OBS plugin configuration directory; the CLI follows the platform defaults described in [external effect discovery](docs/external-effects.md). The installed script and probe are under the plugin's tools directory. The build tree copies the script next to the module for development. Python 3 is needed for discovery, not for audio processing. See [external effect discovery](docs/external-effects.md).
 
 ## Migration status
 
