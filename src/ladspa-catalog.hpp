@@ -46,6 +46,7 @@ inline bool catalog_matches(const CatalogEntry& e,const std::string& query){
 }
 struct CatalogScan {
     static std::string start();
+    static std::string start_clap();
     static std::string status();
     static void stop();
 };

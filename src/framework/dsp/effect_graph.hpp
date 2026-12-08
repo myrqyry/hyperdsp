@@ -4,6 +4,7 @@
 #include "fractional_delay.hpp"
 #include "engines/mic_dsp_engine.hpp"
 #include "ladspa_engine.hpp"
+#include "clap_engine.hpp"
 #include <memory>
 #include <variant>
 #include <functional>
@@ -68,7 +69,11 @@ public:
     static_assert(std::is_trivially_copyable_v<ParameterSnapshot>);
 private:
     struct Node {
-        std::variant<GainNode,std::unique_ptr<Amp>,std::unique_ptr<Pedal>,std::unique_ptr<Color>,std::unique_ptr<Spectral>,std::unique_ptr<NativeFilter>,std::unique_ptr<Dynamics>,std::unique_ptr<Multiband>,std::unique_ptr<Stereo>,std::unique_ptr<Transient>,std::unique_ptr<BandTransient>,std::unique_ptr<DynamicEq>,std::unique_ptr<TimeEffect>,std::unique_ptr<Space>,std::unique_ptr<Formant>,std::unique_ptr<MicNode>,std::unique_ptr<LadspaEngine>> engine{GainNode{}};
+        std::variant<GainNode,std::unique_ptr<Amp>,std::unique_ptr<Pedal>,std::unique_ptr<Color>,std::unique_ptr<Spectral>,std::unique_ptr<NativeFilter>,std::unique_ptr<Dynamics>,std::unique_ptr<Multiband>,std::unique_ptr<Stereo>,std::unique_ptr<Transient>,std::unique_ptr<BandTransient>,std::unique_ptr<DynamicEq>,std::unique_ptr<TimeEffect>,std::unique_ptr<Space>,std::unique_ptr<Formant>,std::unique_ptr<MicNode>,std::unique_ptr<LadspaEngine>
+#ifdef __linux__
+        ,std::unique_ptr<ClapEngine>
+#endif
+        > engine{GainNode{}};
         std::function<void(const Values&)> apply;
         ParameterEntry parameters;
         bool mapped=false;
@@ -236,6 +241,13 @@ public:
     }
     unsigned latency()const{return latency_;}
     bool latency_known()const{return !unknown_latency_;}
+    // Only the immutable variant and the engine's atomic fault flag are read.
+    bool external_failed()const{
+#ifdef __linux__
+        for(auto& n:nodes_)if(auto* e=std::get_if<std::unique_ptr<ClapEngine>>(&n.engine);e&&(*e)->failed())return true;
+#endif
+        return false;
+    }
     static std::unique_ptr<PreparedGraph> prepare(const GraphSpec& s,unsigned rate,unsigned channels,std::string& error,const std::vector<std::string>& allowed={},const Parameters& overrides={}){
         error.clear();
         auto fail=[&](std::string why)->std::unique_ptr<PreparedGraph>{error=std::move(why);return nullptr;};
@@ -284,7 +296,7 @@ public:
         unsigned edges=0;
         for(int i=0;i<count;++i){
             auto& n=s.nodes[i];
-            if(n.inputs.empty()||n.inputs.size()>8||n.params.size()>(n.effect.starts_with("ladspa:")?259:24))return fail("Invalid node input or parameter count");
+            if(n.inputs.empty()||n.inputs.size()>8||n.params.size()>((n.effect.starts_with("ladspa:")||n.effect.starts_with("clap:"))?259:24))return fail("Invalid node input or parameter count");
             edges+=n.inputs.size();if(edges>32)return fail("At most 32 edges");
             for(auto& e:n.inputs)if(e.source<-1||e.source>=count||!std::isfinite(e.weight)||std::abs(e.weight)>4)return fail("Invalid edge");
         }
@@ -440,6 +452,30 @@ public:
                 auto engine=std::make_unique<Formant>();
                 if(!bind_native(n,engine.get(),settings,formant_parameters,mappings[i],g->values_))return fail("Invalid continuous parameter binding: "+spec.effect);
                 engine->reset(rate,settings);n.engine=std::move(engine);
+#ifdef __linux__
+            }else if(spec.effect.starts_with("clap:")){
+                if(std::find(allowed.begin(),allowed.end(),spec.effect)==allowed.end())return fail("CLAP effect not in the local scanned catalog");
+                auto id=spec.effect.substr(5);auto sep=id.find('\t');
+                if(sep==std::string::npos||id.find('\t',sep+1)!=std::string::npos)return fail("Invalid CLAP identity");
+                auto engine=std::make_unique<ClapEngine>();
+                if(!engine->open(id.substr(0,sep),id.substr(sep+1),rate,channels))return fail("Cannot prepare compatible CLAP effect");
+                for(auto& [key,value]:spec.params){
+                    int index=engine->find(key);
+                    if(index<0||!engine->valid(unsigned(index),value))return fail("Invalid CLAP parameter: "+key);
+                    engine->set(unsigned(index),value);
+                }
+                std::vector<std::pair<unsigned,Mapping>> bindings;
+                for(auto& b:mappings[i]){
+                    int index=engine->find(b.key);
+                    if(index<0||!engine->valid(unsigned(index),b.lo,true)||!engine->valid(unsigned(index),b.hi,true))return fail("Invalid CLAP macro: "+b.key);
+                    bindings.emplace_back(unsigned(index),b);
+                }
+                if(!bindings.empty()){
+                    auto apply=[e=engine.get(),bindings](const Values& v){for(auto& [index,b]:bindings)e->set(index,b.value(v));};
+                    apply(g->values_);n.mapped=true;n.apply=std::move(apply);
+                }
+                own_latency=engine->latency();n.engine=std::move(engine);
+#endif
             }else if(spec.effect.starts_with("ladspa:")){
                 if(std::find(allowed.begin(),allowed.end(),spec.effect)==allowed.end())
                     return fail("LADSPA effect not in the local scanned catalog");

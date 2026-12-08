@@ -27,6 +27,9 @@ with tempfile.TemporaryDirectory() as tmp:
     data = success(root)
     assert data["schema"] == 1 and len(data["plugins"]) == 1 and not data["failed"], data
     assert data["plugins"][0]["id"] == "org.hyperdsp.test.gain", data
+    detailed=success("--inspect",root)
+    entry=detailed["plugins"][0]
+    assert entry["inspected"] and entry["channels"]==2 and entry["parameters"][0]["id"]==17,entry
     previous = output.read_bytes()
     bad = root / "bad.clap"
     bad.write_bytes(b"not a plugin")

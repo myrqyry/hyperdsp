@@ -1281,11 +1281,18 @@ EffectBuilder::EffectBuilder(QWidget* parent,QString storagePath,QString bundled
     auto* tabs=new QTabWidget;tabs->setObjectName("builderTabs");auto* libraryPanel=new QWidget;auto* libLayout=new QVBoxLayout(libraryPanel);libLayout->setContentsMargins(3,3,3,3);
     search_=new QLineEdit;search_->setObjectName("search");search_->setPlaceholderText("Search effects, makers, categories…");
     library_=new QListWidget;library_->setObjectName("library");library_->setAlternatingRowColors(true);
-    auto* add=button("Add selected effect","addNode",this);auto* scan=button("Scan installed","scanEffects",this);auto* reload=button("Reload","reloadEffects",this);
+    auto* add=button("Add selected effect","addNode",this);auto* scan=button("Scan LADSPA","scanEffects",this);auto* reload=button("Reload","reloadEffects",this);
     auto* insert=button("Insert on cable","insertNode",this);
     insert->setToolTip("Select a cable and an effect to insert without changing live audio");
-    auto* libButtons=new QHBoxLayout;libButtons->addWidget(add,1);libButtons->addWidget(insert);libButtons->addWidget(scan);libButtons->addWidget(reload);
-    libLayout->addWidget(search_);libLayout->addWidget(library_,1);libLayout->addLayout(libButtons);
+    auto* libButtons=new QHBoxLayout;libButtons->addWidget(add,1);libButtons->addWidget(insert);
+    auto* scanButtons=new QHBoxLayout;scanButtons->addWidget(scan);
+#ifdef __linux__
+    auto* scanClap=button("Scan CLAP","scanClapEffects",this);scanButtons->addWidget(scanClap);
+    scanClap->setToolTip("Inspect installed CLAP effects in isolated processes");
+    connect(scanClap,&QPushButton::clicked,this,[this]{message(qs(CatalogScan::start_clap()));});
+#endif
+    scanButtons->addWidget(reload);
+    libLayout->addWidget(search_);libLayout->addWidget(library_,1);libLayout->addLayout(libButtons);libLayout->addLayout(scanButtons);
     tabs->addTab(libraryPanel,"Effects");
     auto* inspector=new QWidget;auto* inspectorLayout=new QVBoxLayout(inspector);inspectorLayout->setContentsMargins(3,3,3,3);
     liveEdit_=new QCheckBox("Live parameters",this);
@@ -1780,7 +1787,9 @@ QJsonArray EffectBuilder::inventory()const{
     obs_audio_info ai{};unsigned rate=48000,channels=2;
     if(obs_get_audio_info(&ai)){rate=ai.samples_per_sec;channels=get_audio_channels(ai.speakers);}
     QJsonArray out;
-    for(auto& e:effect_library(read_catalog(),channels)){
+    auto entries=effect_library(read_catalog(),channels);
+    append_clap_effects(entries,read_clap_catalog(),channels);
+    for(auto& e:entries){
         auto* item=obs_data_create();obs_data_set_string(item,"id",e.id.c_str());obs_data_set_string(item,"name",e.name.c_str());
         obs_data_set_string(item,"category",e.category.c_str());obs_data_set_string(item,"format",e.format.c_str());
         obs_data_set_string(item,"maker",e.maker.c_str());obs_data_set_bool(item,"compatible",e.compatible);
@@ -1846,7 +1855,7 @@ void EffectBuilder::redraw(){
     for(int i=0;i<count;++i){
         auto e=metadata(nodes[i].toObject().value("effect").toString());
         QString title=QString::number(i+1)+" · "+effectName(e);
-        output_->addItem(title,i);card(title,i,156,e.value("format").toString()=="ladspa"?"ladspa":"native");
+        output_->addItem(title,i);card(title,i,156,e.value("format").toString()=="native"?"native":"ladspa");
     }
     card("OUTPUT",output_id,100,"terminal");
     output_->setCurrentIndex(output_->findData(out));
@@ -1954,7 +1963,7 @@ void EffectBuilder::inspect(){
     auto params=n.value("params").toObject();
     for(auto value:meta.value("parameters").toArray()){
         auto p=value.toObject();auto key=p.value("key").toString(),label=p.value("name").toString();
-        const bool liveParameter=p.value("type")=="number"&&p.value("bindable").toBool();
+        const bool liveParameter=meta.value("format")!="clap"&&p.value("type")=="number"&&p.value("bindable").toBool();
         auto set=[this,key,liveParameter](double v){auto nodes=draft_.value("nodes").toArray();if(selected_<0||selected_>=nodes.size())return;auto n=nodes[selected_].toObject();auto params=n.value("params").toObject();params[key]=v;n["params"]=params;replaceNode(n,liveParameter);};
         auto initial=params.value(key).toDouble(p.value("default").toDouble());
         if(p.value("type")=="choice"){

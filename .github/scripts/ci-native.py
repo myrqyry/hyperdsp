@@ -206,8 +206,8 @@ def linux_test(root, work, build, binary, prefix, env, minimum, config):
     required = (root / 'tests/ci-test-inventory.txt').read_text().splitlines()
     sdk.run('xvfb-run', '-a', sys.executable, Path(native_ctest.__file__), 'run',
             '--build', build, '--output', work / 'ctest-evidence', '--config', config,
-            '--minimum-tests', max(minimum, len(required)), env=env)
-    sdk.run(sys.executable, root / 'tests/verify-ci-report.py', work / 'ctest-evidence/ctest.xml', str(minimum))
+            '--minimum-tests', max(minimum, len(required)+3), env=env)
+    sdk.run(sys.executable, root / 'tests/verify-ci-report.py', work / 'ctest-evidence/ctest.xml', str(minimum), '--linux')
 
 
 def verify_archive(root, work, build, archive, version, env):

@@ -20,9 +20,10 @@ static const clap_plugin_audio_ports_t ports{
     }
 };
 static const clap_plugin_params_t params{
-    [](const clap_plugin_t*){return uint32_t(1);},
+    [](const clap_plugin_t*){return uint32_t(2);},
     [](const clap_plugin_t*,uint32_t i,clap_param_info_t* p){
-        if(i)return false;
+        if(i>1)return false;
+        if(i==1){*p={};p->id=18;p->flags=CLAP_PARAM_IS_STEPPED;std::strcpy(p->name,"Request restart");p->min_value=0;p->max_value=1;return true;}
         *p={};p->id=17;p->flags=CLAP_PARAM_IS_AUTOMATABLE;std::strcpy(p->name,"Gain");p->min_value=0;p->max_value=2;p->default_value=1;return true;
     },
     [](const clap_plugin_t* p,clap_id id,double* v){if(id!=17)return false;*v=self(p).gain;return true;},
@@ -47,6 +48,7 @@ static clap_process_status process(const clap_plugin_t* p,const clap_process_t* 
         auto* h=data->in_events->get(data->in_events,i);
         if(h->space_id==CLAP_CORE_EVENT_SPACE_ID&&h->type==CLAP_EVENT_PARAM_VALUE&&h->size==sizeof(clap_event_param_value_t)){
             auto* e=reinterpret_cast<const clap_event_param_value_t*>(h);if(e->param_id==17)g.gain=e->value;
+            if(e->param_id==18&&e->value==1)g.host->request_restart(g.host);
         }
     }
     for(unsigned ch=0;ch<2;++ch)for(unsigned i=0;i<data->frames_count;++i)data->audio_outputs[0].data32[ch][i]=float(data->audio_inputs[0].data32[ch][i]*g.gain);

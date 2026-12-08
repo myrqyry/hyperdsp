@@ -1,5 +1,6 @@
 #pragma once
 #include "effect-library.hpp"
+#include "../third_party/clap/include/clap/ext/params.h"
 #include "framework/dsp/parameter_schema.hpp"
 namespace hyperdsp {
 inline void number_parameter(obs_data_array_t* items,const char* key,const char* name,double min,double max,double step,double initial,const char* unit,bool bindable=true){
@@ -25,12 +26,20 @@ template<size_t N> inline void choice_parameter(obs_data_array_t* items,const ch
 }
 inline void graph_metadata(obs_data_t* item,const hyperdsp::EffectEntry& e,unsigned rate){
     using namespace hyperdsp;
-    const bool supported=e.format=="native"||e.format=="ladspa";
+    const bool supported=e.format=="native"||e.format=="ladspa"||e.format=="clap";
     obs_data_set_bool(item,"latency_known",e.format=="native");
     obs_data_set_bool(item,"graph_supported",supported);
     if(!supported)return;
     auto* params=obs_data_array_create();
-    if(e.format=="ladspa"){
+    if(e.format=="clap"){
+        for(auto& p:e.clap_parameters){
+            if(p.flags&(CLAP_PARAM_IS_HIDDEN|CLAP_PARAM_IS_READONLY))continue;
+            const auto k="param_"+std::to_string(p.id);
+            const bool stepped=p.flags&CLAP_PARAM_IS_STEPPED;
+            number_parameter(params,k.c_str(),p.name.c_str(),p.min,p.max,stepped?1:std::max(.000001,(p.max-p.min)/1000),p.initial,"",
+                             !stepped&&(p.flags&CLAP_PARAM_IS_AUTOMATABLE));
+        }
+    }else if(e.format=="ladspa"){
         obs_data_set_bool(item,"controls_complete",e.controls_complete);
         number_parameter(params,"mix","Wet / dry",0,1,.01,1,"");
         number_parameter(params,"input_db","Input gain",-24,24,.1,0," dB");

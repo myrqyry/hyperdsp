@@ -1,5 +1,6 @@
 #pragma once
 #include "ladspa-catalog.hpp"
+#include "clap-catalog.hpp"
 #include <span>
 #include <set>
 namespace hyperdsp {
@@ -115,6 +116,7 @@ struct EffectEntry {
     bool compatible=false;
     std::vector<ControlHint> controls;
     bool controls_complete=false;
+    std::vector<ClapParameterHint> clap_parameters;
 };
 // Metadata-only inventory. No native libraries opened by this function.
 inline std::vector<EffectEntry> effect_library(const Catalog& catalog,unsigned channels){
@@ -138,6 +140,23 @@ inline std::vector<EffectEntry> effect_library(const Catalog& catalog,unsigned c
         entries.push_back(std::move(e));
     }
     return entries;
+}
+inline void append_clap_effects(std::vector<EffectEntry>& entries,const std::vector<ClapCatalogEntry>& catalog,unsigned channels){
+#ifdef __linux__
+    std::set<std::string> ids;
+    for(auto& plugin:catalog){
+        EffectEntry e;e.id=plugin.effect_id();
+        if(!plugin.inspected||!ids.insert(e.id).second)continue;
+        e.name=plugin.name;e.maker=plugin.vendor;e.category="External effects";e.format="clap";e.source="hyperdsp_graph_filter";
+        e.path=plugin.path;e.label=plugin.id;e.channels=int(plugin.channels);e.clap_parameters=plugin.parameters;
+        e.description="Inspected CLAP descriptor; live graph preparation revalidates parameters and layout";
+        std::error_code ec;
+        e.compatible=channels==plugin.channels&&std::filesystem::is_regular_file(platform::native_path(e.path),ec);
+        entries.push_back(std::move(e));
+    }
+#else
+    (void)entries;(void)catalog;(void)channels;
+#endif
 }
 inline std::vector<EffectEntry> search_effects(const std::vector<EffectEntry>& entries,const std::string& query,const std::string& format=""){
     std::vector<EffectEntry> result;

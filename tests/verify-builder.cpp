@@ -31,6 +31,7 @@
 #include <QTimer>
 #include <obs-module.h>
 #include <cstdio>
+#include <cstdlib>
 #include <util/platform.h>
 #include <numbers>
 #include <optional>
@@ -71,6 +72,29 @@ int main(int argc,char** argv){
         auto* graph=builder.findChild<QGraphicsView*>("graph");
         ok=target&&search&&library&&add&&apply&&graph&&target->count()==1;
         if(ok){
+#ifdef __linux__
+            if(std::getenv("HYPERDSP_CLAP_CATALOG")){
+                auto original=builder.draft();
+                search->setText("Fixture gain clap");QApplication::processEvents();
+                bool clap=library->count()==1&&builder.findChild<QPushButton*>("scanClapEffects");
+                if(clap){
+                    library->setCurrentRow(0);widget_events.mouseClick(add,Qt::LeftButton);
+                    auto* value=builder.findChild<QDoubleSpinBox*>("param_param_17");
+                    clap=value&&value->minimum()==0&&value->maximum()==2;
+                    if(value)value->setValue(.5);
+                    auto nodes=builder.draft().value("nodes").toArray();
+                    clap=clap&&nodes.size()==1&&nodes[0].toObject().value("params").toObject().value("param_17").toDouble()==.5;
+                    widget_events.mouseClick(apply,Qt::LeftButton);
+                    auto* applied=obs_source_get_settings(filter);
+                    clap=clap&&std::string(obs_data_get_string(applied,"graph_json")).find("org.hyperdsp.test.gain")!=std::string::npos;
+                    obs_data_release(applied);
+                }
+                std::printf("BUILDER_CLAP_PASS=%d\n",clap);
+                if(!clap)return 10;
+                builder.setDraft(original);
+                widget_events.mouseClick(apply,Qt::LeftButton);
+            }
+#endif
             // Production catalog metadata supplies named note choices and
             // the real inspector serializes a discrete draft parameter.
             auto empty=builder.draft();

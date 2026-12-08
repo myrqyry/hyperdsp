@@ -68,6 +68,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--probe", type=Path, default=Path(__file__).with_name("hyperdsp-clap-probe.exe" if sys.platform == "win32" else "hyperdsp-clap-probe"))
     parser.add_argument("--output", type=Path, default=default_catalog())
+    parser.add_argument("--inspect", action="store_true", help="Inspect effect layouts and parameters in separate processes")
     parser.add_argument("paths", type=Path, nargs="*")
     args = parser.parse_args()
     probe = args.probe.resolve()
@@ -111,6 +112,33 @@ def main():
             continue
         completed += 1
         plugins.extend(dict(path=path.as_posix(), id=e["id"], name=e["name"], vendor=e["vendor"]) for e in entries)
+    if args.inspect:
+        for entry in plugins:
+            entry["inspected"] = False
+            try:
+                detail = subprocess.run([str(probe), "inspect", entry["path"], entry["id"]],
+                                        capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                        timeout=5, cwd=tempfile.gettempdir())
+            except OSError as exc:
+                print(f"Could not launch CLAP inspection: {exc}; catalog unchanged", file=sys.stderr)
+                return 1
+            except subprocess.TimeoutExpired:
+                entry["inspection_error"] = "timeout"
+                continue
+            if detail.returncode:
+                entry["inspection_error"] = f"probe exit {detail.returncode}"
+                continue
+            try:
+                info = json.loads(detail.stdout)
+                if not info["effect_layout_supported"]:
+                    entry["inspection_error"] = "not a matching audio effect"
+                    continue
+                params = [p for p in info["parameters"] if not p["flags"] & 12] # hidden or readonly
+                if len(params) > 256:
+                    raise ValueError("too many writable parameters")
+                entry.update(inspected=True, channels=info["inputs"][0], parameters=params)
+            except (ValueError, KeyError, TypeError, IndexError):
+                entry["inspection_error"] = "invalid inspection output"
     failed.extend({"path": p.as_posix(), "reason": "macOS bundle loading not supported by this probe"} for p in unsupported)
     if failed and not completed:
         print("All CLAP probes failed or are unsupported; catalog unchanged", file=sys.stderr)

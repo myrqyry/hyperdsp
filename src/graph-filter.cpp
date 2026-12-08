@@ -1,6 +1,7 @@
 #include <obs-module.h>
 #include <jansson.h>
 #include "ladspa-catalog.hpp"
+#include "clap-catalog.hpp"
 #include "interop/external_inputs.hpp"
 #include "interop/timeline_tempo.hpp"
 #include "framework/dsp/graph_json.hpp"
@@ -131,6 +132,7 @@ struct Source {
     }
     bool prepare_patch(const std::string& raw,unsigned rate,unsigned channels,unsigned budget,
                        PreparedGraph::ParameterSnapshot& next,std::string& why)const{
+        if(accepted_state&&accepted_state->graph->external_failed()){why="CLAP processing failed; Apply to reinitialize the graph";return false;}
         if(!accepted_state||accepted_state->rate!=rate||accepted_state->channels!=channels||accepted_state->budget!=budget){
             why="Audio format or latency budget changed; Apply required";return false;
         }
@@ -193,6 +195,10 @@ Candidate prepare(const std::string& raw,unsigned rate,unsigned channels,obs_dat
         std::vector<std::string> allowed;
         if(std::any_of(spec.nodes.begin(),spec.nodes.end(),[](auto& n){return n.effect.starts_with("ladspa:");}))
             for(auto& e:read_catalog())allowed.push_back("ladspa:"+e.id());
+#ifdef __linux__
+        if(std::any_of(spec.nodes.begin(),spec.nodes.end(),[](auto& n){return n.effect.starts_with("clap:");}))
+            for(auto& e:read_clap_catalog())allowed.push_back(e.effect_id());
+#endif
         if(recovered&&recovered->size()!=spec.controls.size()){
             error="Recovery control set does not match graph";return candidate;
         }
@@ -346,7 +352,7 @@ void builder_apply(void* ptr,calldata_t* data){
     if(budget&&(!next.graph->latency_known()||next.graph->latency()>budget)){
         calldata_set_string(data,"status","Fixed latency budget requires known graph latency within the selected samples");return;
     }
-    const bool same=f->accepted_state&&f->accepted==raw&&f->accepted_state->rate==ai.samples_per_sec&&
+    const bool same=f->accepted_state&&!f->accepted_state->graph->external_failed()&&f->accepted==raw&&f->accepted_state->rate==ai.samples_per_sec&&
         f->accepted_state->channels==get_audio_channels(ai.speakers)&&f->accepted_state->budget==budget;
     if(!same&&f->needs_crossfade(ai.samples_per_sec,get_audio_channels(ai.speakers),budget,
                                 fade_samples(settings,"graph_crossfade_ms",ai.samples_per_sec))){
@@ -460,7 +466,12 @@ void graph_status(void* ptr,calldata_t* data){
     calldata_set_int(data,"sample_rate",state?state->rate:0);
     calldata_set_int(data,"latency_samples",state?state->latency():0);
     calldata_set_string(data,"accepted_graph",f->accepted.c_str());
-    calldata_set_string(data,"last_error",f->error.c_str());
+    auto error=f->error;
+    if(state&&state->graph->external_failed()){
+        if(!error.empty())error+="; ";
+        error+="CLAP processing stopped (error or restart request); affected node is silent. Apply to reinitialize.";
+    }
+    calldata_set_string(data,"last_error",error.c_str());
     calldata_set_bool(data,"available",true);
 }
 void discover_actions(void*,calldata_t*);
@@ -584,6 +595,7 @@ obs_properties_t* properties(void* p){
             if(has_graph){
                 const auto& graph=*f->accepted_state->graph;
                 controls=graph.controls();latency=f->accepted_state->latency();rate=f->accepted_state->rate;latency_known=graph.latency_known();
+                if(graph.external_failed()){if(!error.empty())error+="; ";error+="CLAP processing stopped; affected node is silent. Apply in Effect Builder to reinitialize.";}
             }
         }
         if(has_graph){
