@@ -5,7 +5,7 @@
 <urn:hyperdsp:lv2:gain> a lv2:Plugin ;
   doap:name "HyperDSP LV2 gain" ;
   lv2:optionalFeature lv2:hardRTCapable ;
-  lv2:requiredFeature <http://lv2plug.in/ns/ext/urid#map>,
+  lv2:requiredFeature lv2:inPlaceBroken, <http://lv2plug.in/ns/ext/urid#map>,
       <http://lv2plug.in/ns/ext/urid#unmap>,
       <http://lv2plug.in/ns/ext/options#options>,
       <http://lv2plug.in/ns/ext/buf-size#boundedBlockLength> ;
@@ -48,6 +48,17 @@
     lv2:scalePoint [ rdfs:label "Normal" ; rdf:value 0.5 ],
                    [ rdfs:label "Half" ; rdf:value -1 ],
                    [ rdfs:label "Double" ; rdf:value 2 ]
+  ], [
+    a lv2:InputPort, lv2:CVPort ;
+    lv2:index 8 ; lv2:symbol "cv" ; lv2:name "CV gain" ;
+    lv2:minimum -1 ; lv2:maximum 1 ; lv2:default 0
+  ], [
+    a lv2:OutputPort, lv2:CVPort ;
+    lv2:index 9 ; lv2:symbol "cv_out" ; lv2:name "CV output"
+  ], [
+    a lv2:InputPort, lv2:AudioPort ;
+    lv2:index 10 ; lv2:symbol "sidechain" ; lv2:name "Optional sidechain" ;
+    lv2:portProperty lv2:isSideChain, lv2:connectionOptional
   ] .
 <urn:hyperdsp:lv2:unsupported> a lv2:Plugin ;
   doap:name "Unsupported LV2 fixture" ;

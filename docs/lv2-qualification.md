@@ -41,8 +41,9 @@ is a crash boundary, not a security sandbox.
 - Required URID map/unmap, options and boundedBlockLength features are
   supported. Advertised block lengths are 1–256 frames (nominal 256);
   sample rate is the actual instance rate. Unknown required features or
-  options, fixed/power-of-two block requirements, non-audio/control ports
-  and latency-reporting plugins are rejected. Continuous sample-rate-scaled
+  options, fixed/power-of-two block requirements, unsupported required port
+  types and latency-reporting plugins are rejected. CV inputs and outputs
+  and explicitly optional disconnected ports are supported. Continuous sample-rate-scaled
   controls and named enumerations are supported, but combining sample-rate
   scaling with discrete controls is not supported. Host-designated freewheel inputs are connected
   to zero (live processing semantics, including offline audition) and
@@ -149,5 +150,31 @@ including Glame Bandpass Analog Filter and Glame Bandpass Filter. Both
 passed offline PCM qualification. The fixture verifies scaled values at
 48 and 44.1 kHz, discrete choices, invalid values and independent voices.
 
-Next: extend the supported port contract, then latency reporting, state
-and instruments. Native plugin UI and other platforms remain separate.
+## Extended port compatibility
+
+CV inputs with valid numeric metadata use independent preallocated
+float buffers, filled with the control value for each processing chunk.
+They support the existing continuous macro bindings, not arbitrary
+audio-rate patch cables. The Builder labels them as CV controls. CV
+outputs receive their own scratch buffers and are discarded; they are
+never routed to main audio channels. Optional sidechain ports and
+unsupported explicitly connectionOptional ports receive a NULL connection
+per the LV2 contract. Required sidechain ports are rejected rather than
+being mistaken for ordinary audio inputs. The library reports disconnected
+optional ports and unrouted CV output counts. Existing catalog records
+remain readable; rescan to expose new capabilities.
+
+The host now advertises inPlaceBroken because all native audio and CV
+input/output buffers have distinct storage. isLive is still unsupported
+because offline qualification and audition do not promise wall-clock
+processing. Required atom/event ports, asymmetric main audio layouts,
+and actual sample-aligned sidechain routing remain unsupported.
+
+The same 14-bundle, 52-descriptor scan now qualifies 16 plugins. CS
+Phaser 1 is newly qualified and its actual offline PCM changes with
+out_mix=0.75 (input RMS 0.0698807858, output RMS 0.0631355229).
+Some installed CV effects still have inconsistent scaled defaults;
+these are deliberately rejected rather than guessing corrected metadata.
+
+Next: latency reporting, state and instruments. Native plugin UI and
+other platforms remain separate.

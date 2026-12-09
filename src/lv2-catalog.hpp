@@ -5,12 +5,12 @@ struct Lv2ParameterHint {
     std::string key,name;
     double min,max,initial;
     bool stepped;
-    bool sample_scaled=false;
+    bool sample_scaled=false,cv=false;
     std::vector<std::pair<double,std::string>> choices;
 };
 struct Lv2CatalogEntry {
     std::string path,id,name;
-    unsigned channels=0;
+    unsigned channels=0,unconnected_ports=0,discarded_cv_outputs=0;
     std::vector<Lv2ParameterHint> parameters;
     std::string effect_id()const{return "lv2:"+path+"\t"+id;}
 };
@@ -37,8 +37,11 @@ inline std::vector<Lv2CatalogEntry> read_lv2_catalog(const std::string& path){
                 platform::native_path(e.path).extension()==".lv2"&&text(e.id,4096)&&text(e.name,4096)&&e.effect_id().size()<=4096;
             if(valid){
                 e.channels=unsigned(ch);
+                auto disconnected=obs_data_get_int(item,"unconnected_ports"),discarded=obs_data_get_int(item,"discarded_cv_outputs");
+                valid=disconnected>=0&&disconnected<=256&&discarded>=0&&discarded<=256;
+                e.unconnected_ports=unsigned(disconnected);e.discarded_cv_outputs=unsigned(discarded);
                 if(auto* params=obs_data_get_array(item,"parameters")){
-                    valid=obs_data_array_count(params)<=256;
+                    valid=valid&&obs_data_array_count(params)<=256;
                     for(size_t j=0;valid&&j<obs_data_array_count(params);++j){
                         auto* p=obs_data_array_item(params,j);
                         Lv2ParameterHint hint{obs_data_get_string(p,"key"),obs_data_get_string(p,"name"),
@@ -48,7 +51,7 @@ inline std::vector<Lv2CatalogEntry> read_lv2_catalog(const std::string& path){
                             std::isfinite(float(hint.min))&&std::isfinite(float(hint.max))&&std::isfinite(float(hint.initial))&&
                             hint.min<=hint.initial&&hint.initial<=hint.max&&(!hint.stepped||std::round(hint.initial)==hint.initial)&&
                             std::none_of(e.parameters.begin(),e.parameters.end(),[&](auto& x){return x.key==hint.key;});
-                        hint.sample_scaled=obs_data_get_bool(p,"sample_scaled");
+                        hint.sample_scaled=obs_data_get_bool(p,"sample_scaled");hint.cv=obs_data_get_bool(p,"cv");
                         if(auto* choices=obs_data_get_array(p,"choices")){
                             valid=valid&&obs_data_array_count(choices)>0&&obs_data_array_count(choices)<=256&&!hint.sample_scaled;
                             for(size_t k=0;valid&&k<obs_data_array_count(choices);++k){

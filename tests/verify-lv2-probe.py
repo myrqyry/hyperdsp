@@ -26,7 +26,10 @@ assert info["channels"] == 1 and not info["latency_known"]
 params = {p["key"]: p for p in info["parameters"]}
 assert params["gain"]["default"] == 1 and not params["gain"]["stepped"]
 assert params["fault"]["stepped"] and "meter" not in params and "freewheel" not in params
-assert params["scaled"]["sample_scaled"]
+assert params["scaled"]["sample_scaled"] and params["cv"]["cv"]
+assert info["unconnected_ports"] == 1 and info["discarded_cv_outputs"] == 1
+assert "sidechain" not in params and "cv_out" not in params
+assert math.isclose(read("check", bundle, gain, "cv", "-0.5")["output_rms"]/read("check", bundle, gain)["input_rms"], .5, rel_tol=1e-6)
 assert {c["value"]: c["label"] for c in params["mode"]["choices"]} == {-1:"Half", .5:"Normal", 2:"Double"}
 result = read("check", bundle, gain, "gain", ".5")
 assert result["frames"] == 16384 and result["channels"] == 2
@@ -71,6 +74,9 @@ with tempfile.TemporaryDirectory() as tmp:
     ttl.write_text(original_ttl.replace("buf-size#boundedBlockLength", "buf-size#fixedBlockLength"))
     result = run("inspect", str(unknown), gain)
     assert result.returncode != 0 and b"fixedBlockLength" in result.stderr
+    ttl.write_text(original_ttl.replace("lv2:isSideChain, lv2:connectionOptional", "lv2:isSideChain"))
+    result = run("inspect", str(unknown), gain)
+    assert result.returncode != 0 and b"Required LV2 sidechain" in result.stderr
     broken = Path(tmp)/"broken.lv2"
     broken.mkdir()
     (broken/"manifest.ttl").write_text("not RDF")

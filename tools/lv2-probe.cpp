@@ -15,9 +15,9 @@ static int emit(json_t* obj){
 static json_t* controls(const lv2_live::Layout& layout){
     auto* params=json_array();
     for(auto& c:layout.controls){
-        auto* p=json_pack("{s:s,s:s,s:f,s:f,s:f,s:b,s:b}",
+        auto* p=json_pack("{s:s,s:s,s:f,s:f,s:f,s:b,s:b,s:b}",
             "key",c.key.c_str(),"name",c.name.c_str(),"min",double(c.lo),"max",double(c.hi),"default",double(c.initial),
-            "stepped",c.stepped,"sample_scaled",c.sample_scaled);
+            "stepped",c.stepped,"sample_scaled",c.sample_scaled,"cv",c.cv);
         if(!c.choices.empty()){
             auto* choices=json_array();
             for(auto& choice:c.choices)json_array_append_new(choices,json_pack("{s:f,s:s}","value",double(choice.value),"label",choice.label.c_str()));
@@ -50,7 +50,7 @@ int main(int argc,char** argv){
             lv2_live::Bundle b;if(!b.load(bundle))return fail("Invalid bundle");
             lv2_live::Layout layout;std::string error;
             if(!lv2_live::inspect(b,b.get(id),layout,error))return fail(error);
-            return emit(json_pack("{s:i,s:o,s:b}","channels",int(layout.in.size()),"parameters",controls(layout),"latency_known",0));
+            return emit(json_pack("{s:i,s:o,s:b,s:i,s:i}","channels",int(layout.in.size()),"parameters",controls(layout),"latency_known",0,"unconnected_ports",int(layout.unconnected.size()),"discarded_cv_outputs",int(layout.cv_out.size())));
         }
         if(cmd=="check"&&(argc==4||argc==6)){
             unsigned width=0;

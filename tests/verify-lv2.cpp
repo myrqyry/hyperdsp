@@ -28,6 +28,11 @@ int main(int argc,char** argv){
     if(uri=="urn:hyperdsp:lv2:gain"){
         Lv2Engine rejected;
         if(rejected.open(bundle,"urn:hyperdsp:lv2:unsupported",48000,2,error)||error.find("required")==error.npos)return 11;
+        int cv=e.find("cv");
+        if(cv<0||e.find("cv_out")>=0||e.find("sidechain")>=0||!e.valid(cv,-.5,true)||e.valid(cv,2))return 20;
+        e.set(cv,-.5);l.fill(.4f);r.fill(-.2f);e.process(p,2,317);
+        for(unsigned i=0;i<317;++i)if(std::abs(l[i]-.1f)>1e-6||std::abs(r[i]+.05f)>1e-6)return 21;
+        e.set(cv,0);
         int scaled=e.find("scaled"),mode=e.find("mode");
         if(scaled<0||mode<0||!e.valid(scaled,.0001)||!e.valid(scaled,.125,true)||
            e.valid(scaled,12000)||!e.valid(mode,-1)||!e.valid(mode,.5)||e.valid(mode,0)||e.valid(mode,.5,true))return 17;

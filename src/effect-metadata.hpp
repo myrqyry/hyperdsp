@@ -41,9 +41,10 @@ inline void graph_metadata(obs_data_t* item,const hyperdsp::EffectEntry& e,unsig
         }
     }else if(e.format=="lv2"){
         for(auto& p:e.lv2_parameters){
+            auto label=p.name+(p.cv?" (CV)":"");
             if(!p.choices.empty()){
                 auto* item=obs_data_create();
-                obs_data_set_string(item,"key",p.key.c_str());obs_data_set_string(item,"name",p.name.c_str());
+                obs_data_set_string(item,"key",p.key.c_str());obs_data_set_string(item,"name",label.c_str());
                 obs_data_set_string(item,"type","choice");obs_data_set_double(item,"default",p.initial);
                 auto* choices=obs_data_array_create();
                 for(auto& [value,label]:p.choices){
@@ -53,7 +54,7 @@ inline void graph_metadata(obs_data_t* item,const hyperdsp::EffectEntry& e,unsig
                 obs_data_set_array(item,"choices",choices);obs_data_array_release(choices);
                 obs_data_array_push_back(params,item);obs_data_release(item);
             }else{
-                number_parameter(params,p.key.c_str(),p.name.c_str(),p.min,p.max,p.stepped?1:std::max(.000001,(p.max-p.min)/1000),p.initial,"",!p.stepped);
+                number_parameter(params,p.key.c_str(),label.c_str(),p.min,p.max,p.stepped?1:std::max(.000001,(p.max-p.min)/1000),p.initial,"",!p.stepped);
                 if(p.sample_scaled){
                     auto* item=obs_data_array_item(params,obs_data_array_count(params)-1);
                     obs_data_set_double(item,"display_scale",rate);

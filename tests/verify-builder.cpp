@@ -207,6 +207,10 @@ int main(int argc,char** argv){
                     auto* value=builder.findChild<QDoubleSpinBox*>("param_gain");
                     auto* fault=builder.findChild<QDoubleSpinBox*>("param_fault");
                     lv2=value&&fault&&value->minimum()==0&&value->maximum()==2&&fault->decimals()==0;
+                    auto* cv=builder.findChild<QDoubleSpinBox*>("param_cv");
+                    lv2=lv2&&cv&&cv->minimum()==-1&&cv->maximum()==1&&
+                        !builder.findChild<QWidget*>("param_sidechain")&&!builder.findChild<QWidget*>("param_cv_out");
+                    if(cv)cv->setValue(.25);
                     auto* scaled=builder.findChild<QDoubleSpinBox*>("param_scaled");
                     auto* mode=builder.findChild<QComboBox*>("param_mode");
                     obs_audio_info ai{};obs_get_audio_info(&ai);
@@ -217,7 +221,7 @@ int main(int argc,char** argv){
                     if(value)value->setValue(.5);
                     auto nodes=builder.draft().value("nodes").toArray();
                     auto saved=nodes[0].toObject().value("params").toObject();
-                    lv2=lv2&&saved.value("scaled").toDouble()==.125&&saved.value("mode").toDouble()==-1;
+                    lv2=lv2&&saved.value("scaled").toDouble()==.125&&saved.value("mode").toDouble()==-1&&saved.value("cv").toDouble()==.25;
                     lv2=lv2&&nodes.size()==1&&nodes[0].toObject().value("params").toObject().value("gain").toDouble()==.5;
                     auto showPanel=[](QWidget* w){
                         for(auto* page=w;page;page=page->parentWidget()){

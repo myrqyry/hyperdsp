@@ -26,7 +26,7 @@ inline std::mutex discovery;
 inline constexpr int32_t max_block=256;
 inline constexpr std::array supported_features{
     std::string_view(LV2_URID__map),std::string_view(LV2_URID__unmap),
-    std::string_view(LV2_OPTIONS__options),std::string_view(LV2_BUF_SIZE__boundedBlockLength)};
+    std::string_view(LV2_OPTIONS__options),std::string_view(LV2_BUF_SIZE__boundedBlockLength),std::string_view(LV2_CORE__inPlaceBroken)};
 inline constexpr std::array supported_options{
     std::string_view(LV2_BUF_SIZE__minBlockLength),std::string_view(LV2_BUF_SIZE__maxBlockLength),
     std::string_view(LV2_BUF_SIZE__nominalBlockLength),std::string_view(LV2_PARAMETERS__sampleRate)};
@@ -43,10 +43,10 @@ class FeatureContext {
     LV2_URID_Map map_{this,map_uri};
     LV2_URID_Unmap unmap_{this,unmap_uri};
     std::array<LV2_Options_Option,5> options_{};
-    std::array<LV2_Feature,4> features_{{
+    std::array<LV2_Feature,5> features_{{
         {LV2_URID__map,&map_},{LV2_URID__unmap,&unmap_},
-        {LV2_OPTIONS__options,options_.data()},{LV2_BUF_SIZE__boundedBlockLength,nullptr}}};
-    std::array<const LV2_Feature*,5> pointers_{};
+        {LV2_OPTIONS__options,options_.data()},{LV2_BUF_SIZE__boundedBlockLength,nullptr},{LV2_CORE__inPlaceBroken,nullptr}}};
+    std::array<const LV2_Feature*,6> pointers_{};
     LV2_URID lookup(const char* uri,unsigned n)const noexcept{
         for(unsigned i=0;i<n;++i)if(!std::strcmp(uris_[i].data(),uri))return i+1;
         return 0;
@@ -137,9 +137,10 @@ struct Control {
     unsigned port;std::string key,name;float lo,hi,initial;bool stepped;
     bool sample_scaled=false;
     std::vector<Choice> choices;
+    bool cv=false;
 };
 struct Layout {
-    std::vector<unsigned> in,out,control_out,freewheel;
+    std::vector<unsigned> in,out,control_out,freewheel,cv_out,unconnected;
     std::vector<Control> controls;
     unsigned ports=0;
 };
@@ -178,10 +179,11 @@ inline bool inspect(Bundle& b,const LilvPlugin* plugin,Layout& out,std::string& 
     }
     if(a.plugin_has_latency(plugin))return fail("LV2 latency-reporting ports not yet supported");
     auto input=node(LV2_CORE__InputPort),output=node(LV2_CORE__OutputPort);
-    auto audio=node(LV2_CORE__AudioPort),control=node(LV2_CORE__ControlPort);
+    auto audio=node(LV2_CORE__AudioPort),control=node(LV2_CORE__ControlPort),cv=node(LV2_CORE__CVPort);
+    auto sidechain=node(LV2_CORE_PREFIX "isSideChain"),optional=node(LV2_CORE__connectionOptional);
     auto integer=node(LV2_CORE__integer),toggle=node(LV2_CORE__toggled),rate=node(LV2_CORE__sampleRate);
     auto enumeration=node(LV2_CORE__enumeration),designation=node(LV2_CORE__designation),freewheel=node(LV2_CORE__freeWheeling);
-    if(!input||!output||!audio||!control||!integer||!toggle||!rate||!enumeration||!designation||!freewheel)return fail("LV2 metadata allocation failed");
+    if(!input||!output||!audio||!control||!integer||!toggle||!rate||!enumeration||!designation||!freewheel||!cv||!sidechain||!optional)return fail("LV2 metadata allocation failed");
     Layout next;next.ports=a.plugin_get_num_ports(plugin);
     if(!next.ports||next.ports>256)return fail("Unsupported LV2 port count");
     std::array<float,256> lo{},hi{},def{};
@@ -191,11 +193,22 @@ inline bool inspect(Bundle& b,const LilvPlugin* plugin,Layout& out,std::string& 
         auto* p=a.plugin_get_port_by_index(plugin,i);if(!p)return fail("Missing LV2 port");
         const bool in=a.port_is_a(plugin,p,input.get()),outp=a.port_is_a(plugin,p,output.get());
         const bool pcm=a.port_is_a(plugin,p,audio.get()),scalar=a.port_is_a(plugin,p,control.get());
-        if(in==outp||pcm==scalar)return fail("Unsupported LV2 port type or direction");
+        const bool voltage=a.port_is_a(plugin,p,cv.get());
+        const bool isOptional=a.port_has_property(plugin,p,optional.get());
+        if(in==outp||unsigned(pcm)+unsigned(scalar)+unsigned(voltage)>1)return fail("Unsupported LV2 port type or direction");
+        if(a.port_has_property(plugin,p,sidechain.get())){
+            if(!isOptional)return fail("Required LV2 sidechain needs explicit routing");
+            next.unconnected.push_back(i);continue;
+        }
+        if(!pcm&&!scalar&&!voltage){
+            if(!isOptional)return fail("Unsupported LV2 port type or direction");
+            next.unconnected.push_back(i);continue;
+        }
         if(pcm){(in?next.in:next.out).push_back(i);continue;}
-        if(outp){next.control_out.push_back(i);continue;}
+        if(outp){(voltage?next.cv_out:next.control_out).push_back(i);continue;}
         auto designated=std::unique_ptr<LilvNodes,decltype(a.nodes_free)>(a.port_get_value(plugin,p,designation.get()),a.nodes_free);
         if(designated&&a.nodes_contains(designated.get(),freewheel.get())){
+            if(voltage)return fail("Unsupported CV freewheel designation");
             next.freewheel.push_back(i);continue;
         }
         bool scaled=a.port_has_property(plugin,p,rate.get()),enumerated=a.port_has_property(plugin,p,enumeration.get());
@@ -210,6 +223,7 @@ inline bool inspect(Bundle& b,const LilvPlugin* plugin,Layout& out,std::string& 
         if(key.empty()||key.size()>64||!symbols.insert(key).second)return fail("Invalid LV2 control symbol");
         auto name=std::unique_ptr<LilvNode,decltype(a.node_free)>(a.port_get_name(plugin,p),a.node_free);
         Control c{i,key,name?a.node_as_string(name.get()):key,lo[i],hi[i],def[i],stepped,scaled};
+        c.cv=voltage;
         if(scaled&&(!std::isfinite(lo[i]*192000.f)||!std::isfinite(hi[i]*192000.f)))
             return fail("Scaled LV2 control exceeds supported range");
         if(enumerated){
@@ -241,6 +255,8 @@ class Lv2Engine {
         LilvInstance* instance=nullptr;
         bool activated=false;
         std::array<float,256> values{};
+        std::vector<std::array<float,block>> cv_buffers;
+        std::vector<std::pair<unsigned,unsigned>> cv_inputs;
         std::array<std::array<float,block>,8> input{},output{};
     };
     std::unique_ptr<lv2_live::Bundle> bundle_;
@@ -280,7 +296,21 @@ public:
                 auto* descriptor=lilv_instance_get_descriptor(voice.instance);
                 if(!descriptor||!descriptor->connect_port||!descriptor->run)return fail("Invalid LV2 native descriptor");
                 for(auto& c:layout_.controls)voice.values[c.port]=c.initial*(c.sample_scaled?rate:1u);
-                for(auto& c:layout_.controls)lilv_instance_connect_port(voice.instance,c.port,&voice.values[c.port]);
+                unsigned cv_count=unsigned(layout_.cv_out.size());
+                for(auto& c:layout_.controls)if(c.cv)++cv_count;
+                voice.cv_buffers.resize(cv_count);
+                voice.cv_inputs.reserve(cv_count);
+                unsigned cv_index=0;
+                for(auto& c:layout_.controls){
+                    if(c.cv){
+                        auto& buffer=voice.cv_buffers[cv_index];
+                        buffer.fill(voice.values[c.port]);
+                        lilv_instance_connect_port(voice.instance,c.port,buffer.data());
+                        voice.cv_inputs.emplace_back(c.port,cv_index++);
+                    }else lilv_instance_connect_port(voice.instance,c.port,&voice.values[c.port]);
+                }
+                for(auto p:layout_.cv_out)lilv_instance_connect_port(voice.instance,p,voice.cv_buffers[cv_index++].data());
+                for(auto p:layout_.unconnected)lilv_instance_connect_port(voice.instance,p,nullptr);
                 for(auto p:layout_.freewheel)lilv_instance_connect_port(voice.instance,p,&voice.values[p]);
                 for(auto p:layout_.control_out)lilv_instance_connect_port(voice.instance,p,&voice.values[p]);
                 for(unsigned j=0;j<width;++j){
@@ -317,6 +347,7 @@ public:
                     for(unsigned j=0;j<n;++j){float x=p[i*w+c][at+j];v.input[c][j]=std::isfinite(x)?x:0.f;}
                     std::fill_n(v.output[c].data(),n,0.f);
                 }
+                for(auto [port,buffer]:v.cv_inputs)std::fill_n(v.cv_buffers[buffer].data(),n,v.values[port]);
                 lilv_instance_run(v.instance,n);
                 for(unsigned c=0;c<w;++c)for(unsigned j=0;j<n;++j){
                     float x=v.output[c][j];if(!std::isfinite(x)){failed_=true;x=0;}

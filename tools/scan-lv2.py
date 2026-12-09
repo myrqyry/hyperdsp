@@ -86,6 +86,8 @@ def details(info):
         values = [p.get(k) for k in ("min", "default", "max")]
         if any(type(v) not in (int, float) or not math.isfinite(v) for v in values) or not values[0] <= values[1] <= values[2] or type(p.get("stepped")) is not bool:
             raise ValueError("invalid parameter range")
+        if type(p.get("cv", False)) is not bool:
+            raise ValueError("invalid CV control flag")
         scaled = p.get("sample_scaled", False)
         choices = p.get("choices", [])
         if type(scaled) is not bool or not isinstance(choices, list) or len(choices) > 256 or (scaled and (choices or p["stepped"])):
@@ -102,7 +104,10 @@ def details(info):
             if values[1] not in seen:
                 raise ValueError("invalid choice default")
         keys.add(p["key"])
-    return {"channels": info["channels"], "parameters": params, "latency_known": False}
+    aux = {key: info.get(key, 0) for key in ("unconnected_ports", "discarded_cv_outputs")}
+    if any(type(v) is not int or not 0 <= v <= 256 for v in aux.values()):
+        raise ValueError("invalid auxiliary port count")
+    return {"channels": info["channels"], "parameters": params, "latency_known": False, **aux}
 
 
 def main():
