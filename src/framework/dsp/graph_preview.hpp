@@ -15,7 +15,7 @@ struct GraphPreview {
     std::vector<PreviewPoint> response;
 };
 inline double preview_db(double value){return 20*std::log10(std::max(value,1e-12));}
-inline GraphPreview preview_graph(const std::string& raw,unsigned rate,unsigned channels,double hz,double level_db){
+inline GraphPreview preview_graph(const std::string& raw,unsigned rate,unsigned channels,double hz,double level_db,const std::vector<std::string>& allowed={}){
     GraphPreview result;
     try{
         if(rate<8000||rate>192000||channels<1||channels>8||!std::isfinite(hz)||hz<20||hz>=rate*.5||
@@ -31,7 +31,7 @@ inline GraphPreview preview_graph(const std::string& raw,unsigned rate,unsigned 
             return n.effect=="gain"||n.effect.starts_with("native:hyperdsp_native_filter:");
         });
         result.external_routes=std::any_of(spec.routes.begin(),spec.routes.end(),[](auto& r){return r.config.source>=6;});
-        auto graph=PreparedGraph::prepare(spec,rate,channels,result.error);
+        auto graph=PreparedGraph::prepare(spec,rate,channels,result.error,allowed);
         if(!graph)return result;
         result.timeline_tempo=graph->uses_timeline_tempo();
         result.rate=rate;result.frequency=hz;result.level_db=level_db;result.latency=graph->latency();
@@ -53,6 +53,7 @@ inline GraphPreview preview_graph(const std::string& raw,unsigned rate,unsigned 
                 }
             }
             graph->process(pointers.data(),channels,count);
+            if(graph->external_failed()){result.error="CLAP effect stopped during preview (error or restart request)";return result;}
             for(unsigned j=0;j<count;++j)if(offset+j>=length-window){
                 unsigned i=offset+j-(length-window);float x=buffer[0][j];result.frame.output[i]=x;
                 out_energy+=double(x)*x;peak=std::max(peak,std::abs(double(x)));
@@ -63,7 +64,7 @@ inline GraphPreview preview_graph(const std::string& raw,unsigned rate,unsigned 
         if(result.linear){
             // A fresh instance, not the tone-rendered one. Impulse FFT has
             // unit amplitude and no analysis window: this is a finite IR.
-            graph.reset();graph=PreparedGraph::prepare(spec,rate,channels,result.error);
+            graph.reset();graph=PreparedGraph::prepare(spec,rate,channels,result.error,allowed);
             if(!graph)return result;
             constexpr unsigned n=32768;
             // This isolated worker may have a small platform thread stack.

@@ -296,7 +296,7 @@ build/hyperdsp-clap-probe inspect /usr/lib/clap/3BandEQ.clap studio.kx.distrho.M
 build/hyperdsp-clap-probe check /usr/lib/clap/3BandEQ.clap studio.kx.distrho.MVerb 3 -6
 ```
 
-On Linux, open **Effect Builder → Effects → Scan CLAP**, then **Reload** when scanning completes. Search the catalog, add a compatible effect, edit its generated controls, and Apply to the target Graph filter. CLAP supports serial/parallel routing, reported fixed latency, and continuous automatable macro bindings. Direct parameter edits require Apply; macro controls can change while running. This initial headless backend runs trusted plugin code inside OBS; it is not crash-sandboxed. MIDI instruments, native plugin GUIs, opaque state restoration, dynamic restart, Windows/macOS live hosting and macOS bundles remain pending. See [CLAP qualification](docs/clap-qualification.md).
+On Linux, open **Effect Builder → Effects → Scan CLAP**, then **Reload** when scanning completes. Search the catalog, add a compatible effect, edit its generated controls, and Apply to the target Graph filter. CLAP supports serial/parallel routing, reported fixed latency, and continuous automatable macro bindings. Direct parameter edits require Apply; macro controls can change while running. Preview and A/B Audition render fresh catalog-approved CLAP instances without replacing the live graph. This initial headless backend runs trusted plugin code inside OBS; it is not crash-sandboxed. MIDI instruments, native plugin GUIs, opaque state restoration, dynamic restart, Windows/macOS live hosting and macOS bundles remain pending. See [CLAP qualification](docs/clap-qualification.md).
 
 ## Migration status
 

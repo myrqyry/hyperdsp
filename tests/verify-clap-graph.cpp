@@ -1,4 +1,5 @@
-#include "framework/dsp/effect_graph.hpp"
+#include "framework/dsp/graph_preview.hpp"
+#include "framework/dsp/graph_audition.hpp"
 #include <cstdio>
 #include <cmath>
 #include <thread>
@@ -39,5 +40,24 @@ int main(int argc,char** argv){
     if(!failed)return 5;
     l=.4f;r=-.16f;failed->process(p,2,1);
     ok=ok&&l==0&&r==0&&failed->external_failed();
+    auto json=[&](const char* parameter,double value){
+        auto* root=json_pack("{s:i,s:i,s:[{s:s,s:{s:f},s:[{s:i,s:i}]}]}",
+            "schema",1,"output",0,"nodes","effect",id.c_str(),"params",parameter,value,
+            "inputs","source",-1,"weight",1);
+        char* raw=json_dumps(root,JSON_COMPACT);std::string bytes=raw?raw:"";std::free(raw);json_decref(root);return bytes;
+    };
+    auto raw=json("param_17",.5);
+    auto preview=preview_graph(raw,48000,2,1000,-12,allowed);
+    ok=ok&&preview.ok&&!preview.linear&&std::abs(preview.output_rms_db-preview.input_rms_db+6.0206)<.001;
+    ok=ok&&!preview_graph(raw,48000,2,1000,-12).ok;
+    auto audition=audition_graph(raw,48000,2,AuditionSignal::Sine,1000,-12,{},allowed);
+    ok=ok&&audition.ok&&audition.dry.size()==audition.wet.size()&&!audition.dry.empty();
+    for(size_t i=0;i<audition.dry.size();++i)if(std::abs(audition.wet[i]-.5f*audition.dry[i])>1e-7){ok=false;break;}
+    ok=ok&&!audition_graph(raw,48000,2,AuditionSignal::Sine,1000,-12,{}).ok;
+    auto restartJson=json("param_18",1);
+    ok=ok&&!preview_graph(restartJson,48000,2,1000,-12,allowed).ok&&
+        !audition_graph(restartJson,48000,2,AuditionSignal::Sine,1000,-12,{},allowed).ok;
+    ok=ok&&measure(other,.5);
+    std::printf("CLAP_PREVIEW_AUDITION preview=%d audition=%d independent=%d\n",preview.ok,audition.ok,ok);
     std::printf("CLAP_GRAPH_PASS=%d\n",ok);return ok?0:1;
 }

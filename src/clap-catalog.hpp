@@ -61,4 +61,14 @@ inline std::vector<ClapCatalogEntry> read_clap_catalog(const std::string& path){
     obs_data_release(root);return entries;
 }
 inline std::vector<ClapCatalogEntry> read_clap_catalog(){return read_clap_catalog(clap_catalog_path());}
+// A local scan is the admission authority. Plugin paths in graph JSON alone
+// never authorize a new library. This is not a sandbox for native code.
+inline std::vector<std::string> clap_effect_allowlist(){
+    std::vector<std::string> allowed;
+#ifdef __linux__
+    for(const auto& e:read_clap_catalog())allowed.push_back(e.effect_id());
+#endif
+    return allowed;
+}
+
 }

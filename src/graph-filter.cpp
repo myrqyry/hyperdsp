@@ -197,7 +197,7 @@ Candidate prepare(const std::string& raw,unsigned rate,unsigned channels,obs_dat
             for(auto& e:read_catalog())allowed.push_back("ladspa:"+e.id());
 #ifdef __linux__
         if(std::any_of(spec.nodes.begin(),spec.nodes.end(),[](auto& n){return n.effect.starts_with("clap:");}))
-            for(auto& e:read_clap_catalog())allowed.push_back(e.effect_id());
+            for(auto& id:clap_effect_allowlist())allowed.push_back(std::move(id));
 #endif
         if(recovered&&recovered->size()!=spec.controls.size()){
             error="Recovery control set does not match graph";return candidate;

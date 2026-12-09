@@ -951,7 +951,7 @@ class PreviewPanel final:public QWidget {
             response_->setResponse(result_.response);tone_->clear();tone_->setFrame(result_.frame);
             mode_->clear();if(result_.linear)mode_->addItem("Response",0);mode_->addItem("Test tone",1);
             mode_->setCurrentIndex(0);
-            status_->setText(result_.linear?"Response · isolated draft":"Tone · nonlinear or time-varying graph");
+            status_->setText(result_.linear?"Response · isolated draft":"Tone · response not classified");
             QString detail=QString("Ch 1 RMS: %1 → %2 dBFS · peak %3 dBFS · %4 samples known latency")
                 .arg(result_.input_rms_db,0,'f',1).arg(result_.output_rms_db,0,'f',1).arg(result_.output_peak_db,0,'f',1).arg(result_.latency);
             if(result_.tail_warning)detail+=" · IR tail may be truncated";
@@ -970,7 +970,8 @@ class PreviewPanel final:public QWidget {
         clearPlots();run_->setEnabled(false);status_->setText("Rendering isolated draft…");
         try{
             future_=std::async(std::launch::async,[raw=captured_.toStdString(),rate=rate_,channels=channels_,hz=frequency_,level=level_db_]{
-                return preview_graph(raw,rate,channels,hz,level);
+                return preview_graph(raw,rate,channels,hz,level,
+                    raw.find("clap:")!=std::string::npos?clap_effect_allowlist():std::vector<std::string>{});
             });
         }catch(const std::exception& e){run_->setEnabled(true);status_->setText("Error: "+QString::fromUtf8(e.what()));}
     }
@@ -987,7 +988,7 @@ public:
         plots_=new QStackedWidget;response_=new ResponsePlot(this);tone_=new MonitorPlot(this);
         plots_->addWidget(response_);plots_->addWidget(tone_);plots_->setCurrentIndex(1);layout->addWidget(plots_,1);
         detail_=new QLabel;detail_->setTextFormat(Qt::PlainText);detail_->setWordWrap(true);layout->addWidget(detail_);
-        auto* hint=new QLabel("Synthetic 0.5 s tone · draft defaults · native only · silent preview (no playback)");hint->setWordWrap(true);layout->addWidget(hint);
+        auto* hint=new QLabel("Synthetic 0.5 s tone · draft defaults · native + scanned CLAP (Linux) · silent preview. Separate instance, not a crash sandbox.");hint->setWordWrap(true);layout->addWidget(hint);
         connect(mode_,&QComboBox::currentIndexChanged,this,[this]{if(mode_->currentIndex()>=0)plots_->setCurrentIndex(mode_->currentData().toInt());});
         connect(run_,&QPushButton::clicked,this,[this]{run();});
         timer_.setInterval(50);connect(&timer_,&QTimer::timeout,this,[this]{poll();});

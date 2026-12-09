@@ -84,6 +84,35 @@ int main(int argc,char** argv){
                     if(value)value->setValue(.5);
                     auto nodes=builder.draft().value("nodes").toArray();
                     clap=clap&&nodes.size()==1&&nodes[0].toObject().value("params").toObject().value("param_17").toDouble()==.5;
+                    auto* appliedBefore=obs_source_get_settings(filter);
+                    std::string acceptedBefore=obs_data_get_string(appliedBefore,"graph_json");obs_data_release(appliedBefore);
+                    auto* p=builder.findChild<QPushButton*>("runPreview");
+                    auto* status=builder.findChild<QLabel*>("previewStatus");
+                    auto* a=builder.findChild<QPushButton*>("renderAudition");
+                    auto* astatus=builder.findChild<QLabel*>("auditionStatus");
+                    auto* signal=builder.findChild<QComboBox*>("auditionSignal");
+                    // Switch to the widget's containing tab, not a hidden button.
+                    auto showPanel=[](QWidget* w){
+                        if(!w)return false;
+                        for(auto* page=w;page;page=page->parentWidget()){
+                            auto* stack=page->parentWidget();
+                            auto* tabs=stack?qobject_cast<QTabWidget*>(stack->parentWidget()):nullptr;
+                            if(tabs&&tabs->indexOf(page)>=0){tabs->setCurrentWidget(page);return true;}
+                        }
+                        return false;
+                    };
+                    if(p&&status&&a&&astatus&&signal&&showPanel(p)){
+                        p->click();
+                        for(int i=0;i<150&&!p->isEnabled();++i)widget_events.qWait(20);
+                        clap=clap&&p->isEnabled()&&status->text().startsWith("Tone");
+                        clap=showPanel(a)&&clap;
+                        signal->setCurrentIndex(0);a->click();
+                        for(int i=0;i<150&&!a->isEnabled();++i)widget_events.qWait(20);
+                        clap=clap&&a->isEnabled()&&astatus->text().startsWith("Ready");
+                        auto* unchanged=obs_source_get_settings(filter);
+                        clap=clap&&acceptedBefore==obs_data_get_string(unchanged,"graph_json");obs_data_release(unchanged);
+                        showPanel(library);
+                    }else clap=false;
                     widget_events.mouseClick(apply,Qt::LeftButton);
                     auto* applied=obs_source_get_settings(filter);
                     clap=clap&&std::string(obs_data_get_string(applied,"graph_json")).find("org.hyperdsp.test.gain")!=std::string::npos;
