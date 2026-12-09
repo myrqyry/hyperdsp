@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as tmp:
     detailed=success("--inspect",root)
     entry=next(p for p in detailed["plugins"] if p["id"]=="org.hyperdsp.test.gain")
     synth=next(p for p in detailed["plugins"] if p["id"]=="org.hyperdsp.test.synth")
-    assert synth["instrument"] and synth["channels"]==2,synth
+    assert synth["instrument"] and synth["channels"]==2 and synth["parameters"][0]["id"]==17,synth
     mono=next(p for p in detailed["plugins"] if p["id"]=="org.hyperdsp.test.mono")
     assert mono["instrument"] and mono["channels"]==1,mono
     assert entry["inspected"] and entry["channels"]==2 and entry["parameters"][0]["id"]==17,entry

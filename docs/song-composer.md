@@ -94,7 +94,7 @@ sketches. Save persists them even without Write notes. Reload restores
 the saved sketch; copy/paste and sequencer import carry it along with
 the notes. Clear pattern removes both; Clear sketch leaves the notes.
 Editing a sketch alone does not regenerate notes or interrupt playback.
-Songs with non-default sketches use schema 7 (schema 8 when CLAP instruments are selected); otherwise schema 6 is
+Songs with non-default sketches use schema 7 (schema 8 for CLAP instruments, schema 9 for edited CLAP patches); otherwise schema 6 is
 emitted, and schemas 1–6 remain readable. Older builds cannot read newer schemas, so preserve the original project if rolling back. Independent arbitrary
 loop lengths, overlapping onsets per lane, curved paths and live geometry
 modulation remain future work. The
@@ -128,21 +128,32 @@ discards pending notes to prevent stuck voices. A processing failure
 or restart request stops playback with an error; Play retries preparation.
 
 Plugin selections persist as schema 8 with an absolute library path and
-descriptor ID, not an index in the scanned list. Existing schema 1–7
-songs remain readable. A missing selection remains visible rather than
+descriptor ID, not an index in the scanned list. Edited patches use schema 9,
+with sparse parameter ID/value pairs. Existing schema 1–8 songs remain readable. A missing selection remains visible rather than
 silently substituting a different synth; missing or incompatible plugins
 currently prevent playback and WAV rendering until replaced or restored.
 MIDI export retains notes and a descriptive track name. WAV export uses
-a fresh instance of the same approved synth. Patches are currently
-plugin defaults: plugin-specific controls, preset/state editing,
-nonzero-latency instruments, transport extensions, native GUI and
+a fresh instance of the same approved synth and saved parameter overrides.
+
+Use the track **Patch** button to open a searchable native editor. Older
+catalogs need Scan CLAP and Reload instruments to expose writable parameters.
+The editor exposes up to the first 256 non-hidden, writable parameters, with
+plain numeric ranges and stepped values. Individual Reset and Reset defaults
+remove overrides, restoring the plugin defaults. Apply to draft does not
+commit the source; Save or Play commits the patch and rebuilds the instrument,
+so edits are not live automation. Cancel discards dialog edits. Changing the
+instrument discards its overrides. The actual plugin metadata is checked
+at preparation; a stale/invalid override is rejected, not silently ignored.
+The numeric patch is distinct from an opaque plugin state chunk or native
+preset. Reusable preset libraries, opaque state, nonzero-latency instruments,
+transport extensions, native GUI and
 external keyboard/MIDI source routing are not yet implemented. Native
 plugin code executes inside OBS; it is not crash-sandboxed.
 
 ## Audio and storage contract
 
 The source owns one rendering worker, with four independent native
-chip/Bass Finger or sample engines. It emits stereo planar audio through OBS,
+chip/Bass Finger, sample or supported CLAP engines. It emits stereo planar audio through OBS,
 so normal OBS routing, mixing, monitoring and filters apply to the
 mixed source. Rational frame boundaries schedule sixteenth notes
 and variable note gates (default 75% of a sixteenth) inside audio blocks, independent of Qt timer
@@ -150,7 +161,7 @@ timing. The UI polls transport state rather than driving the clock.
 A scheduling overrun beyond two blocks stops playback and reanchors
 timestamps rather than playing a burst of overdue notes.
 
-The bounded schema-6/7/8 JSON song setting (with schema-1 through 5 backward
+The bounded schema-6/7/8/9 JSON song setting (with schema-1 through 5 backward
 reading) stores tempo, track engine,
 preset, mixer level, pan, mute, solo and local WAV path, 8 x 4 x 16 pitch/velocity/length/chord cells, and the 32-bar
 pattern order. Malformed updates leave the previously accepted song

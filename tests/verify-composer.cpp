@@ -43,6 +43,23 @@ int main(int argc,char** argv){
         std::string wav;
         if(!render_song_wav(s,48000,[&](std::string_view v){wav+=v;return true;},[](uint64_t,uint64_t){return true;},{id})||wav.size()!=384044)return 114;
         if(encode_song_midi(s).find("CLAP")==std::string::npos)return 115;
+        if(fixture){
+            auto patch=s;patch.tracks[0].clap_params={{17,.25}};
+            if(same_song_layout(s,patch)||!decode_song(encode_song(patch),decoded)||decoded!=patch)return 118;
+            SongPlayer edited(patch,48000,{id});edited.start(0,false);
+            auto quieter=render(edited,12000,317);
+            if(std::abs(rms(quieter,0,6000)/rms(a,0,6000)-.25)>1e-6)return 119;
+            edited.start(0,false);if(render(edited,12000,317)!=quieter)return 120;
+            for(auto bad:ClapPatch{{17,3},{18,.5},{99,1}}){
+                auto invalid=patch;invalid.tracks[0].clap_params={{bad.first,bad.second}};
+                try{SongPlayer denied(invalid,48000,{id});return 121;}catch(const std::exception&){}
+            }
+            auto invalid=patch;invalid.tracks[0].clap_params={{17,std::numeric_limits<double>::infinity()}};
+            if(valid_song(invalid)||!encode_song(invalid).empty())return 122;
+            invalid=s;invalid.tracks[1].clap_params={{17,.5}};
+            if(valid_song(invalid))return 123;
+            std::puts("CLAP_PATCH_PASS=1");
+        }
         std::puts("CLAP_SONG_PASS=1");return 0;
     }
 #endif

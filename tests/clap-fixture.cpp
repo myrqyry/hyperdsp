@@ -71,7 +71,7 @@ static clap_process_status process(const clap_plugin_t* p,const clap_process_t* 
             if(e->param_id==18&&e->value==1)g.host->request_restart(g.host);
         }
     }
-    for(unsigned ch=0;ch<(g.mono?1u:2u);++ch)for(unsigned i=0;i<data->frames_count;++i)data->audio_outputs[0].data32[ch][i]=g.synth?float(.05*std::count(g.held,g.held+128,true)):float(data->audio_inputs[0].data32[ch][i]*g.gain);
+    for(unsigned ch=0;ch<(g.mono?1u:2u);++ch)for(unsigned i=0;i<data->frames_count;++i)data->audio_outputs[0].data32[ch][i]=g.synth?float(.05*g.gain*std::count(g.held,g.held+128,true)):float(data->audio_inputs[0].data32[ch][i]*g.gain);
     return CLAP_PROCESS_CONTINUE;
 }
 static const clap_plugin_note_ports_t notes{

@@ -196,13 +196,14 @@ public:
                 if(!note_dialect_)return false;
             }
             auto* params=static_cast<const clap_plugin_params_t*>(plugin_->get_extension(plugin_,CLAP_EXT_PARAMS));
-            if(params&&!instrument_){
+            if(params){
                 if(!params->count||!params->get_info)return false;
                 auto count=params->count(plugin_);if(count>4096)return false;
                 for(unsigned i=0;i<count;++i){
                     clap_param_info_t p{};
                     if(!params->get_info(plugin_,i,&p)||p.id==CLAP_INVALID_ID)return false;
                     if(p.flags&(CLAP_PARAM_IS_HIDDEN|CLAP_PARAM_IS_READONLY))continue;
+                    if(instrument_&&parameters.size()==max_params)break;
                     if(!std::isfinite(p.min_value)||!std::isfinite(p.max_value)||!std::isfinite(p.default_value)||
                         p.min_value>p.default_value||p.default_value>p.max_value||parameters.size()==max_params||
                         std::any_of(parameters.begin(),parameters.end(),[&](auto& x){return x.id==p.id;}))return false;

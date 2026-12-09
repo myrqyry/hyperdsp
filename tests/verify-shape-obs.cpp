@@ -4,6 +4,7 @@
 #include <QPushButton>
 #include <QComboBox>
 #include <QSpinBox>
+#include <QDoubleSpinBox>
 #include <QTabWidget>
 #include <QCheckBox>
 #include <QTemporaryDir>
@@ -127,6 +128,36 @@ int main(int argc,char** argv){
                     instrument=selected.tracks[0].engine==clap_engine_id&&selected.tracks[0].clap_id==picker->currentData(Qt::UserRole+1).toString().toStdString();
                     reload->click();
                     instrument=instrument&&picker->currentText()==expectedName;
+                    auto* edit=dialog->findChild<QPushButton*>("songEditSample0");
+                    if(expectedName.startsWith("Fixture")||qEnvironmentVariableIsSet("HYPERDSP_TEST_CLAP_PARAM")){
+                        const unsigned paramId=qEnvironmentVariableIntValue("HYPERDSP_TEST_CLAP_PARAM")>0?unsigned(qEnvironmentVariableIntValue("HYPERDSP_TEST_CLAP_PARAM")):17;
+                        const double target=qEnvironmentVariable("HYPERDSP_TEST_CLAP_VALUE","0.25").toDouble();
+                        const QString control=QString("clapPatchParam%1").arg(paramId);
+                        edit->click();events.qWait(60);
+                        auto* patch=dialog->findChild<QDialog*>("songClapPatchEditor");
+                        auto* gain=patch?patch->findChild<QDoubleSpinBox*>(control):nullptr;
+                        auto* apply=patch?patch->findChild<QPushButton*>("clapPatchApply"):nullptr;
+                        instrument=instrument&&gain&&apply;
+                        if(gain&&apply){
+                            gain->setValue(target);apply->click();events.qWait(60);
+                            instrument=instrument&&read()==selected&&save->isEnabled();
+                            save->click();selected=read();
+                            instrument=instrument&&selected.tracks[0].clap_params==ClapPatch{{paramId,target}};
+                            reload->click();
+                            edit->click();events.qWait(60);
+                            patch=dialog->findChild<QDialog*>("songClapPatchEditor");
+                            gain=patch?patch->findChild<QDoubleSpinBox*>(control):nullptr;
+                            instrument=instrument&&gain&&std::abs(gain->value()-target)<1e-8;
+                            if(patch){
+                                auto* reset=patch->findChild<QPushButton*>("clapPatchReset");
+                                instrument=instrument&&reset;
+                                if(reset)reset->click();
+                                patch->reject();
+                            }
+                            events.qWait(60);
+                            instrument=instrument&&read()==selected;
+                        }
+                    }
                     events.qWait(200);
                     play->click();
                     Capture synth;obs_source_add_audio_capture_callback(source,Capture::callback,&synth);

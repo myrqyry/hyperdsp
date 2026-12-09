@@ -10,7 +10,7 @@ The isolated native CLAP qualification tools are independent of libobs. The init
 
 The qualification process uses its OS main thread for CLAP init, activation and callbacks, and designates that same thread as the symbolic audio thread only during start/process/stop. Main-thread callback requests are serviced between calls, with a bounded loop. The process continuously supplies varying audio; it does not implement GUI, MIDI or transport, state streams, dynamic ports, automatic restart or other optional host extensions. An individual plugin may need unsupported extensions.
 
-`scan-clap.py` recursively scans flat .clap files (including nested Linux directories) under explicit paths or the standard OS roots plus CLAP_PATH, deduplicates canonical paths, and invokes list in a separate process per library with a five-second timeout. macOS bundles are explicitly reported as unsupported rather than treated as flat files. The schema-1 catalog has plugins (path, id, name, vendor) and failed (path, reason). Path plus ID identifies the installed descriptor; duplicate IDs in different libraries are not silently merged. With --inspect, each descriptor is instantiated in its own subprocess to identify matching effect layouts and mono/stereo instrument layouts with a supported note input, plus writable effect parameters. Ineligible descriptors retain an inspection error and are not exposed in the Effect Builder. Default output is plugin_config/hyperdsp/clap-catalog.json in the OBS config directory. Mixed scans publish successful descriptors, while infrastructure failures and all-failed scans preserve the last usable catalog. This is process isolation, not a security sandbox. Only scan trusted installed plugins. No auto-download, install, or activation in OBS.
+`scan-clap.py` recursively scans flat .clap files (including nested Linux directories) under explicit paths or the standard OS roots plus CLAP_PATH, deduplicates canonical paths, and invokes list in a separate process per library with a five-second timeout. macOS bundles are explicitly reported as unsupported rather than treated as flat files. The schema-1 catalog has plugins (path, id, name, vendor) and failed (path, reason). Path plus ID identifies the installed descriptor; duplicate IDs in different libraries are not silently merged. With --inspect, each descriptor is instantiated in its own subprocess to identify matching effect layouts and mono/stereo instrument layouts with a supported note input, plus writable effect and instrument parameters. Ineligible descriptors retain an inspection error and are not exposed in the Effect Builder. Default output is plugin_config/hyperdsp/clap-catalog.json in the OBS config directory. Mixed scans publish successful descriptors, while infrastructure failures and all-failed scans preserve the last usable catalog. This is process isolation, not a security sandbox. Only scan trusted installed plugins. No auto-download, install, or activation in OBS.
 
 ## Verification and remaining boundary
 
@@ -40,7 +40,7 @@ bus and one compatible note input. Mono is duplicated before mixing.
 Transport reset uses CLAP reset, clearing queued notes and held voices.
 Playback failures stop the song; offline WAV export fails instead of
 silently exporting a faulty render. Selection is persisted by path and
-descriptor ID in schema 8. See [song editor](song-composer.md#clap-instruments-linux).
+descriptor ID in schema 8, or schema 9 when plain parameter overrides are saved. See [song editor](song-composer.md#clap-instruments-linux).
 
 The native stereo and mono MIDI fixture descriptors verify admission,
 note-on/off, chords, reset, block partition invariance, serialization,
@@ -52,7 +52,9 @@ frames with nonzero energy. All 13 focused CLAP, composition, Builder,
 Preview and Audition tests passed on Linux.
 
 Remaining: Windows and macOS live lifecycle dispatch, macOS bundles,
-plugin-defined state streams, synth parameter/preset editing, native GUI
+plugin-defined state streams, reusable synth preset libraries, native GUI
 embedding, external MIDI-source routing, nonzero-latency synths, dynamic
 ports/restart, per-plugin real-time qualification and graceful crash
 isolation. The unified CLI still reports native/LADSPA effects; the CLAP catalog is available via the separate tools and in Effect Builder. No production module was installed by this qualification.
+
+Instrument patch qualification: the stereo CLAP and mono MIDI fixtures verify a saved gain override at 25% amplitude, exact persistence and transport restart, rejection of unknown/out-of-range/stepped-invalid values. The Qt shape-obs fixture tests editing, draft Apply, Save, Reload and Cancel after reset; the installed Nekobi synth also passed with Volume set to 50 and 40,800 captured OBS audio frames. Eleven focused CLAP/Builder/composition tests passed; cross-platform and full-suite requalification remain pending.

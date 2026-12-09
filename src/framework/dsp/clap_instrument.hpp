@@ -1,17 +1,28 @@
 #pragma once
 #include "clap_engine.hpp"
 #include "instrument.hpp"
+#include <map>
+#include <cstdint>
+namespace hyperdsp {
+using ClapPatch=std::map<uint32_t,double>;
+}
 #ifdef __linux__
 namespace hyperdsp {
 class ClapInstrument final:public Instrument {
     ClapEngine engine_;
     float gain_;
 public:
-    ClapInstrument(const std::string& identity,unsigned rate,float gain):gain_(gain){
+    ClapInstrument(const std::string& identity,unsigned rate,float gain,const ClapPatch& patch={}):gain_(gain){
         auto sep=identity.find('\t');
         if(!identity.starts_with("clap:")||sep==std::string::npos||
            !engine_.open(identity.substr(5,sep-5),identity.substr(sep+1),rate,2,true))
             throw std::runtime_error("Cannot prepare mono/stereo CLAP instrument (requires zero latency and supported note port)");
+        for(auto [id,value]:patch){
+            int index=engine_.find("param_"+std::to_string(id));
+            if(index<0||!engine_.valid(unsigned(index),value))
+                throw std::runtime_error("Invalid CLAP instrument parameter "+std::to_string(id)+"; edit patch or rescan");
+            engine_.set(unsigned(index),value);
+        }
     }
     bool midi(MidiMessage m)override{return m.valid()&&engine_.note(m.status,m.data1,m.data2);}
     void panic()override{engine_.panic();}

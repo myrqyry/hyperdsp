@@ -8,6 +8,7 @@
 #include "framework/dsp/song_wav_export.hpp"
 #include "song_analysis_dialog.hpp"
 #include "song_sampler_dialog.hpp"
+#include "song_clap_patch_dialog.hpp"
 #include <obs-module.h>
 #include <obs-frontend-api.h>
 #include <QDialogButtonBox>
@@ -186,7 +187,7 @@ class ComposerDialog final:public QDialog{
     unsigned pattern()const{return unsigned(pattern_->currentIndex());}
     void presets(unsigned t){
         QSignalBlocker block(presets_[t]);auto& track=draft_.tracks[t];auto* p=presets_[t];p->clear();
-        if(track.engine==clap_engine_id)p->addItem("Plugin default");
+        if(track.engine==clap_engine_id)p->addItem(track.clap_params.empty()?"Plugin default":"Edited patch");
         else if(track.engine==sample_engine_id)p->addItem("Sampler");
         else if(track.engine==bass_engine_id)for(auto& preset:bass_presets)p->addItem(preset.name);
         else for(auto& preset:chip_presets(ChipKind(track.engine-1)))p->addItem(preset.name);
@@ -201,7 +202,10 @@ class ComposerDialog final:public QDialog{
             const auto& track=draft_.tracks[t];auto* b=samples_[t];if(!b)continue;
             auto path=QString::fromUtf8(track.sample_path.c_str());
             bool active=track.engine==sample_engine_id;
-            sampleEditors_[t]->setEnabled(active&&!path.isEmpty());
+            const bool clap=track.engine==clap_engine_id;
+            sampleEditors_[t]->setEnabled(clap||(active&&!path.isEmpty()));
+            sampleEditors_[t]->setText(clap?"Patch":"Edit");
+            sampleEditors_[t]->setToolTip(clap?"Edit CLAP instrument parameters":"Edit sample waveform, trim, pitch and envelope");
             b->setText(active&&!path.isEmpty()?QFontMetrics(b->font()).elidedText(QFileInfo(path).fileName(),Qt::ElideMiddle,150):"Load WAV");
             b->setToolTip(active&&!path.isEmpty()?path+"\nClick or drop a WAV to replace.": "Click or drop a local WAV to turn this track into a drum sample.");
         }
@@ -395,7 +399,7 @@ public:
             auto* v=spin(qPrintable(QString("songLevel%1").arg(t)),0,100,80);engines_[t]=e;presets_[t]=p;volumes_[t]=v;
             instruments->addWidget(e,t+1,1);instruments->addWidget(p,t+1,2);instruments->addWidget(v,t+1,3);
             auto* sample=new SampleDropButton(this,[this,t](QString path){
-                auto& track=draft_.tracks[t];if(track.sample_path!=path.toUtf8().toStdString())track.sample={};track.sample_path=path.toUtf8().toStdString();track.engine=sample_engine_id;track.preset=0;track.clap_id.clear();
+                auto& track=draft_.tracks[t];if(track.sample_path!=path.toUtf8().toStdString())track.sample={};track.sample_path=path.toUtf8().toStdString();track.engine=sample_engine_id;track.preset=0;track.clap_id.clear();track.clap_params.clear();
                 {QSignalBlocker block(engines_[t]);engines_[t]->setCurrentIndex(engines_[t]->findData(sample_engine_id));}
                 presets(t);refresh();
             });sample->setObjectName(QString("songSample%1").arg(t));samples_[t]=sample;
@@ -405,6 +409,23 @@ public:
             connect(edit,&QPushButton::clicked,this,[this,t,main,embedded]{
                 if(auto* old=findChild<QDialog*>("songSamplerEditor")){old->raise();old->activateWindow();return;}
                 auto track=draft_.tracks[t];
+                if(auto* old=findChild<QDialog*>("songClapPatchEditor")){old->raise();old->activateWindow();return;}
+                if(track.engine==clap_engine_id){
+                    auto catalog=read_clap_catalog();
+                    auto it=std::find_if(catalog.begin(),catalog.end(),[&](const auto& x){return x.inspected&&x.instrument&&x.effect_id()==track.clap_id;});
+                    if(it==catalog.end()){state_->setText("CLAP instrument missing. Scan CLAP and reload instruments first.");return;}
+                    auto* editor=new ui::SongClapPatchDialog(*it,track.clap_params,this,[this,t,track](const ClapPatch& patch){
+                        auto& current=draft_.tracks[t];
+                        if(current.engine!=clap_engine_id||current.clap_id!=track.clap_id||current.clap_params!=track.clap_params)return false;
+                        current.clap_params=patch;presets(t);refresh();return true;
+                    });
+                    if(embedded){
+                        auto* tabs=findChild<QTabWidget*>("songEditorTabs");
+                        editor->setWindowFlags(Qt::Widget);main->insertWidget(1,editor,1);
+                        if(tabs){tabs->hide();connect(editor,&QObject::destroyed,tabs,[tabs]{tabs->show();});}
+                    }
+                    editor->show();return;
+                }
                 if(track.engine!=sample_engine_id||track.sample_path.empty())return;
                 auto* editor=new ui::SongSamplerDialog(track.sample_path,track.sample,this,[this,t,track](const SampleSettings& next){
                     auto& current=draft_.tracks[t];
@@ -421,7 +442,9 @@ public:
             });
             instruments->addLayout(sampleRow,t+1,4);
 
-            connect(e,&QComboBox::currentIndexChanged,this,[this,t](int){if(!syncing_){auto& track=draft_.tracks[t];track.engine=engines_[t]->currentData().toUInt();track.clap_id=track.engine==clap_engine_id?engines_[t]->currentData(Qt::UserRole+1).toString().toStdString():std::string{};track.preset=0;presets(t);refresh();}});
+            connect(e,&QComboBox::currentIndexChanged,this,[this,t](int){if(!syncing_){auto& track=draft_.tracks[t];auto oldId=track.clap_id;
+                track.engine=engines_[t]->currentData().toUInt();track.clap_id=track.engine==clap_engine_id?engines_[t]->currentData(Qt::UserRole+1).toString().toStdString():std::string{};
+                if(track.clap_id!=oldId||track.engine!=clap_engine_id)track.clap_params.clear();track.preset=0;presets(t);refresh();}});
             connect(p,&QComboBox::currentIndexChanged,this,[this,t](int i){if(!syncing_&&i>=0){draft_.tracks[t].preset=unsigned(i);refresh();}});
             connect(v,&QSpinBox::valueChanged,this,[this,t](int i){if(!syncing_){draft_.tracks[t].volume=unsigned(i);refresh();}});
         }
