@@ -343,12 +343,16 @@ See [Runtime setup](docs/runtime-setup.md) and [MIDI instrument](docs/midi-instr
 with editors in native OBS Properties. Save patterns in the sequencer, then
 import them into the composer for arrangement. Existing songs remain editable.
 
-The sequencer includes a 16-step channel rack, piano roll, four
+The sequencer includes a 16-step channel rack, piano roll, geometric Shape sequencer, four
 chip/Bass Finger or WAV sampler tracks, eight patterns, swing, chord
 stacks and a live mixer. The composer arranges imported patterns in a
 32-bar playlist and exports MIDI or WAV. Both sources persist their own
 settings and play through the actual instrument engines. Imports are
-snapshots, not live links. See [Sequencer and Song Composer](docs/song-composer.md).
+snapshots, not live links. The Shape sequencer tab turns drawn polygons
+into scale-constrained notes and proportional rhythms in a selected one-bar
+pattern lane. Write notes to track, then Save or Play; generated notes
+remain editable in the rack and piano roll and transfer to the composer.
+See [Sequencer and Song Composer](docs/song-composer.md).
 
 ### Bass Finger
 

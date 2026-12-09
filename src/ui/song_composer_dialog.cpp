@@ -1,6 +1,7 @@
 #include "song_composer_dialog.hpp"
 #include "controls/step_grid.hpp"
 #include "controls/piano_roll.hpp"
+#include "controls/shape_sequencer.hpp"
 #include "framework/dsp/song_composer.hpp"
 #include "framework/dsp/song_midi_export.hpp"
 #include "framework/dsp/song_wav_export.hpp"
@@ -76,6 +77,7 @@ class ComposerDialog final:public QDialog{
     bool syncing_=false;
     ui::StepGrid* grid_;
     ui::PianoRoll* roll_=nullptr;
+    ui::ShapeSequencer* shape_=nullptr;
     QComboBox* rollTrack_=nullptr;
     QComboBox* rollChord_=nullptr;
     QSpinBox* swing_=nullptr;
@@ -315,11 +317,13 @@ class ComposerDialog final:public QDialog{
     void poll(){
         auto* source=obs_weak_source_get_source(weak_);if(!source){close();return;}if(obs_source_removed(source)){obs_source_release(source);close();return;}
         auto current=read(source);bool conflict=current!=base_;
-        if(conflict&&draft_==base_){base_=draft_=current;sync();conflict=false;}
+        if(conflict&&draft_==base_){base_=draft_=current;if(shape_)shape_->resetSketches();sync();conflict=false;}
         calldata_t d;calldata_init(&d);proc_handler_call(obs_source_get_proc_handler(source),"hyperdsp_composer_status_v1",&d);
         bool playing=calldata_bool(&d,"playing");auto pat=calldata_int(&d,"pattern");
         grid_->setPlayhead(playing&&pat==pattern()?int(calldata_int(&d,"step")):-1);
         if(roll_)roll_->setPlayhead(playing&&pat==pattern()?int(calldata_int(&d,"step")):-1);
+        if(shape_)shape_->setPlayback(playing?int(pat):-1,int(calldata_int(&d,"step")),current,
+            QString::fromUtf8(calldata_string(&d,"status")?calldata_string(&d,"status"):"")=="Pattern edits queued");
         setPlaylistPlayhead(playing?std::clamp(int(calldata_int(&d,"bar")),0,int(song_bars)-1):-1);
         for(unsigned t=0;t<song_tracks;++t){
             calldata_t meter;calldata_init(&meter);calldata_set_int(&meter,"track",t);
@@ -479,7 +483,16 @@ public:
             // Blocked signals in refreshMixer must still update the readout.
             mixerVolumeLabel_[t]=label;
         }
-        mixerLayout->addLayout(strips);mixerLayout->addStretch();tabs->addTab(mixerPage,"Mixer");main->addWidget(tabs);
+        mixerLayout->addLayout(strips);mixerLayout->addStretch();tabs->addTab(mixerPage,"Mixer");
+        shape_=new ui::ShapeSequencer([this](unsigned p,unsigned t,const ShapeRow& row,std::optional<int> pan){
+            draft_.patterns[p][t]=row;
+            if(pan)draft_.tracks[t].pan=*pan;
+            refresh();
+        },tabs);
+        tabs->addTab(shape_,"Shape sequencer");
+        connect(pattern_,&QComboBox::currentIndexChanged,shape_->patternPicker(),&QComboBox::setCurrentIndex);
+        connect(shape_->patternPicker(),&QComboBox::currentIndexChanged,pattern_,&QComboBox::setCurrentIndex);
+        main->addWidget(tabs);
         roll_->setCallbacks([this](const ui::PianoRoll::Row& row,int i){rollRow()=row;if(i>=0)rollSelected_=i;refresh();},[this](int i){selectRoll(i);});
         connect(rollTrack_,&QComboBox::currentIndexChanged,this,[this](int){roll_->cancelGesture();rollSelected_=0;refresh();});
         connect(rollStep_,&QSpinBox::valueChanged,this,[this](int i){selectRoll(i-1);});
@@ -583,7 +596,7 @@ public:
             auto* viewer=new ui::SongAnalysisDialog(draft_,this);viewer->show();
         });
         auto* reload=button("songReload","Reload",footer);save_=button("songSave",sequencer?"Save patterns":"Save song",footer);save_->setToolTip("Save note edits live at the next step. Tempo, swing, instrument, chord voice-mode or arrangement changes stop playback.");main->addLayout(footer);
-        connect(reload,&QPushButton::clicked,this,[this]{if(auto* s=obs_weak_source_get_source(weak_)){base_=draft_=read(s);obs_source_release(s);sync();}});
+        connect(reload,&QPushButton::clicked,this,[this]{if(auto* s=obs_weak_source_get_source(weak_)){base_=draft_=read(s);obs_source_release(s);if(shape_)shape_->resetSketches();sync();}});
         connect(save_,&QPushButton::clicked,this,[this]{save();});
         connect(swing_,&QSpinBox::valueChanged,this,[this](int n){if(!syncing_){draft_.swing=unsigned(n);refresh();}});
         connect(bpm_,&QSpinBox::valueChanged,this,[this](int n){if(!syncing_){draft_.bpm=unsigned(n);refresh();}});

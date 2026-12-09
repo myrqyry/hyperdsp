@@ -1,0 +1,119 @@
+#include <obs-module.h>
+#include <QApplication>
+#include <QDialog>
+#include <QPushButton>
+#include <QComboBox>
+#include <QSpinBox>
+#include <QTabWidget>
+#include <QCheckBox>
+#include <QTemporaryDir>
+#include <QPointer>
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include "widget-events.hpp"
+#include "framework/dsp/song_shape.hpp"
+using namespace hyperdsp;
+struct Capture {
+    std::atomic<unsigned> frames{0};
+    std::atomic<double> energy{0};
+    static void callback(void* p,obs_source_t*,const audio_data* a,bool){
+        auto& c=*static_cast<Capture*>(p);
+        if(auto* l=reinterpret_cast<const float*>(a->data[0])){
+            double e=0;for(unsigned i=0;i<a->frames;++i)e+=l[i]*l[i];
+            c.energy.fetch_add(e);c.frames.fetch_add(a->frames);
+        }
+    }
+};
+int main(int argc,char** argv){
+    QApplication app(argc,argv);WidgetEvents events;
+    QTemporaryDir config;
+    if(argc!=3||!config.isValid()||!obs_startup("en-US",config.path().toUtf8().constData(),nullptr))return 1;
+    obs_audio_info ai{};ai.samples_per_sec=48000;ai.speakers=SPEAKERS_STEREO;
+    if(!obs_reset_audio(&ai))return 2;
+    obs_module_t* module=nullptr;
+    if(obs_open_module(&module,argv[1],argv[2])!=MODULE_SUCCESS||!obs_init_module(module))return 3;
+    Song initial;
+    initial.patterns[2][1][0]={48,90};
+    for(unsigned t=1;t<song_tracks;++t)initial.tracks[t].volume=0;
+    auto* settings=obs_data_create();
+    obs_data_set_string(settings,"song",encode_song(initial).c_str());
+    auto* source=obs_source_create("hyperdsp_sequencer","Shape fixture",settings,nullptr);
+    obs_data_release(settings);if(!source)return 4;
+    obs_set_output_source(1,source);obs_source_inc_active(source);obs_source_set_audio_active(source,true);obs_source_set_audio_mixers(source,1);
+    auto read=[&]{Song song;auto* s=obs_source_get_settings(source);
+        if(!decode_song(obs_data_get_string(s,"song"),song))std::abort();obs_data_release(s);return song;};
+    auto* props=obs_source_properties(source);auto* open=obs_properties_get(props,"open_composer");
+    if(open)obs_property_button_clicked(open,nullptr);obs_properties_destroy(props);events.qWait(120);
+    QPointer<QDialog> dialog;
+    for(auto* w:QApplication::topLevelWidgets())if(w->objectName()=="hyperdspSongComposer")dialog=qobject_cast<QDialog*>(w);
+    bool ok=bool(dialog);
+    if(dialog){
+        auto* tabs=dialog->findChild<QTabWidget*>("songEditorTabs");
+        auto* canvas=dialog->findChild<QWidget*>("songShapeCanvas");
+        auto* track=dialog->findChild<QComboBox*>("songShapeTrack");
+        auto* pattern=dialog->findChild<QComboBox*>("songShapePattern");
+        auto* write=dialog->findChild<QPushButton*>("songShapeWrite");
+        auto* clear=dialog->findChild<QPushButton*>("songShapeClear");
+        auto* square=dialog->findChild<QPushButton*>("songShapeSquare");
+        auto* reverse=dialog->findChild<QCheckBox*>("songShapeReverse");
+        auto* pan=dialog->findChild<QCheckBox*>("songShapePan");
+        auto* save=dialog->findChild<QPushButton*>("songSave");
+        auto* play=dialog->findChild<QPushButton*>("songPlayPattern");
+        auto* stop=dialog->findChild<QPushButton*>("songStop");
+        ok=tabs&&canvas&&track&&pattern&&write&&clear&&square&&reverse&&pan&&save&&play&&stop;
+        if(ok){
+            auto* page=canvas->parentWidget();while(page&&tabs->indexOf(page)<0)page=page->parentWidget();
+            ok=page!=nullptr;
+            if(page)tabs->setCurrentWidget(page);
+            events.qWait(40);pattern->setCurrentIndex(2);track->setCurrentIndex(0);
+            square->click();ok=ok&&write->isEnabled();
+            write->click();ok=ok&&read()==initial;
+            auto* rack=dialog->findChild<QComboBox*>("songPattern");
+            ok=ok&&rack&&rack->currentIndex()==2;
+            save->click();auto generated=read();
+            auto expected=shape_song_row({{.25,.25},{.75,.25},{.75,.75},{.25,.75}},{});
+            ok=ok&&expected&&generated.patterns[2][0]==*expected&&generated.patterns[2][1]==initial.patterns[2][1];
+            // Switch lanes and patterns; the canvas retains the sketch for each.
+            track->setCurrentIndex(1);ok=ok&&!write->isEnabled();
+            pattern->setCurrentIndex(3);track->setCurrentIndex(0);ok=ok&&!write->isEnabled();
+            pattern->setCurrentIndex(2);ok=ok&&write->isEnabled();
+            reverse->setChecked(true);write->click();
+            save->click();auto reversed=read();
+            ok=ok&&reversed.patterns[2][0][4].note==57;
+            clear->click();ok=ok&&!write->isEnabled()&&read()==reversed;
+            // Draw a fresh polygon using actual canvas mouse events.
+            const auto size=canvas->size();const int side=std::min(size.width()-24,size.height()-58);
+            const int x=(size.width()-side)/2,y=12;
+            events.mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,QPoint(x+side/4,y+side/4));
+            events.mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,QPoint(x+3*side/4,y+side/4));
+            events.mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,QPoint(x+side/2,y+3*side/4));
+            ok=ok&&write->isEnabled();
+            // Remove and re-add a vertex; the two-point sketch is not writable.
+            events.mouseClick(canvas,Qt::RightButton,Qt::NoModifier,QPoint(x+side/2,y+3*side/4));
+            ok=ok&&!write->isEnabled();
+            events.mouseClick(canvas,Qt::LeftButton,Qt::NoModifier,QPoint(x+side/2,y+3*side/4));
+            ok=ok&&write->isEnabled();
+            // Move the polygon left by a quarter of its square, then map pan
+            // explicitly. Pan remains draft-only until save/play.
+            QPoint center(x+side/2,y+side/2);
+            events.mousePress(canvas,Qt::LeftButton,Qt::ShiftModifier,center);
+            events.mouseMove(canvas,center-QPoint(side/4,0));
+            events.mouseRelease(canvas,Qt::LeftButton,Qt::ShiftModifier,center-QPoint(side/4,0));
+            pan->setChecked(true);
+            write->click();ok=ok&&read()==reversed;
+            if(auto path=qgetenv("SHAPE_VISUAL_EVIDENCE");!path.isEmpty())dialog->grab().save(QString::fromLocal8Bit(path));
+            play->click();
+            Capture capture;obs_source_add_audio_capture_callback(source,Capture::callback,&capture);
+            events.qWait(850);obs_source_remove_audio_capture_callback(source,Capture::callback,&capture);
+            auto drawn=read();unsigned hits=0;for(auto step:drawn.patterns[2][0])hits+=step.note>=0;
+            ok=ok&&hits==3&&drawn.tracks[0].pan==-50&&capture.frames>0&&capture.energy>0&&std::isfinite(capture.energy.load());
+            stop->click();
+            std::printf("SHAPE_OBS generated=%d mouse_vertices=%u pan=%d audio_frames=%u energy=%g\n",ok,hits,drawn.tracks[0].pan,capture.frames.load(),capture.energy.load());
+        }
+        dialog->close();events.qWait(120);
+    }
+    obs_source_dec_active(source);obs_set_output_source(1,nullptr);obs_source_release(source);
+    events.qWait(100);obs_shutdown();
+    std::printf("SHAPE_OBS_PASS=%d\n",ok);return ok?0:5;
+}

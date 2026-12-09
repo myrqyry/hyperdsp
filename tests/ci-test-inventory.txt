@@ -77,6 +77,7 @@ retro-space-obs
 retro-speech-obs
 runtime-missing-obs
 scan-process
+shape-obs
 space
 space-obs
 spectral

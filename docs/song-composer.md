@@ -58,6 +58,56 @@ their editable instrument/pattern rack.
   arrangement changes still stop playback; play again to audition
   those changes. Play itself explicitly restarts the transport.
 
+## Shape sequencer
+
+Open the **Shape sequencer** tab in Sequencer Properties (or the
+Composer's local pattern editor). Select a pattern and track, then
+click the square canvas to place 3–16 vertices, or start with a
+Triangle or Square. Drag vertices to reshape, right-click a vertex to
+remove it, Shift-drag to translate the whole polygon. The filled first
+vertex is the origin, and the numbers show traversal order. Optional
+grid snap and reverse traversal apply to the selected sketch. Other
+tracks' sketches appear with distinct colors.
+
+Each edge receives one note onset. Edge lengths determine relative
+timing, constrained to the existing 16 sixteenth-note steps in one
+4/4 bar (at least one step per vertex). Turns change scale degree;
+vertical position transposes around the chosen MIDI root. Major,
+natural minor, major/minor pentatonic, Dorian and chromatic scales
+are available. Velocity and gate are adjustable. The bottom strip
+previews generated notes; it displays the matching saved pattern's
+polled playback step, not an independent animation clock. Optional
+**Set track pan from X** updates the selected track's draft pan
+when writing, affecting that instrument across all patterns.
+
+**Write notes to track** explicitly replaces only the selected lane
+of the selected draft pattern. Other lanes, instruments and the
+arrangement remain intact. Save or Play commits the draft using the
+normal source transaction; a saved note-only edit follows the existing
+next-step update path. Notes can be refined in the rack and piano roll,
+imported into the composer, and exported as MIDI/WAV. Clear sketch
+clears only geometry, not previously written notes.
+
+This is a geometric *pattern generator*, not a separate audio engine.
+Geometry is session-local per pattern/track; Reload, external source
+replacement or closing the editor discards sketches. Written notes are
+persistent in the unchanged schema-6 song format. Independent arbitrary
+loop lengths, overlapping onsets per lane, curved paths, live geometry
+modulation, and persistent editable shapes remain future work. The
+algorithm is independently implemented, inspired by
+[Shape Your Music](https://github.com/ejarzo/Shape-Your-Music); no upstream
+source code, dependencies or samples are imported.
+
+Verification: the composer-core fixture checks scale intervals, unequal
+edge timing, reverse traversal, invalid geometry, song serialization,
+MIDI export and actual instrument PCM. The dedicated shape-obs fixture
+draws and moves a polygon with real Qt mouse events, verifies draft-only
+replacement and pan, switches patterns/tracks, and captures generated
+audio from the actual HyperDSP Sequencer source with other tracks muted.
+The existing composer-obs integration also passed on Linux. The offscreen
+Qt editor layout was visually inspected. Native embedded OBS Properties
+and physical listening were not separately requalified for this change.
+
 ## Audio and storage contract
 
 The source owns one rendering worker, with four independent native

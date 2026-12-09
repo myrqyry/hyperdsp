@@ -1,4 +1,5 @@
 #include "framework/dsp/song_composer.hpp"
+#include "framework/dsp/song_shape.hpp"
 #include "framework/dsp/song_midi_export.hpp"
 #include "framework/dsp/song_wav_export.hpp"
 #include <cstdio>
@@ -16,6 +17,34 @@ static std::vector<float> render(SongPlayer& player,unsigned frames,unsigned blo
 }
 static double rms(const std::vector<float>& a,unsigned l,unsigned r){double s=0;for(unsigned i=l;i<r;++i)s+=a[i]*a[i];return std::sqrt(s/(r-l));}
 int main(){ {
+    const std::vector<ShapePoint> square{{.25,.25},{.75,.25},{.75,.75},{.25,.75}};
+    auto row=shape_song_row(square,{60,ShapeScale::Major,100,75,false});
+    if(!row)return 90;
+    for(unsigned i=0;i<song_steps;++i){
+        const int expected=i==0?60:i==4?64:i==8?67:i==12?71:-1;
+        if((*row)[i].note!=expected|| (expected>=0&&((*row)[i].length!=12||(*row)[i].velocity!=100)))return 91;
+    }
+    auto reverse=shape_song_row(square,{60,ShapeScale::Major,100,75,true});
+    if(!reverse||(*reverse)[4].note!=57||(*reverse)[8].note!=53||(*reverse)[12].note!=50)return 92;
+    auto moved=square;for(auto& p:moved)p.y-=.2;
+    auto higher=shape_song_row(moved,{60,ShapeScale::Major,100,75,false});
+    if(!higher||(*higher)[0].note<=(*row)[0].note)return 93;
+    auto thin=shape_song_row({{.1,.4},{.9,.4},{.9,.5},{.1,.5}},{60,ShapeScale::Minor,81,100,false});
+    if(!thin||(*thin)[0].note<0||(*thin)[7].note<0||(*thin)[8].note<0||(*thin)[15].note<0)return 94;
+    for(auto bad:std::vector<std::vector<ShapePoint>>{{},{ {0,0},{0,0},{1,1} },{{0,0},{.5,.5},{1,1}},{{0,0},{1,0},{0,2}}})
+        if(shape_song_row(bad,{}))return 95;
+    if(shape_song_row(square,{127,ShapeScale::Major,100,0,false})||
+       shape_song_row(square,{60,ShapeScale(99),100,75,false}))return 96;
+    Song song;song.patterns[0][0]=*row;
+    for(unsigned t=1;t<song_tracks;++t)song.tracks[t].volume=0;
+    Song decoded;if(!decode_song(encode_song(song),decoded)||decoded!=song)return 97;
+    SongPlayer player(song,48000),partition(song,48000);player.start(0,true);partition.start(0,true);
+    auto audio=render(player,96000,317);
+    if(audio!=render(partition,96000,1024)||rms(audio,0,24000)<.002)return 98;
+    if(encode_song_midi(song).empty())return 99;
+    std::puts("COMPOSER_SHAPE geometry, scale, reverse, validation, persistence and real DSP pass");
+    }
+    {
     Song mix;mix.tracks[0]={17,0,100};for(unsigned t=1;t<song_tracks;++t)mix.tracks[t].volume=0;
     mix.patterns[0][0][0]={60,100,64};mix.patterns[0][1][0]={67,100,64};
     SongPlayer mixing(mix,48000);mixing.start(0,true);
