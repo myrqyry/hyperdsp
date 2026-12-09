@@ -319,6 +319,32 @@ int main(){
         }
     }
     std::printf("GRAPH_DAMPED_FOLD_PASS=%d\n",fold_ok);ok&=fold_ok;
+    // A bypass is the dry rack input, not the sum of its processed branches.
+    // Preserve the original signed single input and exact rack latency.
+    GraphSpec rack{{{"gain",{{"gain_db",-6}},{{-1,-.5}}},
+        {"native:hyperdsp_spectral_filter:1",{{"mix",0}},{{0,1}}},
+        {"gain",{},{{1,1},{-1,.5}}}},2};
+    auto wet=PreparedGraph::prepare(rack,48000,2,error);
+    rack.bypass_racks={{0,1}};
+    auto dry=PreparedGraph::prepare(rack,48000,2,error);
+    bool bypass_ok=wet&&dry&&wet->latency()==1024&&dry->latency()==wet->latency();
+    if(dry)for(unsigned i=0;i<3500;++i){
+        l=.4f*std::sin(.031*i);r=-l;dry->process(p,2,1);
+        bypass_ok&=std::abs(l)<1e-6&&std::abs(r)<1e-6; // delayed signed dry cancels parallel direct path
+    }
+    auto nested=rack;nested.bypass_racks={{0},{0,1}};
+    bypass_ok&=bool(PreparedGraph::prepare(nested,48000,2,error));
+    auto badRack=rack;badRack.bypass_racks={{0,2}}; // boundary has two external sources / outputs
+    bypass_ok&=!PreparedGraph::prepare(badRack,48000,2,error);
+    badRack=rack;badRack.bypass_racks={{0,1},{1,2}};
+    bypass_ok&=!PreparedGraph::prepare(badRack,48000,2,error);
+    badRack=rack;badRack.bypass_racks={{99}};
+    bypass_ok&=!PreparedGraph::prepare(badRack,48000,2,error);
+    auto patchBefore=rack;patchBefore.bypass_racks.clear();
+    if(wet){auto initial=wet->parameter_snapshot(),next=initial;
+        bypass_ok&=!PreparedGraph::prepare_parameter_patch(patchBefore,rack,initial,next,error);
+    }
+    std::printf("RACK_BYPASS_CORE_PASS=%d\n",bypass_ok);ok=ok&&bypass_ok;
     std::printf("GRAPH_CORE cancellation=%g latency=%u pass=%d\n",max_error,g.latency(),ok);
     return ok?0:1;
 }

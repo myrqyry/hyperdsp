@@ -16,7 +16,60 @@ struct GraphNode {std::string effect;Parameters params;std::vector<GraphEdge> in
 struct GraphBinding {int node;std::string parameter;double low,high;bool operator==(const GraphBinding&)const=default;};
 struct GraphControl {std::string id,name;double initial=0;std::vector<GraphBinding> bindings;bool operator==(const GraphControl&)const=default;};
 struct GraphRoute {std::string control;RouteConfig config;std::string channel,category;bool operator==(const GraphRoute&)const=default;};
-struct GraphSpec {std::vector<GraphNode> nodes;int output=-1;std::vector<GraphControl> controls;std::vector<GraphRoute> routes;};
+struct GraphSpec {std::vector<GraphNode> nodes;int output=-1;std::vector<GraphControl> controls;std::vector<GraphRoute> routes;std::vector<std::vector<int>> bypass_racks;};
+struct RackBypassPlan {std::vector<int> members;int input=-1,output=-1;double weight=1;};
+inline bool resolve_rack_bypass(const GraphSpec& s,std::vector<RackBypassPlan>& plans,std::string& error){
+    const int count=int(s.nodes.size());
+    auto fail=[&](const char* why){error=why;return false;};
+    if(s.bypass_racks.size()>31||count>16)return fail("Rack bypass limit exceeded");
+    std::vector<RackBypassPlan> all;
+    for(const auto& members:s.bypass_racks){
+        if(members.empty()||members.size()>16||members.front()<0||members.back()>=count||
+           !std::is_sorted(members.begin(),members.end())||std::adjacent_find(members.begin(),members.end())!=members.end())
+            return fail("Invalid rack bypass members");
+        for(auto& other:all){
+            std::vector<int> overlap;
+            std::set_intersection(members.begin(),members.end(),other.members.begin(),other.members.end(),std::back_inserter(overlap));
+            if(members==other.members||(!overlap.empty()&&overlap.size()!=members.size()&&overlap.size()!=other.members.size()))
+                return fail("Overlapping or duplicate rack bypass");
+        }
+        auto has=[&](int n){return std::binary_search(members.begin(),members.end(),n);};
+        RackBypassPlan plan;plan.members=members;
+        std::set<int> inputs,outputs;unsigned entering=0;
+        for(int i=0;i<count;++i){
+            if(has(i)){
+                if(s.nodes[i].effect.starts_with("ladspa:"))return fail("Rack bypass requires known effect latency (LADSPA is unsupported)");
+                if(i==s.output)outputs.insert(i);
+            }
+            for(const auto& edge:s.nodes[i].inputs){
+                if(edge.source<-1||edge.source>=count||!std::isfinite(edge.weight)||std::abs(edge.weight)>4)return fail("Invalid rack edge");
+                if(has(i)&&!has(edge.source)){inputs.insert(edge.source);++entering;plan.weight=edge.weight;}
+                if(!has(i)&&has(edge.source))outputs.insert(edge.source);
+            }
+        }
+        if(inputs.size()!=1||outputs.size()!=1)return fail("Rack bypass requires one upstream signal and one output node");
+        plan.input=*inputs.begin();plan.output=*outputs.begin();
+        // Multiple internal branches share one dry input; their mix weights
+        // are rack processing. A lone crossing cable retains its signed gain.
+        if(entering>1)plan.weight=1;
+        std::set<int> reachable;
+        std::function<void(int)> visit=[&](int i){
+            if(!has(i)||!reachable.insert(i).second)return;
+            for(auto& edge:s.nodes[i].inputs)visit(edge.source);
+        };
+        visit(plan.output);
+        if(reachable.size()!=members.size())return fail("Rack bypass requires a connected rack");
+        all.push_back(std::move(plan));
+    }
+    // A bypassed parent dominates its bypassed children.
+    plans.clear();
+    for(auto& p:all){
+        if(std::none_of(all.begin(),all.end(),[&](const auto& q){
+            return q.members.size()>p.members.size()&&std::includes(q.members.begin(),q.members.end(),p.members.begin(),p.members.end());
+        }))plans.push_back(p);
+    }
+    return true;
+}
 // Keep the existing 64 KiB graph-document limit, including hex encoding.
 inline constexpr size_t graph_clap_state_limit=24*1024;
 inline bool capture_clap_effect_state(const std::string& identity,const Parameters& params,unsigned rate,unsigned channels,
@@ -107,7 +160,7 @@ private:
         > engine{GainNode{}};
         std::function<void(const Values&)> apply;
         ParameterEntry parameters;
-        bool mapped=false;
+        bool mapped=false,bypassed=false;
         std::vector<Edge> inputs;
         std::vector<float> audio;
         unsigned latency=0;
@@ -227,7 +280,7 @@ public:
                                         const ParameterSnapshot& current,ParameterSnapshot& result,std::string& error){
         error.clear();
         if(before.output!=after.output||before.nodes.size()!=after.nodes.size()||
-           before.controls!=after.controls||before.routes!=after.routes){
+           before.controls!=after.controls||before.routes!=after.routes||before.bypass_racks!=after.bypass_racks){
             error="Graph structure or control mapping changed";return false;
         }
         auto next=current;
@@ -275,7 +328,7 @@ public:
     // Only the immutable variant and the engine's atomic fault flag are read.
     bool external_failed()const{
 #ifdef __linux__
-        for(auto& n:nodes_)if(auto* e=std::get_if<std::unique_ptr<ClapEngine>>(&n.engine);e&&(*e)->failed())return true;
+        for(auto& n:nodes_)if(auto* e=std::get_if<std::unique_ptr<ClapEngine>>(&n.engine);!n.bypassed&&e&&(*e)->failed())return true;
 #endif
         return false;
     }
@@ -343,6 +396,8 @@ public:
         };
         if(!visit(s.output))return fail("Graph contains a cycle");
         if(g->order_.size()!=s.nodes.size())return fail("Every node must contribute to output");
+        std::vector<RackBypassPlan> bypass;
+        if(!resolve_rack_bypass(s,bypass,error))return nullptr;
         for(auto i:g->order_){
             auto& n=g->nodes_[i];auto& spec=s.nodes[i];
             unsigned input_latency=0,own_latency=0;
@@ -569,6 +624,21 @@ public:
                 n.inputs.push_back(std::move(edge));
             }
         }
+        // Original prepared latencies define all downstream alignment.
+        // Replace only the selected boundary with a delayed dry edge;
+        // internal engines remain validated but are never processed.
+        std::array<bool,16> skipped{};
+        for(const auto& rack:bypass){
+            auto& out=g->nodes_[rack.output];
+            unsigned upstream=rack.input<0?0:g->nodes_[rack.input].latency;
+            if(out.latency<upstream)return fail("Invalid bypass latency");
+            unsigned delay=out.latency-upstream;
+            Edge edge{rack.input,float(rack.weight),delay,{}};
+            if(delay)edge.history.assign(size_t(delay)*channels,0.f);
+            out.inputs.clear();out.inputs.push_back(std::move(edge));
+            for(int i:rack.members){g->nodes_[i].bypassed=true;if(i!=rack.output)skipped[i]=true;}
+        }
+        std::erase_if(g->order_,[&](unsigned i){return skipped[i];});
         if(s.output>=0)g->latency_=g->nodes_[s.output].latency;
         return g;
     }
@@ -584,6 +654,7 @@ public:
         result={};
         for(unsigned i=0;i<nodes_.size();++i){
             auto& n=result[i];
+            if(nodes_[i].bypassed)continue;
             std::visit([&](const auto& engine){
                 using T=std::decay_t<decltype(engine)>;
                 if constexpr(std::is_same_v<T,std::unique_ptr<Dynamics>>){
@@ -675,7 +746,7 @@ public:
                     if(!std::isfinite(node.audio[c*chunk+j]))node.audio[c*chunk+j]=0;
                 std::array<float*,8> ptr{};
                 for(unsigned c=0;c<channels;++c)ptr[c]=node.audio.data()+c*chunk;
-                std::visit([&](auto& engine){
+                if(!node.bypassed)std::visit([&](auto& engine){
                     using T=std::decay_t<decltype(engine)>;
                     if constexpr(std::is_same_v<T,GainNode>)engine.process(ptr.data(),channels,size);
                     else engine->process(ptr.data(),channels,size);

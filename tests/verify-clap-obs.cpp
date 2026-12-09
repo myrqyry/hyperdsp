@@ -116,6 +116,17 @@ int main(int argc,char** argv){
     obs_data_set_string(settings,"graph_json",graph(id,0,"param_17","626164").c_str());obs_source_update(filter,settings);
     auto stateRetained=measure();
     ok=ok&&std::abs(frozen[0]-.0707107)<.003&&std::abs(replaced[0]-.212132)<.003&&std::abs(stateRetained[0]-replaced[0])<.003;
+    auto wetGraph=graph(id,0,"param_17",state.c_str());
+    auto dryGraph=wetGraph;dryGraph.insert(dryGraph.rfind('}'),",\"bypass_racks\":[[0]]");
+    obs_data_set_string(settings,"graph_json",dryGraph.c_str());obs_source_update(filter,settings);
+    auto bypassed=measure();
+    auto invalidRack=wetGraph;invalidRack.insert(invalidRack.rfind('}'),",\"bypass_racks\":[[1]]");
+    obs_data_set_string(settings,"graph_json",invalidRack.c_str());obs_source_update(filter,settings);
+    auto dryRetained=measure();
+    obs_data_set_string(settings,"graph_json",wetGraph.c_str());obs_source_update(filter,settings);
+    auto enabled=measure();
+    ok=ok&&std::abs(bypassed[0]-.2828427)<.003&&std::abs(dryRetained[0]-bypassed[0])<.003&&std::abs(enabled[0]-replaced[0])<.003;
+    std::printf("RACK_BYPASS_OBS dry=%g retained=%g enabled=%g\n",bypassed[0],dryRetained[0],enabled[0]);
     std::printf("CLAP_STATE_OBS quarter=%g replacement=%g retained=%g\n",frozen[0],replaced[0],stateRetained[0]);
     std::printf("CLAP_OBS stopped=%g reported=%d recovered=%g\n",stopped[0],reported,recovered[0]);
     std::printf("CLAP_OBS half=%g gain=%g retained=%g pass=%d\n",half[0],gain[0],retained[0],ok);

@@ -921,6 +921,24 @@ int main(int argc,char** argv){
                     tabs->setCurrentIndex(8);
                     rackOk=rackOk&&groups->count()==1;
                     wrap->click();rackOk=rackOk&&groups->count()==2;
+                    auto* bypass=editor.findChild<QPushButton*>("bypassRackGroup");
+                    rackOk=rackOk&&bypass;
+                    if(bypass){
+                        groups->setCurrentRow(0);bypass->click();
+                        auto dry=editor.draft();
+                        auto response=hyperdsp::preview_graph(QJsonDocument(dry).toJson(QJsonDocument::Compact).toStdString(),48000,2,1000,-12);
+                        rackOk=rackOk&&dry.value("bypass_racks").toArray()==QJsonArray{QJsonArray{0,1}}&&response.ok&&
+                            std::abs(response.output_rms_db-response.input_rms_db)<.001;
+                        auto* live=obs_source_get_settings(filter);
+                        rackOk=rackOk&&accepted==obs_data_get_string(live,"graph_json");obs_data_release(live);
+                        undo->click();rackOk=rackOk&&editor.draft()==expanded;
+                        redo->click();rackOk=rackOk&&editor.draft()==dry;
+                        bypass->click();rackOk=rackOk&&editor.draft()==expanded;
+                        // Drop the bypass toggle history so the original
+                        // group/collapse checks retain their expected steps.
+                        undo->click();undo->click();
+                    }
+
                     // Outer group is listed first, with the nested rack indented.
                     groups->setCurrentRow(0);toggle->click();
                     unsigned cards=0,visible=0,boundary=0;

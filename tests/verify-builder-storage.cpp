@@ -70,6 +70,18 @@ int main(int argc,char** argv){
     malformed=nested;malformed.groups.push_back({"Invalid",{99},false});
     ok=ok&&!store.saveRecovery(malformed,error);
     ok=ok&&builder_edit::eraseNode(nested,2,error)&&nested.groups.size()==1&&nested.groups[0].members==std::vector<int>{2};
+    auto bypassed=grouped;
+    bypassed.graph["bypass_racks"]=QJsonArray{QJsonArray{0}};
+    auto imported=prior;
+    ok=ok&&builder_edit::insertRack(imported,bypassed,-2,-1,error);
+    ok=ok&&imported.graph.value("bypass_racks").toArray()==QJsonArray{QJsonArray{2}};
+    auto beforeLock=imported;
+    ok=ok&&!builder_edit::eraseNode(imported,0,error)&&imported.graph==beforeLock.graph;
+    ok=ok&&!builder_edit::splice(imported,-2,-1,"gain",error)&&imported.graph==beforeLock.graph;
+    BuilderDocument plain{imported.graph,{},{}};
+    ok=ok&&recover_bypass_groups(plain)&&plain.groups.size()==1&&plain.groups[0].members==std::vector<int>{2};
+    auto savedBypass=store.savePreset("Bypassed",plain,error);
+    ok=ok&&!savedBypass.isEmpty()&&store.readPreset(savedBypass,restored,error)&&restored.graph==plain.graph&&restored.groups==plain.groups;
     std::printf("BUILDER_GROUP_PASS=%d\n",ok);
     std::printf("BUILDER_RACK_PASS=%d\n",ok);
     std::printf("BUILDER_STORAGE_PASS=%d\n",ok);return ok?0:1;

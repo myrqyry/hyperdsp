@@ -63,6 +63,7 @@ private:
     QWidget* makeRackPanel();
     void refreshRackGroups();
     void toggleRackGroup(int index);
+    bool topologyEditable();
     int visibleAnchor(int node)const;
     QComboBox *target_,*output_;
     QLineEdit* search_;

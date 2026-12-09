@@ -276,3 +276,21 @@ verified; no real song or physical latency qualification. No live install.
 ```sh
 tests/verify-music-intent.sh /path/to/hyperdsp.so /path/to/timeline.so /path/to/timeline/data /path/to/hyperdsp/data
 ```
+
+### Rack bypass
+
+The optional root field `bypass_racks` is an array of sorted, nonempty
+arrays of node indices (at most 31 groups). Member sets must be disjoint
+or strictly nested; duplicates and partial overlaps are rejected. Each
+rack must have one upstream signal and one outgoing node, and all its
+members must feed that node. LADSPA inside a bypassed rack is rejected
+because latency is unknown. Prepare the original graph to validate
+effects and determine latency, then replace the outermost bypassed
+rack's output with a preallocated dry delay of the original rack
+latency. Skip all its internal processing. A single incoming cable
+keeps its weight; multiple entries from the same source use unity dry.
+Surrounding graph compensation remains unchanged. Child bypass choices
+are retained when a parent is bypassed. This is a structural Apply,
+not a scalar patch; original native state and settings are retained in
+JSON, not necessarily the running plugin's DSP history. Old readers
+reject the optional field. See the [Builder](effect-builder.md#rack-audio-bypass).

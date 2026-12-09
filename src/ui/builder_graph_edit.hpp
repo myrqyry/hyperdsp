@@ -56,6 +56,7 @@ inline void includeInternalInsertion(std::vector<RackGroup>& groups,int from,int
         for(int n=first;n<end;++n)g.members.push_back(n);
 }
 inline bool eraseNode(BuilderDocument& doc,int id,QString& error){
+    if(has_rack_bypass(doc.graph)){error="Enable bypassed racks before editing graph connections.";return false;}
     auto graph=doc.graph;auto nodes=graph.value("nodes").toArray();
     std::vector<int> depth;
     if(id<0||id>=nodes.size()||!ranks(graph,depth,error))return false;
@@ -153,6 +154,7 @@ inline bool eraseNode(BuilderDocument& doc,int id,QString& error){
     doc.graph=graph;doc.positions=std::move(positions);doc.groups=std::move(groups);return true;
 }
 inline bool splice(BuilderDocument& doc,int to,int row,const QString& effect,QString& error){
+    if(has_rack_bypass(doc.graph)){error="Enable bypassed racks before editing graph connections.";return false;}
     auto graph=doc.graph;auto nodes=graph.value("nodes").toArray();std::vector<int> depth;
     if(!ranks(graph,depth,error))return false;
     const int id=int(nodes.size());
@@ -207,6 +209,7 @@ inline bool layout(BuilderDocument& doc,QString& error){
 // Insert a self-contained preset as independent nodes. No external preset
 // reference survives the edit; the normal DSP compiler remains unchanged.
 inline bool insertRack(BuilderDocument& doc,const BuilderDocument& rack,int to,int row,QString& error){
+    if(has_rack_bypass(doc.graph)){error="Enable bypassed racks before editing graph connections.";return false;}
     auto fail=[&](const char* why){error=QString::fromUtf8(why);return false;};
     auto graph=doc.graph;auto nodes=graph.value("nodes").toArray();
     const auto fragment=rack.graph.value("nodes").toArray();
@@ -216,7 +219,7 @@ inline bool insertRack(BuilderDocument& doc,const BuilderDocument& rack,int to,i
     if(!valid_rack_groups(doc.groups,int(nodes.size()))||!valid_rack_groups(rack.groups,int(fragment.size())))return fail("Invalid rack groups.");
     // Only import complete, reachable racks; do not silently drop content.
     for(auto it=rack.graph.begin();it!=rack.graph.end();++it)
-        if(it.key()!="schema"&&it.key()!="nodes"&&it.key()!="output"&&it.key()!="controls"&&it.key()!="routes")
+        if(it.key()!="schema"&&it.key()!="nodes"&&it.key()!="output"&&it.key()!="controls"&&it.key()!="routes"&&it.key()!="bypass_racks")
             return fail("Unsupported rack field.");
     std::set<int> visited;
     std::function<void(int)> visit=[&](int i){
@@ -304,14 +307,25 @@ inline bool insertRack(BuilderDocument& doc,const BuilderDocument& rack,int to,i
     }
     if(!controls.isEmpty()||graph.contains("controls"))graph["controls"]=controls;
     if(!routes.isEmpty()||graph.contains("routes"))graph["routes"]=routes;
+    auto sourceRack=rack;
+    if(!recover_bypass_groups(sourceRack))return fail("Invalid imported bypass membership.");
+    if(has_rack_bypass(sourceRack.graph)){
+        QJsonArray groups;
+        for(auto v:sourceRack.graph.value("bypass_racks").toArray()){
+            QJsonArray mapped;
+            for(auto id:v.toArray())mapped.append(offset+id.toInt());
+            groups.append(mapped);
+        }
+        graph["bypass_racks"]=groups;
+    }
     BuilderDocument candidate=doc;candidate.graph=graph;
     includeInternalInsertion(candidate.groups,edge.value("source").toInt(),to,count,int(nodes.size()));
-    for(auto g:rack.groups){
+    for(auto g:sourceRack.groups){
         for(auto& n:g.members)n+=offset;
         candidate.groups.push_back(std::move(g));
     }
     RackGroup outer{rack.name.trimmed().isEmpty()?QString("Rack"):rack.name.trimmed(),{},false};
-    for(int n=count;n<nodes.size();++n)outer.members.push_back(n);
+    for(int n=offset;n<nodes.size();++n)outer.members.push_back(n);
     // A previously saved rack may already have an equal outer group.
     if(std::none_of(candidate.groups.begin(),candidate.groups.end(),[&](const auto& g){return g.members==outer.members;}))
         candidate.groups.push_back(std::move(outer));

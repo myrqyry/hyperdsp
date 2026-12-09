@@ -23,7 +23,7 @@ inline bool parse(const std::string& raw,GraphSpec& spec,std::string& error){
     if(!root){error="Invalid JSON: "+std::string(detail.text);return false;}
     auto* j=root.get();int schema=0;
     auto* nodes=json_object_get(j,"nodes");
-    if(!keys(j,{"schema","nodes","output","controls","routes"})||!integer(json_object_get(j,"schema"),schema)||schema!=1||
+    if(!keys(j,{"schema","nodes","output","controls","routes","bypass_racks"})||!integer(json_object_get(j,"schema"),schema)||schema!=1||
         !integer(json_object_get(j,"output"),spec.output)||!json_is_array(nodes)||json_array_size(nodes)>16){
         error="Invalid graph schema";return false;
     }
@@ -59,6 +59,21 @@ inline bool parse(const std::string& raw,GraphSpec& spec,std::string& error){
             edge.weight=json_number_value(weight);node.inputs.push_back(edge);
         }
         spec.nodes.push_back(std::move(node));
+    }
+    if(auto* groups=json_object_get(j,"bypass_racks")){
+        if(!json_is_array(groups)||json_array_size(groups)>31){error="Invalid rack bypass list";return false;}
+        size_t gi;json_t* group;
+        json_array_foreach(groups,gi,group){
+            if(!json_is_array(group)||json_array_size(group)==0||json_array_size(group)>16){error="Invalid rack bypass members";return false;}
+            std::vector<int> members;size_t mi;json_t* member;
+            json_array_foreach(group,mi,member){
+                int node;if(!integer(member,node)||node<0||node>=int(spec.nodes.size())||(!members.empty()&&node<=members.back())){
+                    error="Invalid rack bypass member";return false;
+                }
+                members.push_back(node);
+            }
+            spec.bypass_racks.push_back(std::move(members));
+        }
     }
     if(auto* controls=json_object_get(j,"controls")){
         if(!json_is_array(controls)||json_array_size(controls)>8){error="Invalid exposed controls";return false;}

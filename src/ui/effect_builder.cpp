@@ -1383,7 +1383,7 @@ EffectBuilder::EffectBuilder(QWidget* parent,QString storagePath,QString bundled
         else return;
         inspect();tabs->setCurrentIndex(1);
     });
-    connect(output_,&QComboBox::currentIndexChanged,this,[this]{if(draft_.value("output")==output_->currentData().toInt())return;rememberDraft();draft_["output"]=output_->currentData().toInt();redraw();});
+    connect(output_,&QComboBox::currentIndexChanged,this,[this]{if(draft_.value("output")==output_->currentData().toInt())return;if(!topologyEditable()){QSignalBlocker b(output_);output_->setCurrentIndex(output_->findData(draft_.value("output").toInt()));return;}rememberDraft();draft_["output"]=output_->currentData().toInt();redraw();});
     connect(remove,&QPushButton::clicked,this,[this]{
         for(auto* item:scene_->selectedItems())if(item->data(1)=="node"&&item->data(0).toInt()>=0){
             selected_=item->data(0).toInt();removeNode();return;
@@ -1509,6 +1509,7 @@ void EffectBuilder::autoLayout(){
     rememberDraft();positions_=std::move(next.positions);redraw();fitCanvas();message("Arranged by signal flow.");
 }
 void EffectBuilder::insertNode(){
+    if(!topologyEditable())return;
     auto* effect=library_->currentItem();
     if(!effect||!(effect->flags()&Qt::ItemIsEnabled)){message("Select an effect first.",true);return;}
     int to=-3,row=-1;
@@ -1524,7 +1525,8 @@ void EffectBuilder::insertNode(){
 }
 
 void EffectBuilder::restoreDocument(const BuilderDocument& d){
-    disarmLiveEdit();draft_=d.graph;positions_=d.positions;groups_=d.groups;
+    auto recovered=d;recover_bypass_groups(recovered);
+    disarmLiveEdit();draft_=d.graph;positions_=d.positions;groups_=std::move(recovered.groups);
     {QSignalBlocker b(macros_);macros_->clear();}
     selected_=draft_.value("output").toInt(-1);redraw();inspect();fitCanvas();
 }
@@ -1555,8 +1557,10 @@ bool EffectBuilder::saveRecovery(){
     }
     lastSaved_=bytes;recoveryStatus_->setText("Draft and layout saved locally.");return true;
 }
-bool EffectBuilder::replaceDocument(const BuilderDocument& d){
+bool EffectBuilder::replaceDocument(const BuilderDocument& incoming){
+    auto d=incoming;
     QString error;
+    if(!recover_bypass_groups(d)){message("Invalid rack bypass membership.",true);return false;}
     if(!recoveryWritable_){message("Recovery is unreadable and preserved; choose New draft to archive it before replacing the draft.",true);return false;}
     auto old=document();
     if(old.graph!=d.graph||old.positions!=d.positions||old.groups!=d.groups){
@@ -1571,11 +1575,13 @@ bool EffectBuilder::replaceDocument(const BuilderDocument& d){
 }
 QWidget* EffectBuilder::makeRackPanel(){
     auto* panel=new QWidget;auto* layout=new QVBoxLayout(panel);layout->setContentsMargins(3,3,3,3);
-    auto* hint=new QLabel("Racks organize the draft without changing its audio. Collapse to simplify the canvas; expand to edit individual nodes or cables. Double-click a collapsed card to expand.");
+    auto* hint=new QLabel("Collapse racks to simplify the canvas. Bypass replaces the rack with its latency-aligned dry input after Apply. Enable bypassed racks before editing connections.");
     hint->setWordWrap(true);layout->addWidget(hint);
     rackGroups_=new QListWidget;rackGroups_->setObjectName("rackGroupList");layout->addWidget(rackGroups_,1);
     auto* row=new QHBoxLayout;auto* toggle=button("Collapse / expand","toggleRackGroup",panel);
     auto* all=button("Expand all","expandAllRacks",panel);row->addWidget(toggle,1);row->addWidget(all);layout->addLayout(row);
+    auto* bypass=button("Bypass / enable rack","bypassRackGroup",panel);layout->addWidget(bypass);
+    bypass->setToolTip("Toggle dry rack bypass in the draft; Apply changes audio. Requires a single input signal and output node with known latency.");
     auto* name=new QLineEdit;name->setObjectName("rackGroupName");name->setPlaceholderText("Rack name");name->setMaxLength(80);
     auto* rename=button("Rename","renameRackGroup",panel);auto* names=new QHBoxLayout;names->addWidget(name,1);names->addWidget(rename);layout->addLayout(names);
     auto* wrap=button("Group entire graph","groupEntireGraph",panel),*ungroup=button("Ungroup","ungroupRack",panel);
@@ -1583,6 +1589,22 @@ QWidget* EffectBuilder::makeRackPanel(){
     auto index=[this]{auto* item=rackGroups_->currentItem();return item?item->data(Qt::UserRole).toInt():-1;};
     connect(rackGroups_,&QListWidget::currentItemChanged,this,[this,name,index]{int i=index();if(i>=0&&i<int(groups_.size()))name->setText(groups_[i].name);});
     connect(toggle,&QPushButton::clicked,this,[this,index]{toggleRackGroup(index());});
+    connect(bypass,&QPushButton::clicked,this,[this,index]{
+        int i=index();if(i<0||i>=int(groups_.size())){message("Select a rack first.",true);return;}
+        auto next=draft_;auto active=next.value("bypass_racks").toArray();
+        auto members=rack_members_json(groups_[i].members);
+        bool enabling=false;
+        for(int j=0;j<active.size();++j)if(active[j]==members){active.removeAt(j);enabling=true;break;}
+        if(!enabling)active.append(members);
+        if(active.isEmpty())next.remove("bypass_racks");else next["bypass_racks"]=active;
+        if(!enabling){
+            GraphSpec spec;std::vector<RackBypassPlan> plans;std::string error;
+            if(!graph_json::parse(QJsonDocument(next).toJson(QJsonDocument::Compact).toStdString(),spec,error)||
+               !resolve_rack_bypass(spec,plans,error)){message(QString::fromStdString(error),true);return;}
+        }
+        rememberDraft();draft_=std::move(next);redraw();inspect();
+        message(enabling?"Rack enabled in draft. Apply to restore processing.":"Rack bypassed in draft. Apply for latency-aligned dry audio.");
+    });
     connect(rackGroups_,&QListWidget::itemDoubleClicked,this,[this,index]{toggleRackGroup(index());});
     connect(all,&QPushButton::clicked,this,[this]{
         if(std::none_of(groups_.begin(),groups_.end(),[](auto& g){return g.collapsed;}))return;
@@ -1602,6 +1624,7 @@ QWidget* EffectBuilder::makeRackPanel(){
     });
     connect(ungroup,&QPushButton::clicked,this,[this,index]{
         int i=index();if(i<0||i>=int(groups_.size()))return;
+        if(rack_bypassed(draft_,groups_[i])){message("Enable the rack before ungrouping.",true);return;}
         rememberDraft();groups_.erase(groups_.begin()+i);redraw();inspect();message("Rack ungrouped; effects retained.");
     });
     return panel;
@@ -1618,7 +1641,7 @@ void EffectBuilder::refreshRackGroups(){
                 (closest<0||groups_[j].members.size()<groups_[closest].members.size()))closest=j;
             if(closest!=parent)continue;
             auto* item=new QListWidgetItem(QString(depth*3,' ')+(g.collapsed?"▸ ":"▾ ")+g.name+
-                QString(" · %1 effects").arg(g.members.size()),rackGroups_);
+                QString(" · %1 effects").arg(g.members.size())+(rack_bypassed(draft_,g)?" · BYPASSED":""),rackGroups_);
             item->setData(Qt::UserRole,i);if(i==selected)rackGroups_->setCurrentItem(item);
             add(i,depth+1);
         }
@@ -1922,7 +1945,7 @@ QJsonObject EffectBuilder::metadata(const QString& id)const{
     for(auto e:inventory_)if(e.toObject().value("id").toString()==id)return e.toObject();
     return {{"id",id},{"name",id}};
 }
-void EffectBuilder::setDraft(const QJsonObject& d){disarmLiveEdit();undoHistory_.clear();redoHistory_.clear();refreshHistory();draft_=d;positions_.clear();groups_.clear();{QSignalBlocker b(macros_);macros_->clear();}selected_=d.value("output").toInt(-1);redraw();inspect();fitCanvas();refreshAppliedStatus();}
+void EffectBuilder::setDraft(const QJsonObject& d){disarmLiveEdit();undoHistory_.clear();redoHistory_.clear();refreshHistory();draft_=d;positions_.clear();groups_.clear();BuilderDocument recovered{d,{}, {}};if(recover_bypass_groups(recovered))groups_=std::move(recovered.groups);{QSignalBlocker b(macros_);macros_->clear();}selected_=d.value("output").toInt(-1);redraw();inspect();fitCanvas();refreshAppliedStatus();}
 void EffectBuilder::fitCanvas(){
     graph_->resetTransform();
     const auto bounds=scene_->sceneRect();
@@ -1963,6 +1986,7 @@ void EffectBuilder::redraw(){
     for(int i=0;i<count;++i){
         auto e=metadata(nodes[i].toObject().value("effect").toString());
         QString title=QString::number(i+1)+" · "+effectName(e);
+        if(std::any_of(groups_.begin(),groups_.end(),[&](const auto& g){return builder_edit::member(g,i)&&rack_bypassed(draft_,g);}))title="Bypassed · "+title;
         output_->addItem(title,i);
         if(builder_edit::collapsedGroup(groups_,i)<0)card(title,i,156,e.value("format").toString()=="native"?"native":"ladspa");
     }
@@ -1974,7 +1998,7 @@ void EffectBuilder::redraw(){
         auto* box=new NodeItem(shape);scene_->addItem(box);box->setPos(positions_.at(g.members.front()));box->setZValue(2);
         box->setData(0,i);box->setData(1,"rack");box->setData(3,"rack");
         box->setPen(QPen(c.outline));box->setBrush(c.terminal);
-        auto title=QString("▸ %1 · %2").arg(g.name).arg(g.members.size());
+        auto title=QString("▸ %1 · %2").arg(g.name).arg(g.members.size())+(rack_bypassed(draft_,g)?" · BYPASSED":"");
         auto* label=new QGraphicsSimpleTextItem(title,box);label->setData(1,"label");label->setData(5,title);
         box->setToolTip(g.name+" · Double-click to expand. Connections are read-only while collapsed.");
         box->setAcceptedMouseButtons(Qt::NoButton);label->setAcceptedMouseButtons(Qt::NoButton);
@@ -2052,7 +2076,12 @@ bool EffectBuilder::acceptsEdge(int from,int to,int ignoreRow)const{
     };
     return !reaches(from);
 }
+bool EffectBuilder::topologyEditable(){
+    if(!has_rack_bypass(draft_))return true;
+    message("Enable bypassed racks before editing graph connections.",true);return false;
+}
 void EffectBuilder::connectPorts(int from,int to){
+    if(!topologyEditable())return;
     auto nodes=draft_.value("nodes").toArray();
     if(to==output_id){
         if((from<0&&!nodes.isEmpty())||from<-1||from>=nodes.size()){message("Select an effect as output.",true);return;}
@@ -2066,6 +2095,7 @@ void EffectBuilder::connectPorts(int from,int to){
     selected_=to;redraw();inspect();message("Cable connected in draft. Live filter unchanged.");
 }
 void EffectBuilder::disconnectCable(int to,int row){
+    if(!topologyEditable())return;
     auto nodes=draft_.value("nodes").toArray();
     if(to<0||to>=nodes.size()){message("Reroute the output by dragging a new cable to it.",true);return;}
     auto node=nodes[to].toObject();auto inputs=node.value("inputs").toArray();
@@ -2175,7 +2205,9 @@ void EffectBuilder::inspect(){
         for(int i=0;i<std::min<qsizetype>(nodes.size(),16);++i)if(i==e.value("source").toInt(-3)||acceptsEdge(i,selected_,row))from->addItem(QString::number(i+1)+" · "+effectName(metadata(nodes[i].toObject().value("effect").toString())),i);
         from->setCurrentIndex(from->findData(e.value("source").toInt(-2)));
         auto* weight=new QDoubleSpinBox;weight->setRange(-4,4);weight->setSingleStep(.1);weight->setValue(e.value("weight").toDouble());
+        from->setEnabled(!has_rack_bypass(draft_));weight->setEnabled(!has_rack_bypass(draft_));
         auto change=[this,row,from,weight]{
+            if(!topologyEditable())return;
             auto nodes=draft_.value("nodes").toArray();if(selected_<0||selected_>=nodes.size()||from->currentIndex()<0)return;
             auto n=nodes[selected_].toObject();auto inputs=n.value("inputs").toArray();if(row>=inputs.size())return;
             const int previous=inputs[row].toObject().value("source").toInt(-3),next=from->currentData().toInt();
@@ -2585,6 +2617,7 @@ void EffectBuilder::removeRoute(){
     routes.removeAt(i);rememberDraft();draft_["routes"]=routes;refreshRoutes();message("Modulation route removed from draft.");
 }
 void EffectBuilder::addNode(){
+    if(!topologyEditable())return;
     auto* item=library_->currentItem();if(!item||!(item->flags()&Qt::ItemIsEnabled))return;
     auto nodes=draft_.value("nodes").toArray();if(nodes.size()>=16){message("16-node limit.",true);return;}
     int previous=draft_.value("output").toInt(-1);
@@ -2596,6 +2629,7 @@ void EffectBuilder::addNode(){
     draft_["nodes"]=nodes;draft_["output"]=selected_;redraw();inspect();message("Draft updated. Live filter unchanged.");
 }
 void EffectBuilder::addEdge(){
+    if(!topologyEditable())return;
     auto nodes=draft_.value("nodes").toArray();if(selected_<0||selected_>=nodes.size())return;
     auto n=nodes[selected_].toObject();auto inputs=n.value("inputs").toArray();if(inputs.size()>=8){message("Eight inputs per node.",true);return;}
     // Choose the first valid source instead of inserting a duplicate.
@@ -2612,6 +2646,7 @@ void EffectBuilder::removeEdge(){
     if(row>=0)disconnectCable(selected_,row);
 }
 void EffectBuilder::removeNode(){
+    if(!topologyEditable())return;
     auto next=document();QString error;
     if(selected_<0)return;
     const int removed=selected_;

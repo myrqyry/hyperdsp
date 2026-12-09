@@ -46,6 +46,38 @@ struct BuilderDocument {
     QString name;
     std::vector<RackGroup> groups;
 };
+inline QJsonArray rack_members_json(const std::vector<int>& members){
+    QJsonArray a;for(int n:members)a.append(n);return a;
+}
+inline bool has_rack_bypass(const QJsonObject& graph){
+    return graph.contains("bypass_racks")&&(!graph.value("bypass_racks").isArray()||!graph.value("bypass_racks").toArray().isEmpty());
+}
+inline bool rack_bypassed(const QJsonObject& graph,const RackGroup& group){
+    return graph.value("bypass_racks").toArray().contains(rack_members_json(group.members));
+}
+inline bool recover_bypass_groups(BuilderDocument& doc){
+    if(!doc.graph.contains("bypass_racks"))return true;
+    auto value=doc.graph.value("bypass_racks");
+    if(!value.isArray()||value.toArray().size()>31)return false;
+    auto groups=doc.groups;
+    std::vector<std::vector<int>> seen;
+    const int count=int(doc.graph.value("nodes").toArray().size());
+    for(auto entry:value.toArray()){
+        if(!entry.isArray()||entry.toArray().isEmpty()||entry.toArray().size()>16)return false;
+        RackGroup group{"Bypassed rack",{},false};
+        for(auto id:entry.toArray()){
+            int n=id.toInt(-1);if(!id.isDouble()||n<0||n>=count||id.toDouble()!=n||
+                (!group.members.empty()&&n<=group.members.back()))return false;
+            group.members.push_back(n);
+        }
+        if(std::find(seen.begin(),seen.end(),group.members)!=seen.end())return false;
+        seen.push_back(group.members);
+        if(std::none_of(groups.begin(),groups.end(),[&](const auto& g){return g.members==group.members;}))
+            groups.push_back(std::move(group));
+    }
+    if(!valid_rack_groups(groups,count))return false;
+    doc.groups=std::move(groups);return true;
+}
 inline QJsonObject builder_document_json(const BuilderDocument& d){
     QJsonArray layout;
     for(auto& [id,p]:d.positions)layout.append(QJsonObject{{"id",id},{"x",p.x()},{"y",p.y()}});
@@ -97,6 +129,7 @@ class BuilderStorage {
             }
             if(!valid_rack_groups(d.groups,int(nodes.size())))return fail("Overlapping, duplicate or invalid rack groups");
         }else if(obj.contains("groups"))return fail("Rack groups require editor version 2");
+        if(!recover_bypass_groups(d))return fail("Invalid rack bypass membership");
         out=std::move(d);error.clear();return true;
     }
     bool read(const QString& path,BuilderDocument& d,QString& error)const{
@@ -159,7 +192,9 @@ public:
         if(!parsed){error=QString::fromUtf8(strict.text);return false;}json_decref(parsed);
         auto doc=QJsonDocument::fromJson(bytes);
         if(!doc.isObject()){error="Expected a graph object";return false;}
-        d={doc.object(),{}, {}};return true;
+        BuilderDocument next{doc.object(),{}, {}};
+        if(!recover_bypass_groups(next)){error="Invalid rack bypass membership";return false;}
+        d=std::move(next);return true;
     }
 };
 }

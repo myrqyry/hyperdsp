@@ -218,8 +218,31 @@ Groups and layout are saved with local presets, draft recovery, previous
 draft and undo/redo. The stored hierarchy is bounded to 31 groups with
 non-overlapping or strictly contained member sets over the existing
 16-node graph. Plain DSP JSON import/export does not carry group metadata;
-the exact executable graph is unchanged by collapse or grouping. Older
-builds can use the plain exported graph but cannot read grouped editor
-envelopes. Group-level audio bypass and linked presets are not implemented.
+the exact executable graph is unchanged by collapse or grouping. Active rack bypass is carried in the plain executable JSON, and imported bypass groups are reconstructed. Older builds can use plain graphs without bypass fields but cannot read grouped editor envelopes or active rack bypass. Linked presets are not implemented.
 
 Group verification: ten focused Builder/storage/CLAP/native graph tests passed. Strengthened storage and actual Qt fixtures also passed: nested preset round-trip, overlap and invalid membership rejection, removal remapping, collapsed-card boundary rendering, identical draft PCM response, undo, recovery into a fresh editor and double-click expansion. Full-suite, installed desktop theme and cross-platform qualification remain pending.
+
+### Rack audio bypass
+
+Select a rack in Racks and click **Bypass / enable rack**, then Apply.
+Unlike collapse, bypass changes audio: it replaces the rack with its
+latency-aligned dry input and skips processing of the contained effects.
+The graph retains the original effects, parameters, native snapshots,
+macros and modulation routes; enabling the rack prepares a new graph
+using those settings. The existing graph replacement/crossfade policy
+applies; this is not a state-preserving live plugin bypass.
+
+Bypass requires one upstream signal and one output node, with all members
+connected to that output. A single incoming cable retains its signed
+weight; multiple branches from the same signal bypass to unity dry
+rather than summing branch weights. Newly inserted weighted-cable
+adapters remain outside the rack. LADSPA racks are refused because
+LADSPA has no universal latency reporting. Plugins are still validated
+and instantiated during preparation, so bypass does not guarantee
+unavailable plugins can load or eliminate all plugin resource usage.
+A bypassed parent takes precedence over bypassed child racks.
+Topology edits and ungrouping an active bypass are guarded until enabled;
+parameter edits, collapse, rename, undo/redo and preset persistence remain
+available. Invalid bypass candidates cannot replace the accepted graph.
+
+Rack bypass verification: 12 distinct focused tests passed (10 initial and four follow-up, two overlapping after rebuild). Core verified exact cancellation against a parallel dry reference with 1,024 samples of rack latency and signed input. Actual CLAP OBS capture measured dry RMS 0.282843, retained dry 0.282843 after malformed bypass, restored wet 0.212132. Qt bypass toggle/undo/redo and preview, imported bypass membership, presets, native and LADSPA graph regressions passed. Full-suite and platform qualification remain pending.
