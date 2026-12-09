@@ -1573,7 +1573,10 @@ QWidget* EffectBuilder::makePresetPanel(){
     auto* save=button("Save as preset","savePreset",panel);row->addWidget(presetName_,1);row->addWidget(save);layout->addLayout(row);
     auto* buttons=new QHBoxLayout;auto* load=button("Load selected","loadPreset",panel),*refresh=button("Refresh","refreshPresets",panel);
     buttons->addWidget(load,1);buttons->addWidget(refresh);layout->addLayout(buttons);
-    auto* hint=new QLabel("Presets include graph and node positions. Loading replaces the draft, not the live effect. Previous draft is retained.");hint->setWordWrap(true);layout->addWidget(hint);
+    auto* racks=new QHBoxLayout;
+    auto* appendRack=button("Append rack","appendRack",panel),*insertRack=button("Insert on cable","insertRack",panel);
+    racks->addWidget(appendRack,1);racks->addWidget(insertRack,1);layout->addLayout(racks);
+    auto* hint=new QLabel("Load replaces the draft. Append or Insert copies a preset's effects, controls and routes into the draft, then arranges the graph. Select a cable before opening Presets to insert. Undo restores the previous layout; Apply changes live audio.");hint->setWordWrap(true);layout->addWidget(hint);
     connect(fresh,&QPushButton::clicked,this,[this]{
         if(!recoveryWritable_){
             QString error;if(!storage_.archiveRecovery(error)){message(error,true);return;}
@@ -1592,6 +1595,30 @@ QWidget* EffectBuilder::makePresetPanel(){
         refreshPresets();for(int i=0;i<presets_->count();++i)if(presets_->item(i)->data(Qt::UserRole).toString()==id){presets_->setCurrentRow(i);break;}
         message("Saved a new local preset.");
     });
+    auto readSelected=[this](BuilderDocument& d,QString& error){
+        auto* item=presets_->currentItem();if(!item){error="Select a preset first.";return false;}
+        return item->data(Qt::UserRole+1).toBool()?BuilderStorage::readGraph(item->data(Qt::UserRole).toString(),d,error):
+            storage_.readPreset(item->data(Qt::UserRole).toString(),d,error);
+    };
+    auto addRack=[this,readSelected](bool onCable){
+        int to=-2,row=-1;
+        if(onCable){
+            bool found=false;
+            for(auto* item:scene_->selectedItems())if(item->data(1)=="cable"){
+                if(found){message("Select exactly one cable.",true);return;}
+                to=item->data(0).toInt();row=item->data(2).toInt();found=true;
+            }
+            if(!found){message("Select a cable on the canvas, then open Presets.",true);return;}
+        }
+        BuilderDocument rack;QString error;
+        if(!readSelected(rack,error)){message(error,true);return;}
+        auto next=document();
+        if(!builder_edit::insertRack(next,rack,to,row,error)){message(error,true);return;}
+        rememberDraft();restoreDocument(next);
+        message("Rack copied into draft and arranged. Apply to process audio; Undo restores layout.");
+    };
+    connect(appendRack,&QPushButton::clicked,this,[addRack]{addRack(false);});
+    connect(insertRack,&QPushButton::clicked,this,[addRack]{addRack(true);});
     auto loadSelected=[this]{
         auto* item=presets_->currentItem();if(!item){message("Select a preset first.",true);return;}
         BuilderDocument d;QString error;

@@ -184,4 +184,109 @@ inline bool layout(BuilderDocument& doc,QString& error){
     }
     doc.positions[-2]={142.+max*208,28};return true;
 }
+
+// Insert a self-contained preset as independent nodes. No external preset
+// reference survives the edit; the normal DSP compiler remains unchanged.
+inline bool insertRack(BuilderDocument& doc,const BuilderDocument& rack,int to,int row,QString& error){
+    auto fail=[&](const char* why){error=QString::fromUtf8(why);return false;};
+    auto graph=doc.graph;auto nodes=graph.value("nodes").toArray();
+    const auto fragment=rack.graph.value("nodes").toArray();
+    std::vector<int> depth;
+    if(!ranks(graph,depth,error)||!ranks(rack.graph,depth,error))return false;
+    if(fragment.isEmpty())return fail("Rack contains no effects.");
+    // Only import complete, reachable racks; do not silently drop content.
+    for(auto it=rack.graph.begin();it!=rack.graph.end();++it)
+        if(it.key()!="schema"&&it.key()!="nodes"&&it.key()!="output"&&it.key()!="controls"&&it.key()!="routes")
+            return fail("Unsupported rack field.");
+    std::set<int> visited;
+    std::function<void(int)> visit=[&](int i){
+        if(i<0||!visited.insert(i).second)return;
+        for(auto e:fragment[i].toObject().value("inputs").toArray())visit(e.toObject().value("source").toInt());
+    };
+    visit(rack.graph.value("output").toInt());
+    if(visited.size()!=size_t(fragment.size()))return fail("Every rack effect must contribute to its output.");
+    const int count=int(nodes.size());
+    QJsonObject edge;
+    if(to==-2&&row==-1)edge={{"source",graph.value("output")},{"weight",1}};
+    else if(to>=0&&to<count){
+        auto inputs=nodes[to].toObject().value("inputs").toArray();
+        if(row<0||row>=inputs.size())return fail("Select a cable first.");
+        edge=inputs[row].toObject();
+    }else return fail("Select a cable first.");
+    int input=edge.value("source").toInt();
+    // Keep the original signed gain BEFORE the rack's processing, including
+    // when its input fans out or a nonlinear effect is first in the chain.
+    if(edge.value("weight").toDouble()!=1){
+        input=int(nodes.size());
+        nodes.append(QJsonObject{{"effect","gain"},{"params",QJsonObject{}},{"inputs",QJsonArray{edge}}});
+    }
+    const int offset=int(nodes.size());
+    if(offset+fragment.size()>16)return fail("Rack would exceed the 16-node limit.");
+    for(auto v:fragment){
+        auto n=v.toObject();QJsonArray inputs;
+        for(auto value:n.value("inputs").toArray()){
+            auto e=value.toObject();int from=e.value("source").toInt();
+            e["source"]=from<0?input:offset+from;inputs.append(e);
+        }
+        n["inputs"]=inputs;nodes.append(n);
+    }
+    const int output=offset+rack.graph.value("output").toInt();
+    if(to==-2)graph["output"]=output;
+    else{
+        auto n=nodes[to].toObject();auto inputs=n.value("inputs").toArray();
+        inputs[row]=QJsonObject{{"source",output},{"weight",1}};n["inputs"]=inputs;nodes[to]=n;
+    }
+    graph["nodes"]=nodes;
+    auto controls=graph.value("controls").toArray(),routes=graph.value("routes").toArray();
+    const auto imported=rack.graph.value("controls").toArray(),importedRoutes=rack.graph.value("routes").toArray();
+    for(auto key:{"controls","routes"})if((graph.contains(key)&&!graph.value(key).isArray())||
+        (rack.graph.contains(key)&&!rack.graph.value(key).isArray()))return fail("Malformed rack controls or routes.");
+    if(controls.size()+imported.size()>8||routes.size()+importedRoutes.size()>4)return fail("Rack exceeds macro or modulation route limits.");
+    const QRegularExpression validId("^[A-Za-z0-9_]{1,32}$");
+    std::set<QString> used;
+    unsigned bindingCount=0;
+    auto checkControl=[&](const QJsonObject& c,int size){
+        if(!validId.match(c.value("id").toString()).hasMatch()||!c.value("bindings").isArray())return false;
+        auto bindings=c.value("bindings").toArray();
+        if(bindings.size()>16||(bindingCount+=bindings.size())>32)return false;
+        for(auto v:bindings){
+            auto b=v.toObject();int n=b.value("node").toInt(-1);
+            if(n<0||n>=size)return false;
+        }
+        return true;
+    };
+    for(auto v:controls){
+        auto c=v.toObject();if(!checkControl(c,count)||!used.insert(c.value("id").toString()).second)
+            return fail("Malformed existing controls.");
+    }
+    for(auto v:routes)if(!used.contains(v.toObject().value("control").toString()))return fail("Malformed existing route.");
+    std::map<QString,QString> remap;
+    for(auto v:imported){
+        auto c=v.toObject();auto old=c.value("id").toString();
+        if(!checkControl(c,int(fragment.size()))||remap.contains(old))return fail("Malformed rack control.");
+        auto id=old;
+        for(int suffix=2;used.contains(id);++suffix)id=old.left(26)+"_"+QString::number(suffix);
+        used.insert(id);remap.emplace(old,id);c["id"]=id;
+        if(id!=old){
+            auto name=c.value("name").toString()+" ("+id.right(8)+")";
+            if(name.toUtf8().size()<=80)c["name"]=name;
+        }
+        QJsonArray bindings;
+        for(auto v:c.value("bindings").toArray()){
+            auto b=v.toObject();b["node"]=offset+b.value("node").toInt();bindings.append(b);
+        }
+        c["bindings"]=bindings;controls.append(c);
+    }
+    for(auto v:importedRoutes){
+        auto r=v.toObject();auto it=remap.find(r.value("control").toString());
+        if(it==remap.end())return fail("Rack route references an unknown control.");
+        r["control"]=it->second;routes.append(r);
+    }
+    if(!controls.isEmpty()||graph.contains("controls"))graph["controls"]=controls;
+    if(!routes.isEmpty()||graph.contains("routes"))graph["routes"]=routes;
+    BuilderDocument candidate=doc;candidate.graph=graph;
+    // Re-layout the expanded graph once; Undo restores all manual positions.
+    if(!layout(candidate,error))return false;
+    doc=std::move(candidate);return true;
+}
 }

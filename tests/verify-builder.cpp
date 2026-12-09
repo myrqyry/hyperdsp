@@ -36,6 +36,7 @@
 #include <numbers>
 #include <optional>
 #include "framework/dsp/graph_monitor.hpp"
+#include "framework/dsp/graph_preview.hpp"
 #include "sound-signal-fixture.hpp"
 #include "sight-signal-fixture.hpp"
 static obs_module_t* loaded_module=nullptr;
@@ -892,6 +893,41 @@ int main(int argc,char** argv){
             widget_events.mouseClick(fresh,Qt::LeftButton);
             if(row>=0){list->setCurrentRow(row);widget_events.mouseClick(load,Qt::LeftButton);}
             persisted=persisted&&editor.draft()==saved;
+            auto* append=editor.findChild<QPushButton*>("appendRack");
+            auto* insert=editor.findChild<QPushButton*>("insertRack");
+            auto* undo=editor.findChild<QPushButton*>("undoDraft");
+            auto* redo=editor.findChild<QPushButton*>("redoDraft");
+            bool rackOk=append&&insert&&undo&&redo&&row>=0;
+            if(rackOk){
+                auto* live=obs_source_get_settings(filter);std::string accepted=obs_data_get_string(live,"graph_json");obs_data_release(live);
+                list->setCurrentRow(row);append->click();
+                auto expanded=editor.draft();
+                rackOk=expanded.value("nodes").toArray().size()==2&&expanded.value("output")==1;
+                auto verifyRackAudio=[&](const QJsonObject& draft){
+                    auto raw=QJsonDocument(draft).toJson(QJsonDocument::Compact);
+                    auto response=hyperdsp::preview_graph(raw.toStdString(),48000,2,1000,-12);
+                    calldata_t data;calldata_init(&data);
+                    calldata_set_string(&data,"graph",raw.constData());calldata_set_bool(&data,"validate_only",true);
+                    bool valid=proc_handler_call(obs_source_get_proc_handler(filter),"hyperdsp_graph_apply_v1",&data)&&calldata_bool(&data,"ok");
+                    calldata_free(&data);
+                    return valid&&response.ok&&std::abs(response.output_rms_db-response.input_rms_db+6)<.001;
+                };
+                rackOk=rackOk&&verifyRackAudio(expanded);
+                undo->click();rackOk=rackOk&&editor.draft()==saved;
+                redo->click();rackOk=rackOk&&editor.draft()==expanded;
+                undo->click();
+                // Select the original input cable and insert the saved rack.
+                QGraphicsItem* cable=nullptr;
+                for(auto* item:graph->scene()->items())if(item->data(1)=="cable"&&item->data(0).toInt()==0)cable=item;
+                graph->scene()->clearSelection();if(cable)cable->setSelected(true);
+                tabs->setCurrentIndex(7);insert->click();auto spliced=editor.draft();auto nodes=spliced.value("nodes").toArray();
+                rackOk=rackOk&&cable&&nodes.size()==2&&spliced.value("output")==0;
+                if(nodes.size()==2)rackOk=rackOk&&nodes[0].toObject().value("inputs").toArray()[0].toObject().value("source")==1;
+                rackOk=rackOk&&verifyRackAudio(spliced);
+                undo->click();rackOk=rackOk&&editor.draft()==saved;
+                live=obs_source_get_settings(filter);rackOk=rackOk&&accepted==obs_data_get_string(live,"graph_json");obs_data_release(live);
+            }
+            std::printf("BUILDER_RACK_WIDGET_PASS=%d\n",rackOk);persisted=persisted&&rackOk;
             if(qEnvironmentVariableIsSet("HYPERDSP_BUILDER_SCREENSHOT"))editor.grab().save(qEnvironmentVariable("HYPERDSP_BUILDER_SCREENSHOT")+".presets.png");
             int bundled=-1;
             for(int i=0;i<list->count();++i)if(list->item(i)->data(Qt::UserRole+1).toBool()&&list->item(i)->text().startsWith("Envelope Wah"))bundled=i;

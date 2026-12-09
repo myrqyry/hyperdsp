@@ -1,4 +1,4 @@
-#include "ui/builder_storage.hpp"
+#include "ui/builder_graph_edit.hpp"
 #include <QCoreApplication>
 #include <QTemporaryDir>
 #include <QFile>
@@ -23,5 +23,35 @@ int main(int argc,char** argv){
     ok=ok&&store.readRecovery(restored,error)&&restored.positions==d.positions;
     QFile corrupt(temp.filePath("recovery.json"));ok=ok&&corrupt.open(QIODevice::WriteOnly);corrupt.write("{\"version\":1,\"version\":1}");corrupt.close();
     ok=ok&&!store.readRecovery(restored,error);
+    auto parse=[](const char* raw){return QJsonDocument::fromJson(raw).object();};
+    BuilderDocument base{parse(R"({"schema":1,"nodes":[{"effect":"gain","inputs":[{"source":-1,"weight":1}]},{"effect":"gain","inputs":[{"source":0,"weight":-2}]}],"output":1,"controls":[{"id":"level","name":"Base","default":0.5,"bindings":[{"node":0,"parameter":"gain_db","low":-6,"high":6}]}]})"),{},{}};
+    BuilderDocument rack{parse(R"({"schema":1,"nodes":[{"effect":"gain","inputs":[{"source":-1,"weight":1}]},{"effect":"gain","inputs":[{"source":-1,"weight":0.5},{"source":0,"weight":0.5}]}],"output":1,"controls":[{"id":"level","name":"Rack","default":0.5,"bindings":[{"node":0,"parameter":"gain_db","low":-6,"high":6}]}],"routes":[{"control":"level","source":1,"amount":0.2}]})"),{},{}};
+    auto prior=base;
+    bool inserted=builder_edit::insertRack(base,rack,1,0,error);
+    auto nodes=base.graph.value("nodes").toArray(),controls=base.graph.value("controls").toArray(),routes=base.graph.value("routes").toArray();
+    ok=ok&&inserted&&nodes.size()==5&&base.graph.value("output")==1&&controls.size()==2&&routes.size()==1;
+    if(inserted&&nodes.size()==5&&controls.size()==2&&routes.size()==1){
+        auto edge=[](QJsonValue n,int i){return n.toObject().value("inputs").toArray()[i].toObject();};
+        ok=ok&&edge(nodes[1],0).value("source")==4&&edge(nodes[2],0).value("source")==0&&edge(nodes[2],0).value("weight")==-2;
+        ok=ok&&edge(nodes[3],0).value("source")==2&&edge(nodes[4],0).value("source")==2&&edge(nodes[4],1).value("source")==3;
+        auto id=controls[1].toObject().value("id");ok=ok&&id!="level"&&routes[0].toObject().value("control")==id;
+        ok=ok&&controls[1].toObject().value("bindings").toArray()[0].toObject().value("node")==3;
+    }
+    auto after=base;
+    auto badRack=rack;badRack.graph["output"]=0;
+    ok=ok&&!builder_edit::insertRack(base,badRack,-2,-1,error)&&base.graph==after.graph&&base.positions==after.positions;
+    badRack=rack;auto badControls=badRack.graph.value("controls").toArray();auto badControl=badControls[0].toObject();badControl["bindings"]=QJsonArray{QJsonObject{{"node",99}}};badControls[0]=badControl;badRack.graph["controls"]=badControls;
+    ok=ok&&!builder_edit::insertRack(base,badRack,-2,-1,error)&&base.graph==after.graph;
+    ok=ok&&builder_edit::insertRack(base,rack,-2,-1,error)&&base.graph.value("nodes").toArray().size()==7&&base.graph.value("output")==6;
+    auto appended=base;ok=ok&&!builder_edit::insertRack(base,rack,99,0,error)&&base.graph==appended.graph;
+    BuilderDocument stateRack{parse(R"({"schema":1,"nodes":[{"effect":"clap:/fixture.clap\\tunittest","params":{},"clap_state":"0012ff","inputs":[{"source":-1,"weight":1}]}],"output":0})"),{},{}};
+    auto copy=appended;ok=ok&&builder_edit::insertRack(copy,stateRack,-2,-1,error);
+    ok=ok&&copy.graph.value("nodes").toArray().last().toObject().value("clap_state")=="0012ff";
+    BuilderDocument full{parse(R"({"schema":1,"nodes":[],"output":-1})"),{},{}};
+    BuilderDocument single{parse(R"({"schema":1,"nodes":[{"effect":"gain","inputs":[{"source":-1,"weight":1}]}],"output":0})"),{},{}};
+    for(int i=0;i<16;++i)ok=ok&&builder_edit::insertRack(full,single,-2,-1,error);
+    auto fullBefore=full;
+    ok=ok&&!builder_edit::insertRack(full,single,-2,-1,error)&&full.graph==fullBefore.graph&&full.positions==fullBefore.positions;
+    std::printf("BUILDER_RACK_PASS=%d\n",ok);
     std::printf("BUILDER_STORAGE_PASS=%d\n",ok);return ok?0:1;
 }

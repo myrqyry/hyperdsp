@@ -140,6 +140,23 @@ The local module configuration directory effect-builder contains recovery.json, 
 
 Verification uses a temporary isolated storage directory: storage round-trip, invalid graph recovery, distinct same-name presets, malformed/oversized layout rejection, duplicate-key corruption, and path traversal rejection; actual Qt test drags a node, saves a named preset, starts a new draft, restores previous, reloads the preset, checks on-disk recovery before closure, reconstructs the widget and checks graph/layout and unselected target after refresh. Corrupt bytes survive automatic editing and are archived by explicit New draft. Rendered Presets tab inspected. No real user configuration was changed by these tests.
 
+**Reusable racks:** select a bundled or local preset in Presets and choose
+**Append rack** to connect its input to the existing output, or select one
+canvas cable, return to Presets and choose **Insert on cable**. This copies
+all of the preset's nodes (including parallel branches and native CLAP state),
+remaps input/output references, assigns unique macro IDs on collisions, and
+remaps their modulation routes. For a non-unity cable weight, an explicit Gain
+node preserves that signed weight before the rack, including nonlinear
+processing and fan-out. All copies are self-contained; changing or deleting
+the original preset does not change inserted instances. The graph is
+auto-arranged after insertion; Undo restores the old draft and positions.
+Live audio is unchanged until Apply. Empty, disconnected, cyclic or
+structurally invalid racks and combinations exceeding the existing
+node/edge/macro/binding/route/JSON bounds are rejected without editing the
+draft. Plugin availability and full DSP validation remain the responsibility
+of Validate/Apply. This is expanded reusable rack composition, not yet
+a persistent collapsible nested group or linked preset.
+
 See the [preset guide](presets.md) for the bundled library. Names are displayed in readable title case with tooltips showing effect count, modulation route count and exposed macro names. All bundled presets are covered by the production graph-presets integration regression.
 
 ## Live stereo and spectrum difference
@@ -182,3 +199,5 @@ remain active and may override restored parameter values. The existing
 64 KiB graph limit is retained, with a maximum 24 KiB decoded state per
 effect. Larger native states are rejected. This is draft capture, not
 live GUI-state capture, factory preset discovery or crash isolation.
+
+Rack verification: ten focused Builder/storage/CLAP/native graph tests passed. The final strengthened storage and Qt fixtures also passed: signed-weight fan-out, control/route remapping, disconnected rack and node-limit rejection, native state copying, append/selected-cable insertion, undo/redo, unchanged live target, production OBS validation and measured -6 dB response for two -3 dB gain stages. Full-suite and cross-platform qualification remain pending.
