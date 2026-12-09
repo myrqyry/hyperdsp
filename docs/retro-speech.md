@@ -46,7 +46,7 @@ the former takes numerical parameter frames, and VOSIM currently
 renders vocal tones rather than text. Dandy 704 remains a specific
 research target and is not represented by any of these names.
 
-Qt-enabled desktop builds automatically build eSpeak NG 1.52.0 from
+Linux and macOS builds (including DSP-only builds), and Qt-enabled Windows builds, automatically build eSpeak NG 1.52.0 from
 a SHA-256-pinned source archive and package the statically linked
 speech renderer, voice data, corresponding source archive, build
 recipe and license notices under data/retro-runtime. The renderer
@@ -63,8 +63,7 @@ The build requires Python 3 for `tools/build-retro-runtime.py`, which
 downloads the pinned source unless CMake is configured with
 `-DHYPERDSP_RETRO_RUNTIME_ARCHIVE=/path/to/espeak-ng-1.52.0.tar.gz`.
 The recipe verifies the checksum in either case. Developers can disable
-the renderer with `-DHYPERDSP_BUILD_RETRO_RUNTIME=OFF`; DSP-only builds
-do not include it.
+the renderer with `-DHYPERDSP_BUILD_RETRO_RUNTIME=OFF`; Windows DSP-only builds still omit it. On POSIX, the speech worker uses a native subprocess runner instead of Qt; the native file dialogs and download/import UI remain optional frontend features.
 
 In the installed 1.51 reference and bundled 1.52.0 OBS tests, output for HELLO was distinct across
 these seven voices; Klatt 6 matched Klatt 1 byte for byte and is not
@@ -688,3 +687,20 @@ render or hardware parity claim is possible until a suitable disk is
 supplied and the integration is exercised against it. DECtalk, Votrax,
 SP0256 and the other historical families are not yet implemented. Their
 code licenses and original voice/ROM rights are separate.
+
+### Native POSIX speech subprocess
+
+Linux and macOS use an absolute executable from the existing fixed runtime
+locations with posix_spawn and literal argv, not a shell or PATH lookup.
+The worker creates private temporary input files, sets the executable's
+working directory and packaged voice-data environment for that child,
+and drains stdout with a bounded buffer. Cancellation, a four-second
+deadline, output limit, nonzero exit or malformed WAV cannot publish
+partial speech. The child is started in its own process group and is
+killed/reaped on cancellation or failure. EchoTalk's private WAV file
+also has a monitored size limit; its authentic audio still requires
+the user's original Textalker disk. This is bounded process ownership
+of trusted executables, not an OS security sandbox. The Windows Qt
+subprocess path remains available and Windows DSP-only support is
+not yet implemented. macOS compilation and runtime qualification
+remain pending.

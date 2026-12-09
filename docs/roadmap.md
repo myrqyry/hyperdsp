@@ -213,3 +213,5 @@ The December 1 architecture audit is tracked as a numbered candidate inventory i
 - Finish coordinated Sound Mic DSP ownership migration, isolated coexistence validation, installation and actual OBS UI/audio smoke tests.
 
 - Portable CLAP headless main-owner mode and mandatory standalone CI qualification are implemented. Production Windows/macOS lifecycle integration still needs cancellation-safe main-thread dispatch, retirement and teardown; macOS bundles remain separate. Linux production continues to use its existing worker.
+
+- Retro Speech uses the non-Qt native POSIX worker for eSpeak, phoneme text and EchoTalk; packaged eSpeak now also builds when the optional Builder is disabled. Windows DSP-only subprocess support and authentic EchoTalk firmware qualification remain pending.

@@ -19,12 +19,16 @@
 #include <thread>
 #include <vector>
 #include <memory>
-#ifdef HYPERDSP_WITH_BUILDER
+#include <util/bmem.h>
+#include "platform/speech_process.hpp"
+#include <locale>
+#include <sstream>
+#include <iomanip>
+#if defined(_WIN32) && defined(HYPERDSP_WITH_BUILDER)
 #include <QProcess>
 #include <QFileInfo>
 #include <QDir>
 #include <QProcessEnvironment>
-#include <util/bmem.h>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QTemporaryDir>
@@ -194,7 +198,18 @@ struct State {
 // The separately licensed renderer is a private package asset, never
 // a program discovered on PATH or selected by an OBS scene.
 std::string klatt_program(){
-#ifdef HYPERDSP_WITH_BUILDER
+#ifndef _WIN32
+    using namespace hyperdsp::platform;
+    char* raw=obs_module_file("retro-runtime/espeak-ng");
+    if(!raw)return {};
+    auto path=native_path(raw);bfree(raw);
+    std::error_code ec;path=std::filesystem::absolute(path,ec);
+    if(ec||!speech_executable(path))return {};
+    const auto data=path.parent_path()/"espeak-ng-data";
+    for(const char* required:{"phondata","phonindex","phontab","intonations","en_dict","lang/gmw/en-US","voices/!v/klatt","voices/!v/klatt2","voices/!v/klatt3","voices/!v/klatt4","voices/!v/klatt5","voices/!v/anikaRobot"})
+        if(!std::filesystem::is_regular_file(data/required,ec)||ec)return {};
+    return utf8_path(path);
+#elif defined(HYPERDSP_WITH_BUILDER)
 #ifdef _WIN32
     const char* asset="retro-runtime/espeak-ng.exe";
 #else
@@ -217,7 +232,31 @@ std::string klatt_program(){
 struct EchoAssets {std::string helper,disk;};
 EchoAssets echo_assets(){
     EchoAssets a;
-#ifdef HYPERDSP_WITH_BUILDER
+#ifndef _WIN32
+    using namespace hyperdsp::platform;
+    auto helper=[&](std::filesystem::path path){
+        std::error_code ec;path=std::filesystem::absolute(path,ec);
+        if(!ec&&speech_executable(path))a.helper=utf8_path(path);
+    };
+    auto disk=[&](std::filesystem::path path){
+        std::error_code ec;path=std::filesystem::absolute(path,ec);
+        if(ec||!std::filesystem::is_regular_file(path,ec)||ec)return;
+        auto size=std::filesystem::file_size(path,ec);
+        if(!ec&&size>0&&size<=4*1024*1024)a.disk=utf8_path(path);
+    };
+    const auto root=external_runtime_root();
+    if(root.is_absolute()){
+        helper(root/"echotalk"/"say");disk(root/"echotalk"/"textalker.dsk");
+    }
+    if(!exclusive_runtime_root()){
+        if(a.helper.empty())if(char* path=obs_module_file("retro-historical/echotalk/say")){
+            auto p=native_path(path);bfree(path);helper(p);
+        }
+        if(a.disk.empty())if(char* path=obs_module_config_path("retro-historical/echotalk/textalker.dsk")){
+            auto p=native_path(path);bfree(path);disk(p);
+        }
+    }
+#elif defined(HYPERDSP_WITH_BUILDER)
 #ifdef _WIN32
     const char* asset="retro-historical/echotalk/say.exe";
 #else
@@ -249,7 +288,27 @@ EchoAssets echo_assets(){
     return a;
 }
 bool render_echo(State& s,uint64_t g,const EchoAssets& a,const Cue& cue,std::vector<int16_t>& out){
-#ifdef HYPERDSP_WITH_BUILDER
+#if !defined(_WIN32) || defined(HYPERDSP_WITH_BUILDER)
+    std::string bytes;
+#ifndef _WIN32
+    using namespace hyperdsp::platform;
+    SpeechWorkspace tmp;
+    if(!tmp.valid()||!s.current(g))return false;
+    const auto input=tmp.path()/"text.txt",output=tmp.path()/"speech.wav";
+    {std::ofstream f(input,std::ios::binary);f<<cue.text;if(!f)return false;}
+    const int pitch=std::clamp(int(std::lround(24+(64-int(cue.voice[0]))*.25)),0,63);
+    const double speed=std::clamp(72./cue.voice[1],.25,4.);
+    std::ostringstream speedText;speedText.imbue(std::locale::classic());speedText<<std::fixed<<std::setprecision(4)<<speed;
+    constexpr size_t max_bytes=44+2*10*hyperdsp::lpc_rate;
+    std::string ignored;
+    if(!run_speech_process(a.helper,{"--disk",a.disk,"--file",utf8_path(input),"--rate","8000",
+        "--pitch",std::to_string(pitch),"--speed",speedText.str(),utf8_path(output)},tmp.path(),"","",
+        4096,4s,[&]{return s.current(g);},ignored,output,max_bytes))return false;
+    std::error_code ec;auto size=std::filesystem::file_size(output,ec);
+    if(ec||size<46||size>max_bytes)return false;
+    std::ifstream wav(output,std::ios::binary);bytes.resize(size_t(size));
+    if(!wav.read(bytes.data(),std::streamsize(size))||wav.peek()!=std::char_traits<char>::eof())return false;
+#else
     QTemporaryDir tmp;
     if(!tmp.isValid()||!s.current(g))return false;
     const auto input=tmp.filePath("text.txt"),output=tmp.filePath("speech.wav");
@@ -277,15 +336,18 @@ bool render_echo(State& s,uint64_t g,const EchoAssets& a,const Cue& cue,std::vec
     if(!s.current(g)||process.exitStatus()!=QProcess::NormalExit||process.exitCode()!=0)return false;
     QFile wav(output);
     if(!wav.open(QIODevice::ReadOnly)||wav.size()<46||wav.size()>max_bytes)return false;
-    const auto bytes=wav.read(max_bytes+1);
-    if(bytes.size()!=wav.size()||(bytes.size()-44)%2)return false;
-    const auto* b=reinterpret_cast<const unsigned char*>(bytes.constData());
+    const auto raw=wav.read(max_bytes+1);
+    if(raw.size()!=wav.size())return false;
+    bytes=raw.toStdString();
+#endif
+    if((bytes.size()-44)%2)return false;
+    const auto* b=reinterpret_cast<const unsigned char*>(bytes.data());
     auto u16=[&](size_t i){return unsigned(b[i])|(unsigned(b[i+1])<<8);};
     auto u32=[&](size_t i){return uint32_t(u16(i))|(uint32_t(u16(i+2))<<16);};
-    if(bytes.mid(0,4)!="RIFF"||bytes.mid(8,8)!="WAVEfmt "||u32(4)!=bytes.size()-8||
+    if(bytes.substr(0,4)!="RIFF"||bytes.substr(8,8)!="WAVEfmt "||u32(4)!=bytes.size()-8||
        u32(16)!=16||u16(20)!=1||u16(22)!=1||u32(24)!=hyperdsp::lpc_rate||
        u32(28)!=2*hyperdsp::lpc_rate||u16(32)!=2||u16(34)!=16||
-       bytes.mid(36,4)!="data"||u32(40)!=bytes.size()-44)return false;
+       bytes.substr(36,4)!="data"||u32(40)!=bytes.size()-44)return false;
     std::vector<int16_t> candidate(size_t(bytes.size()-44)/2);
     for(size_t i=0;i<candidate.size();++i){
         const int x=int(u16(44+2*i));candidate[i]=int16_t(x>=32768?x-65536:x);
@@ -297,7 +359,18 @@ bool render_echo(State& s,uint64_t g,const EchoAssets& a,const Cue& cue,std::vec
 #endif
 }
 bool render_espeak(State& s,uint64_t g,const std::string& program,int engine,const Cue& cue,std::vector<int16_t>& out,unsigned range,unsigned gap){
-#ifdef HYPERDSP_WITH_BUILDER
+#if !defined(_WIN32) || defined(HYPERDSP_WITH_BUILDER)
+    std::string bytes;
+#ifndef _WIN32
+    using namespace hyperdsp::platform;
+    const int pitch=std::clamp(int(std::lround(50+(64-int(cue.voice[0]))*.8)),0,99);
+    const int speed=std::clamp(int(175*72/cue.voice[1]),80,300);
+    const std::string variant=engine==6?"en-us":engine==7?"en-us+anikaRobot":engine==1?"en-us+klatt":"en-us+klatt"+std::to_string(engine);
+    const auto root=native_path(program).parent_path();const auto dataRoot=utf8_path(root);
+    if(!run_speech_process(program,{"--path="+dataRoot,"--stdin","--stdout","-v",variant,
+        "-p",std::to_string(pitch),"-s",std::to_string(speed),"-P",std::to_string(range),"-g",std::to_string(gap)},
+        root,cue.text,dataRoot,44+sam_capacity*2,4s,[&]{return s.current(g);},bytes))return false;
+#else
     QProcess process;
     process.setStandardErrorFile(QProcess::nullDevice());
     const int pitch=std::clamp(int(std::lround(50+(64-int(cue.voice[0]))*.8)),0,99);
@@ -314,24 +387,26 @@ bool render_espeak(State& s,uint64_t g,const std::string& program,int engine,con
     auto abort=[&]{process.kill();process.waitForFinished(1000);return false;};
     if(process.write(cue.text.data(),qint64(cue.text.size()))!=qint64(cue.text.size()))return abort();
     process.closeWriteChannel();
-    QByteArray bytes;QElapsedTimer clock;clock.start();
+    QByteArray raw;QElapsedTimer clock;clock.start();
     do{
         if(!s.current(g)||clock.elapsed()>4000)return abort();
         process.waitForReadyRead(25);
         auto chunk=process.readAllStandardOutput();
-        if(chunk.size()>qint64(44+sam_capacity*2)-bytes.size())return abort();
-        bytes.append(chunk);
+        if(chunk.size()>qint64(44+sam_capacity*2)-raw.size())return abort();
+        raw.append(chunk);
     }while(process.state()!=QProcess::NotRunning);
     if(process.exitStatus()!=QProcess::NormalExit||process.exitCode()!=0)return false;
+    bytes=raw.toStdString();
+#endif
     // eSpeak stdout uses a canonical PCM WAV header with streaming length
     // sentinels. Bound the real payload, not the advertised sentinel.
     if(bytes.size()<44||(bytes.size()-44)%2)return false;
-    const auto* b=reinterpret_cast<const unsigned char*>(bytes.constData());
+    const auto* b=reinterpret_cast<const unsigned char*>(bytes.data());
     auto u16=[&](size_t i){return unsigned(b[i])|(unsigned(b[i+1])<<8);};
     auto u32=[&](size_t i){return uint32_t(u16(i))|(uint32_t(u16(i+2))<<16);};
-    if(bytes.mid(0,4)!="RIFF"||bytes.mid(8,8)!="WAVEfmt "||u32(16)!=16||
+    if(bytes.substr(0,4)!="RIFF"||bytes.substr(8,8)!="WAVEfmt "||u32(16)!=16||
        u16(20)!=1||u16(22)!=1||u32(24)!=sam_rate||u32(28)!=sam_rate*2||
-       u16(32)!=2||u16(34)!=16||bytes.mid(36,4)!="data")return false;
+       u16(32)!=2||u16(34)!=16||bytes.substr(36,4)!="data")return false;
     const size_t count=size_t(bytes.size()-44)/2;
     if(!count||count>sam_capacity)return false;
     if(u32(40)!=0x7ffff000u&&u32(40)!=count*2)return false;
@@ -343,7 +418,14 @@ bool render_espeak(State& s,uint64_t g,const std::string& program,int engine,con
 #endif
 }
 bool render_tract_text(State& s,uint64_t g,const std::string& program,const Cue& cue,std::vector<int16_t>& out,hyperdsp::TractGeometry geometry,const hyperdsp::TractVoice& voice,unsigned expression){
-#ifdef HYPERDSP_WITH_BUILDER
+#if !defined(_WIN32) || defined(HYPERDSP_WITH_BUILDER)
+    std::string bytes;
+#ifndef _WIN32
+    using namespace hyperdsp::platform;
+    const auto root=native_path(program).parent_path();const auto dataRoot=utf8_path(root);
+    if(!run_speech_process(program,{"--path="+dataRoot,"--stdin","-v","en-us","-q","-x","--sep=_"},
+        root,cue.text,dataRoot,4096,4s,[&]{return s.current(g);},bytes))return false;
+#else
     QProcess process;process.setStandardErrorFile(QProcess::nullDevice());
     const QString executable=QString::fromUtf8(program.data(),qsizetype(program.size()));
     const QString dataRoot=QFileInfo(executable).absolutePath();
@@ -356,17 +438,19 @@ bool render_tract_text(State& s,uint64_t g,const std::string& program,const Cue&
     auto abort=[&]{process.kill();process.waitForFinished(1000);return false;};
     if(process.write(cue.text.data(),qint64(cue.text.size()))!=qint64(cue.text.size()))return abort();
     process.closeWriteChannel();
-    QByteArray bytes;QElapsedTimer clock;clock.start();
+    QByteArray raw;QElapsedTimer clock;clock.start();
     do{
         if(!s.current(g)||clock.elapsed()>4000)return abort();
         process.waitForReadyRead(25);
         auto chunk=process.readAllStandardOutput();
-        if(chunk.size()>4096-bytes.size())return abort();
-        bytes.append(chunk);
+        if(chunk.size()>4096-raw.size())return abort();
+        raw.append(chunk);
     }while(process.state()!=QProcess::NotRunning);
     if(process.exitStatus()!=QProcess::NormalExit||process.exitCode()!=0)return false;
+    bytes=raw.toStdString();
+#endif
     std::string score;
-    return hyperdsp::tract_score_from_espeak(std::string_view(bytes.constData(),size_t(bytes.size())),cue.voice[0],cue.voice[1],score,cue.text,expression)&&
+    return hyperdsp::tract_score_from_espeak(std::string_view(bytes.data(),size_t(bytes.size())),cue.voice[0],cue.voice[1],score,cue.text,expression)&&
         hyperdsp::render_tract_score(score,out,geometry,[&]{return s.current(g);},voice);
 #else
     (void)s;(void)g;(void)program;(void)cue;(void)out;(void)geometry;(void)voice;(void)expression;return false;

@@ -105,8 +105,12 @@ def stage(root, installed, stage_root, target, version):
                 'import ctypes,sys; ctypes.WinDLL(sys.argv[1], winmode=8); print("HYPERDSP_DLL_LOAD_PASS", flush=True)',
                 module_dir / 'hyperdsp.dll', env=env)
     required = (root / 'tests/ci-test-inventory.txt').read_text().splitlines()
+    extra = []
+    if target.startswith('macos'):
+        required.append('speech-process')
+        extra.append('--macos')
     native_ctest.run(build, work / 'ctest-evidence', 'RelWithDebInfo', len(required), required=required, env=env)
-    sdk.run(sys.executable, root / 'tests/verify-ci-report.py', work / 'ctest-evidence/ctest.xml', str(len(required)))
+    sdk.run(sys.executable, root / 'tests/verify-ci-report.py', work / 'ctest-evidence/ctest.xml', str(len(required)), *extra)
     binary, data, notice = caller.layout(stage_root, MODULE, target, version)
     suffix = '.exe' if target == 'windows-x64' else ''
     module = installed / ('hyperdsp.dll' if suffix else 'hyperdsp.so')
@@ -209,7 +213,7 @@ def linux_test(root, work, build, binary, prefix, env, minimum, config):
     required = (root / 'tests/ci-test-inventory.txt').read_text().splitlines()
     sdk.run('xvfb-run', '-a', sys.executable, Path(native_ctest.__file__), 'run',
             '--build', build, '--output', work / 'ctest-evidence', '--config', config,
-            '--minimum-tests', max(minimum, len(required)+5), env=env)
+            '--minimum-tests', max(minimum, len(required)+6), env=env)
     sdk.run(sys.executable, root / 'tests/verify-ci-report.py', work / 'ctest-evidence/ctest.xml', str(minimum), '--linux')
 
 

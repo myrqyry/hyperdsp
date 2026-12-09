@@ -4,6 +4,8 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 expected = (Path(__file__).with_name("ci-test-inventory.txt")).read_text().splitlines()
+if "--linux" in sys.argv[3:] or "--macos" in sys.argv[3:]:
+    expected += ["speech-process"]
 if "--linux" in sys.argv[3:]:
     expected += ["clap-graph-catalog", "clap-obs", "clap-midi-obs", "clap-native-midi-obs", "clap-editor"]
 cases = ET.parse(sys.argv[1]).findall(".//testcase")
