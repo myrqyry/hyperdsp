@@ -603,3 +603,66 @@ CTest suite. The headless composer fixture also tests the separate
 sequencer source's actual audio and action discovery.
 
 Verification: configured Linux suite 96/96, native frontend 10/10, and installed libobs composer/sequencer fixture passed.
+
+## Import music: MIDI and local audio transcription
+
+In Song Composer, select **Import music**. Choose a local Standard MIDI File
+and **Preview MIDI**, or select a recording, a trusted LLL.Sound
+`sound-basic-pitch` executable, its local Basic Pitch ONNX model, a writable
+scratch directory and the explicit CPU or CUDA hybrid mode. FFmpeg must be
+available locally for audio decoding; CUDA hybrid requires a compatible
+ONNX Runtime CUDA installation and CUDA/cuDNN libraries in the worker's
+environment. No model is downloaded or activated automatically. The neural
+model and runtime remain owned by Sound, not HyperDSP. See
+[Sound's Basic Pitch utility](https://github.com/myrqyry/live-latent-lab.sound/blob/main/docs/basic-pitch.md)
+for model provenance and worker build instructions (the Sound documentation
+must be available in the corresponding local checkout until published).
+
+Audio analysis runs in two sequential local processes (FFmpeg then Sound's
+worker), outside audio and GUI processing callbacks. The scratch directory
+is temporary, cancellation stops the current child, and five minutes is the
+explicit operation deadline. Audio decoding is limited to local file/pipe
+protocols; the native worker rejects recordings longer than 600 seconds.
+Frame/onset thresholds and minimum note duration are adjustable; defaults
+are the Sound worker defaults. CUDA hybrid is explicit, not an automatic
+CPU retry.
+
+Choose target BPM and examine the preview table. It reports every quantized
+cell, input note count, bar count, retriggers and maximum onset/end timing
+adjustment. **Replace draft** replaces the editable patterns, sketches,
+arrangement, tempo and swing (swing becomes zero). Existing instruments
+and mixer, including mute/solo settings, remain unchanged. **Save song**
+or native OBS OK persists the draft using the existing conflict checks.
+Cancel before Apply leaves the draft alone; preview does not change the
+saved source. No file or song is overwritten by the transcription worker.
+
+The import reads format 0/1 PPQN MIDI up to 4 MiB, 64 tracks and 4096 notes.
+It uses the tempo map to convert to wall-clock note times, then quantizes
+starts to sixteenths and end times to quarter-sixteenths at the chosen BPM.
+It does not preserve MIDI program changes, controllers (including sustain),
+pitch bends, variable tempo, or time-signature changes. Percussion-channel,
+unpaired/zero-length or overlapping same-channel same-pitch notes, invalid
+files and empty transcriptions are rejected.
+
+The current sequencer model has eight unique one-bar patterns and four
+independent monophonic lanes; import allocates each note to an available
+pitched lane and rejects the whole preview if the passage cannot fit.
+Unpitched sampler lanes are excluded. Sustained notes spanning bar
+boundaries are split and retriggered; this is shown in the preview.
+Notes are never silently dropped to make a passage fit. This is not a
+general-purpose lossless MIDI or audio-to-score editor.
+
+### Qualification (2026-12-08)
+
+The Linux isolated build passed composer-core, song-midi-import and
+song-import-obs. Real OBS Qt import exercised preview, cancel, replace
+draft and explicit save. Native audio import used an actual 48 kHz stereo
+recording, FFmpeg, the official Basic Pitch ONNX weights and Sound CPU
+worker, with frame/onset thresholds 0.6/0.6: four input notes, three bars,
+four retriggers and 36 ms maximum timing adjustment. All four pitches
+were saved; instrument/mixer settings remained intact. The same original
+MIDI fixture imported directly with 13 ms maximum timing adjustment.
+Core tests cover malformed inputs, format 0/1, running status, tempo
+changes, overflow and cross-bar splits. No live microphone tracking,
+arbitrary polyphonic grid expansion, installed full-module or actual
+CUDA-hybrid GUI qualification is claimed by this isolated build.

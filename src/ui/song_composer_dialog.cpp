@@ -7,6 +7,7 @@
 #include "framework/dsp/song_midi_export.hpp"
 #include "framework/dsp/song_wav_export.hpp"
 #include "song_analysis_dialog.hpp"
+#include "song_midi_import_dialog.hpp"
 #include "song_sampler_dialog.hpp"
 #include "song_clap_patch_dialog.hpp"
 #include <obs-module.h>
@@ -633,6 +634,13 @@ public:
         }
 
         auto* footer=new QHBoxLayout;state_=new QLabel;state_->setWordWrap(true);footer->addWidget(state_,1);
+        auto* importMusic=button("songImportMusic","Import music",footer);
+        importMusic->setToolTip("Preview local MIDI or Basic Pitch audio transcription, then replace only the editable draft.");
+        connect(importMusic,&QPushButton::clicked,this,[this]{
+            ui::SongMidiImportDialog dialog(draft_,this);
+            if(dialog.exec()==QDialog::Accepted){draft_=dialog.importPlan().song;pattern_->setCurrentIndex(0);sync();}
+        });
+        if(sequencer)importMusic->hide();
         auto* exportButton=button("songExportMidi","Export MIDI",footer);
         exportButton->setToolTip("Export the current draft arrangement, without saving or changing playback.");
         connect(exportButton,&QPushButton::clicked,this,[this]{exportMidi();});
