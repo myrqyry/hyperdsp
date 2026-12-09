@@ -14,6 +14,7 @@ def run(*args, pcm=b"", **kwargs):
     return subprocess.run([helper, *args], input=pcm, capture_output=True, timeout=15, **kwargs)
 
 assert run("--self-test").returncode == 0
+assert run("--version").stdout.strip() == b"0.11.26"
 for args, pcm in [
     (("--play", "", "48000", "2"), b"\0" * 4),
     (("--play", "missing", "0", "2"), b"\0" * 4),

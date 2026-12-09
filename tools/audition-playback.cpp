@@ -173,6 +173,7 @@ int main(int argc,char** argv){
 #endif
     try{
         if(argc==2&&std::string(argv[1])=="--self-test")return self_test()?0:1;
+        if(argc==2&&std::string(argv[1])=="--version"){std::cout<<ma_version_string()<<"\n";return 0;}
         if(argc==2&&std::string(argv[1])=="--list"){list();return 0;}
         if(argc==5&&std::string(argv[1])=="--play"){play(argv[2],number(argv[3],8000,192000),number(argv[4],1,2));return 0;}
         throw std::invalid_argument("Usage: --list | --play DEVICE RATE CHANNELS < PCM16LE | --self-test");
