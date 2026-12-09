@@ -913,6 +913,51 @@ int main(int argc,char** argv){
                     return valid&&response.ok&&std::abs(response.output_rms_db-response.input_rms_db+6)<.001;
                 };
                 rackOk=rackOk&&verifyRackAudio(expanded);
+                auto* groups=editor.findChild<QListWidget*>("rackGroupList");
+                auto* toggle=editor.findChild<QPushButton*>("toggleRackGroup");
+                auto* wrap=editor.findChild<QPushButton*>("groupEntireGraph");
+                rackOk=rackOk&&groups&&toggle&&wrap;
+                if(groups&&toggle&&wrap){
+                    tabs->setCurrentIndex(8);
+                    rackOk=rackOk&&groups->count()==1;
+                    wrap->click();rackOk=rackOk&&groups->count()==2;
+                    // Outer group is listed first, with the nested rack indented.
+                    groups->setCurrentRow(0);toggle->click();
+                    unsigned cards=0,visible=0,boundary=0;
+                    for(auto* i:graph->scene()->items()){
+                        cards+=i->data(1)=="rack";
+                        visible+=i->data(1)=="node"&&i->data(0).toInt()>=0;
+                        boundary+=i->data(1)=="rackCable";
+                    }
+                    rackOk=rackOk&&cards==1&&visible==0&&boundary==2&&editor.draft()==expanded;
+                    rackOk=rackOk&&verifyRackAudio(editor.draft());
+                    // Recovery of the nested collapse state in a fresh editor.
+                    widget_events.qWait(650);
+                    hyperdsp::BuilderStorage recovery(storage.path());hyperdsp::BuilderDocument restored;QString err;
+                    rackOk=rackOk&&recovery.readRecovery(restored,err)&&restored.groups.size()==2&&restored.groups.back().collapsed;
+                    if(restored.groups.size()==2){
+                        QTemporaryDir groupedStorage;
+                        hyperdsp::BuilderStorage grouped(groupedStorage.path());
+                        rackOk=rackOk&&grouped.saveRecovery(restored,err);
+                        hyperdsp::EffectBuilder reopened(nullptr,groupedStorage.path(),QString::fromUtf8(argv[2])+"/examples/graphs");
+                        reopened.resize(880,620);reopened.show();widget_events.qWait(40);
+                        auto* view=reopened.findChild<QGraphicsView*>("graph");QGraphicsItem* card=nullptr;
+                        if(view)for(auto* item:view->scene()->items())if(item->data(1)=="rack")card=item;
+                        rackOk=rackOk&&card&&reopened.draft()==expanded;
+                        if(card){
+                            auto point=view->mapFromScene(card->sceneBoundingRect().center());
+                            QMouseEvent event(QEvent::MouseButtonDblClick,QPointF(point),QPointF(view->viewport()->mapToGlobal(point)),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+                            QApplication::sendEvent(view->viewport(),&event);widget_events.qWait(40);
+                            unsigned restoredNodes=0;
+                            for(auto* i:view->scene()->items())restoredNodes+=i->data(1)=="node"&&i->data(0).toInt()>=0;
+                            rackOk=rackOk&&restoredNodes==2&&reopened.draft()==expanded;
+                        }
+                    }
+                    undo->click();rackOk=rackOk&&editor.draft()==expanded&&groups->count()==2;
+                    undo->click();rackOk=rackOk&&editor.draft()==expanded&&groups->count()==1;
+                    tabs->setCurrentIndex(7);
+                }
+
                 undo->click();rackOk=rackOk&&editor.draft()==saved;
                 redo->click();rackOk=rackOk&&editor.draft()==expanded;
                 undo->click();

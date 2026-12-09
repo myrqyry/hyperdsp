@@ -58,6 +58,12 @@ private:
     QJsonArray inventory()const;
     int selected_=-1;
     std::map<int,QPointF> positions_;
+    std::vector<RackGroup> groups_;
+    QListWidget* rackGroups_=nullptr;
+    QWidget* makeRackPanel();
+    void refreshRackGroups();
+    void toggleRackGroup(int index);
+    int visibleAnchor(int node)const;
     QComboBox *target_,*output_;
     QLineEdit* search_;
     QListWidget* library_;

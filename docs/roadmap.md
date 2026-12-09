@@ -181,7 +181,7 @@ Prioritized follow-on slices (not shipped):
 - Measure HyperDSP graph critical paths and independent branches before
   adding bounded dependency-aware scheduling. Preserve serial fallback,
   preallocation, latency alignment and real-time ownership invariants.
-  Reusable preset racks can now be appended or inserted on a cable, expanded into independent nodes with remapped controls and routes. Persistent nested/collapsible graph groups and group bypass remain pending.
+  Reusable preset racks can now be appended or inserted on a cable, expanded into independent nodes with remapped controls and routes. Persistent nested/collapsible editor rack groups now preserve membership and layout in local presets/recovery. Group-level audio bypass remains pending.
 - Expose installed companion submix sources and host filters through ordinary
   source selection and routing where useful; never silently duplicate signal
   paths, assume unknown latency, or modify opaque third-party graph state.

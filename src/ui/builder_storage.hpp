@@ -14,16 +14,51 @@
 #include <cmath>
 #include <map>
 #include <vector>
+#include <algorithm>
+#include <iterator>
 namespace hyperdsp {
+struct RackGroup {
+    QString name;
+    std::vector<int> members;
+    bool collapsed=false;
+    bool operator==(const RackGroup&)const=default;
+};
+inline bool valid_rack_groups(const std::vector<RackGroup>& groups,int count){
+    if(groups.size()>31||count<0||count>16)return false;
+    for(size_t i=0;i<groups.size();++i){
+        const auto& g=groups[i];const auto& m=g.members;
+        if(g.name.trimmed().isEmpty()||g.name.toUtf8().size()>160||m.empty()||m.size()>16||
+            m.front()<0||m.back()>=count||!std::is_sorted(m.begin(),m.end())||
+            std::adjacent_find(m.begin(),m.end())!=m.end())return false;
+        for(size_t j=0;j<i;++j){
+            const auto& n=groups[j].members;
+            if(m==n)return false;
+            std::vector<int> intersection;
+            std::set_intersection(m.begin(),m.end(),n.begin(),n.end(),std::back_inserter(intersection));
+            if(!intersection.empty()&&intersection.size()!=m.size()&&intersection.size()!=n.size())return false;
+        }
+    }
+    return true;
+}
 struct BuilderDocument {
     QJsonObject graph;
     std::map<int,QPointF> positions;
     QString name;
+    std::vector<RackGroup> groups;
 };
 inline QJsonObject builder_document_json(const BuilderDocument& d){
     QJsonArray layout;
     for(auto& [id,p]:d.positions)layout.append(QJsonObject{{"id",id},{"x",p.x()},{"y",p.y()}});
-    return {{"version",1},{"graph",d.graph},{"positions",layout},{"name",d.name}};
+    QJsonObject doc{{"version",d.groups.empty()?1:2},{"graph",d.graph},{"positions",layout},{"name",d.name}};
+    if(!d.groups.empty()){
+        QJsonArray groups;
+        for(const auto& g:d.groups){
+            QJsonArray members;for(int n:g.members)members.append(n);
+            groups.append(QJsonObject{{"name",g.name},{"members",members},{"collapsed",g.collapsed}});
+        }
+        doc["groups"]=groups;
+    }
+    return doc;
 }
 class BuilderStorage {
     QString root_;
@@ -31,7 +66,8 @@ class BuilderStorage {
     static bool validId(const QString& id){return QRegularExpression("^[a-f0-9]{32}$").match(id).hasMatch();}
     static bool decode(const QJsonObject& obj,BuilderDocument& out,QString& error){
         auto fail=[&](const char* msg){error=QString::fromUtf8(msg);return false;};
-        if(obj.value("version")!=1||!obj.value("graph").isObject()||!obj.value("positions").isArray()||!obj.value("name").isString())
+        const bool grouped=obj.value("version")==2;
+        if((obj.value("version")!=1&&!grouped)||!obj.value("graph").isObject()||!obj.value("positions").isArray()||!obj.value("name").isString())
             return fail("Unknown or malformed editor document");
         BuilderDocument d;d.graph=obj.value("graph").toObject();d.name=obj.value("name").toString();
         if(d.name.toUtf8().size()>160||QJsonDocument(d.graph).toJson(QJsonDocument::Compact).size()>65536)
@@ -46,6 +82,21 @@ class BuilderStorage {
                 !std::isfinite(xx)||!std::isfinite(yy)||std::abs(xx)>5000||std::abs(yy)>5000||
                 !d.positions.emplace(int(n),QPointF(xx,yy)).second)return fail("Invalid layout position");
         }
+        if(grouped){
+            auto groups=obj.value("groups");if(!groups.isArray()||groups.toArray().size()>31)return fail("Malformed rack groups");
+            for(auto v:groups.toArray()){
+                auto g=v.toObject();
+                if(!g.value("name").isString()||!g.value("members").isArray()||!g.value("collapsed").isBool()||g.value("members").toArray().size()>16)
+                    return fail("Malformed rack group");
+                RackGroup group{g.value("name").toString(),{},g.value("collapsed").toBool()};
+                for(auto id:g.value("members").toArray()){
+                    auto n=id.toInt(-1);if(n<0||n>=16||!id.isDouble()||id.toDouble()!=n)return fail("Invalid rack member");
+                    group.members.push_back(n);
+                }
+                d.groups.push_back(std::move(group));
+            }
+            if(!valid_rack_groups(d.groups,int(nodes.size())))return fail("Overlapping, duplicate or invalid rack groups");
+        }else if(obj.contains("groups"))return fail("Rack groups require editor version 2");
         out=std::move(d);error.clear();return true;
     }
     bool read(const QString& path,BuilderDocument& d,QString& error)const{

@@ -52,6 +52,25 @@ int main(int argc,char** argv){
     for(int i=0;i<16;++i)ok=ok&&builder_edit::insertRack(full,single,-2,-1,error);
     auto fullBefore=full;
     ok=ok&&!builder_edit::insertRack(full,single,-2,-1,error)&&full.graph==fullBefore.graph&&full.positions==fullBefore.positions;
+    BuilderDocument grouped=rack;grouped.name="Parallel rack";
+    grouped.groups={{"Inner",{0},true}};
+    BuilderDocument nested=prior;
+    ok=ok&&builder_edit::insertRack(nested,grouped,-2,-1,error);
+    ok=ok&&nested.groups.size()==2;
+    if(nested.groups.size()==2){
+        ok=ok&&nested.groups[0].members==std::vector<int>{2}&&nested.groups[0].collapsed;
+        ok=ok&&nested.groups[1].members==std::vector<int>({2,3})&&nested.groups[1].name=="Parallel rack";
+        nested.groups[1].collapsed=true;
+        ok=ok&&builder_edit::collapsedGroup(nested.groups,2)==1&&builder_edit::collapsedGroup(nested.groups,3)==1;
+    }
+    auto groupId=store.savePreset("Nested",nested,error);
+    ok=ok&&!groupId.isEmpty()&&store.readPreset(groupId,restored,error)&&restored.groups==nested.groups;
+    auto malformed=nested;malformed.groups.push_back({"Overlap",{0,2},false});
+    ok=ok&&!store.saveRecovery(malformed,error);
+    malformed=nested;malformed.groups.push_back({"Invalid",{99},false});
+    ok=ok&&!store.saveRecovery(malformed,error);
+    ok=ok&&builder_edit::eraseNode(nested,2,error)&&nested.groups.size()==1&&nested.groups[0].members==std::vector<int>{2};
+    std::printf("BUILDER_GROUP_PASS=%d\n",ok);
     std::printf("BUILDER_RACK_PASS=%d\n",ok);
     std::printf("BUILDER_STORAGE_PASS=%d\n",ok);return ok?0:1;
 }

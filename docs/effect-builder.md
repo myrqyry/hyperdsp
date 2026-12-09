@@ -136,7 +136,7 @@ Verification: core deterministic sine/pink/sweep A/B gain parity, shared peak ce
 
 The Presets tab lists the installed bundled graph examples and named local presets. Save as preset creates a new unique-ID file, even if a name is reused; loading restores the graph and custom node positions as an editable draft. Nothing is applied automatically. New draft, import, load target, load preset and Restore previous preserve the outgoing document in one previous-draft slot before replacing it. Restore previous swaps the two drafts. Plain graph import/export remains schema 1 and intentionally excludes editor positions. Local presets are editor documents, not executable plugins; they may contain unfinished or invalid graphs, and Apply still uses the production compiler.
 
-The local module configuration directory effect-builder contains recovery.json, previous.json and presets/<uuid>.json. Version-1 editor envelopes contain graph, positions and name. Graph JSON is limited to 64 KiB, editor envelopes to 96 KiB, with strict duplicate-key parsing and validated bounded layout coordinates and indices. Writes use QSaveFile with no direct-write fallback. The dock checks for changed graph/layout at 500 ms intervals and flushes on destruction; a successful recovery never selects a live target automatically (including after Refresh). No live control values, audio, file audition paths, device selection or target IDs are persisted. Corrupt recovery is preserved, autosave paused, and explicit New draft archives the unreadable bytes under a unique filename before enabling recovery again. Each file replacement is atomic, but the previous/current pair is not a single atomic transaction. This is a single active draft and one persistent previous slot; the in-memory undo/redo stack is separate and session-local, not full multi-document history; no preset rename/delete UI, cloud sync, or portable layout export yet.
+The local module configuration directory effect-builder contains recovery.json, previous.json and presets/<uuid>.json. Version-1 editor envelopes contain graph, positions and name. Version 2 adds rack membership and collapse state only when groups are present; version 1 remains readable. Graph JSON is limited to 64 KiB, editor envelopes to 96 KiB, with strict duplicate-key parsing and validated bounded layout coordinates and indices. Writes use QSaveFile with no direct-write fallback. The dock checks for changed graph/layout at 500 ms intervals and flushes on destruction; a successful recovery never selects a live target automatically (including after Refresh). No live control values, audio, file audition paths, device selection or target IDs are persisted. Corrupt recovery is preserved, autosave paused, and explicit New draft archives the unreadable bytes under a unique filename before enabling recovery again. Each file replacement is atomic, but the previous/current pair is not a single atomic transaction. This is a single active draft and one persistent previous slot; the in-memory undo/redo stack is separate and session-local, not full multi-document history; no preset rename/delete UI, cloud sync, or portable layout export yet.
 
 Verification uses a temporary isolated storage directory: storage round-trip, invalid graph recovery, distinct same-name presets, malformed/oversized layout rejection, duplicate-key corruption, and path traversal rejection; actual Qt test drags a node, saves a named preset, starts a new draft, restores previous, reloads the preset, checks on-disk recovery before closure, reconstructs the widget and checks graph/layout and unselected target after refresh. Corrupt bytes survive automatic editing and are archived by explicit New draft. Rendered Presets tab inspected. No real user configuration was changed by these tests.
 
@@ -154,8 +154,7 @@ Live audio is unchanged until Apply. Empty, disconnected, cyclic or
 structurally invalid racks and combinations exceeding the existing
 node/edge/macro/binding/route/JSON bounds are rejected without editing the
 draft. Plugin availability and full DSP validation remain the responsibility
-of Validate/Apply. This is expanded reusable rack composition, not yet
-a persistent collapsible nested group or linked preset.
+of Validate/Apply. The inserted chain becomes a named rack group, including any nested groups saved in its preset. Rack groups are editor metadata, not linked presets or separate DSP execution units.
 
 See the [preset guide](presets.md) for the bundled library. Names are displayed in readable title case with tooltips showing effect count, modulation route count and exposed macro names. All bundled presets are covered by the production graph-presets integration regression.
 
@@ -201,3 +200,26 @@ effect. Larger native states are rejected. This is draft capture, not
 live GUI-state capture, factory preset discovery or crash isolation.
 
 Rack verification: ten focused Builder/storage/CLAP/native graph tests passed. The final strengthened storage and Qt fixtures also passed: signed-weight fan-out, control/route remapping, disconnected rack and node-limit rejection, native state copying, append/selected-cable insertion, undo/redo, unchanged live target, production OBS validation and measured -6 dB response for two -3 dB gain stages. Full-suite and cross-platform qualification remain pending.
+
+### Nested rack groups
+
+The **Racks** tab lists groups in their containment hierarchy. Inserting a
+preset automatically creates a group; **Group entire graph** wraps the
+current graph (including existing groups). Use Collapse / expand, Expand
+all, Rename or Ungroup; double-click a collapsed canvas card to expand.
+Ungroup keeps its effects and routing. A collapsed card represents all its
+member effects, hiding internal cables and exposing read-only boundary
+connections. Expand before editing individual nodes or boundary cables.
+Nested groups remember their own collapse state independently. Deleting
+effects remaps group membership and removes empty/duplicate groups;
+inserting a rack on an internal cable preserves containment.
+
+Groups and layout are saved with local presets, draft recovery, previous
+draft and undo/redo. The stored hierarchy is bounded to 31 groups with
+non-overlapping or strictly contained member sets over the existing
+16-node graph. Plain DSP JSON import/export does not carry group metadata;
+the exact executable graph is unchanged by collapse or grouping. Older
+builds can use the plain exported graph but cannot read grouped editor
+envelopes. Group-level audio bypass and linked presets are not implemented.
+
+Group verification: ten focused Builder/storage/CLAP/native graph tests passed. Strengthened storage and actual Qt fixtures also passed: nested preset round-trip, overlap and invalid membership rejection, removal remapping, collapsed-card boundary rendering, identical draft PCM response, undo, recovery into a fresh editor and double-click expansion. Full-suite, installed desktop theme and cross-platform qualification remain pending.

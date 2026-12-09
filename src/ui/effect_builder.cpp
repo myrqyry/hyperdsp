@@ -1038,7 +1038,7 @@ public:
         setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
     }
     std::function<void(int,int)> connectPorts,disconnectCable;
-    std::function<void(int)> removeNode;
+    std::function<void(int)> removeNode,expandRack;
     std::function<void()> insertEffect;
     std::function<void(int,QPointF)> moved;
     std::function<void()> startedMove,finishedMove,themeChanged;
@@ -1073,6 +1073,12 @@ protected:
             scene()->clearSelection();cable->setSelected(true);cablePressed_=true;e->accept();return;
         }
         QGraphicsView::mousePressEvent(e);
+    }
+    void mouseDoubleClickEvent(QMouseEvent* e)override{
+        if(e->button()==Qt::LeftButton)if(auto* rack=hit(e->position().toPoint(),"rack")){
+            if(expandRack)expandRack(rack->data(0).toInt());e->accept();return;
+        }
+        QGraphicsView::mouseDoubleClickEvent(e);
     }
     void mouseMoveEvent(QMouseEvent* e)override{
         auto p=e->position().toPoint();
@@ -1264,6 +1270,7 @@ EffectBuilder::EffectBuilder(QWidget* parent,QString storagePath,QString bundled
     canvas->disconnectCable=[this](int to,int row){disconnectCable(to,row);};
     canvas->startedMove=[this]{rememberDraft();};
     canvas->removeNode=[this](int id){selected_=id;removeNode();};
+    canvas->expandRack=[this](int i){if(i>=0&&i<int(groups_.size())&&groups_[i].collapsed)toggleRackGroup(i);};
     canvas->insertEffect=[this]{insertNode();};
     canvas->history=[this](bool redo){stepHistory(redo);};
     canvas->moved=[this](int id,QPointF pos){updateNodePosition(id,pos);};
@@ -1353,6 +1360,7 @@ EffectBuilder::EffectBuilder(QWidget* parent,QString storagePath,QString bundled
     tabs->addTab(new PreviewPanel([this]{return QJsonDocument(draft_).toJson(QJsonDocument::Compact);}),"Preview");
     tabs->addTab(new AuditionPanel([this]{return QJsonDocument(draft_).toJson(QJsonDocument::Compact);}),"Audition");
     tabs->addTab(makePresetPanel(),"Presets");
+    tabs->addTab(makeRackPanel(),"Racks");
     connect(target_,&QComboBox::currentIndexChanged,monitor,[monitor]{monitor->reset();if(monitor->isVisible())monitor->poll();});
 
     connect(tabs,&QTabWidget::currentChanged,this,[this](int index){if(index==3)refreshRoutes();});
@@ -1414,7 +1422,7 @@ EffectBuilder::~EffectBuilder(){
     static_cast<Canvas*>(graph_)->themeChanged={};
     status_=nullptr;
 }
-BuilderDocument EffectBuilder::document()const{return {draft_,positions_,{}};}
+BuilderDocument EffectBuilder::document()const{return {draft_,positions_,{},groups_};}
 void EffectBuilder::refreshHistory(){
     if(undoDraft_)undoDraft_->setEnabled(!undoHistory_.empty());
     if(redoDraft_)redoDraft_->setEnabled(!redoHistory_.empty());
@@ -1478,7 +1486,7 @@ void EffectBuilder::rememberDraft(bool liveParameter){
         liveExpected_.clear();refreshLiveMode();
     }
     auto current=document();
-    if(undoHistory_.empty()||undoHistory_.back().graph!=current.graph||undoHistory_.back().positions!=current.positions){
+    if(undoHistory_.empty()||undoHistory_.back().graph!=current.graph||undoHistory_.back().positions!=current.positions||undoHistory_.back().groups!=current.groups){
         if(undoHistory_.size()>=64)undoHistory_.erase(undoHistory_.begin());
         undoHistory_.push_back(std::move(current));
     }
@@ -1510,13 +1518,13 @@ void EffectBuilder::insertNode(){
     if(to==-3){message("Select a cable, then choose an effect to insert.",true);return;}
     auto next=document();QString error;
     if(!builder_edit::splice(next,to,row,effect->data(Qt::UserRole).toString(),error)){message(error,true);return;}
-    rememberDraft();draft_=std::move(next.graph);positions_=std::move(next.positions);
+    rememberDraft();draft_=std::move(next.graph);positions_=std::move(next.positions);groups_=std::move(next.groups);
     selected_=draft_.value("nodes").toArray().size()-1;
     redraw();inspect();message("Effect inserted on cable. Original weight retained before it. Live filter unchanged.");
 }
 
 void EffectBuilder::restoreDocument(const BuilderDocument& d){
-    disarmLiveEdit();draft_=d.graph;positions_=d.positions;
+    disarmLiveEdit();draft_=d.graph;positions_=d.positions;groups_=d.groups;
     {QSignalBlocker b(macros_);macros_->clear();}
     selected_=draft_.value("output").toInt(-1);redraw();inspect();fitCanvas();
 }
@@ -1551,7 +1559,7 @@ bool EffectBuilder::replaceDocument(const BuilderDocument& d){
     QString error;
     if(!recoveryWritable_){message("Recovery is unreadable and preserved; choose New draft to archive it before replacing the draft.",true);return false;}
     auto old=document();
-    if(old.graph!=d.graph||old.positions!=d.positions){
+    if(old.graph!=d.graph||old.positions!=d.positions||old.groups!=d.groups){
         if(!storage_.savePrevious(old,error)){message("Cannot preserve current draft: "+error,true);return false;}
         // Commit the new recovery before changing editor state, so an interrupted
         // transition never loses both copies.
@@ -1560,6 +1568,76 @@ bool EffectBuilder::replaceDocument(const BuilderDocument& d){
         saveRecovery();previousDraft_->setEnabled(true);
     }
     return true;
+}
+QWidget* EffectBuilder::makeRackPanel(){
+    auto* panel=new QWidget;auto* layout=new QVBoxLayout(panel);layout->setContentsMargins(3,3,3,3);
+    auto* hint=new QLabel("Racks organize the draft without changing its audio. Collapse to simplify the canvas; expand to edit individual nodes or cables. Double-click a collapsed card to expand.");
+    hint->setWordWrap(true);layout->addWidget(hint);
+    rackGroups_=new QListWidget;rackGroups_->setObjectName("rackGroupList");layout->addWidget(rackGroups_,1);
+    auto* row=new QHBoxLayout;auto* toggle=button("Collapse / expand","toggleRackGroup",panel);
+    auto* all=button("Expand all","expandAllRacks",panel);row->addWidget(toggle,1);row->addWidget(all);layout->addLayout(row);
+    auto* name=new QLineEdit;name->setObjectName("rackGroupName");name->setPlaceholderText("Rack name");name->setMaxLength(80);
+    auto* rename=button("Rename","renameRackGroup",panel);auto* names=new QHBoxLayout;names->addWidget(name,1);names->addWidget(rename);layout->addLayout(names);
+    auto* wrap=button("Group entire graph","groupEntireGraph",panel),*ungroup=button("Ungroup","ungroupRack",panel);
+    auto* edit=new QHBoxLayout;edit->addWidget(wrap,1);edit->addWidget(ungroup);layout->addLayout(edit);
+    auto index=[this]{auto* item=rackGroups_->currentItem();return item?item->data(Qt::UserRole).toInt():-1;};
+    connect(rackGroups_,&QListWidget::currentItemChanged,this,[this,name,index]{int i=index();if(i>=0&&i<int(groups_.size()))name->setText(groups_[i].name);});
+    connect(toggle,&QPushButton::clicked,this,[this,index]{toggleRackGroup(index());});
+    connect(rackGroups_,&QListWidget::itemDoubleClicked,this,[this,index]{toggleRackGroup(index());});
+    connect(all,&QPushButton::clicked,this,[this]{
+        if(std::none_of(groups_.begin(),groups_.end(),[](auto& g){return g.collapsed;}))return;
+        rememberDraft();for(auto& g:groups_)g.collapsed=false;redraw();inspect();message("All racks expanded. Audio unchanged.");
+    });
+    connect(rename,&QPushButton::clicked,this,[this,name,index]{
+        int i=index();auto value=name->text().trimmed();
+        if(i<0||i>=int(groups_.size())||value.isEmpty()||value.toUtf8().size()>160){message("Select a rack and enter a valid name.",true);return;}
+        if(groups_[i].name==value)return;rememberDraft();groups_[i].name=value;redraw();inspect();
+    });
+    connect(wrap,&QPushButton::clicked,this,[this]{
+        RackGroup group{"Graph rack",{},false};int count=int(draft_.value("nodes").toArray().size());
+        for(int i=0;i<count;++i)group.members.push_back(i);
+        auto next=groups_;next.push_back(group);
+        if(!valid_rack_groups(next,count)){message("Graph is empty, already grouped, or exceeds rack limits.",true);return;}
+        rememberDraft();groups_=std::move(next);redraw();inspect();message("Graph grouped. Audio unchanged.");
+    });
+    connect(ungroup,&QPushButton::clicked,this,[this,index]{
+        int i=index();if(i<0||i>=int(groups_.size()))return;
+        rememberDraft();groups_.erase(groups_.begin()+i);redraw();inspect();message("Rack ungrouped; effects retained.");
+    });
+    return panel;
+}
+void EffectBuilder::refreshRackGroups(){
+    if(!rackGroups_)return;
+    int selected=rackGroups_->currentItem()?rackGroups_->currentItem()->data(Qt::UserRole).toInt():-1;
+    QSignalBlocker block(rackGroups_);rackGroups_->clear();
+    std::function<void(int,int)> add=[&](int parent,int depth){
+        for(int i=0;i<int(groups_.size());++i){
+            const auto& g=groups_[i];int closest=-1;
+            for(int j=0;j<int(groups_.size());++j)if(groups_[j].members.size()>g.members.size()&&
+                std::includes(groups_[j].members.begin(),groups_[j].members.end(),g.members.begin(),g.members.end())&&
+                (closest<0||groups_[j].members.size()<groups_[closest].members.size()))closest=j;
+            if(closest!=parent)continue;
+            auto* item=new QListWidgetItem(QString(depth*3,' ')+(g.collapsed?"▸ ":"▾ ")+g.name+
+                QString(" · %1 effects").arg(g.members.size()),rackGroups_);
+            item->setData(Qt::UserRole,i);if(i==selected)rackGroups_->setCurrentItem(item);
+            add(i,depth+1);
+        }
+    };
+    add(-1,0);if(rackGroups_->currentRow()<0&&rackGroups_->count())rackGroups_->setCurrentRow(0);
+    block.unblock();
+    // Current item signals were blocked during reconstruction; update the rename field.
+    if(auto* name=findChild<QLineEdit*>("rackGroupName")){
+        auto* item=rackGroups_->currentItem();name->setText(item?groups_[item->data(Qt::UserRole).toInt()].name:QString());
+    }
+}
+void EffectBuilder::toggleRackGroup(int index){
+    if(index<0||index>=int(groups_.size()))return;
+    rememberDraft();groups_[index].collapsed=!groups_[index].collapsed;
+    redraw();inspect();message("Rack display changed. Audio unchanged.");
+}
+int EffectBuilder::visibleAnchor(int node)const{
+    int i=builder_edit::collapsedGroup(groups_,node);
+    return i<0?node:groups_[i].members.front();
 }
 QWidget* EffectBuilder::makePresetPanel(){
     auto* panel=new QWidget;auto* layout=new QVBoxLayout(panel);layout->setContentsMargins(3,3,3,3);layout->setSpacing(4);
@@ -1612,6 +1690,7 @@ QWidget* EffectBuilder::makePresetPanel(){
         }
         BuilderDocument rack;QString error;
         if(!readSelected(rack,error)){message(error,true);return;}
+        if(rack.name.isEmpty())rack.name=presets_->currentItem()->text();
         auto next=document();
         if(!builder_edit::insertRack(next,rack,to,row,error)){message(error,true);return;}
         rememberDraft();restoreDocument(next);
@@ -1712,7 +1791,7 @@ void EffectBuilder::refreshTheme(){
     graph_->setBackgroundBrush(c.base);
     for(auto* item:scene_->items()){
         auto role=item->data(1).toString();
-        if(role=="node"){
+        if(role=="node"||role=="rack"){
             auto* node=static_cast<QGraphicsPathItem*>(item);
             auto kind=item->data(3).toString();
             const auto width=node->path().boundingRect().width();
@@ -1725,7 +1804,7 @@ void EffectBuilder::refreshTheme(){
                         static_cast<QGraphicsEllipseItem*>(child)->setRect((childRole=="out"?width:0)-portSize_/2.,(cardHeight_-portSize_)/2.,portSize_,portSize_);
                 }
             }
-            QColor fill=kind=="terminal"?c.terminal:kind=="ladspa"?c.external:c.native;
+            QColor fill=kind=="terminal"||kind=="rack"?c.terminal:kind=="ladspa"?c.external:c.native;
             node->setBrush(fill);
             node->setPen(QPen(readable(node->isSelected()?c.accent:c.outline,fill,c.text,3),node->isSelected()?2.5:1.0));
             for(auto* child:node->childItems())if(child->data(1).toString()=="label"){
@@ -1740,13 +1819,13 @@ void EffectBuilder::refreshTheme(){
             }
         }else if(role=="in"||role=="out"){
             auto* port=static_cast<QGraphicsEllipseItem*>(item);port->setPen(QPen(readable(c.text,c.accent,c.base,3),1.2));port->setBrush(c.accent);
-        }else if(role=="cable"){
+        }else if(role=="cable"||role=="rackCable"){
             auto* wire=static_cast<QGraphicsPathItem*>(item);
             bool inverted=item->data(3).toBool();wire->setPen(QPen(inverted?c.edge:c.accent,2,inverted?Qt::DashLine:Qt::SolidLine));
             wire->setData(4,c.text);
         }else if(role=="preview"){
             static_cast<QGraphicsPathItem*>(item)->setPen(QPen(c.accent,2,Qt::DashLine));
-        }else if(role=="weight"){
+        }else if(role=="weight"||role=="rackWeight"){
             auto* label=static_cast<QGraphicsSimpleTextItem*>(item);label->setFont(graph_->font());label->setBrush(c.text);
         }
     }
@@ -1843,7 +1922,7 @@ QJsonObject EffectBuilder::metadata(const QString& id)const{
     for(auto e:inventory_)if(e.toObject().value("id").toString()==id)return e.toObject();
     return {{"id",id},{"name",id}};
 }
-void EffectBuilder::setDraft(const QJsonObject& d){disarmLiveEdit();undoHistory_.clear();redoHistory_.clear();refreshHistory();draft_=d;positions_.clear();{QSignalBlocker b(macros_);macros_->clear();}selected_=d.value("output").toInt(-1);redraw();inspect();fitCanvas();refreshAppliedStatus();}
+void EffectBuilder::setDraft(const QJsonObject& d){disarmLiveEdit();undoHistory_.clear();redoHistory_.clear();refreshHistory();draft_=d;positions_.clear();groups_.clear();{QSignalBlocker b(macros_);macros_->clear();}selected_=d.value("output").toInt(-1);redraw();inspect();fitCanvas();refreshAppliedStatus();}
 void EffectBuilder::fitCanvas(){
     graph_->resetTransform();
     const auto bounds=scene_->sceneRect();
@@ -1857,6 +1936,7 @@ void EffectBuilder::redraw(){
     auto nodes=draft_.value("nodes").toArray();auto out=draft_.value("output").toInt(-1);
     int count=std::min<qsizetype>(nodes.size(),16);
     if(nodes.isEmpty())output_->addItem("Direct input",-1);
+    if(builder_edit::collapsedGroup(groups_,selected_)>=0)selected_=-1;
     positions_.try_emplace(input_id,10,28);
     positions_.try_emplace(output_id,142+std::min(count,3)*188,28);
     for(int i=0;i<count;++i)positions_.try_emplace(i,142+(i%3)*188,28+(i/3)*110);
@@ -1883,19 +1963,34 @@ void EffectBuilder::redraw(){
     for(int i=0;i<count;++i){
         auto e=metadata(nodes[i].toObject().value("effect").toString());
         QString title=QString::number(i+1)+" · "+effectName(e);
-        output_->addItem(title,i);card(title,i,156,e.value("format").toString()=="native"?"native":"ladspa");
+        output_->addItem(title,i);
+        if(builder_edit::collapsedGroup(groups_,i)<0)card(title,i,156,e.value("format").toString()=="native"?"native":"ladspa");
+    }
+    for(int i=0;i<int(groups_.size());++i){
+        auto& g=groups_[i];
+        if(!g.collapsed||builder_edit::collapsedGroup(groups_,g.members.front())!=i)continue;
+        const GraphColors c(effectivePalette(graph_));
+        QPainterPath shape;shape.addRoundedRect(QRectF(0,0,156,cardHeight_),cardRadius,cardRadius);
+        auto* box=new NodeItem(shape);scene_->addItem(box);box->setPos(positions_.at(g.members.front()));box->setZValue(2);
+        box->setData(0,i);box->setData(1,"rack");box->setData(3,"rack");
+        box->setPen(QPen(c.outline));box->setBrush(c.terminal);
+        auto title=QString("▸ %1 · %2").arg(g.name).arg(g.members.size());
+        auto* label=new QGraphicsSimpleTextItem(title,box);label->setData(1,"label");label->setData(5,title);
+        box->setToolTip(g.name+" · Double-click to expand. Connections are read-only while collapsed.");
+        box->setAcceptedMouseButtons(Qt::NoButton);label->setAcceptedMouseButtons(Qt::NoButton);
     }
     card("OUTPUT",output_id,100,"terminal");
     output_->setCurrentIndex(output_->findData(out));
-    redrawWires();refreshTheme();refreshMacros();scene_->setSceneRect(scene_->itemsBoundingRect().adjusted(-30,-30,30,30));
+    redrawWires();refreshTheme();refreshMacros();refreshRackGroups();scene_->setSceneRect(scene_->itemsBoundingRect().adjusted(-30,-30,30,30));
     fitCanvas();
 }
 QPainterPath EffectBuilder::wirePath(int from,int to)const{
+    from=visibleAnchor(from);to=visibleAnchor(to);
     auto a=positions_.at(from)+QPointF(from==input_id?100:156,cardHeight_/2.),
          b=positions_.at(to)+QPointF(0,cardHeight_/2.);
     double lane=std::max(a.y(),b.y())+std::max(48.,cardHeight_/2.+22.);
     for(auto& [id,pos]:positions_){
-        if(id!=from&&id!=to&&pos.x()<std::max(a.x(),b.x())&&pos.x()+156>std::min(a.x(),b.x()))
+        if(visibleAnchor(id)==id&&id!=from&&id!=to&&pos.x()<std::max(a.x(),b.x())&&pos.x()+156>std::min(a.x(),b.x()))
             lane=std::max(lane,pos.y()+cardHeight_+22.);
     }
     return cablePath(a,b,lane);
@@ -1903,9 +1998,9 @@ QPainterPath EffectBuilder::wirePath(int from,int to)const{
 void EffectBuilder::updateWireGeometry(){
     for(auto* item:scene_->items()){
         const auto role=item->data(1).toString();
-        if(role!="cable"&&role!="weight")continue;
+        if(role!="cable"&&role!="weight"&&role!="rackCable"&&role!="rackWeight")continue;
         const auto path=wirePath(item->data(6).toInt(),item->data(0).toInt());
-        if(role=="cable")static_cast<QGraphicsPathItem*>(item)->setPath(path);
+        if(role=="cable"||role=="rackCable")static_cast<QGraphicsPathItem*>(item)->setPath(path);
         else {
             auto midpoint=path.pointAtPercent(.5);
             item->setPos(midpoint.x()-item->boundingRect().width()/2,midpoint.y()+2);
@@ -1914,16 +2009,19 @@ void EffectBuilder::updateWireGeometry(){
 }
 void EffectBuilder::redrawWires(){
     QSignalBlocker block(scene_);
-    for(auto* i:scene_->items())if(i->data(1).toString()=="cable"||i->data(1).toString()=="weight")delete i;
+    for(auto* i:scene_->items())if(i->data(1).toString()=="cable"||i->data(1).toString()=="weight"||i->data(1).toString()=="rackCable"||i->data(1).toString()=="rackWeight")delete i;
     auto nodes=draft_.value("nodes").toArray();int count=std::min<qsizetype>(nodes.size(),16);
     auto draw=[this](int from,int to,int row,double weight){
+        int fromGroup=builder_edit::collapsedGroup(groups_,from),toGroup=builder_edit::collapsedGroup(groups_,to);
+        if(fromGroup>=0&&fromGroup==toGroup)return;
+        const bool boundary=fromGroup>=0||toGroup>=0;
         auto path=wirePath(from,to);const GraphColors c(effectivePalette(graph_));const QColor color=weight<0?c.edge:c.accent;
-        auto* item=new CableItem(path);item->setData(0,to);item->setData(1,"cable");item->setData(2,row);
-        item->setData(3,weight<0);item->setData(4,c.text);item->setData(6,from);item->setPen(QPen(color,2,weight<0?Qt::DashLine:Qt::SolidLine));item->setZValue(0);item->setFlag(QGraphicsItem::ItemIsSelectable);
-        item->setToolTip(to>=0?"Select and Delete, or right-click to disconnect":"Drag another output to the Output port to reroute");
+        auto* item=new CableItem(path);item->setData(0,to);item->setData(1,boundary?"rackCable":"cable");item->setData(2,row);
+        item->setData(3,weight<0);item->setData(4,c.text);item->setData(6,from);item->setPen(QPen(color,2,weight<0?Qt::DashLine:Qt::SolidLine));item->setZValue(0);item->setFlag(QGraphicsItem::ItemIsSelectable,!boundary);
+        item->setToolTip(boundary?"Collapsed rack boundary · expand to edit":to>=0?"Select and Delete, or right-click to disconnect":"Drag another output to the Output port to reroute");
         scene_->addItem(item);
         if(std::abs(weight-1)>1e-6){
-            auto* text=scene_->addSimpleText(QString::number(weight,'g',3)+"×");text->setData(1,"weight");text->setData(0,to);text->setData(2,row);text->setData(6,from);text->setBrush(c.text);
+            auto* text=scene_->addSimpleText(QString::number(weight,'g',3)+"×");text->setData(1,boundary?"rackWeight":"weight");text->setData(0,to);text->setData(2,row);text->setData(6,from);text->setBrush(c.text);
             auto midpoint=path.pointAtPercent(.5);text->setPos(midpoint.x()-text->boundingRect().width()/2,midpoint.y()+2);
             text->setAcceptedMouseButtons(Qt::NoButton);
         }
@@ -2518,7 +2616,7 @@ void EffectBuilder::removeNode(){
     if(selected_<0)return;
     const int removed=selected_;
     if(!builder_edit::eraseNode(next,removed,error)){message(error.isEmpty()?"Select a valid node.":error,true);return;}
-    rememberDraft();draft_=std::move(next.graph);positions_=std::move(next.positions);
+    rememberDraft();draft_=std::move(next.graph);positions_=std::move(next.positions);groups_=std::move(next.groups);
     selected_=draft_.value("output").toInt(-1);
     redraw();inspect();message("Node removed and cables bypassed. Unused bindings/routes removed. Undo restores the draft.");
 }

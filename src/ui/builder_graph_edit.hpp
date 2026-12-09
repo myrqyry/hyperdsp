@@ -43,6 +43,18 @@ inline bool ranks(const QJsonObject& graph,std::vector<int>& depth,QString& erro
     for(int i=0;i<count;++i)if(!visit(i))return fail("Graph contains a cycle.");
     error.clear();return true;
 }
+inline bool member(const RackGroup& g,int node){return std::binary_search(g.members.begin(),g.members.end(),node);}
+inline int collapsedGroup(const std::vector<RackGroup>& groups,int node){
+    int result=-1;
+    for(int i=0;i<int(groups.size());++i)if(groups[i].collapsed&&member(groups[i],node)&&
+        (result<0||groups[i].members.size()>groups[result].members.size()))result=i;
+    return result;
+}
+inline void includeInternalInsertion(std::vector<RackGroup>& groups,int from,int to,int first,int end){
+    if(from<0||to<0)return;
+    for(auto& g:groups)if(member(g,from)&&member(g,to))
+        for(int n=first;n<end;++n)g.members.push_back(n);
+}
 inline bool eraseNode(BuilderDocument& doc,int id,QString& error){
     auto graph=doc.graph;auto nodes=graph.value("nodes").toArray();
     std::vector<int> depth;
@@ -132,7 +144,13 @@ inline bool eraseNode(BuilderDocument& doc,int id,QString& error){
     if(!ranks(graph,depth,error))return false;
     std::map<int,QPointF> positions;
     for(auto [node,pos]:doc.positions)if(node!=id)positions.emplace(remap(node),pos);
-    doc.graph=graph;doc.positions=std::move(positions);return true;
+    std::vector<RackGroup> groups;
+    for(auto g:doc.groups){
+        std::erase(g.members,id);for(auto& n:g.members)n=remap(n);
+        if(!g.members.empty()&&std::none_of(groups.begin(),groups.end(),[&](const auto& other){return other.members==g.members;}))
+            groups.push_back(std::move(g));
+    }
+    doc.graph=graph;doc.positions=std::move(positions);doc.groups=std::move(groups);return true;
 }
 inline bool splice(BuilderDocument& doc,int to,int row,const QString& effect,QString& error){
     auto graph=doc.graph;auto nodes=graph.value("nodes").toArray();std::vector<int> depth;
@@ -171,6 +189,7 @@ inline bool splice(BuilderDocument& doc,int to,int row,const QString& effect,QSt
         }
         if(!found){error="No room near the selected cable. Arrange nodes first.";return false;}
     }
+    includeInternalInsertion(doc.groups,edge.value("source").toInt(),to,id,id+1);
     doc.graph=graph;doc.positions[id]=pos;return true;
 }
 inline bool layout(BuilderDocument& doc,QString& error){
@@ -194,6 +213,7 @@ inline bool insertRack(BuilderDocument& doc,const BuilderDocument& rack,int to,i
     std::vector<int> depth;
     if(!ranks(graph,depth,error)||!ranks(rack.graph,depth,error))return false;
     if(fragment.isEmpty())return fail("Rack contains no effects.");
+    if(!valid_rack_groups(doc.groups,int(nodes.size()))||!valid_rack_groups(rack.groups,int(fragment.size())))return fail("Invalid rack groups.");
     // Only import complete, reachable racks; do not silently drop content.
     for(auto it=rack.graph.begin();it!=rack.graph.end();++it)
         if(it.key()!="schema"&&it.key()!="nodes"&&it.key()!="output"&&it.key()!="controls"&&it.key()!="routes")
@@ -285,6 +305,18 @@ inline bool insertRack(BuilderDocument& doc,const BuilderDocument& rack,int to,i
     if(!controls.isEmpty()||graph.contains("controls"))graph["controls"]=controls;
     if(!routes.isEmpty()||graph.contains("routes"))graph["routes"]=routes;
     BuilderDocument candidate=doc;candidate.graph=graph;
+    includeInternalInsertion(candidate.groups,edge.value("source").toInt(),to,count,int(nodes.size()));
+    for(auto g:rack.groups){
+        for(auto& n:g.members)n+=offset;
+        candidate.groups.push_back(std::move(g));
+    }
+    RackGroup outer{rack.name.trimmed().isEmpty()?QString("Rack"):rack.name.trimmed(),{},false};
+    for(int n=count;n<nodes.size();++n)outer.members.push_back(n);
+    // A previously saved rack may already have an equal outer group.
+    if(std::none_of(candidate.groups.begin(),candidate.groups.end(),[&](const auto& g){return g.members==outer.members;}))
+        candidate.groups.push_back(std::move(outer));
+    if(!valid_rack_groups(candidate.groups,int(nodes.size())))return fail("Rack group limit or overlap.");
+
     // Re-layout the expanded graph once; Undo restores all manual positions.
     if(!layout(candidate,error))return false;
     doc=std::move(candidate);return true;
