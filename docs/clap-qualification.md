@@ -52,8 +52,7 @@ frames with nonzero energy. All 13 focused CLAP, composition, Builder,
 Preview and Audition tests passed on Linux.
 
 Remaining: Windows and macOS live lifecycle dispatch, macOS bundles,
-live GUI state capture, native GUI
-embedding, live-source patch editing, nonzero-latency synths, dynamic
+live-instance GUI state capture and embedding, live-source patch editing, nonzero-latency synths, dynamic
 ports/restart, per-plugin real-time qualification and graceful crash
 isolation. The unified CLI still reports native/LADSPA effects; the CLAP catalog is available via the separate tools and in Effect Builder. No production module was installed by this qualification.
 
@@ -61,7 +60,7 @@ Instrument patch qualification: the stereo CLAP and mono MIDI fixtures verify a 
 
 Reusable named instrument presets are atomically saved as local UUID JSON files. They are scoped to the exact plugin identity, contain sparse numeric parameter overrides or bounded native state, and are copied into the dialog draft on load. Native-state capture uses a separate draft instance and CLAP state streams, not native factory preset discovery or a snapshot of the running song. The Qt shape-obs fixture verifies save, load, reopen and subsequent OBS playback.
 
-Native instrument state: save and load use bounded streams on the lifecycle owner, with load before activation and save only on a separate, exclusively owned draft instance. State is hex encoded, at most 64 KiB per instrument; the song JSON reader is capped at 1 MiB. A native snapshot replaces numeric overrides, with schema 10 and preset schema 2 only when needed. Invalid state prevents preparation rather than silently falling back. The fixture checks state restoration audio equivalence, bad-state rejection and size limits. Live effect graph state and live native GUI capture remain future work.
+Native instrument state: save and load use bounded streams on the lifecycle owner, with load before activation and save only on a separate, exclusively owned draft instance. State is hex encoded, at most 64 KiB per instrument; the song JSON reader is capped at 1 MiB. A native snapshot replaces numeric overrides, with schema 10 and preset schema 2 only when needed. Invalid state prevents preparation rather than silently falling back. The fixture checks state restoration audio equivalence, bad-state rejection and size limits. Native effect graph draft state is implemented; live native GUI capture remains future work.
 
 Native-state verification on Linux: all eleven focused tests passed; the installed Nekobi synth also passed capture, named native preset save/load, song save/reload and playback of a shape-generated pattern, with 40,800 captured OBS audio frames. This is not a cross-platform or full-suite qualification.
 
@@ -86,7 +85,35 @@ still override restored base values. Capture uses a separate draft
 instance, not the running graph, and a 24 KiB decoded per-node limit
 within the existing 64 KiB graph JSON limit. Preview, Audition, presets,
 recovery and export use the same graph representation. Invalid state
-fails closed and preserves the accepted graph. No native GUI capture or
-factory preset discovery is implied.
+fails closed and preserves the accepted graph. This snapshot operation alone does not imply GUI capture or factory preset discovery.
 
 Effect-state qualification: all ten focused CLAP/Builder/native/LADSPA graph tests passed. The real OBS fixture verified quarter-gain restoration, a state-only replacement, and corrupt-state rejection without changing accepted audio. Installed DISTRHO 3 Band EQ (Master -6 dB) round-tripped 123 state bytes; 16,384 rendered frames had relative RMS difference 6.51e-8 versus numeric preparation. Native snapshots are not a live GUI-state capture or a full cross-platform qualification.
+
+### Isolated native draft editor (Linux/X11)
+
+The Qt frontend launches the packaged hyperdsp-clap-editor executable only
+for an identity admitted by the local CLAP catalog. The helper has its own
+QApplication main thread for library/instance lifetime, GUI creation,
+parenting, visibility, callbacks, timers, POSIX descriptor polling and state
+streams. It prefers X11 embedding in its own dialog and supports plugin
+floating X11 windows. The host services parameter changes using a silent
+worker with bounded buffers (48 kHz, up to 256 frames, zero/one input bus,
+one output bus, up to eight channels). There is no audio device or live
+OBS source connected. The worker stops and joins before state serialization
+on the main thread; dynamic restart requests or processing failure block
+capture rather than risking an inconsistent result.
+
+The helper receives a private request with numeric parameters or a native
+snapshot. Explicit Capture to draft returns a bounded lowercase hex state
+file; Discard, failed/crashed process, missing or malformed result, stale
+draft/selection or graph-size overflow leave the draft intact. Initial
+state is restored before activation. The effect inspector limit is 24 KiB
+per node / 64 KiB total graph, and the song patch limit is 64 KiB per track.
+The existing Apply / Save / Play transaction is the only path into live DSP.
+The helper is a process boundary, not an OS security sandbox: trust the
+installed plugin. Qt/X11 is required (XWayland may work but is unqualified).
+Not all CLAP GUIs, state formats or dynamic extensions are supported; host
+resize drag, audible audition, automation gesture recording, factory preset
+discovery, live-instance editing and other operating systems remain pending.
+
+Native draft editor verification: 15 focused regressions passed after adding the silent processing worker. The opt-in Xvfb integration run passed all four cases (catalog, native editor, Builder and shape/song editor), with the actual helper capture returning fixture gain 0.75 and live settings unchanged until Apply/Save; Builder discard preserved the draft. Installed Nekobi and DISTRHO 3 Band EQ opened and round-tripped 133/122 state bytes respectively. Actual X11 mouse wheel interaction changed Nekobi volume 75 to 100 and captured the changed native state. Staged installation included the executable and resolved Qt dependencies. Full-suite, physical desktop and cross-platform qualification remain pending.

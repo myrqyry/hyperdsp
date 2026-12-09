@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cstring>
 #include <new>
+#include <atomic>
 struct Gain {
     clap_plugin_t plugin{};
     bool synth=false,mono=false;
@@ -9,6 +10,7 @@ struct Gain {
     const clap_host_t* host;
     double gain=1;
     bool active=false, processing=false, callback_seen=false;
+    clap_id timer=CLAP_INVALID_ID;bool gui_created=false;std::atomic<bool> gui_change{false};
     const clap_host_thread_check_t* thread_check=nullptr;
 };
 static const char* features[]={CLAP_PLUGIN_FEATURE_AUDIO_EFFECT,CLAP_PLUGIN_FEATURE_STEREO,nullptr};
@@ -35,7 +37,14 @@ static const clap_plugin_params_t params{
     [](const clap_plugin_t* p,clap_id id,double* v){if(id!=17)return false;*v=self(p).gain;return true;},
     [](const clap_plugin_t*,clap_id,double,char*,uint32_t){return false;},
     [](const clap_plugin_t*,clap_id,const char*,double*){return false;},
-    [](const clap_plugin_t*,const clap_input_events_t*,const clap_output_events_t*){}
+    [](const clap_plugin_t* p,const clap_input_events_t* in,const clap_output_events_t*){
+        auto& g=self(p);if(g.active||!g.thread_check->is_main_thread(g.host))return;
+        for(uint32_t i=0;i<in->size(in);++i){
+            auto* h=in->get(in,i);if(h->type==CLAP_EVENT_PARAM_VALUE&&h->size==sizeof(clap_event_param_value_t)){
+                auto* e=reinterpret_cast<const clap_event_param_value_t*>(h);if(e->param_id==17)g.gain=e->value;
+            }
+        }
+    }
 };
 static bool init(const clap_plugin_t* p){
     auto& g=self(p);g.thread_check=static_cast<const clap_host_thread_check_t*>(g.host->get_extension(g.host,CLAP_EXT_THREAD_CHECK));
@@ -52,6 +61,7 @@ static void stop(const clap_plugin_t* p){self(p).processing=false;}
 static void reset(const clap_plugin_t* p){if(!self(p).mono)std::fill_n(self(p).held,128,false);}
 static clap_process_status process(const clap_plugin_t* p,const clap_process_t* data){
     auto& g=self(p);if(!g.processing||!g.thread_check->is_audio_thread(g.host)||data->audio_inputs_count!=(g.synth?0u:1u)||data->audio_outputs_count!=1)return CLAP_PROCESS_ERROR;
+    if(g.gui_change.exchange(false)&&g.gain==.25)g.gain=.75;
     for(uint32_t i=0;i<data->in_events->size(data->in_events);++i){
         auto* h=data->in_events->get(data->in_events,i);
         if(g.mono&&h->space_id==CLAP_CORE_EVENT_SPACE_ID&&h->type==CLAP_EVENT_MIDI&&h->size==sizeof(clap_event_midi_t)){
@@ -101,7 +111,24 @@ static const clap_plugin_state_t state{
         g.gain=value;return true;
     }
 };
+static const clap_plugin_timer_support_t guiTimer{[](const clap_plugin_t* p,clap_id id){
+    auto& g=self(p);if(id==g.timer&&g.thread_check->is_main_thread(g.host))g.gui_change=true;
+}};
+static const clap_plugin_gui_t gui{
+    .is_api_supported=[](const clap_plugin_t*,const char* api,bool floating){return api&&!std::strcmp(api,CLAP_WINDOW_API_X11)&&!floating;},
+    .create=[](const clap_plugin_t* p,const char*,bool){
+        auto& g=self(p);auto* timers=static_cast<const clap_host_timer_support_t*>(g.host->get_extension(g.host,CLAP_EXT_TIMER_SUPPORT));
+        return g.gui_created=!g.active&&g.thread_check->is_main_thread(g.host)&&timers&&timers->register_timer(g.host,10,&g.timer);
+    },
+    .destroy=[](const clap_plugin_t* p){auto& g=self(p);auto* timers=static_cast<const clap_host_timer_support_t*>(g.host->get_extension(g.host,CLAP_EXT_TIMER_SUPPORT));timers->unregister_timer(g.host,g.timer);g.gui_created=false;},
+    .get_size=[](const clap_plugin_t*,uint32_t* w,uint32_t* h){*w=320;*h=200;return true;},
+    .set_parent=[](const clap_plugin_t* p,const clap_window_t* w){return self(p).gui_created&&w&&w->x11;},
+    .show=[](const clap_plugin_t* p){return self(p).gui_created;},
+    .hide=[](const clap_plugin_t* p){return self(p).gui_created;}
+};
 static const void* extension(const clap_plugin_t* p,const char* id){
+    if(!std::strcmp(id,CLAP_EXT_GUI))return &gui;
+    if(!std::strcmp(id,CLAP_EXT_TIMER_SUPPORT))return &guiTimer;
     if(!std::strcmp(id,CLAP_EXT_STATE))return &state;
     if(self(p).synth&&!std::strcmp(id,CLAP_EXT_NOTE_PORTS))return &notes;
     if(!std::strcmp(id,CLAP_EXT_AUDIO_PORTS))return &ports;

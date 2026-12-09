@@ -1,6 +1,7 @@
 #pragma once
 #include "clap-catalog.hpp"
 #include "clap_preset_storage.hpp"
+#include "clap_editor_job.hpp"
 #include <QComboBox>
 #include <QTimer>
 #include <future>
@@ -129,6 +130,27 @@ public:
         captureButton_=new QPushButton("Capture native snapshot");captureButton_->setObjectName("clapStateCapture");
         captureButton_->setToolTip("Instantiate a separate draft synth, apply its numeric patch, and save plugin-defined state (64 KiB maximum). Does not capture the live source.");
         captureButton_->setAutoDefault(false);main->addWidget(captureButton_);
+        auto* native=new QPushButton("Open native plugin editor");native->setObjectName("clapNativeInstrumentEditor");native->setAutoDefault(false);
+        native->setToolTip("Edit an isolated draft instance in its own window; capture returns native state, not live audio.");
+        main->addWidget(native);
+#ifndef __linux__
+        native->setEnabled(false);
+#endif
+        connect(native,&QPushButton::clicked,this,[this]{
+            if(findChild<QObject*>("clapNativeEditorJob"))return;
+            QJsonObject params;for(auto [id,value]:patch_)params["param_"+QString::number(id)]=value;
+            auto beforePatch=patch_;auto beforeState=state_;
+            auto* job=new ClapEditorJob(this,clap_state_limit,[this,beforePatch,beforeState](ClapState captured,QString error){
+                setEnabled(true);
+                if(!captured){status_->setText(error);return;}
+                if(patch_!=beforePatch||state_!=beforeState){status_->setText("Draft changed; native edit discarded.");return;}
+                state_=std::move(captured);patch_.clear();showPatch();
+                status_->setText(status_->text()+" Captured from native editor; Apply to draft.");
+            });
+            QString error;
+            if(!job->start(identity_,params,state_,true,error)){delete job;status_->setText(error);return;}
+            setEnabled(false);status_->setText("Native editor open in a separate process.");
+        });
         auto* buttons=new QHBoxLayout;auto* resetAll=new QPushButton("Reset defaults");resetAll->setObjectName("clapPatchReset");
         auto* cancel=new QPushButton("Cancel");apply_=new QPushButton("Apply to draft");apply_->setObjectName("clapPatchApply");
         for(auto* b:{resetAll,cancel,apply_}){b->setAutoDefault(false);buttons->addWidget(b);}

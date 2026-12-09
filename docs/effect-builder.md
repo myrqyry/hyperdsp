@@ -246,3 +246,17 @@ parameter edits, collapse, rename, undo/redo and preset persistence remain
 available. Invalid bypass candidates cannot replace the accepted graph.
 
 Rack bypass verification: 12 distinct focused tests passed (10 initial and four follow-up, two overlapping after rebuild). Core verified exact cancellation against a parallel dry reference with 1,024 samples of rack latency and signed input. Actual CLAP OBS capture measured dry RMS 0.282843, retained dry 0.282843 after malformed bypass, restored wet 0.212132. Qt bypass toggle/undo/redo and preview, imported bypass membership, presets, native and LADSPA graph regressions passed. Full-suite and platform qualification remain pending.
+
+### Native plugin editor
+
+For a catalog-approved CLAP node, **Open native plugin editor** opens the
+plugin's native X11 interface in a separate helper window. It starts from the
+selected node's base numeric settings or native snapshot, not current
+live macro modulation. Edit the plugin and choose Capture to draft or
+Discard. Capture replaces base numeric overrides with native state and
+keeps macro bindings; existing presets, Undo/Redo, Preview and Audition
+work with that state. Apply is required to change live audio. The isolated
+editor has a silent processing worker, no live signal or audible audition.
+If the helper fails, the draft changes elsewhere, or the state exceeds
+the existing limits, the previous draft remains intact. See [CLAP
+qualification](clap-qualification.md#isolated-native-draft-editor-linuxx11).

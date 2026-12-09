@@ -1,5 +1,6 @@
 #include "effect_builder.hpp"
 #include "builder_graph_edit.hpp"
+#include "clap_editor_job.hpp"
 #include "filter_analysis.hpp"
 #include <QDialog>
 #include <QThread>
@@ -2119,6 +2120,35 @@ void EffectBuilder::inspect(){
     auto params=n.value("params").toObject();
     const bool frozen=n.contains("clap_state");
     if(n.value("effect").toString().startsWith("clap:")){
+        auto* native=button("Open native plugin editor","clapNativeEffectEditor",this);parameters_->addRow(native);
+        native->setToolTip("Open a separate draft instance and capture its native state. Running audio is unchanged until Apply.");
+#ifdef __linux__
+        native->setEnabled(!findChild<QObject*>("clapNativeEditorJob"));
+        connect(native,&QPushButton::clicked,this,[this,native]{
+            if(findChild<QObject*>("clapNativeEditorJob"))return;
+            auto before=draft_;int index=selected_;auto nodes=before.value("nodes").toArray();
+            if(index<0||index>=nodes.size())return;
+            auto n=nodes[index].toObject();ClapState state;
+            if(n.contains("clap_state")){
+                state=decode_clap_state(n.value("clap_state").toString().toStdString());
+                if(!state){message("Invalid native snapshot.",true);return;}
+            }
+            auto* job=new ui::ClapEditorJob(this,graph_clap_state_limit,[this,before,index](ClapState captured,QString error){
+                if(draft_!=before||selected_!=index){inspect();message("Draft changed; native edit discarded.",true);return;}
+                if(!captured){inspect();message(error,true);return;}
+                auto nodes=before.value("nodes").toArray();auto n=nodes[index].toObject();
+                n["clap_state"]=QString::fromStdString(encode_clap_state(*captured));n["params"]=QJsonObject{};
+                nodes[index]=n;auto candidate=before;candidate["nodes"]=nodes;
+                if(QJsonDocument(candidate).toJson(QJsonDocument::Compact).size()>65536){inspect();message("Native state exceeds graph limit.",true);return;}
+                replaceNode(n);inspect();message("Native editor state captured. Apply to use it.");
+            });
+            QString error;
+            if(!job->start(n.value("effect").toString().toStdString(),n.value("params").toObject(),state,false,error)){delete job;message(error,true);return;}
+            native->setEnabled(false);message("Native editor open in a separate process.");
+        });
+#else
+        native->setEnabled(false);
+#endif
         if(frozen){
             auto* note=new QLabel("Native snapshot · "+QString::number(n.value("clap_state").toString().size()/2)+" bytes. Macros still apply; clear snapshot to edit base parameters.");
             note->setWordWrap(true);parameters_->addRow(note);

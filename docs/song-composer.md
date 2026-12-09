@@ -160,10 +160,18 @@ State files remain scoped to the exact plugin identity; only trust local
 plugins and presets. Neither native factory-preset discovery nor live GUI
 state capture is implemented.
 
-Nonzero-latency instruments,
-transport extensions, native GUI and
-external keyboard/MIDI source routing are not yet implemented. Native
-plugin code executes inside OBS; it is not crash-sandboxed.
+**Open native plugin editor** opens the synth's own X11 interface in a
+separate helper process. Start from a numeric patch or a native snapshot.
+The helper runs silent PCM on its own worker (48 kHz; no audible audition),
+and Capture to draft returns plugin-defined state. Discard, helper failure,
+or a changed draft leaves the previous patch intact. Apply to draft, then
+Save or Play, to change the song. The snapshot can also be saved as a named
+preset. This is not the native GUI of the currently running instrument.
+
+Nonzero-latency instruments, transport extensions and live-instance
+GUI editing remain pending. The separate MIDI Instrument source already
+supports external MIDI input, but recording it into song patterns is not
+implemented. Live plugin code executes inside OBS; it is not crash-sandboxed.
 
 ## Audio and storage contract
 

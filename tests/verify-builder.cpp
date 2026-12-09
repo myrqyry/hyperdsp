@@ -1,3 +1,4 @@
+#include <QProcess>
 #include "ui/effect_builder.hpp"
 #include "ui/builder_graph_edit.hpp"
 #include <QApplication>
@@ -87,6 +88,32 @@ int main(int argc,char** argv){
                     clap=clap&&nodes.size()==1&&nodes[0].toObject().value("params").toObject().value("param_17").toDouble()==.5;
                     auto* appliedBefore=obs_source_get_settings(filter);
                     std::string acceptedBefore=obs_data_get_string(appliedBefore,"graph_json");obs_data_release(appliedBefore);
+                    auto* native=builder.findChild<QPushButton*>("clapNativeEffectEditor");clap=clap&&native;
+                    if(native&&qEnvironmentVariableIsSet("HYPERDSP_TEST_NATIVE_GUI")){
+                        value->setValue(.25);
+                        auto numeric=builder.draft();
+                        native->click();
+                        int clicked=QProcess::execute("python3",{QString::fromUtf8(argv[2])+"/tests/click-clap-editor.py"});
+                        for(int i=0;i<250&&builder.findChild<QObject*>("clapNativeEditorJob");++i)widget_events.qWait(20);
+                        auto state=hyperdsp::decode_clap_state(builder.draft().value("nodes").toArray()[0].toObject().value("clap_state").toString().toStdString());
+                        double edited=0;if(state&&state->size()==sizeof(edited))std::memcpy(&edited,state->data(),sizeof(edited));
+                        auto* live=obs_source_get_settings(filter);
+                        bool gui=clicked==0&&edited==.75&&acceptedBefore==obs_data_get_string(live,"graph_json");
+                        obs_data_release(live);
+                        // Open the captured state, discard, and retain it unchanged.
+                        auto captured=builder.draft();
+                        native=builder.findChild<QPushButton*>("clapNativeEffectEditor");
+                        if(native){
+                            native->click();
+                            clicked=QProcess::execute("python3",{QString::fromUtf8(argv[2])+"/tests/click-clap-editor.py","discard"});
+                            for(int i=0;i<250&&builder.findChild<QObject*>("clapNativeEditorJob");++i)widget_events.qWait(20);
+                            gui=gui&&clicked==0&&builder.draft()==captured;
+                        }else gui=false;
+                        std::printf("BUILDER_NATIVE_EDITOR_PASS=%d gain=%g\n",gui,edited);
+                        clap=clap&&gui;
+                        builder.setDraft(numeric);
+                        auto* resetValue=builder.findChild<QDoubleSpinBox*>("param_param_17");if(resetValue)resetValue->setValue(.5);
+                    }
                     auto* capture=builder.findChild<QPushButton*>("captureClapEffectState");
                     clap=clap&&capture;
                     if(capture){

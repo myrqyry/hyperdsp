@@ -1,3 +1,4 @@
+#include <QProcess>
 #include <obs-module.h>
 #include <QApplication>
 #include <QDialog>
@@ -193,6 +194,34 @@ int main(int argc,char** argv){
                             auto* stateStatus=patch?patch->findChild<QLabel*>("clapPatchStatus"):nullptr;
                             instrument=instrument&&freeze&&stateStatus;
                             if(freeze&&stateStatus){
+                                auto* native=patch->findChild<QPushButton*>("clapNativeInstrumentEditor");
+                                instrument=instrument&&native;
+                                if(native&&qEnvironmentVariableIsSet("HYPERDSP_TEST_NATIVE_GUI")){
+                                    native->click();
+                                    int clicked=QProcess::execute("python3",{QString::fromUtf8(argv[2])+"/tests/click-clap-editor.py"});
+                                    for(int i=0;i<250&&!patch->isEnabled();++i)events.qWait(20);
+                                    bool gui=clicked==0&&patch->isEnabled()&&stateStatus->text().contains("Captured from native editor")&&read()==selected;
+                                    patch->findChild<QPushButton*>("clapPatchApply")->click();events.qWait(60);
+                                    gui=gui&&read()==selected;
+                                    save->click();auto nativeSaved=read();
+                                    double edited=0;
+                                    auto state=nativeSaved.tracks[0].clap_state;
+                                    if(state&&state->size()==sizeof(edited))std::memcpy(&edited,state->data(),sizeof(edited));
+                                    gui=gui&&edited==.75&&nativeSaved.tracks[0].clap_params.empty();
+                                    std::printf("INSTRUMENT_NATIVE_EDITOR_PASS=%d gain=%g\n",gui,edited);
+                                    instrument=instrument&&gui;
+                                    // Restore the prior numeric patch before exercising the
+                                    // existing snapshot/preset tests.
+                                    reload->click();edit->click();events.qWait(60);
+                                    patch=dialog->findChild<QDialog*>("songClapPatchEditor");
+                                    patch->findChild<QPushButton*>("clapPatchReset")->click();
+                                    patch->findChild<QDoubleSpinBox*>(control)->setValue(target);
+                                    patch->findChild<QPushButton*>("clapPatchApply")->click();events.qWait(60);save->click();selected=read();
+                                    reload->click();edit->click();events.qWait(60);
+                                    patch=dialog->findChild<QDialog*>("songClapPatchEditor");
+                                    freeze=patch->findChild<QPushButton*>("clapStateCapture");
+                                    stateStatus=patch->findChild<QLabel*>("clapPatchStatus");
+                                }
                                 freeze->click();
                                 for(int i=0;i<150&&!patch->isEnabled();++i)events.qWait(20);
                                 instrument=instrument&&patch->isEnabled()&&stateStatus->text().contains("Native snapshot");
