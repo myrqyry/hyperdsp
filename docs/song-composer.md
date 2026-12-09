@@ -666,3 +666,25 @@ Core tests cover malformed inputs, format 0/1, running status, tempo
 changes, overflow and cross-bar splits. No live microphone tracking,
 arbitrary polyphonic grid expansion, installed full-module or actual
 CUDA-hybrid GUI qualification is claimed by this isolated build.
+
+### Full-module CUDA import qualification (2026-12-09)
+
+The optional Qt import device selector is covered by the real OBS
+acceptance test. To exercise the actual hybrid path, set
+`IMPORT_AUDIO_DEVICE=--cuda-hybrid` in addition to
+`IMPORT_AUDIO_FIXTURE`, `IMPORT_AUDIO_WORKER`, `IMPORT_AUDIO_MODEL`
+and `IMPORT_AUDIO_SCRATCH`, then run `verify-song-import-obs`
+with the module path and module data directory. The worker must have
+its compatible ONNX Runtime CUDA and cuDNN libraries available; a local
+executable launcher using exec to run the trusted worker can supply
+those libraries without modifying OBS's environment. For a profiling
+receipt, set `SOUND_BASIC_PITCH_PROFILE` to a local output prefix.
+
+The full configured Linux package (Clock Sync, Retro Speech, Qt
+editors, ALSA, Opus Lab and existing LV2 support) passed the packaged
+module's real hybrid audio-import test. All four expected notes were
+saved with the original mixer/instruments. The real ONNX Runtime
+profile recorded 964 CUDA and 20 CPU node executions, including 128
+CUDA convolutions. This is explicit hybrid execution, not GPU-only
+qualification. The earlier composition capacity and retrigger
+limitations still apply.

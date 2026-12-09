@@ -118,7 +118,7 @@ public:
         worker_=pathRow(form,this,"Sound worker","songImportWorker","All files (*)");
         model_=pathRow(form,this,"Basic Pitch model","songImportModel","ONNX (*.onnx)");
         scratch_=pathRow(form,this,"Scratch directory","songImportScratch",{},true);scratch_->setText(QDir::tempPath());
-        device_=new QComboBox;device_->addItem("CPU","--cpu");device_->addItem("CUDA hybrid (CPU graph ops allowed)","--cuda-hybrid");form->addRow("Inference device",device_);
+        device_=new QComboBox;device_->setObjectName("songImportDevice");device_->addItem("CPU","--cpu");device_->addItem("CUDA hybrid (CPU graph ops allowed)","--cuda-hybrid");form->addRow("Inference device",device_);
         frame_=new QDoubleSpinBox;frame_->setRange(.05,.95);frame_->setSingleStep(.05);frame_->setValue(.3);form->addRow("Frame threshold",frame_);
         onset_=new QDoubleSpinBox;onset_->setRange(.05,.95);onset_->setSingleStep(.05);onset_->setValue(.5);form->addRow("Onset threshold",onset_);
         minimum_=new QSpinBox;minimum_->setRange(0,1000);minimum_->setValue(128);minimum_->setSuffix(" ms");form->addRow("Minimum note",minimum_);

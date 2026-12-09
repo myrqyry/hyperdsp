@@ -5,6 +5,7 @@
 #include <QLabel>
 #include <QTableWidget>
 #include <QDoubleSpinBox>
+#include <QComboBox>
 #include <QTimer>
 #include <QTemporaryDir>
 #include <QPointer>
@@ -49,6 +50,11 @@ int main(int argc,char**argv){
     set("songImportModel",qEnvironmentVariable("IMPORT_AUDIO_MODEL"));
     set("songImportScratch",qEnvironmentVariable("IMPORT_AUDIO_SCRATCH"));
     for(auto* spin:dialog->findChildren<QDoubleSpinBox*>())spin->setValue(.6);
+    if(qEnvironmentVariable("IMPORT_AUDIO_DEVICE")=="--cuda-hybrid"){
+     auto* device=dialog->findChild<QComboBox*>("songImportDevice");
+     if(!device||device->findData("--cuda-hybrid")<0){ok=false;dialog->reject();return;}
+     device->setCurrentIndex(device->findData("--cuda-hybrid"));
+    }
     dialog->findChild<QPushButton*>("songImportTranscribe")->click();
     for(int i=0;i<300&&!button->isEnabled();++i)events.qWait(100);
     ok=ok&&button->isEnabled()&&status->text().contains("4 input notes")&&table->rowCount()>=4;
