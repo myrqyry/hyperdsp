@@ -1,5 +1,6 @@
 #pragma once
 #include "framework/dsp/song_wav_export.hpp"
+#include "clap-catalog.hpp"
 #include <obs-module.h>
 #include <util/bmem.h>
 #include <QDialog>
@@ -68,7 +69,7 @@ class SongAnalysisDialog final:public QDialog{
                     if(!file.open(QIODevice::WriteOnly))throw std::runtime_error("Could not create analysis audio");
                     bool ok=render_song_wav(song,48000,[&](std::string_view b){
                         return !j->cancel.load()&&file.write(b.data(),qint64(b.size()))==qint64(b.size());
-                    },[&](uint64_t done,uint64_t total){j->progress=int(done*100/total);return !j->cancel.load();});
+                    },[&](uint64_t done,uint64_t total){j->progress=int(done*100/total);return !j->cancel.load();},clap_instrument_allowlist());
                     file.close();
                     if(!ok&&!j->cancel.load())throw std::runtime_error("Audio rendering failed");
                     if(ok&&!j->cancel.load()){

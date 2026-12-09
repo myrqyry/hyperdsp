@@ -8,10 +8,10 @@ inline uint64_t song_render_frames(const Song& song,unsigned rate){
     return uint64_t(song.bars)*240*rate/song.bpm;
 }
 template<class Writer,class Progress>
-bool render_song_wav(const Song& song,unsigned rate,Writer&& write,Progress&& progress){
+bool render_song_wav(const Song& song,unsigned rate,Writer&& write,Progress&& progress,const std::vector<std::string>& allowed={}){
     const auto frames=song_render_frames(song,rate);
     if(!frames||frames>(UINT32_MAX-36u)/4||!progress(0,frames))return false;
-    SongPlayer player(song,rate);
+    SongPlayer player(song,rate,allowed);
     player.start(-1,false);
     std::string header="RIFF";
     auto le=[](std::string& out,uint32_t v,unsigned n){for(unsigned i=0;i<n;++i)out.push_back(char(v>>(8*i)));};
@@ -24,6 +24,7 @@ bool render_song_wav(const Song& song,unsigned rate,Writer&& write,Progress&& pr
     for(uint64_t done=0;done<frames;){
         unsigned n=unsigned(std::min<uint64_t>(left.size(),frames-done));
         player.render(left.data(),right.data(),n);
+        if(!player.healthy())return false;
         pcm.clear();
         for(unsigned i=0;i<n;++i)for(float value:{left[i],right[i]}){
             if(!std::isfinite(value))return false;

@@ -2,6 +2,7 @@
 #include "chip_instrument.hpp"
 #include "bass_instrument.hpp"
 #include "sample_instrument.hpp"
+#include "clap_instrument.hpp"
 #include "platform/native_library.hpp"
 #include <jansson.h>
 #include <string>
@@ -39,7 +40,7 @@ inline bool valid_song_shapes(const SongShapes& shapes){
     }
     return true;
 }
-inline constexpr unsigned sample_engine_id=1001;
+inline constexpr unsigned sample_engine_id=1001,clap_engine_id=1002;
 enum class SongChord:int{Single,Fifth,Major,Minor,Sus2,Sus4,Diminished,Augmented,Count};
 inline constexpr std::array<const char*,8> song_chord_names{"Single","Fifth","Major","Minor","Sus2","Sus4","Diminished","Augmented"};
 inline constexpr std::array<std::array<int,3>,8> song_chord_intervals{{{0,-1,-1},{0,7,-1},{0,4,7},{0,3,7},{0,2,7},{0,5,7},{0,3,6},{0,4,8}}};
@@ -72,6 +73,7 @@ struct SongTrack{
     int pan=0;
     bool mute=false,solo=false;
     SampleSettings sample;
+    std::string clap_id;
     bool operator==(const SongTrack&)const=default;
 };
 struct SongMixChannel{
@@ -89,11 +91,12 @@ inline bool song_audible(const SongMix& mix,unsigned t){
         (mix[t].solo||std::none_of(mix.begin(),mix.end(),[](auto m){return m.solo;}));
 }
 inline unsigned song_preset_count(unsigned engine){
-    return engine==sample_engine_id?1:engine==bass_engine_id?unsigned(bass_presets.size()):engine>0&&engine<=chip_count?unsigned(chip_presets(ChipKind(engine-1)).size()):0;
+    return (engine==sample_engine_id||engine==clap_engine_id)?1:engine==bass_engine_id?unsigned(bass_presets.size()):engine>0&&engine<=chip_count?unsigned(chip_presets(ChipKind(engine-1)).size()):0;
 }
 // Native pitched voice limits; noise presets on reserved-channel chips
 // remain single-note. Never synthesize extra hardware instances for chords.
 inline unsigned song_chord_capacity(const SongTrack& track){
+    if(track.engine==clap_engine_id)return 3;
     if(track.engine==0||track.engine>chip_count)return 1;
     auto k=ChipKind(track.engine-1);
     switch(k){
@@ -144,7 +147,7 @@ inline bool same_song_layout(const Song& a,const Song& b){
     if(a.bpm!=b.bpm||a.bars!=b.bars||a.swing!=b.swing||a.order!=b.order)return false;
     for(unsigned t=0;t<song_tracks;++t){
         const auto& x=a.tracks[t];const auto& y=b.tracks[t];
-        if(x.engine!=y.engine||x.preset!=y.preset||x.sample_path!=y.sample_path||x.sample!=y.sample||song_polyphonic(a,t)!=song_polyphonic(b,t))return false;
+        if(x.engine!=y.engine||x.preset!=y.preset||x.sample_path!=y.sample_path||x.sample!=y.sample||x.clap_id!=y.clap_id||(x.engine!=clap_engine_id&&song_polyphonic(a,t)!=song_polyphonic(b,t)))return false;
     }
     return true;
 }
@@ -153,22 +156,31 @@ inline bool valid_song_patterns(const SongPatterns& patterns){
         if(v.note< -1||v.note>127||v.velocity<1||v.velocity>127||v.length<1||v.length>64||unsigned(v.chord)>=unsigned(SongChord::Count))return false;
     return true;
 }
+inline bool valid_clap_identity(const std::string& id){
+    if(id.size()>4096||!id.starts_with("clap:")||id.find(char(0))!=std::string::npos||id.find_first_of("\r\n")!=std::string::npos)return false;
+    auto sep=id.find('\t');
+    return sep!=std::string::npos&&sep>5&&sep+1<id.size()&&id.find('\t',sep+1)==std::string::npos&&
+        platform::absolute_library_path(id.substr(5,sep-5));
+}
 inline bool valid_song(const Song& s){
     if(s.bpm<40||s.bpm>300||s.bars<1||s.bars>song_bars||s.swing>100||!valid_song_mix(song_mix(s)))return false;
     for(auto t:s.tracks)if(!song_preset_count(t.engine)||t.preset>=song_preset_count(t.engine)||t.volume>100||!valid_sample_settings(t.sample)||t.sample_path.size()>4096||t.sample_path.find(char(0))!=std::string::npos||(t.engine==sample_engine_id&&!platform::absolute_library_path(t.sample_path)))return false;
+    for(const auto& t:s.tracks)if(t.engine==clap_engine_id?!valid_clap_identity(t.clap_id):!t.clap_id.empty())return false;
     for(auto p:s.order)if(p>=song_patterns)return false;
     return valid_song_patterns(s.patterns)&&valid_song_shapes(s.shapes);
 }
 inline std::string encode_song(const Song& s){
     if(!valid_song(s))return {};
     const bool hasShapes=s.shapes!=SongShapes{};
-    auto* root=json_object();json_object_set_new(root,"schema",json_integer(hasShapes?7:6));json_object_set_new(root,"bpm",json_integer(s.bpm));json_object_set_new(root,"bars",json_integer(s.bars));json_object_set_new(root,"swing",json_integer(s.swing));
+    const bool hasClap=std::any_of(s.tracks.begin(),s.tracks.end(),[](const auto& t){return t.engine==clap_engine_id;});
+    auto* root=json_object();json_object_set_new(root,"schema",json_integer(hasClap?8:hasShapes?7:6));json_object_set_new(root,"bpm",json_integer(s.bpm));json_object_set_new(root,"bars",json_integer(s.bars));json_object_set_new(root,"swing",json_integer(s.swing));
     auto* tracks=json_array();auto* patterns=json_array();auto* order=json_array();
     json_object_set_new(root,"tracks",tracks);json_object_set_new(root,"patterns",patterns);json_object_set_new(root,"order",order);
     for(auto t:s.tracks){
         auto* track=json_pack("[iiisi bb]",int(t.engine),int(t.preset),int(t.volume),t.sample_path.c_str(),t.pan,int(t.mute),int(t.solo));
         const auto& x=t.sample;
         json_array_append_new(track,json_pack("[iiiiiiiibbbb]",x.start,x.end,x.root,x.tune,x.attack,x.decay,x.sustain,x.release,int(x.pitched),int(x.reverse),int(x.loop),int(x.gated)));
+        if(hasClap)json_array_append_new(track,json_string(t.clap_id.c_str()));
         json_array_append_new(tracks,track);
     }
     for(auto p:s.order)json_array_append_new(order,json_integer(p));
@@ -177,7 +189,7 @@ inline std::string encode_song(const Song& s){
         for(auto& t:p){auto* row=json_array();json_array_append_new(pattern,row);
             for(auto v:t)json_array_append_new(row,json_pack("[iiii]",v.note,v.velocity,v.length,int(v.chord)));}
     }
-    if(hasShapes){
+    if(hasShapes||hasClap){
         auto* shapes=json_array();json_object_set_new(root,"shapes",shapes);
         for(unsigned p=0;p<song_patterns;++p)for(unsigned t=0;t<song_tracks;++t){
             const auto& sketch=s.shapes[p][t];if(sketch==ShapeSketch{})continue;
@@ -196,13 +208,13 @@ inline bool decode_song(std::string_view bytes,Song& result){
     auto integer=[](json_t* v,int lo,int hi,int& out){if(!json_is_integer(v))return false;auto n=json_integer_value(v);if(n<lo||n>hi)return false;out=int(n);return true;};
     auto array=[](json_t* v,unsigned n){return json_is_array(v)&&json_array_size(v)==n;};
     Song candidate;int n=0,schema=0;
-    if(!integer(json_object_get(root,"schema"),1,7,schema)||!integer(json_object_get(root,"bpm"),40,300,n))return false;
+    if(!integer(json_object_get(root,"schema"),1,8,schema)||!integer(json_object_get(root,"bpm"),40,300,n))return false;
     candidate.bpm=unsigned(n);if(!integer(json_object_get(root,"bars"),1,song_bars,n))return false;candidate.bars=unsigned(n);
     if(schema>=4){if(!integer(json_object_get(root,"swing"),0,100,n))return false;candidate.swing=unsigned(n);}
     auto* tracks=json_object_get(root,"tracks");auto* patterns=json_object_get(root,"patterns");auto* order=json_object_get(root,"order");
     if(!array(tracks,song_tracks)||!array(patterns,song_patterns)||!array(order,song_bars))return false;
     for(unsigned i=0;i<song_tracks;++i){auto* t=json_array_get(tracks,i);int e,p,v;
-        if(!array(t,schema>=6?8:schema>=5?7:schema==1?3:4)||!integer(json_array_get(t,0),1,schema==1?bass_engine_id:sample_engine_id,e)||!integer(json_array_get(t,1),0,127,p)||!integer(json_array_get(t,2),0,100,v))return false;
+        if(!array(t,schema>=8?9:schema>=6?8:schema>=5?7:schema==1?3:4)||!integer(json_array_get(t,0),1,schema>=8?clap_engine_id:schema==1?bass_engine_id:sample_engine_id,e)||!integer(json_array_get(t,1),0,127,p)||!integer(json_array_get(t,2),0,100,v))return false;
         candidate.tracks[i]={unsigned(e),unsigned(p),unsigned(v)};
         if(schema>=2){auto* path=json_array_get(t,3);if(!json_is_string(path)||json_string_length(path)>4096)return false;
             candidate.tracks[i].sample_path.assign(json_string_value(path),json_string_length(path));}
@@ -210,6 +222,11 @@ inline bool decode_song(std::string_view bytes,Song& result){
             int pan=0;auto* mute=json_array_get(t,5);auto* solo=json_array_get(t,6);
             if(!integer(json_array_get(t,4),-100,100,pan)||!json_is_boolean(mute)||!json_is_boolean(solo))return false;
             candidate.tracks[i].pan=pan;candidate.tracks[i].mute=json_is_true(mute);candidate.tracks[i].solo=json_is_true(solo);
+        }
+        if(schema>=8){
+            auto* identity=json_array_get(t,8);
+            if(!json_is_string(identity)||json_string_length(identity)>4096)return false;
+            candidate.tracks[i].clap_id.assign(json_string_value(identity),json_string_length(identity));
         }
         if(schema>=6){
             auto* x=json_array_get(t,7);auto& v=candidate.tracks[i].sample;
@@ -235,7 +252,7 @@ inline bool decode_song(std::string_view bytes,Song& result){
             }
         }
     }
-    if(schema==7){
+    if(schema>=7){
         auto* shapes=json_object_get(root,"shapes");
         if(!json_is_array(shapes)||json_array_size(shapes)>song_patterns*song_tracks)return false;
         std::array<std::array<bool,song_tracks>,song_patterns> seen{};
@@ -300,13 +317,20 @@ class SongPlayer{
         }
     }
 public:
-    SongPlayer(const Song& song,unsigned rate):song_(song),rate_(rate){
+    SongPlayer(const Song& song,unsigned rate,const std::vector<std::string>& allowed={}):song_(song),rate_(rate){
         if(!valid_song(song)||rate<8000||rate>96000)throw std::invalid_argument("Invalid song or sample rate");
         for(auto& h:held_)h.fill(-1);
         mix_=song_mix(song);targets();current_=target_;
         for(unsigned t=0;t<song_tracks;++t){auto v=song.tracks[t];
             float gain=.22f;
-            if(v.engine==sample_engine_id)voices_[t]=std::make_unique<SampleInstrument>(v.sample_path,rate,gain,v.sample);
+            if(v.engine==clap_engine_id){
+#ifdef __linux__
+                if(std::find(allowed.begin(),allowed.end(),v.clap_id)==allowed.end())throw std::runtime_error("CLAP instrument missing from local scanned catalog");
+                voices_[t]=std::make_unique<ClapInstrument>(v.clap_id,rate,gain);
+#else
+                throw std::runtime_error("CLAP instrument hosting requires Linux");
+#endif
+            }else if(v.engine==sample_engine_id)voices_[t]=std::make_unique<SampleInstrument>(v.sample_path,rate,gain,v.sample);
             else if(v.engine==bass_engine_id)voices_[t]=std::make_unique<BassInstrument>(rate,gain,v.preset);
             else voices_[t]=std::make_unique<ChipInstrument>(ChipKind(v.engine-1),rate,gain,v.preset,ChipSettings{},!song_polyphonic(song,t));
         }
@@ -335,6 +359,7 @@ public:
         stop();if(pattern< -1||pattern>=int(song_patterns))return;
         pattern_=pattern;loop_=loop;frame_=step_=0;playing_=true;begin();
     }
+    bool healthy()const{return std::all_of(voices_.begin(),voices_.end(),[](const auto& v){return v->healthy();});}
     bool playing()const{return playing_;}
     unsigned step()const{return unsigned(step_%song_steps);}
     unsigned bar()const{return unsigned((step_/song_steps)%song_.bars);}

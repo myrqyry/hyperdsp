@@ -12,7 +12,11 @@ def good(*args):
     assert result.returncode == 0, (result.stdout,result.stderr)
     return json.loads(result.stdout)
 info=good("list",plugin)
-assert info["plugins"] == [{"id":"org.hyperdsp.test.gain","name":"Fixture gain","vendor":"HyperDSP"}], info
+assert {x["id"] for x in info["plugins"]} == {"org.hyperdsp.test.gain","org.hyperdsp.test.synth","org.hyperdsp.test.mono"},info
+synth=good("inspect",plugin,"org.hyperdsp.test.synth")
+assert synth["instrument_layout_supported"] and not synth["effect_layout_supported"],synth
+mono=good("inspect",plugin,"org.hyperdsp.test.mono")
+assert mono["instrument_layout_supported"] and mono["outputs"]==[1],mono
 detail=good("inspect",plugin,"org.hyperdsp.test.gain")
 assert detail["inputs"]==[2] and detail["outputs"]==[2], detail
 assert detail["parameters"][0]["id"]==17 and detail["parameters"][0]["default"]==1,detail

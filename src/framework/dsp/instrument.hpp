@@ -17,6 +17,7 @@ public:
     virtual bool midi(MidiMessage)=0;
     virtual bool render(float* left,float* right,unsigned frames)=0;
     virtual void panic()=0;
+    virtual bool healthy()const{return true;}
 };
 // Externally serialized, bounded FIFO. Overflow fails closed: discard
 // pending notes and request a panic instead of losing a note-off silently.

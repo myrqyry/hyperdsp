@@ -1,4 +1,5 @@
 #include "song_composer_dialog.hpp"
+#include "clap-catalog.hpp"
 #include "controls/step_grid.hpp"
 #include "controls/piano_roll.hpp"
 #include "controls/shape_sequencer.hpp"
@@ -185,7 +186,8 @@ class ComposerDialog final:public QDialog{
     unsigned pattern()const{return unsigned(pattern_->currentIndex());}
     void presets(unsigned t){
         QSignalBlocker block(presets_[t]);auto& track=draft_.tracks[t];auto* p=presets_[t];p->clear();
-        if(track.engine==sample_engine_id)p->addItem("Sampler");
+        if(track.engine==clap_engine_id)p->addItem("Plugin default");
+        else if(track.engine==sample_engine_id)p->addItem("Sampler");
         else if(track.engine==bass_engine_id)for(auto& preset:bass_presets)p->addItem(preset.name);
         else for(auto& preset:chip_presets(ChipKind(track.engine-1)))p->addItem(preset.name);
         p->setCurrentIndex(int(track.preset));
@@ -207,9 +209,28 @@ class ComposerDialog final:public QDialog{
         save_->setEnabled(draft_!=base_&&valid_song(draft_));
 
     }
+    void populateClap(unsigned t){
+        auto* e=engines_[t];QSignalBlocker block(e);
+        for(int i=e->count()-1;i>=0;--i)if(e->itemData(i).toUInt()==clap_engine_id)e->removeItem(i);
+#ifdef __linux__
+        for(const auto& item:read_clap_catalog())if(item.inspected&&item.instrument&&(item.channels==1||item.channels==2)){
+            e->addItem(QString::fromStdString(item.name+" · CLAP"),clap_engine_id);
+            e->setItemData(e->count()-1,QString::fromStdString(item.effect_id()),Qt::UserRole+1);
+        }
+#endif
+        auto& track=draft_.tracks[t];int index=e->findData(track.engine);
+        if(track.engine==clap_engine_id){
+            index=e->findData(QString::fromStdString(track.clap_id),Qt::UserRole+1);
+            if(index<0){
+                e->addItem(QString::fromStdString("Missing CLAP · "+track.clap_id.substr(track.clap_id.find('\t')+1)),clap_engine_id);
+                index=e->count()-1;e->setItemData(index,QString::fromStdString(track.clap_id),Qt::UserRole+1);
+            }
+        }
+        e->setCurrentIndex(index);
+    }
     void sync(){
         syncing_=true;bpm_->setValue(int(draft_.bpm));swing_->setValue(int(draft_.swing));bars_->setValue(int(draft_.bars));
-        for(unsigned t=0;t<song_tracks;++t){auto v=draft_.tracks[t];engines_[t]->setCurrentIndex(engines_[t]->findData(v.engine));presets(t);volumes_[t]->setValue(int(v.volume));}
+        for(unsigned t=0;t<song_tracks;++t){auto v=draft_.tracks[t];populateClap(t);presets(t);volumes_[t]->setValue(int(v.volume));}
         for(unsigned i=0;i<song_bars;++i)order_[i]->setCurrentIndex(int(draft_.order[i]));
         syncing_=false;if(shape_)shape_->reloadSketches();refresh();
     }
@@ -292,7 +313,7 @@ class ComposerDialog final:public QDialog{
                     else{
                         bool rendered=render_song_wav(snapshot,48000,
                             [&](std::string_view bytes){return !work->canceled.load()&&file.write(bytes.data(),qint64(bytes.size()))==qint64(bytes.size());},
-                            [&](uint64_t done,uint64_t total){work->percent=int(done*100/total);return !work->canceled.load();});
+                            [&](uint64_t done,uint64_t total){work->percent=int(done*100/total);return !work->canceled.load();},clap_instrument_allowlist());
                         if(rendered&&!work->canceled.load()){work->success=file.commit();if(!work->success)work->error=file.errorString();}
                         else{file.cancelWriting();if(!work->canceled.load())work->error="Rendering or writing failed.";}
                     }
@@ -374,7 +395,7 @@ public:
             auto* v=spin(qPrintable(QString("songLevel%1").arg(t)),0,100,80);engines_[t]=e;presets_[t]=p;volumes_[t]=v;
             instruments->addWidget(e,t+1,1);instruments->addWidget(p,t+1,2);instruments->addWidget(v,t+1,3);
             auto* sample=new SampleDropButton(this,[this,t](QString path){
-                auto& track=draft_.tracks[t];if(track.sample_path!=path.toUtf8().toStdString())track.sample={};track.sample_path=path.toUtf8().toStdString();track.engine=sample_engine_id;track.preset=0;
+                auto& track=draft_.tracks[t];if(track.sample_path!=path.toUtf8().toStdString())track.sample={};track.sample_path=path.toUtf8().toStdString();track.engine=sample_engine_id;track.preset=0;track.clap_id.clear();
                 {QSignalBlocker block(engines_[t]);engines_[t]->setCurrentIndex(engines_[t]->findData(sample_engine_id));}
                 presets(t);refresh();
             });sample->setObjectName(QString("songSample%1").arg(t));samples_[t]=sample;
@@ -400,11 +421,17 @@ public:
             });
             instruments->addLayout(sampleRow,t+1,4);
 
-            connect(e,&QComboBox::currentIndexChanged,this,[this,t](int){if(!syncing_){draft_.tracks[t].engine=engines_[t]->currentData().toUInt();draft_.tracks[t].preset=0;presets(t);refresh();}});
+            connect(e,&QComboBox::currentIndexChanged,this,[this,t](int){if(!syncing_){auto& track=draft_.tracks[t];track.engine=engines_[t]->currentData().toUInt();track.clap_id=track.engine==clap_engine_id?engines_[t]->currentData(Qt::UserRole+1).toString().toStdString():std::string{};track.preset=0;presets(t);refresh();}});
             connect(p,&QComboBox::currentIndexChanged,this,[this,t](int i){if(!syncing_&&i>=0){draft_.tracks[t].preset=unsigned(i);refresh();}});
             connect(v,&QSpinBox::valueChanged,this,[this,t](int i){if(!syncing_){draft_.tracks[t].volume=unsigned(i);refresh();}});
         }
-        rackLayout->addLayout(instruments);auto* brush=new QHBoxLayout;
+        rackLayout->addLayout(instruments);
+#ifdef __linux__
+        auto* clapRow=new QHBoxLayout;auto* scan=button("songScanClap","Scan CLAP",clapRow);auto* reloadClap=button("songReloadClap","Reload instruments",clapRow);clapRow->addStretch();rackLayout->addLayout(clapRow);
+        connect(scan,&QPushButton::clicked,this,[this]{state_->setText(QString::fromStdString(CatalogScan::start_clap()));});
+        connect(reloadClap,&QPushButton::clicked,this,[this]{for(unsigned t=0;t<song_tracks;++t)populateClap(t);refresh();state_->setText(QString::fromStdString(CatalogScan::status()));});
+#endif
+        auto* brush=new QHBoxLayout;
         pattern_=new QComboBox;pattern_->setObjectName("songPattern");for(unsigned i=0;i<song_patterns;++i)pattern_->addItem(QString("Pattern %1").arg(i+1));
         note_=spin("songNote",0,127,60);velocity_=spin("songVelocity",1,127,100);
         brush->addWidget(pattern_);brush->addWidget(new QLabel("Paint note (MIDI)"));brush->addWidget(note_);brush->addWidget(new QLabel("Velocity"));brush->addWidget(velocity_);

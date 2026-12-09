@@ -94,9 +94,8 @@ sketches. Save persists them even without Write notes. Reload restores
 the saved sketch; copy/paste and sequencer import carry it along with
 the notes. Clear pattern removes both; Clear sketch leaves the notes.
 Editing a sketch alone does not regenerate notes or interrupt playback.
-Songs with non-default sketches use schema 7; otherwise schema 6 is
-emitted, and schemas 1–6 remain readable. Older builds cannot read schema
-7, so preserve the original project if rolling back. Independent arbitrary
+Songs with non-default sketches use schema 7 (schema 8 when CLAP instruments are selected); otherwise schema 6 is
+emitted, and schemas 1–6 remain readable. Older builds cannot read newer schemas, so preserve the original project if rolling back. Independent arbitrary
 loop lengths, overlapping onsets per lane, curved paths and live geometry
 modulation remain future work. The
 algorithm is independently implemented, inspired by
@@ -113,6 +112,33 @@ The geometry persistence regression checks Save without writing notes, Reload an
 Qt editor layout was visually inspected. Native embedded OBS Properties
 and physical listening were not separately requalified for this change.
 
+## CLAP instruments (Linux)
+
+In the Channel rack, click **Scan CLAP**, then **Reload instruments**
+after the scan finishes. Select a synth marked CLAP in the instrument
+dropdown. Scan discovery/inspection uses subprocesses; only cataloged
+instrument identities are admitted to playback and offline WAV rendering.
+The current backend accepts no audio inputs, one mono or stereo output
+bus, one CLAP-native or MIDI 1 note input and zero reported latency.
+Mono is duplicated before the existing stereo mixer. The existing
+SongPlayer schedules notes, chord stacks (up to three pitches per onset),
+gates, pattern loops and arrangement; no new timing engine is introduced.
+Each track owns its own instance. Stop/start resets the instrument and
+discards pending notes to prevent stuck voices. A processing failure
+or restart request stops playback with an error; Play retries preparation.
+
+Plugin selections persist as schema 8 with an absolute library path and
+descriptor ID, not an index in the scanned list. Existing schema 1–7
+songs remain readable. A missing selection remains visible rather than
+silently substituting a different synth; missing or incompatible plugins
+currently prevent playback and WAV rendering until replaced or restored.
+MIDI export retains notes and a descriptive track name. WAV export uses
+a fresh instance of the same approved synth. Patches are currently
+plugin defaults: plugin-specific controls, preset/state editing,
+nonzero-latency instruments, transport extensions, native GUI and
+external keyboard/MIDI source routing are not yet implemented. Native
+plugin code executes inside OBS; it is not crash-sandboxed.
+
 ## Audio and storage contract
 
 The source owns one rendering worker, with four independent native
@@ -124,7 +150,7 @@ timing. The UI polls transport state rather than driving the clock.
 A scheduling overrun beyond two blocks stops playback and reanchors
 timestamps rather than playing a burst of overdue notes.
 
-The bounded schema-6/7 JSON song setting (with schema-1 through 5 backward
+The bounded schema-6/7/8 JSON song setting (with schema-1 through 5 backward
 reading) stores tempo, track engine,
 preset, mixer level, pan, mute, solo and local WAV path, 8 x 4 x 16 pitch/velocity/length/chord cells, and the 32-bar
 pattern order. Malformed updates leave the previously accepted song

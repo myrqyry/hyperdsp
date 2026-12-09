@@ -146,7 +146,7 @@ inline void append_clap_effects(std::vector<EffectEntry>& entries,const std::vec
     std::set<std::string> ids;
     for(auto& plugin:catalog){
         EffectEntry e;e.id=plugin.effect_id();
-        if(!plugin.inspected||!ids.insert(e.id).second)continue;
+        if(!plugin.inspected||plugin.instrument||!ids.insert(e.id).second)continue;
         e.name=plugin.name;e.maker=plugin.vendor;e.category="External effects";e.format="clap";e.source="hyperdsp_graph_filter";
         e.path=plugin.path;e.label=plugin.id;e.channels=int(plugin.channels);e.clap_parameters=plugin.parameters;
         e.description="Inspected CLAP descriptor; live graph preparation revalidates parameters and layout";

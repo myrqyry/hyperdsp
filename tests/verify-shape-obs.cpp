@@ -113,6 +113,31 @@ int main(int argc,char** argv){
             auto drawn=read();unsigned hits=0;for(auto step:drawn.patterns[2][0])hits+=step.note>=0;
             ok=ok&&hits==3&&drawn.shapes[2][0].points.size()==3&&drawn.shapes[2][0].pan&&drawn.tracks[0].pan==-50&&capture.frames>0&&capture.energy>0&&std::isfinite(capture.energy.load());
             stop->click();
+#ifdef __linux__
+            if(qEnvironmentVariableIsSet("HYPERDSP_CLAP_CATALOG")){
+                auto* picker=dialog->findChild<QComboBox*>("songEngine0");
+                auto* scan=dialog->findChild<QPushButton*>("songScanClap");
+                auto* reloadClap=dialog->findChild<QPushButton*>("songReloadClap");
+                const auto expectedName=qEnvironmentVariable("HYPERDSP_TEST_CLAP_NAME","Fixture synth")+" · CLAP";
+                int index=picker?picker->findText(expectedName):-1;
+                bool instrument=scan&&reloadClap&&index>=0;
+                if(instrument){
+                    picker->setCurrentIndex(index);
+                    save->click();auto selected=read();
+                    instrument=selected.tracks[0].engine==clap_engine_id&&selected.tracks[0].clap_id==picker->currentData(Qt::UserRole+1).toString().toStdString();
+                    reload->click();
+                    instrument=instrument&&picker->currentText()==expectedName;
+                    events.qWait(200);
+                    play->click();
+                    Capture synth;obs_source_add_audio_capture_callback(source,Capture::callback,&synth);
+                    events.qWait(850);obs_source_remove_audio_capture_callback(source,Capture::callback,&synth);
+                    stop->click();
+                    instrument=instrument&&synth.frames>0&&synth.energy>0&&std::isfinite(synth.energy.load());
+                    std::printf("CLAP_SHAPE_OBS frames=%u energy=%g pass=%d\n",synth.frames.load(),synth.energy.load(),instrument);
+                }
+                ok=ok&&instrument;
+            }
+#endif
             std::printf("SHAPE_OBS generated=%d mouse_vertices=%u pan=%d audio_frames=%u energy=%g\n",ok,hits,drawn.tracks[0].pan,capture.frames.load(),capture.energy.load());
         }
         dialog->close();events.qWait(120);

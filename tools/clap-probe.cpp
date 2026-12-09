@@ -163,6 +163,14 @@ int run(int argc,char** argv){
     put(root.get(),"id",argv[3]);
     json_object_set_new(root.get(),"inputs",port_json(ports.in));json_object_set_new(root.get(),"outputs",port_json(ports.out));
     json_object_set_new(root.get(),"effect_layout_supported",json_boolean(ports.effect()));
+    bool instrument=false;
+    if(ports.in.empty()&&ports.out.size()==1&&(ports.out[0]==1||ports.out[0]==2)){
+        auto* notes=static_cast<const clap_plugin_note_ports_t*>(plugin->get_extension(plugin,CLAP_EXT_NOTE_PORTS));
+        clap_note_port_info_t note{};
+        instrument=notes&&notes->count&&notes->get&&notes->count(plugin,true)==1&&
+            notes->get(plugin,0,true,&note)&&(note.supported_dialects&(CLAP_NOTE_DIALECT_CLAP|CLAP_NOTE_DIALECT_MIDI));
+    }
+    json_object_set_new(root.get(),"instrument_layout_supported",json_boolean(instrument));
     auto* parameters=json_array();json_object_set_new(root.get(),"parameters",parameters);
     for(auto& p:params){
         auto* item=json_object();integer(item,"id",p.id);integer(item,"flags",p.flags);

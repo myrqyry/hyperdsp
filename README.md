@@ -285,7 +285,7 @@ python3 tools/scan-ladspa.py --probe build/hyperdsp-ladspa-probe
 
 A failed probe launch, missing explicit path, entirely inaccessible nonempty LADSPA_PATH, or all-failed probe scan preserves the previous catalog. Mixed-success scans retain only successful descriptors and record failed paths. The scanner atomically writes `ladspa-catalog.json` in the OBS plugin configuration directory; the CLI follows the platform defaults described in [external effect discovery](docs/external-effects.md). The installed script and probe are under the plugin's tools directory. The build tree copies the script next to the module for development. Python 3 is needed for discovery, not for audio processing. See [external effect discovery](docs/external-effects.md).
 
-### CLAP effects (Linux) and audio qualification
+### CLAP effects and instruments (Linux)
 
 The installed `hyperdsp-clap-probe` and `scan-clap.py` tools discover CLAP descriptors, inspect audio buses and parameter ranges, and test real audio processing in a separate process. For example, using a locally installed Linux plugin:
 
@@ -296,7 +296,7 @@ build/hyperdsp-clap-probe inspect /usr/lib/clap/3BandEQ.clap studio.kx.distrho.M
 build/hyperdsp-clap-probe check /usr/lib/clap/3BandEQ.clap studio.kx.distrho.MVerb 3 -6
 ```
 
-On Linux, open **Effect Builder → Effects → Scan CLAP**, then **Reload** when scanning completes. Search the catalog, add a compatible effect, edit its generated controls, and Apply to the target Graph filter. CLAP supports serial/parallel routing, reported fixed latency, and continuous automatable macro bindings. Direct parameter edits require Apply; macro controls can change while running. Preview and A/B Audition render fresh catalog-approved CLAP instances without replacing the live graph. This initial headless backend runs trusted plugin code inside OBS; it is not crash-sandboxed. MIDI instruments, native plugin GUIs, opaque state restoration, dynamic restart, Windows/macOS live hosting and macOS bundles remain pending. See [CLAP qualification](docs/clap-qualification.md).
+On Linux, open **Effect Builder → Effects → Scan CLAP**, then **Reload** when scanning completes. Search the catalog, add a compatible effect, edit its generated controls, and Apply to the target Graph filter. CLAP supports serial/parallel routing, reported fixed latency, and continuous automatable macro bindings. Direct parameter edits require Apply; macro controls can change while running. Preview and A/B Audition render fresh catalog-approved CLAP instances without replacing the live graph. This initial headless backend runs trusted plugin code inside OBS; it is not crash-sandboxed. For sequenced instruments, use **Channel rack → Scan CLAP → Reload instruments** and select a compatible synth in the track instrument dropdown. The piano roll, shape sequencer and Song Composer use the same note playback and WAV export path. Initial synth support is mono/stereo, zero reported latency, one note input, no audio input, and the plugin default patch. Native plugin GUIs, synth parameter/preset editing, opaque state restoration, live external MIDI source integration, dynamic restart, Windows/macOS live hosting and macOS bundles remain pending. See [CLAP qualification](docs/clap-qualification.md).
 
 ## Migration status
 
@@ -308,7 +308,7 @@ Removing the old Mic DSP implementation from Sound still requires coordinated sc
 
 ## Direction
 
-An OBS DSP host with optional Faust and Csound programmable filters and native audio plugin hosting (LADSPA and initial Linux CLAP effect graph hosting implemented; CLAP instruments, other platforms and LV2 hosting pending). JSFX integration needs a license compatibility review before linking YSFX (Apache-2.0) to the inherited GPL-2.0 code. Separate [DPF exports](exports/dpf/README.md) expose the Time engine in LADSPA, LV2, CLAP and VST3 formats; export does not imply hosting support. The optional [RtAudio audition tool](docs/rtaudio.md) reuses convolution outside OBS. See [the development roadmap](docs/roadmap.md) for the agreed broader direction and current implementation boundary.
+An OBS DSP host with optional Faust and Csound programmable filters and native audio plugin hosting (LADSPA and initial Linux CLAP effects and sequenced instruments implemented; other platforms and LV2 hosting pending). JSFX integration needs a license compatibility review before linking YSFX (Apache-2.0) to the inherited GPL-2.0 code. Separate [DPF exports](exports/dpf/README.md) expose the Time engine in LADSPA, LV2, CLAP and VST3 formats; export does not imply hosting support. The optional [RtAudio audition tool](docs/rtaudio.md) reuses convolution outside OBS. See [the development roadmap](docs/roadmap.md) for the agreed broader direction and current implementation boundary.
 
 ## Provenance
 

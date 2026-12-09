@@ -1,3 +1,4 @@
+#include "clap-catalog.hpp"
 #include <obs-module.h>
 #include <util/platform.h>
 #include "framework/dsp/song_composer.hpp"
@@ -74,7 +75,7 @@ struct Composer{
             }
             if(rev){
                 std::string error;
-                try{player=std::make_unique<SongPlayer>(draft,r);}
+                try{player=std::make_unique<SongPlayer>(draft,r,clap_instrument_allowlist());}
                 catch(const std::exception& e){player.reset();error=e.what();}
                 applied=rev;appliedPatterns=patrev;appliedMix=mixrev;wasActive=false;
                 std::lock_guard lock(mutex);
@@ -92,13 +93,16 @@ struct Composer{
             if(edits){player->replace_patterns(*edits);appliedPatterns=patrev;}
             if(cmd!=seen){if(start)player->start(selected,repeat);else player->stop();seen=cmd;}
             player->render(left.data(),right.data(),frames);
+            const bool healthy=player->healthy();
+            if(!healthy)player->stop();
             obs_source_audio audio{};audio.data[0]=reinterpret_cast<uint8_t*>(left.data());audio.data[1]=reinterpret_cast<uint8_t*>(right.data());
             audio.frames=frames;audio.speakers=SPEAKERS_STEREO;audio.format=AUDIO_FORMAT_FLOAT_PLANAR;audio.samples_per_sec=r;audio.timestamp=timestamp;
             bool emit=false;
             {
                 std::lock_guard lock(mutex);
                 emit=active()&&!closing&&revision==applied&&command==seen;
-                if(emit){playing=player->playing();bar=player->bar();step=player->step();currentPattern=player->pattern();patternPending=appliedPatterns!=patternRevision||player->patterns_pending();if(!playing){requested=false;meters={};}
+                if(emit){if(!healthy){ready=false;message="CLAP instrument stopped; Play retries initialization";}
+                    playing=player->playing();bar=player->bar();step=player->step();currentPattern=player->pattern();patternPending=appliedPatterns!=patternRevision||player->patterns_pending();if(!playing){requested=false;meters={};}
                     else for(unsigned t=0;t<song_tracks;++t)for(unsigned ch=0;ch<2;++ch)
                         meters[t][ch]=std::max(player->peaks()[t][ch],meters[t][ch]*.90f);
                 }

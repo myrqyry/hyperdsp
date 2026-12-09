@@ -130,13 +130,13 @@ def main():
                 continue
             try:
                 info = json.loads(detail.stdout)
-                if not info["effect_layout_supported"]:
-                    entry["inspection_error"] = "not a matching audio effect"
+                if not info["effect_layout_supported"] and not info.get("instrument_layout_supported", False):
+                    entry["inspection_error"] = "not a matching audio effect or instrument"
                     continue
                 params = [p for p in info["parameters"] if not p["flags"] & 12] # hidden or readonly
-                if len(params) > 256:
+                if len(params) > 256 and not info.get("instrument_layout_supported", False):
                     raise ValueError("too many writable parameters")
-                entry.update(inspected=True, channels=info["inputs"][0], parameters=params)
+                entry.update(inspected=True, channels=info["outputs"][0], parameters=params if info["effect_layout_supported"] else [], instrument=bool(info.get("instrument_layout_supported", False)))
             except (ValueError, KeyError, TypeError, IndexError):
                 entry["inspection_error"] = "invalid inspection output"
     failed.extend({"path": p.as_posix(), "reason": "macOS bundle loading not supported by this probe"} for p in unsupported)

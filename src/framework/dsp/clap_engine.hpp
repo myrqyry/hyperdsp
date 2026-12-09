@@ -106,7 +106,11 @@ class ClapEngine {
     const clap_plugin_t* plugin_=nullptr;
     bool active_=false,processing_=false,opened_=false;
     std::atomic<bool> callback_{false},failed_{false};
-    unsigned channels_=0,latency_=0;
+    unsigned channels_=0,latency_=0,note_dialect_=0;
+    bool instrument_=false;
+    struct NoteEvent {clap_event_note_t note{};clap_event_midi_t midi{};};
+    std::array<NoteEvent,512> notes_{};
+    unsigned note_count_=0;
     int64_t time_=0;
     static ClapEngine& self(const clap_host_t* h){return *static_cast<ClapEngine*>(h->host_data);}
     static const void* extension(const clap_host_t*,const char* id){
@@ -125,9 +129,11 @@ class ClapEngine {
     std::array<unsigned,max_params> indexes_{};
     unsigned event_count_=0;
     clap_input_events_t input_events_{this,
-        [](const clap_input_events_t* e){return static_cast<ClapEngine*>(e->ctx)->event_count_;},
+        [](const clap_input_events_t* e){return static_cast<ClapEngine*>(e->ctx)->event_count_+static_cast<ClapEngine*>(e->ctx)->note_count_;},
         [](const clap_input_events_t* e,uint32_t i)->const clap_event_header_t*{
-            auto& s=*static_cast<ClapEngine*>(e->ctx);return i<s.event_count_?&s.pending_[s.indexes_[i]].header:nullptr;
+            auto& s=*static_cast<ClapEngine*>(e->ctx);if(i<s.event_count_)return &s.pending_[s.indexes_[i]].header;
+            i-=s.event_count_;if(i>=s.note_count_)return nullptr;
+            return s.note_dialect_==CLAP_NOTE_DIALECT_CLAP?&s.notes_[i].note.header:&s.notes_[i].midi.header;
         }};
     clap_output_events_t output_events_{nullptr,[](const clap_output_events_t*,const clap_event_header_t* e){return e&&e->size>=sizeof(clap_event_header_t);}};
     std::array<std::array<float,block>,8> output_{};
@@ -160,9 +166,9 @@ public:
     ClapEngine(const ClapEngine&)=delete;
     ClapEngine& operator=(const ClapEngine&)=delete;
     ~ClapEngine(){if(opened_)clap_live::Service::instance().call([this]{close();});}
-    bool open(const std::string& file,const std::string& id,unsigned rate,unsigned channels){
+    bool open(const std::string& file,const std::string& id,unsigned rate,unsigned channels,bool instrument=false){
         if(opened_||!platform::absolute_library_path(file)||id.empty()||channels<1||channels>8)return false;
-        opened_=true;channels_=channels;
+        opened_=true;channels_=channels;instrument_=instrument;
         return clap_live::Service::instance().call([&,this]{
             owner_=std::this_thread::get_id();
             library_=clap_live::Service::instance().library(file);
@@ -174,11 +180,23 @@ public:
             auto* ports=static_cast<const clap_plugin_audio_ports_t*>(plugin_->get_extension(plugin_,CLAP_EXT_AUDIO_PORTS));
             if(!ports||!ports->count||!ports->get)return false;
             for(bool input:{true,false}){
+                if(input&&instrument_){if(ports->count(plugin_,true)!=0)return false;continue;}
                 clap_audio_port_info_t info{};
-                if(ports->count(plugin_,input)!=1||!ports->get(plugin_,0,input,&info)||info.channel_count!=channels)return false;
+                if(ports->count(plugin_,input)!=1||!ports->get(plugin_,0,input,&info))return false;
+                if(instrument_){if(info.channel_count!=1&&info.channel_count!=2)return false;channels_=info.channel_count;}
+                else if(info.channel_count!=channels)return false;
+            }
+            if(instrument_){
+                auto* notes=static_cast<const clap_plugin_note_ports_t*>(plugin_->get_extension(plugin_,CLAP_EXT_NOTE_PORTS));
+                clap_note_port_info_t info{};
+                if(!plugin_->reset||!notes||!notes->count||!notes->get||
+                    notes->count(plugin_,true)!=1||!notes->get(plugin_,0,true,&info))return false;
+                note_dialect_=(info.supported_dialects&CLAP_NOTE_DIALECT_CLAP)?CLAP_NOTE_DIALECT_CLAP:
+                    (info.supported_dialects&CLAP_NOTE_DIALECT_MIDI)?CLAP_NOTE_DIALECT_MIDI:0;
+                if(!note_dialect_)return false;
             }
             auto* params=static_cast<const clap_plugin_params_t*>(plugin_->get_extension(plugin_,CLAP_EXT_PARAMS));
-            if(params){
+            if(params&&!instrument_){
                 if(!params->count||!params->get_info)return false;
                 auto count=params->count(plugin_);if(count>4096)return false;
                 for(unsigned i=0;i<count;++i){
@@ -198,7 +216,7 @@ public:
             auto* latency=static_cast<const clap_plugin_latency_t*>(plugin_->get_extension(plugin_,CLAP_EXT_LATENCY));
             if(latency&&!latency->get)return false;
             latency_=latency?latency->get(plugin_):0;
-            if(latency_>16384)return false;
+            if(latency_>16384||(instrument_&&latency_!=0))return false;
             {AudioScope scope(this);processing_=plugin_->start_processing(plugin_);}
             if(!processing_||!drain_callbacks())return false;
             clap_live::Service::instance().watch(this,[this]{callbacks();});
@@ -206,6 +224,7 @@ public:
         });
     }
     unsigned latency()const{return latency_;}
+    unsigned channels()const{return channels_;}
     bool failed()const{return failed_.load(std::memory_order_acquire);}
     int find(std::string_view key)const{
         if(!key.starts_with("param_"))return -1;
@@ -225,6 +244,21 @@ public:
         e.param_id=parameters[index].id;e.cookie=nullptr;e.note_id=-1;e.port_index=-1;e.channel=-1;e.key=-1;e.value=value;
         dirty_[index]=true;
     }
+    bool note(unsigned status,unsigned key,unsigned velocity){
+        if(!instrument_||failed()||key>127||velocity>127||((status&0xf0)!=0x90&&(status&0xf0)!=0x80))return false;
+        if(note_count_==notes_.size()){panic();failed_.store(true,std::memory_order_release);return false;}
+        auto& e=notes_[note_count_++];
+        bool on=(status&0xf0)==0x90&&velocity!=0;
+        e.note={};e.note.header={sizeof(clap_event_note_t),0,CLAP_CORE_EVENT_SPACE_ID,uint16_t(on?CLAP_EVENT_NOTE_ON:CLAP_EVENT_NOTE_OFF),0};
+        e.note.note_id=-1;e.note.port_index=0;e.note.channel=int16_t(status&15);e.note.key=int16_t(key);e.note.velocity=velocity/127.;
+        e.midi={};e.midi.header={sizeof(clap_event_midi_t),0,CLAP_CORE_EVENT_SPACE_ID,CLAP_EVENT_MIDI,0};
+        e.midi.port_index=0;e.midi.data[0]=uint8_t(status);e.midi.data[1]=uint8_t(key);e.midi.data[2]=uint8_t(velocity);
+        return true;
+    }
+    void panic(){
+        note_count_=0;
+        if(instrument_&&processing_&&!failed()){AudioScope scope(this);plugin_->reset(plugin_);}
+    }
     void process(float*const* audio,unsigned channels,unsigned frames){
         if(!frames||channels!=channels_||frames>block)return;
         auto silence=[&]{for(unsigned c=0;c<channels;++c)std::fill_n(audio[c],frames,0.f);};
@@ -234,14 +268,17 @@ public:
         event_count_=0;
         for(unsigned i=0;i<parameters.size();++i)if(dirty_[i]){indexes_[event_count_++]=i;dirty_[i]=false;}
         clap_audio_buffer_t ib{in.data(),nullptr,channels,0,0},ob{out.data(),nullptr,channels,0,0};
-        clap_process_t data{time_,frames,nullptr,&ib,&ob,1,1,&input_events_,&output_events_};
+        clap_process_t data{time_,frames,nullptr,instrument_?nullptr:&ib,&ob,instrument_?0u:1u,1,&input_events_,&output_events_};
         clap_process_status status;
         {AudioScope scope(this);status=plugin_->process(plugin_,&data);}
-        time_+=frames;
+        note_count_=0;time_+=frames;
         if(status<CLAP_PROCESS_CONTINUE||status>CLAP_PROCESS_SLEEP||failed_.load(std::memory_order_acquire)){
             failed_.store(true,std::memory_order_release);silence();return;
         }
-        for(unsigned c=0;c<channels;++c)for(unsigned i=0;i<frames;++i)audio[c][i]=std::isfinite(out[c][i])?out[c][i]:0.f;
+        for(unsigned c=0;c<channels;++c)for(unsigned i=0;i<frames;++i){
+            if(!std::isfinite(out[c][i])){failed_.store(true,std::memory_order_release);silence();return;}
+            audio[c][i]=out[c][i];
+        }
     }
 };
 }

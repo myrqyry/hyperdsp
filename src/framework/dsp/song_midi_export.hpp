@@ -32,6 +32,7 @@ inline std::string encode_song_midi(const Song& song){
         std::string name="Track "+std::to_string(t+1)+" - ";
         if(track.engine==sample_engine_id)name+="WAV trigger";
         else if(track.engine==bass_engine_id)name+="Bass Finger";
+        else if(track.engine==clap_engine_id)name+="CLAP "+track.clap_id.substr(track.clap_id.find('\t')+1);
         else name+=chip_names[track.engine-1];
         meta(data,0,3,name);
         delta(data,0);event(data,{0xb0|t,7,(track.volume*127+50)/100});

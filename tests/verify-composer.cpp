@@ -16,7 +16,37 @@ static std::vector<float> render(SongPlayer& player,unsigned frames,unsigned blo
     return a;
 }
 static double rms(const std::vector<float>& a,unsigned l,unsigned r){double s=0;for(unsigned i=l;i<r;++i)s+=a[i]*a[i];return std::sqrt(s/(r-l));}
-int main(){ {
+int main(int argc,char** argv){
+#ifdef __linux__
+    if(argc==2||argc==3){
+        const bool fixture=argc==2||std::string_view(argv[2])=="org.hyperdsp.test.mono";
+        std::string id=std::string("clap:")+argv[1]+"\t"+(argc==2?"org.hyperdsp.test.synth":argv[2]);
+        Song s;s.bars=1;s.tracks[0].engine=clap_engine_id;s.tracks[0].clap_id=id;s.tracks[0].volume=100;
+        for(unsigned t=1;t<song_tracks;++t)s.tracks[t].volume=0;
+        s.patterns[0][0][0]={60,100,4,SongChord::Major};
+        Song decoded;if(!decode_song(encode_song(s),decoded)||decoded!=s)return 110;
+        if(fixture){
+            ClapInstrument direct(id,48000,1);
+            std::array<float,256> l{},r{};direct.midi({0x90,60,100});
+            if(!direct.render(l.data(),r.data(),256)||l!=r||l[0]<=0)return 116;
+            direct.panic();if(!direct.render(l.data(),r.data(),256)||l!=r||l[0]!=0)return 117;
+        }
+
+        try{SongPlayer denied(s,48000);return 111;}catch(const std::exception&){}
+        SongPlayer player(s,48000,{id}),other(s,48000,{id});
+        player.start(0,false);other.start(0,false);
+        auto a=render(player,12000,317),b=render(other,12000,960);
+        if(fixture&&(a!=b||rms(a,0,6000)<.01||rms(a,6000,12000)>1e-6))return 112;
+        if(!fixture&&rms(a,0,6000)<.0001)return 112;
+        player.start(0,false);if(fixture&&render(player,12000,499)!=a)return 113;
+        std::printf("CLAP_INSTRUMENT_RMS %g\n",rms(a,0,6000));
+        std::string wav;
+        if(!render_song_wav(s,48000,[&](std::string_view v){wav+=v;return true;},[](uint64_t,uint64_t){return true;},{id})||wav.size()!=384044)return 114;
+        if(encode_song_midi(s).find("CLAP")==std::string::npos)return 115;
+        std::puts("CLAP_SONG_PASS=1");return 0;
+    }
+#endif
+    {
     const std::vector<ShapePoint> square{{.25,.25},{.75,.25},{.75,.75},{.25,.75}};
     auto row=shape_song_row(square,{60,ShapeScale::Major,100,75,false});
     if(!row)return 90;

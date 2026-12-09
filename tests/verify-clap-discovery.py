@@ -25,10 +25,14 @@ with tempfile.TemporaryDirectory() as tmp:
         assert result.returncode == 0, result.stderr
         return json.loads(output.read_text())
     data = success(root)
-    assert data["schema"] == 1 and len(data["plugins"]) == 1 and not data["failed"], data
+    assert data["schema"] == 1 and len(data["plugins"]) == 3 and not data["failed"], data
     assert data["plugins"][0]["id"] == "org.hyperdsp.test.gain", data
     detailed=success("--inspect",root)
-    entry=detailed["plugins"][0]
+    entry=next(p for p in detailed["plugins"] if p["id"]=="org.hyperdsp.test.gain")
+    synth=next(p for p in detailed["plugins"] if p["id"]=="org.hyperdsp.test.synth")
+    assert synth["instrument"] and synth["channels"]==2,synth
+    mono=next(p for p in detailed["plugins"] if p["id"]=="org.hyperdsp.test.mono")
+    assert mono["instrument"] and mono["channels"]==1,mono
     assert entry["inspected"] and entry["channels"]==2 and entry["parameters"][0]["id"]==17,entry
     previous = output.read_bytes()
     bad = root / "bad.clap"
@@ -40,7 +44,7 @@ with tempfile.TemporaryDirectory() as tmp:
     broken.chmod(0o755)
     assert run(root,worker=broken).returncode != 0 and output.read_bytes() == previous
     mixed = success(root)
-    assert len(mixed["plugins"]) == 1 and len(mixed["failed"]) == 1, mixed
+    assert len(mixed["plugins"]) == 3 and len(mixed["failed"]) == 1, mixed
     empty = root/"empty"
     empty.mkdir()
     assert success(empty)["plugins"] == []

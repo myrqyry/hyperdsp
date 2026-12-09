@@ -4,6 +4,8 @@
 #include <new>
 struct Gain {
     clap_plugin_t plugin{};
+    bool synth=false,mono=false;
+    bool held[128]{};
     const clap_host_t* host;
     double gain=1;
     bool active=false, processing=false, callback_seen=false;
@@ -11,12 +13,16 @@ struct Gain {
 };
 static const char* features[]={CLAP_PLUGIN_FEATURE_AUDIO_EFFECT,CLAP_PLUGIN_FEATURE_STEREO,nullptr};
 static const clap_plugin_descriptor_t desc{CLAP_VERSION,"org.hyperdsp.test.gain","Fixture gain","HyperDSP","","","","1","",features};
+static const char* synthFeatures[]={CLAP_PLUGIN_FEATURE_INSTRUMENT,CLAP_PLUGIN_FEATURE_STEREO,nullptr};
+static const clap_plugin_descriptor_t synthDesc{CLAP_VERSION,"org.hyperdsp.test.synth","Fixture synth","HyperDSP","","","","1","",synthFeatures};
+static const char* monoFeatures[]={CLAP_PLUGIN_FEATURE_INSTRUMENT,CLAP_PLUGIN_FEATURE_MONO,nullptr};
+static const clap_plugin_descriptor_t monoDesc{CLAP_VERSION,"org.hyperdsp.test.mono","Fixture mono MIDI synth","HyperDSP","","","","1","",monoFeatures};
 static Gain& self(const clap_plugin_t* p){return *static_cast<Gain*>(p->plugin_data);}
 static const clap_plugin_audio_ports_t ports{
-    [](const clap_plugin_t*,bool){return uint32_t(1);},
-    [](const clap_plugin_t*,uint32_t i,bool,clap_audio_port_info_t* p){
+    [](const clap_plugin_t* p,bool input){return uint32_t(!(self(p).synth&&input));},
+    [](const clap_plugin_t* plugin,uint32_t i,bool,clap_audio_port_info_t* p){
         if(i)return false;
-        *p={};p->id=0;p->channel_count=2;p->flags=CLAP_AUDIO_PORT_IS_MAIN;p->port_type=CLAP_PORT_STEREO;p->in_place_pair=CLAP_INVALID_ID;return true;
+        *p={};p->id=0;p->channel_count=self(plugin).mono?1:2;p->flags=CLAP_AUDIO_PORT_IS_MAIN;p->port_type=self(plugin).mono?CLAP_PORT_MONO:CLAP_PORT_STEREO;p->in_place_pair=CLAP_INVALID_ID;return true;
     }
 };
 static const clap_plugin_params_t params{
@@ -41,32 +47,53 @@ static bool activate(const clap_plugin_t* p,double,uint32_t lo,uint32_t hi){if(l
 static void deactivate(const clap_plugin_t* p){self(p).active=false;}
 static bool start(const clap_plugin_t* p){auto& g=self(p);return g.processing=g.active&&g.thread_check->is_audio_thread(g.host);}
 static void stop(const clap_plugin_t* p){self(p).processing=false;}
-static void reset(const clap_plugin_t*){}
+static void reset(const clap_plugin_t* p){std::fill_n(self(p).held,128,false);}
 static clap_process_status process(const clap_plugin_t* p,const clap_process_t* data){
-    auto& g=self(p);if(!g.processing||!g.thread_check->is_audio_thread(g.host)||data->audio_inputs_count!=1||data->audio_outputs_count!=1)return CLAP_PROCESS_ERROR;
+    auto& g=self(p);if(!g.processing||!g.thread_check->is_audio_thread(g.host)||data->audio_inputs_count!=(g.synth?0u:1u)||data->audio_outputs_count!=1)return CLAP_PROCESS_ERROR;
     for(uint32_t i=0;i<data->in_events->size(data->in_events);++i){
         auto* h=data->in_events->get(data->in_events,i);
+        if(g.mono&&h->space_id==CLAP_CORE_EVENT_SPACE_ID&&h->type==CLAP_EVENT_MIDI&&h->size==sizeof(clap_event_midi_t)){
+            auto* e=reinterpret_cast<const clap_event_midi_t*>(h);
+            if(e->data[1]<128){
+                if((e->data[0]&0xf0)==0x90)g.held[e->data[1]]=e->data[2]>0;
+                if((e->data[0]&0xf0)==0x80)g.held[e->data[1]]=false;
+            }
+        }
+        if(g.synth&&h->space_id==CLAP_CORE_EVENT_SPACE_ID&&h->size==sizeof(clap_event_note_t)){
+            auto* e=reinterpret_cast<const clap_event_note_t*>(h);
+            if(e->key>=0&&e->key<128){
+                if(h->type==CLAP_EVENT_NOTE_ON)g.held[e->key]=true;
+                if(h->type==CLAP_EVENT_NOTE_OFF)g.held[e->key]=false;
+            }
+        }
         if(h->space_id==CLAP_CORE_EVENT_SPACE_ID&&h->type==CLAP_EVENT_PARAM_VALUE&&h->size==sizeof(clap_event_param_value_t)){
             auto* e=reinterpret_cast<const clap_event_param_value_t*>(h);if(e->param_id==17)g.gain=e->value;
             if(e->param_id==18&&e->value==1)g.host->request_restart(g.host);
         }
     }
-    for(unsigned ch=0;ch<2;++ch)for(unsigned i=0;i<data->frames_count;++i)data->audio_outputs[0].data32[ch][i]=float(data->audio_inputs[0].data32[ch][i]*g.gain);
+    for(unsigned ch=0;ch<(g.mono?1u:2u);++ch)for(unsigned i=0;i<data->frames_count;++i)data->audio_outputs[0].data32[ch][i]=g.synth?float(.05*std::count(g.held,g.held+128,true)):float(data->audio_inputs[0].data32[ch][i]*g.gain);
     return CLAP_PROCESS_CONTINUE;
 }
-static const void* extension(const clap_plugin_t*,const char* id){
+static const clap_plugin_note_ports_t notes{
+    [](const clap_plugin_t*,bool input){return uint32_t(input);},
+    [](const clap_plugin_t* p,uint32_t index,bool input,clap_note_port_info_t* info){
+        if(index||!input)return false;*info={};info->id=0;info->supported_dialects=self(p).mono?CLAP_NOTE_DIALECT_MIDI:CLAP_NOTE_DIALECT_CLAP;info->preferred_dialect=info->supported_dialects;return true;
+    }
+};
+static const void* extension(const clap_plugin_t* p,const char* id){
+    if(self(p).synth&&!std::strcmp(id,CLAP_EXT_NOTE_PORTS))return &notes;
     if(!std::strcmp(id,CLAP_EXT_AUDIO_PORTS))return &ports;
     if(!std::strcmp(id,CLAP_EXT_PARAMS))return &params;
     return nullptr;
 }
 static void callback(const clap_plugin_t* p){auto& g=self(p);g.callback_seen=g.thread_check->is_main_thread(g.host)&&!g.thread_check->is_audio_thread(g.host);}
 static const clap_plugin_factory_t factory{
-    [](const clap_plugin_factory_t*){return uint32_t(1);},
-    [](const clap_plugin_factory_t*,uint32_t i)->const clap_plugin_descriptor_t*{return i?nullptr:&desc;},
+    [](const clap_plugin_factory_t*){return uint32_t(3);},
+    [](const clap_plugin_factory_t*,uint32_t i)->const clap_plugin_descriptor_t*{return i==0?&desc:i==1?&synthDesc:i==2?&monoDesc:nullptr;},
     [](const clap_plugin_factory_t*,const clap_host_t* h,const char* id)->const clap_plugin_t*{
-        if(std::strcmp(id,desc.id))return nullptr;
+        bool mono=!std::strcmp(id,monoDesc.id);bool synth=mono||!std::strcmp(id,synthDesc.id);if(!synth&&std::strcmp(id,desc.id))return nullptr;
         auto* g=new(std::nothrow) Gain{};if(!g)return nullptr;
-        g->host=h;g->plugin={&desc,g,init,destroy,activate,deactivate,start,stop,reset,process,extension,callback};return &g->plugin;
+        g->synth=synth;g->mono=mono;g->host=h;g->plugin={mono?&monoDesc:synth?&synthDesc:&desc,g,init,destroy,activate,deactivate,start,stop,reset,process,extension,callback};return &g->plugin;
     }
 };
 extern "C" CLAP_EXPORT const clap_plugin_entry_t clap_entry{CLAP_VERSION,[](const char*){return true;},[]{},[](const char* id)->const void*{return !std::strcmp(id,CLAP_PLUGIN_FACTORY_ID)?&factory:nullptr;}};

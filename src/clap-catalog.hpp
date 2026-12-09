@@ -10,7 +10,7 @@ struct ClapCatalogEntry {
     std::string path,id,name,vendor;
     unsigned channels=0;
     std::vector<ClapParameterHint> parameters;
-    bool inspected=false;
+    bool inspected=false,instrument=false;
     std::string effect_id()const{return "clap:"+path+"\t"+id;}
 };
 inline std::string clap_catalog_path(){
@@ -33,6 +33,7 @@ inline std::vector<ClapCatalogEntry> read_clap_catalog(const std::string& path){
                 auto* item=obs_data_array_item(plugins,i);
                 ClapCatalogEntry e{obs_data_get_string(item,"path"),obs_data_get_string(item,"id"),
                     obs_data_get_string(item,"name"),obs_data_get_string(item,"vendor")};
+                e.instrument=obs_data_get_bool(item,"instrument");
                 const auto channels=obs_data_get_int(item,"channels");
                 e.channels=channels>0&&channels<=8?unsigned(channels):0;
                 if(auto* params=obs_data_get_array(item,"parameters")){
@@ -63,10 +64,17 @@ inline std::vector<ClapCatalogEntry> read_clap_catalog(const std::string& path){
 inline std::vector<ClapCatalogEntry> read_clap_catalog(){return read_clap_catalog(clap_catalog_path());}
 // A local scan is the admission authority. Plugin paths in graph JSON alone
 // never authorize a new library. This is not a sandbox for native code.
+inline std::vector<std::string> clap_instrument_allowlist(){
+    std::vector<std::string> allowed;
+#ifdef __linux__
+    for(const auto& e:read_clap_catalog())if(e.inspected&&e.instrument&&(e.channels==1||e.channels==2))allowed.push_back(e.effect_id());
+#endif
+    return allowed;
+}
 inline std::vector<std::string> clap_effect_allowlist(){
     std::vector<std::string> allowed;
 #ifdef __linux__
-    for(const auto& e:read_clap_catalog())allowed.push_back(e.effect_id());
+    for(const auto& e:read_clap_catalog())if(!e.instrument)allowed.push_back(e.effect_id());
 #endif
     return allowed;
 }
