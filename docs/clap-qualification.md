@@ -52,9 +52,11 @@ frames with nonzero energy. All 13 focused CLAP, composition, Builder,
 Preview and Audition tests passed on Linux.
 
 Remaining: Windows and macOS live lifecycle dispatch, macOS bundles,
-plugin-defined state streams, reusable synth preset libraries, native GUI
+plugin-defined state streams, native GUI
 embedding, external MIDI-source routing, nonzero-latency synths, dynamic
 ports/restart, per-plugin real-time qualification and graceful crash
 isolation. The unified CLI still reports native/LADSPA effects; the CLAP catalog is available via the separate tools and in Effect Builder. No production module was installed by this qualification.
 
 Instrument patch qualification: the stereo CLAP and mono MIDI fixtures verify a saved gain override at 25% amplitude, exact persistence and transport restart, rejection of unknown/out-of-range/stepped-invalid values. The Qt shape-obs fixture tests editing, draft Apply, Save, Reload and Cancel after reset; the installed Nekobi synth also passed with Volume set to 50 and 40,800 captured OBS audio frames. Eleven focused CLAP/Builder/composition tests passed; cross-platform and full-suite requalification remain pending.
+
+Reusable named instrument presets are atomically saved as local UUID JSON files. They are scoped to the exact plugin identity, contain sparse numeric parameter overrides only, and are copied into the dialog draft on load. No opaque plugin state or native factory preset support is implied. The Qt shape-obs fixture verifies save, load, reopen and subsequent OBS playback.

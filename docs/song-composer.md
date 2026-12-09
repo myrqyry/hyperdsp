@@ -145,7 +145,7 @@ so edits are not live automation. Cancel discards dialog edits. Changing the
 instrument discards its overrides. The actual plugin metadata is checked
 at preparation; a stale/invalid override is rejected, not silently ignored.
 The numeric patch is distinct from an opaque plugin state chunk or native
-preset. Reusable preset libraries, opaque state, nonzero-latency instruments,
+preset. The Patch dialog saves named reusable presets to the local HyperDSP config\nclap-presets directory. Each save creates a new UUID file; loading a preset\nreplaces only the dialog draft and never changes the source until Apply and\nSave/Play. Presets are filtered to the exact library path and descriptor ID.\nMalformed files are ignored, and saved parameter overrides remain independent\nof preset files. Opaque state, nonzero-latency instruments,
 transport extensions, native GUI and
 external keyboard/MIDI source routing are not yet implemented. Native
 plugin code executes inside OBS; it is not crash-sandboxed.

@@ -5,6 +5,9 @@
 #include <QComboBox>
 #include <QSpinBox>
 #include <QDoubleSpinBox>
+#include <QLineEdit>
+#include <QDir>
+#include <QFile>
 #include <QTabWidget>
 #include <QCheckBox>
 #include <QTemporaryDir>
@@ -29,6 +32,7 @@ struct Capture {
 int main(int argc,char** argv){
     QApplication app(argc,argv);WidgetEvents events;
     QTemporaryDir config;
+    qputenv("HYPERDSP_CLAP_PRESET_ROOT",config.path().toUtf8()+"/clap-presets");
     if(argc!=3||!config.isValid()||!obs_startup("en-US",config.path().toUtf8().constData(),nullptr))return 1;
     obs_audio_info ai{};ai.samples_per_sec=48000;ai.speakers=SPEAKERS_STEREO;
     if(!obs_reset_audio(&ai))return 2;
@@ -139,7 +143,29 @@ int main(int argc,char** argv){
                         auto* apply=patch?patch->findChild<QPushButton*>("clapPatchApply"):nullptr;
                         instrument=instrument&&gain&&apply;
                         if(gain&&apply){
-                            gain->setValue(target);apply->click();events.qWait(60);
+                            gain->setValue(target);
+                            auto* presetName=patch->findChild<QLineEdit*>("clapPresetName");
+                            auto* presets=patch->findChild<QComboBox*>("clapPresetList");
+                            auto* savePreset=patch->findChild<QPushButton*>("clapPresetSave");
+                            auto* loadPreset=patch->findChild<QPushButton*>("clapPresetLoad");
+                            instrument=instrument&&presetName&&presets&&savePreset&&loadPreset;
+                            if(presetName&&presets&&savePreset&&loadPreset){
+                                presetName->setText("Fixture patch");
+                                savePreset->click();
+                                instrument=instrument&&presets->count()==1&&read()==selected;
+                                // Unrelated and malformed entries cannot appear in this picker.
+                                QDir dir(config.path()+"/clap-presets");
+                                auto files=dir.entryList({"*.json"},QDir::Files);
+                                instrument=instrument&&files.size()==1;
+                                QFile corrupt(dir.filePath("00000000000000000000000000000000.json"));
+                                if(corrupt.open(QIODevice::WriteOnly)){corrupt.write("{\"version\":1,\"version\":1}");corrupt.close();}
+                                else instrument=false;
+
+                                gain->setValue(target==.5?.25:.5);
+                                loadPreset->click();
+                                instrument=instrument&&std::abs(gain->value()-target)<1e-8;
+                            }
+                            apply->click();events.qWait(60);
                             instrument=instrument&&read()==selected&&save->isEnabled();
                             save->click();selected=read();
                             instrument=instrument&&selected.tracks[0].clap_params==ClapPatch{{paramId,target}};
@@ -148,6 +174,9 @@ int main(int argc,char** argv){
                             patch=dialog->findChild<QDialog*>("songClapPatchEditor");
                             gain=patch?patch->findChild<QDoubleSpinBox*>(control):nullptr;
                             instrument=instrument&&gain&&std::abs(gain->value()-target)<1e-8;
+                            presets=patch?patch->findChild<QComboBox*>("clapPresetList"):nullptr;
+                            instrument=instrument&&presets&&presets->count()==1;
+
                             if(patch){
                                 auto* reset=patch->findChild<QPushButton*>("clapPatchReset");
                                 instrument=instrument&&reset;
