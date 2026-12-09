@@ -223,6 +223,26 @@ int main(int argc,char** argv){
                     auto saved=nodes[0].toObject().value("params").toObject();
                     lv2=lv2&&saved.value("scaled").toDouble()==.125&&saved.value("mode").toDouble()==-1&&saved.value("cv").toDouble()==.25;
                     lv2=lv2&&nodes.size()==1&&nodes[0].toObject().value("params").toObject().value("gain").toDouble()==.5;
+                    auto* latch=builder.findChild<QDoubleSpinBox*>("param_latch");
+                    auto* capture=builder.findChild<QPushButton*>("captureLv2EffectState");
+                    lv2=lv2&&latch&&capture;
+                    if(latch&&capture){
+                        latch->setValue(.5);capture->click();
+                        for(int i=0;i<150&&!builder.draft().value("nodes").toArray()[0].toObject().contains("lv2_state");++i)widget_events.qWait(20);
+                        auto captured=builder.draft().value("nodes").toArray()[0].toObject();
+                        lv2=lv2&&captured.value("lv2_state").isString()&&captured.value("params").toObject().value("latch").toDouble()==.5;
+                        auto* newLatch=builder.findChild<QDoubleSpinBox*>("param_latch");
+                        if(newLatch)newLatch->setValue(0);else lv2=false;
+                        auto snapshot=builder.draft();
+                        hyperdsp::BuilderStorage store(storage.filePath("lv2-state-preset-fixture"));QString error;
+                        auto path=store.savePreset("LV2 state",{snapshot,{},{}},error);
+                        hyperdsp::BuilderDocument restored;
+                        lv2=lv2&&!path.isEmpty()&&store.readPreset(path,restored,error)&&restored.graph==snapshot;
+                        auto* clear=builder.findChild<QPushButton*>("clearLv2EffectState");
+                        if(clear){clear->click();lv2=lv2&&!builder.draft().value("nodes").toArray()[0].toObject().contains("lv2_state")&&builder.draft().value("nodes").toArray()[0].toObject().value("params").toObject().value("gain").toDouble()==.5;}else lv2=false;
+                        builder.setDraft(snapshot);
+                    }
+                    std::printf("BUILDER_LV2_STATE_PASS=%d\n",lv2);
                     auto showPanel=[](QWidget* w){
                         for(auto* page=w;page;page=page->parentWidget()){
                             auto* stack=page->parentWidget();auto* tabs=stack?qobject_cast<QTabWidget*>(stack->parentWidget()):nullptr;
@@ -248,7 +268,7 @@ int main(int argc,char** argv){
                     }else lv2=false;
                     widget_events.mouseClick(apply,Qt::LeftButton);
                     auto* applied=obs_source_get_settings(filter);
-                    lv2=lv2&&std::string(obs_data_get_string(applied,"graph_json")).find("urn:hyperdsp:lv2:gain")!=std::string::npos;
+                    lv2=lv2&&std::string(obs_data_get_string(applied,"graph_json")).find("urn:hyperdsp:lv2:gain")!=std::string::npos&&std::string(obs_data_get_string(applied,"graph_json")).find("lv2_state")!=std::string::npos;
                     obs_data_release(applied);
                 }
                 std::printf("BUILDER_LV2_PASS=%d\n",lv2);

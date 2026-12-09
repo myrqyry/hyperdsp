@@ -40,6 +40,7 @@ inline void graph_metadata(obs_data_t* item,const hyperdsp::EffectEntry& e,unsig
                              !stepped&&(p.flags&CLAP_PARAM_IS_AUTOMATABLE));
         }
     }else if(e.format=="lv2"){
+        obs_data_set_bool(item,"state_interface",e.lv2_state_interface);
         for(auto& p:e.lv2_parameters){
             auto label=p.name+(p.cv?" (CV)":"");
             if(!p.choices.empty()){

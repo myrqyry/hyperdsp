@@ -4,6 +4,7 @@
 @prefix doap: <http://usefulinc.com/ns/doap#> .
 <urn:hyperdsp:lv2:gain> a lv2:Plugin ;
   doap:name "HyperDSP LV2 gain" ;
+  lv2:extensionData <http://lv2plug.in/ns/ext/state#interface> ;
   lv2:optionalFeature lv2:hardRTCapable ;
   lv2:requiredFeature lv2:inPlaceBroken, <http://lv2plug.in/ns/ext/urid#map>,
       <http://lv2plug.in/ns/ext/urid#unmap>,
@@ -59,6 +60,10 @@
     a lv2:InputPort, lv2:AudioPort ;
     lv2:index 10 ; lv2:symbol "sidechain" ; lv2:name "Optional sidechain" ;
     lv2:portProperty lv2:isSideChain, lv2:connectionOptional
+  ], [
+    a lv2:InputPort, lv2:ControlPort ;
+    lv2:index 11 ; lv2:symbol "latch" ; lv2:name "Latch state" ;
+    lv2:minimum 0 ; lv2:maximum 2 ; lv2:default 0
   ] .
 <urn:hyperdsp:lv2:unsupported> a lv2:Plugin ;
   doap:name "Unsupported LV2 fixture" ;

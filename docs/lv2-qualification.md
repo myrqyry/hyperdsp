@@ -87,7 +87,7 @@ layout, controls, and identity against the locally qualified catalog;
 an imported graph cannot authorize an arbitrary plugin. Direct parameter
 edits remain draft-only until Apply. Continuous input controls are
 bindable to macros; discrete controls are not. Existing graph/preset
-storage persists the numerical settings, not native LV2 state.
+storage persists numerical settings and supported native state snapshots.
 
 Preview and Audition prepare independent approved instances. These are
 tone/PCM comparisons, not a claim of linear response. Unknown external
@@ -202,5 +202,38 @@ AM Pitchshifter (256 samples), DJ EQ mono/stereo (3), Fast Lookahead
 Limiter (240), and fixed Lookahead Limiter (8191). Other descriptors
 failed metadata validation, bounded latency or native dependency loading.
 
-Next: state and instruments, atom/event ports and actual sidechain
-routing. Native plugin UI and other platforms remain separate.
+## Bounded native state snapshots
+
+After scanning, effects that advertise the LV2 state interface expose
+**Capture LV2 snapshot** in the inspector. The worker opens a fresh
+catalog-approved draft instance, applies the base port settings and
+runs one silent frame before saving. It does not capture running audio,
+live modulation, the running filter or native GUI edits. Capture saves
+only the plugin's state-interface properties, not its control ports.
+Numeric parameters and macros remain independently editable. Clear LV2
+snapshot removes the native properties without clearing numeric settings.
+Apply, graph presets, Preview and Audition restore the snapshot into
+fresh instances before applying numeric controls and measuring latency.
+
+The initial state contract is deliberately narrow: up to 256 unique URI
+properties of portable POD Atom Float, Double, Int, Long or Bool type,
+finite floats, canonical scalar bytes, and a 24 KiB per-node limit within
+the existing 64 KiB graph document. The snapshot contains the plugin URI;
+local catalog approval is still required for the exact bundle and URI.
+Property keys/types are persisted as URI strings, not instance-specific
+numeric URIDs. Independently replicated mono voices must save identical
+state or capture is rejected. Restore status is checked; malformed or
+incompatible snapshots cannot replace a working graph. The snapshot is
+a HyperDSP graph field, not an LV2 Turtle preset import/export format.
+
+Paths, files, arbitrary binary/compound Atom values, nonportable data,
+and state requiring additional host features are unsupported. A metadata
+state-interface declaration is not evidence that a plugin can save this
+subset. In the installed-library sample, Stereo Phase Scope declared
+state but its native save was rejected for unsupported properties. The
+state round-trip is verified with the purpose-built fixture, not an
+arbitrary third-party plugin. State callbacks operate off the audio
+thread but still execute trusted plugin code in process.
+
+Next: instruments, atom/event ports and actual sidechain routing. Native
+plugin UI, file-backed state and other platforms remain separate.

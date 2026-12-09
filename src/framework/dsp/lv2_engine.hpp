@@ -1,4 +1,5 @@
 #pragma once
+#include "lv2_state.hpp"
 #ifdef __linux__
 #include "../../platform/runtime_library.hpp"
 #include <lilv/lilv.h>
@@ -6,6 +7,7 @@
 #include <lv2/options/options.h>
 #include <lv2/buf-size/buf-size.h>
 #include <lv2/atom/atom.h>
+#include <lv2/state/state.h>
 #include <lv2/parameters/parameters.h>
 #include <cstring>
 #include <string_view>
@@ -84,6 +86,8 @@ public:
     }
     FeatureContext(const FeatureContext&)=delete;
     FeatureContext& operator=(const FeatureContext&)=delete;
+    LV2_URID map(std::string_view uri){return map_uri(this,std::string(uri).c_str());}
+    const char* unmap(LV2_URID id)const noexcept{return unmap_uri(const_cast<FeatureContext*>(this),id);}
     const LV2_Feature* const* data()const noexcept{return pointers_.data();}
 };
 
@@ -96,7 +100,7 @@ struct Api {
     HDSP_LILV(new_uri);HDSP_LILV(new_file_uri);HDSP_LILV(node_free);HDSP_LILV(node_as_string);
     HDSP_LILV(plugin_get_uri);HDSP_LILV(plugin_get_name);HDSP_LILV(plugin_get_bundle_uri);
     HDSP_LILV(plugin_get_required_features);HDSP_LILV(nodes_size);HDSP_LILV(nodes_free);HDSP_LILV(nodes_begin);HDSP_LILV(nodes_next);HDSP_LILV(nodes_get);HDSP_LILV(nodes_is_end);HDSP_LILV(node_is_uri);
-    HDSP_LILV(plugin_has_feature);HDSP_LILV(plugin_get_value);HDSP_LILV(nodes_contains);HDSP_LILV(plugin_has_latency);HDSP_LILV(plugin_get_num_ports);
+    HDSP_LILV(plugin_has_extension_data);HDSP_LILV(plugin_has_feature);HDSP_LILV(plugin_get_value);HDSP_LILV(nodes_contains);HDSP_LILV(plugin_has_latency);HDSP_LILV(plugin_get_num_ports);
     HDSP_LILV(plugin_get_port_ranges_float);HDSP_LILV(plugin_get_port_by_index);
     HDSP_LILV(port_is_a);HDSP_LILV(port_has_property);HDSP_LILV(port_get_symbol);HDSP_LILV(port_get_name);HDSP_LILV(port_get_value);
     HDSP_LILV(port_get_scale_points);HDSP_LILV(scale_points_free);HDSP_LILV(scale_points_size);
@@ -145,6 +149,7 @@ struct Layout {
     std::vector<Control> controls;
     unsigned ports=0;
     int latency_port=-1;
+    bool state=false;
 };
 inline bool inspect(Bundle& b,const LilvPlugin* plugin,Layout& out,std::string& error){
     auto fail=[&](const char* why){error=why;return false;};
@@ -188,6 +193,7 @@ inline bool inspect(Bundle& b,const LilvPlugin* plugin,Layout& out,std::string& 
     auto enumeration=node(LV2_CORE__enumeration),designation=node(LV2_CORE__designation),freewheel=node(LV2_CORE__freeWheeling);
     if(!input||!output||!audio||!control||!integer||!toggle||!rate||!enumeration||!designation||!freewheel||!cv||!sidechain||!optional||!latency||!reports)return fail("LV2 metadata allocation failed");
     Layout next;next.ports=a.plugin_get_num_ports(plugin);
+    auto state=node(LV2_STATE__interface);next.state=state&&a.plugin_has_extension_data(plugin,state.get());
     if(!next.ports||next.ports>256)return fail("Unsupported LV2 port count");
     std::array<float,256> lo{},hi{},def{};
     a.plugin_get_port_ranges_float(plugin,lo.data(),hi.data(),def.data());
@@ -271,6 +277,7 @@ class Lv2Engine {
     std::unique_ptr<lv2_live::Bundle> bundle_;
     std::vector<std::unique_ptr<Voice>> voices_;
     lv2_live::Layout layout_;
+    std::string plugin_uri_;
     unsigned channels_=0,rate_=0,latency_=0;
     bool latency_ready_=false;
     static bool valid_latency(float x){return std::isfinite(x)&&x>=0&&x<=16384&&std::floor(x)==x;}
@@ -330,7 +337,7 @@ public:
                 }
                 lilv_instance_activate(voice.instance);voice.activated=true;
             }
-            channels_=channels;rate_=rate;failed_=false;error.clear();return true;
+            channels_=channels;rate_=rate;plugin_uri_=uri;failed_=false;error.clear();return true;
         }catch(const std::exception& e){return fail(e.what());}
     }
     const auto& controls()const{return layout_.controls;}
@@ -345,6 +352,77 @@ public:
         return !c.stepped||(!continuous&&std::round(v)==v);
     }
     void set(unsigned i,double v){if(valid(i,v))for(auto& voice:voices_)voice->values[layout_.controls[i].port]=float(v)*(layout_.controls[i].sample_scaled?rate_:1u);}
+    // State callbacks are worker/preparation-only; never use on a published graph.
+    Lv2State snapshot(std::string& error){
+        error.clear();
+        if(!layout_.state||failed()||voices_.empty()){error="LV2 state unavailable";return {};}
+        struct Save {
+            Voice* voice;
+            std::vector<lv2_state::Property> properties;
+            size_t bytes=0;bool bad=false;
+            static LV2_State_Status store(LV2_State_Handle h,uint32_t key,const void* value,size_t size,uint32_t type,uint32_t flags) noexcept{
+                auto& s=*static_cast<Save*>(h);
+                try{
+                    auto* k=s.voice->features.unmap(key);auto* t=s.voice->features.unmap(type);
+                    constexpr uint32_t portable=LV2_STATE_IS_POD|LV2_STATE_IS_PORTABLE;
+                    if(!k||!t||!value||!size||size>8||flags!=portable||s.properties.size()>=256){s.bad=true;return LV2_STATE_ERR_BAD_TYPE;}
+                    lv2_state::Property p;p.key=k;p.type=t;p.size=unsigned(size);std::memcpy(p.bytes.data(),value,size);
+                    if(!lv2_state::valid(p)||std::any_of(s.properties.begin(),s.properties.end(),[&](auto& x){return x.key==p.key;})){
+                        s.bad=true;return LV2_STATE_ERR_BAD_TYPE;
+                    }
+                    s.bytes+=p.key.size()+p.type.size()+size+4;
+                    if(s.bytes>graph_lv2_state_limit){s.bad=true;return LV2_STATE_ERR_NO_SPACE;}
+                    s.properties.push_back(std::move(p));return LV2_STATE_SUCCESS;
+                }catch(...){s.bad=true;return LV2_STATE_ERR_NO_SPACE;}
+            }
+        };
+        Lv2State captured;
+        for(auto& v:voices_){
+            auto* iface=static_cast<const LV2_State_Interface*>(lilv_instance_get_extension_data(v->instance,LV2_STATE__interface));
+            if(!iface||!iface->save||!iface->restore){error="LV2 state interface missing";return {};}
+            Save save{v.get()};
+            auto status=iface->save(lilv_instance_get_handle(v->instance),Save::store,&save,
+                LV2_STATE_IS_POD|LV2_STATE_IS_PORTABLE,v->features.data());
+            if(status!=LV2_STATE_SUCCESS||save.bad){error="LV2 state save failed or requires unsupported property types";return {};}
+            auto raw=lv2_state::encode(plugin_uri_,std::move(save.properties));
+            if(raw.empty()||(captured&&*captured!=raw)){error="LV2 state exceeds bounds or differs between mono voices";return {};}
+            captured=std::move(raw);
+        }
+        return captured;
+    }
+    bool restore_state(std::string_view raw,std::string& error){
+        error.clear();std::vector<lv2_state::Property> properties;
+        if(!layout_.state||failed()||latency_ready_||voices_.empty()||!lv2_state::decode(raw,plugin_uri_,properties)){
+            error="Invalid or unsupported LV2 state";return false;
+        }
+        struct Restore {
+            struct Entry {uint32_t key,type;const lv2_state::Property* p;};
+            std::vector<Entry> entries;
+            static const void* retrieve(LV2_State_Handle h,uint32_t key,size_t* size,uint32_t* type,uint32_t* flags) noexcept{
+                auto& r=*static_cast<Restore*>(h);
+                for(auto& e:r.entries)if(e.key==key){
+                    if(size)*size=e.p->size;if(type)*type=e.type;
+                    if(flags)*flags=LV2_STATE_IS_POD|LV2_STATE_IS_PORTABLE;
+                    return e.p->bytes.data();
+                }
+                return nullptr;
+            }
+        };
+        for(auto& v:voices_){
+            auto* iface=static_cast<const LV2_State_Interface*>(lilv_instance_get_extension_data(v->instance,LV2_STATE__interface));
+            if(!iface||!iface->restore||!iface->save){failed_=true;error="LV2 state interface missing";return false;}
+            Restore r;
+            for(auto& p:properties){
+                auto key=v->features.map(p.key),type=v->features.map(p.type);
+                if(!key||!type){failed_=true;error="LV2 state URI table exhausted";return false;}
+                r.entries.push_back({key,type,&p});
+            }
+            if(iface->restore(lilv_instance_get_handle(v->instance),Restore::retrieve,&r,0,v->features.data())!=LV2_STATE_SUCCESS){
+                failed_=true;error="LV2 native state restore failed";return false;
+            }
+        }
+        return true;
+    }
     bool latency_known()const noexcept{return latency_ready_&&layout_.latency_port>=0;}
     unsigned latency()const noexcept{return latency_;}
     // Only call on an exclusively owned, unpublished prepared instance.

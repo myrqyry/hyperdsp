@@ -3,6 +3,7 @@
 #include <lv2/options/options.h>
 #include <lv2/buf-size/buf-size.h>
 #include <lv2/atom/atom.h>
+#include <lv2/state/state.h>
 #include <lv2/parameters/parameters.h>
 #include <cstring>
 #include <cmath>
@@ -12,9 +13,10 @@
 namespace {
 struct Gain {
     float *gain=nullptr,*in=nullptr,*out=nullptr,*meter=nullptr,*fault=nullptr,*freewheel=nullptr,*scaled=nullptr,*mode=nullptr;
-    float *cv=nullptr,*cv_out=nullptr,*sidechain=nullptr;
+    float *cv=nullptr,*cv_out=nullptr,*sidechain=nullptr,*latch=nullptr;
     bool sidechain_connected=false;
     double rate=0;
+    float hidden=1;
     const LV2_URID_Map* map=nullptr;
     const LV2_URID_Unmap* unmap=nullptr;
     LV2_URID known=0;
@@ -57,7 +59,7 @@ LV2_Handle create(const LV2_Descriptor*,double rate,const char*,const LV2_Featur
 }
 void connect(LV2_Handle h,uint32_t i,void* data){
     auto& g=*static_cast<Gain*>(h);auto* p=static_cast<float*>(data);
-    switch(i){case 0:g.gain=p;break;case 1:g.in=p;break;case 2:g.out=p;break;case 3:g.meter=p;break;case 4:g.fault=p;break;case 5:g.freewheel=p;break;case 6:g.scaled=p;break;case 7:g.mode=p;break;case 8:g.cv=p;break;case 9:g.cv_out=p;break;case 10:g.sidechain=p;g.sidechain_connected=true;break;}
+    switch(i){case 0:g.gain=p;break;case 1:g.in=p;break;case 2:g.out=p;break;case 3:g.meter=p;break;case 4:g.fault=p;break;case 5:g.freewheel=p;break;case 6:g.scaled=p;break;case 7:g.mode=p;break;case 8:g.cv=p;break;case 9:g.cv_out=p;break;case 10:g.sidechain=p;g.sidechain_connected=true;break;case 11:g.latch=p;break;}
 }
 void run(LV2_Handle h,uint32_t n){
     auto& g=*static_cast<Gain*>(h);float peak=0;
@@ -67,15 +69,39 @@ void run(LV2_Handle h,uint32_t n){
         g.unmap->unmap(g.unmap->handle,g.known)==g.stable&&
         !std::strcmp(g.unmap->unmap(g.unmap->handle,late),"urn:fixture:late")&&
         !g.unmap->unmap(g.unmap->handle,0);
+    if(n&&g.latch&&*g.latch>0)g.hidden=*g.latch;
     for(uint32_t j=0;j<n;++j){
         g.cv_out[j]=.9f;
-        g.out[j]=(!valid||!g.scaled||!g.mode||*g.fault)?std::numeric_limits<float>::quiet_NaN():g.in[j]* *g.gain*(1+g.cv[j])*float(*g.scaled/(g.rate*.25))*(*g.mode==-1?.5f:*g.mode==2?2.f:1.f);
+        g.out[j]=(!valid||!g.scaled||!g.mode||*g.fault)?std::numeric_limits<float>::quiet_NaN():g.in[j]* *g.gain*g.hidden*(1+g.cv[j])*float(*g.scaled/(g.rate*.25))*(*g.mode==-1?.5f:*g.mode==2?2.f:1.f);
         peak=std::fmax(peak,std::abs(g.out[j]));
     }
     *g.meter=peak;
 }
 void dispose(LV2_Handle h){delete static_cast<Gain*>(h);}
-const LV2_Descriptor descriptor{"urn:hyperdsp:lv2:gain",create,connect,nullptr,run,nullptr,dispose,nullptr};
+LV2_State_Status save(LV2_Handle h,LV2_State_Store_Function store,LV2_State_Handle data,uint32_t,const LV2_Feature* const*){
+    auto& g=*static_cast<Gain*>(h);
+    auto key=g.map->map(g.map->handle,"urn:fixture:hidden");
+    auto type=g.map->map(g.map->handle,LV2_ATOM__Float);
+    float value=g.hidden;
+    if(g.hidden==2){
+        const char path[]="/fixture/path";
+        return store(data,key,path,sizeof(path),g.map->map(g.map->handle,LV2_ATOM__Path),LV2_STATE_IS_POD);
+    }
+    return store(data,key,&value,sizeof(value),type,LV2_STATE_IS_POD|LV2_STATE_IS_PORTABLE);
+}
+LV2_State_Status restore(LV2_Handle h,LV2_State_Retrieve_Function retrieve,LV2_State_Handle data,uint32_t,const LV2_Feature* const*){
+    auto& g=*static_cast<Gain*>(h);
+    // Map an unrelated URI first to prove persistence does not depend on numeric URIDs.
+    g.map->map(g.map->handle,"urn:fixture:restore-first");
+    size_t size=0;uint32_t type=0,flags=0;
+    auto* value=retrieve(data,g.map->map(g.map->handle,"urn:fixture:hidden"),&size,&type,&flags);
+    if(!value||size!=sizeof(float)||type!=g.map->map(g.map->handle,LV2_ATOM__Float))return LV2_STATE_ERR_BAD_TYPE;
+    std::memcpy(&g.hidden,value,sizeof(float));
+    return g.hidden>=0&&g.hidden<=2?LV2_STATE_SUCCESS:LV2_STATE_ERR_BAD_TYPE;
+}
+const LV2_State_Interface state_interface{save,restore};
+const void* extension(const char* uri){return !std::strcmp(uri,LV2_STATE__interface)?&state_interface:nullptr;}
+const LV2_Descriptor descriptor{"urn:hyperdsp:lv2:gain",create,connect,nullptr,run,nullptr,dispose,extension};
 struct Delay {
     float *in=nullptr,*out=nullptr,*delay=nullptr,*latency=nullptr,*drift=nullptr;
     std::array<float,65> history{};unsigned cursor=0;

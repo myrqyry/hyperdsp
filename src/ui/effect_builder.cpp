@@ -2217,6 +2217,61 @@ void EffectBuilder::inspect(){
 #endif
         }
     }
+    if(n.value("effect").toString().startsWith("lv2:")){
+        if(n.contains("lv2_state")){
+            auto* note=new QLabel("LV2 snapshot · "+QString::number(n.value("lv2_state").toString().size()/2)+" bytes. Numeric controls and macros remain editable.");
+            note->setWordWrap(true);parameters_->addRow(note);
+            auto* clear=button("Clear LV2 snapshot","clearLv2EffectState",this);parameters_->addRow(clear);
+            connect(clear,&QPushButton::clicked,this,[this]{
+                auto nodes=draft_.value("nodes").toArray();if(selected_<0||selected_>=nodes.size())return;
+                auto n=nodes[selected_].toObject();n.remove("lv2_state");
+                replaceNode(n);inspect();message("LV2 snapshot cleared; numeric settings retained.");
+            });
+        }else if(meta.value("state_interface").toBool()){
+            auto* capture=button("Capture LV2 snapshot","captureLv2EffectState",this);parameters_->addRow(capture);
+            capture->setToolTip("Capture bounded self-contained plugin properties from a separate draft instance, not the running filter. File-backed state is unsupported.");
+#ifdef __linux__
+            capture->setEnabled(!findChild<QTimer*>("lv2EffectCaptureTimer"));
+            connect(capture,&QPushButton::clicked,this,[this,capture]{
+                if(findChild<QTimer*>("lv2EffectCaptureTimer"))return;
+                obs_audio_info ai{};if(!obs_get_audio_info(&ai)){message("OBS audio format unavailable",true);return;}
+                auto before=draft_;int index=selected_;auto nodes=before.value("nodes").toArray();
+                if(index<0||index>=nodes.size())return;
+                auto n=nodes[index].toObject();Parameters params;
+                auto values=n.value("params").toObject();
+                for(auto it=values.begin();it!=values.end();++it){
+                    if(!it.value().isDouble()){message("Invalid LV2 parameter",true);return;}
+                    params.emplace(it.key().toStdString(),it.value().toDouble());
+                }
+                using Result=std::pair<Lv2State,std::string>;
+                std::shared_ptr<std::future<Result>> future;
+                try{
+                    future=std::make_shared<std::future<Result>>(std::async(std::launch::async,
+                        [id=n.value("effect").toString().toStdString(),params=std::move(params),rate=ai.samples_per_sec,channels=get_audio_channels(ai.speakers)]{
+                            Result result;capture_lv2_effect_state(id,params,rate,channels,lv2_effect_allowlist(),result.first,result.second);return result;
+                        }));
+                }catch(const std::exception& e){message(QString::fromUtf8(e.what()),true);return;}
+                auto* timer=new QTimer(this);timer->setObjectName("lv2EffectCaptureTimer");
+                capture->setEnabled(false);message("Capturing separate LV2 draft instance…");
+                connect(timer,&QTimer::timeout,this,[this,timer,future,before,index]{
+                    if(future->wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
+                    timer->stop();timer->setObjectName("");timer->deleteLater();
+                    Result result;try{result=future->get();}catch(const std::exception& e){result.second=e.what();}
+                    if(draft_!=before||selected_!=index){inspect();message("Draft changed; snapshot discarded.",true);return;}
+                    if(!result.first){inspect();message(QString::fromStdString(result.second),true);return;}
+                    auto nodes=before.value("nodes").toArray();auto n=nodes[index].toObject();
+                    n["lv2_state"]=QString::fromStdString(encode_clap_state(*result.first));nodes[index]=n;
+                    auto candidate=before;candidate["nodes"]=nodes;
+                    if(QJsonDocument(candidate).toJson(QJsonDocument::Compact).size()>65536){inspect();message("Snapshot exceeds graph limit.",true);return;}
+                    replaceNode(n);inspect();message("LV2 snapshot captured in draft. Apply to use it.");
+                });
+                timer->start(40);
+            });
+#else
+            capture->setEnabled(false);
+#endif
+        }
+    }
     if(!frozen)for(auto value:meta.value("parameters").toArray()){
         auto p=value.toObject();auto key=p.value("key").toString(),label=p.value("name").toString();
         const bool liveParameter=meta.value("format")=="native"&&p.value("type")=="number"&&p.value("bindable").toBool();

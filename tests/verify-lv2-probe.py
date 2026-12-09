@@ -22,7 +22,7 @@ def read(*args):
 
 assert {p["id"] for p in read("list", bundle)["plugins"]} == {gain, unsupported, "urn:hyperdsp:lv2:delay"}
 info = read("inspect", bundle, gain)
-assert info["channels"] == 1 and not info["latency_known"]
+assert info["channels"] == 1 and not info["latency_known"] and info["state_interface"]
 params = {p["key"]: p for p in info["parameters"]}
 assert params["gain"]["default"] == 1 and not params["gain"]["stepped"]
 assert params["fault"]["stepped"] and "meter" not in params and "freewheel" not in params

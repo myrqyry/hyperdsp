@@ -1,4 +1,6 @@
 #include <obs.h>
+#include "../src/framework/dsp/lv2_state.hpp"
+#include "../src/framework/dsp/clap_state.hpp"
 #include <obs-module.h>
 #include <util/platform.h>
 #include <array>
@@ -48,7 +50,7 @@ static std::string graph(const std::string& id,double value,const char* param="g
     auto* root=obs_data_create();auto* nodes=obs_data_array_create();auto* node=obs_data_create();
     auto* params=obs_data_create();auto* edges=obs_data_array_create();auto* edge=obs_data_create();
     obs_data_set_int(root,"schema",1);obs_data_set_int(root,"output",0);
-    obs_data_set_string(node,"effect",id.c_str());if(state)obs_data_set_string(node,"clap_state",state);else obs_data_set_double(params,param,value);obs_data_set_obj(node,"params",params);
+    obs_data_set_string(node,"effect",id.c_str());if(state)obs_data_set_string(node,"lv2_state",state);obs_data_set_double(params,param,value);obs_data_set_obj(node,"params",params);
     obs_data_set_int(edge,"source",-1);obs_data_set_double(edge,"weight",1);obs_data_array_push_back(edges,edge);
     obs_data_set_array(node,"inputs",edges);obs_data_array_push_back(nodes,node);obs_data_set_array(root,"nodes",nodes);
     std::string out=obs_data_get_json(root);
@@ -124,6 +126,18 @@ int main(int argc,char** argv){
     obs_data_set_string(settings,"graph_json",graph(id,1).c_str());obs_source_update(filter,settings);
     auto restored=measure();
     ok=ok&&std::abs(restored[0]-.282843)<.003;
+    hyperdsp::lv2_state::Property property;
+    property.key="urn:fixture:hidden";property.type=std::string(hyperdsp::lv2_state::atom)+"Float";property.size=4;
+    float hidden=.5f;std::memcpy(property.bytes.data(),&hidden,4);
+    auto encoded=hyperdsp::encode_clap_state(hyperdsp::lv2_state::encode("urn:hyperdsp:lv2:gain",{property}));
+    obs_data_set_string(settings,"graph_json",graph(id,.5,"gain",encoded.c_str()).c_str());obs_source_update(filter,settings);
+    auto restoredState=measure();
+    obs_data_set_string(settings,"graph_json",graph(id,1,"gain","00").c_str());obs_source_update(filter,settings);
+    auto badState=measure();
+    obs_data_set_string(settings,"graph_json",graph(id,.5).c_str());obs_source_update(filter,settings);
+    auto cleared=measure();
+    ok=ok&&std::abs(restoredState[0]-.0707107)<.003&&std::abs(badState[0]-restoredState[0])<.003&&std::abs(cleared[0]-.141421)<.003;
+    std::printf("LV2_STATE_OBS restored=%g retained=%g cleared=%g pass=%d\n",restoredState[0],badState[0],cleared[0],ok);
     const std::string delayId=std::string("lv2:")+argv[3]+"\turn:hyperdsp:lv2:delay";
     auto checkLatency=[&](int expected,const char* reason){
         calldata_t d{};calldata_init(&d);

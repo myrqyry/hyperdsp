@@ -13,7 +13,7 @@
 #include <set>
 namespace hyperdsp {
 struct GraphEdge {int source=-1;double weight=1;bool operator==(const GraphEdge&)const=default;};
-struct GraphNode {std::string effect;Parameters params;std::vector<GraphEdge> inputs;ClapState clap_state={};};
+struct GraphNode {std::string effect;Parameters params;std::vector<GraphEdge> inputs;ClapState clap_state={};Lv2State lv2_state={};};
 struct GraphBinding {int node;std::string parameter;double low,high;bool operator==(const GraphBinding&)const=default;};
 struct GraphControl {std::string id,name;double initial=0;std::vector<GraphBinding> bindings;bool operator==(const GraphControl&)const=default;};
 struct GraphRoute {std::string control;RouteConfig config;std::string channel,category;bool operator==(const GraphRoute&)const=default;};
@@ -100,6 +100,32 @@ inline bool capture_clap_effect_state(const std::string& identity,const Paramete
     state=std::move(captured);return true;
 #else
     error="CLAP effect hosting requires Linux";return false;
+#endif
+}
+inline bool capture_lv2_effect_state(const std::string& identity,const Parameters& params,unsigned rate,unsigned channels,
+                                     const std::vector<std::string>& allowed,Lv2State& state,std::string& error){
+    error.clear();
+#ifdef __linux__
+    if(!identity.starts_with("lv2:")||std::find(allowed.begin(),allowed.end(),identity)==allowed.end()){
+        error="LV2 effect not in the local qualified catalog";return false;
+    }
+    auto id=identity.substr(4);auto sep=id.find('\t');
+    Lv2Engine engine;
+    if(sep==std::string::npos||!engine.open(id.substr(0,sep),id.substr(sep+1),rate,channels,error))return false;
+    for(auto& [key,value]:params){
+        int i=engine.find(key);
+        if(i<0||!engine.valid(unsigned(i),value)){error="Invalid LV2 parameter: "+key;return false;}
+        engine.set(unsigned(i),value);
+    }
+    if(!engine.prepare_latency(error))return false;
+    std::array<float,8> samples{};std::array<float*,8> planes{};
+    for(unsigned c=0;c<channels;++c)planes[c]=&samples[c];
+    engine.process(planes.data(),channels,1);
+    auto captured=engine.snapshot(error);
+    if(!captured)return false;
+    state=std::move(captured);return true;
+#else
+    error="LV2 effect hosting requires Linux";return false;
 #endif
 }
 inline bool graph_control_id(std::string_view id){
@@ -291,7 +317,7 @@ public:
         bool changed=false;
         for(unsigned i=0;i<before.nodes.size();++i){
             const auto& old=before.nodes[i];const auto& node=after.nodes[i];
-            if(old.effect!=node.effect||old.inputs!=node.inputs||old.clap_state!=node.clap_state){
+            if(old.effect!=node.effect||old.inputs!=node.inputs||old.clap_state!=node.clap_state||old.lv2_state!=node.lv2_state){
                 error="Graph topology changed";return false;
             }
             if(old.params==node.params)continue;
@@ -390,6 +416,7 @@ public:
             auto& n=s.nodes[i];
             if(n.inputs.empty()||n.inputs.size()>8||n.params.size()>((n.effect.starts_with("ladspa:")||n.effect.starts_with("clap:")||n.effect.starts_with("lv2:"))?259:24))return fail("Invalid node input or parameter count");
             if(n.clap_state&&(!n.effect.starts_with("clap:")||!n.params.empty()||n.clap_state->size()>graph_clap_state_limit))return fail("Invalid CLAP native state");
+            if(n.lv2_state&&(!n.effect.starts_with("lv2:")||n.lv2_state->empty()||n.lv2_state->size()>graph_lv2_state_limit))return fail("Invalid LV2 native state");
             edges+=n.inputs.size();if(edges>32)return fail("At most 32 edges");
             for(auto& e:n.inputs)if(e.source<-1||e.source>=count||!std::isfinite(e.weight)||std::abs(e.weight)>4)return fail("Invalid edge");
         }
@@ -579,6 +606,7 @@ public:
                 auto engine=std::make_unique<Lv2Engine>();
                 std::string reason;
                 if(!engine->open(id.substr(0,sep),id.substr(sep+1),rate,channels,reason))return fail("Cannot prepare LV2 effect: "+reason);
+                if(spec.lv2_state&&!engine->restore_state(*spec.lv2_state,reason))return fail("Cannot restore LV2 state: "+reason);
                 for(auto& [key,value]:spec.params){
                     int index=engine->find(key);
                     if(index<0||!engine->valid(unsigned(index),value))return fail("Invalid LV2 parameter: "+key);

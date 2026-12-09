@@ -110,7 +110,10 @@ def details(info):
     reports = info.get("reports_latency", False)
     if type(reports) is not bool:
         raise ValueError("invalid latency declaration")
-    return {"channels": info["channels"], "parameters": params, "reports_latency": reports, **aux}
+    state = info.get("state_interface", False)
+    if type(state) is not bool:
+        raise ValueError("invalid state interface declaration")
+    return {"channels": info["channels"], "parameters": params, "reports_latency": reports, "state_interface": state, **aux}
 
 
 def main():

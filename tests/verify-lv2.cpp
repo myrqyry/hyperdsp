@@ -26,6 +26,23 @@ int main(int argc,char** argv){
     if(std::abs(l[0]-.4*expected)>1e-5)return 10;
     std::printf("LV2_PCM_PASS=1 gain=%g left=%g right=%g\n",value,l[0],r[0]);
     if(uri=="urn:hyperdsp:lv2:gain"){
+        Lv2Engine capture;
+        if(!capture.open(bundle,uri,48000,2,error))return 22;
+        capture.set(capture.find("latch"),.5);
+        l.fill(.4f);r.fill(-.2f);capture.process(p,2,317);
+        capture.set(capture.find("latch"),0);
+        auto state=capture.snapshot(error);
+        if(!state||state->empty())return 22;
+        Lv2Engine restored;
+        if(!restored.open(bundle,uri,48000,2,error)||!restored.restore_state(*state,error))return 23;
+        l.fill(.4f);r.fill(-.2f);restored.process(p,2,317);
+        if(std::abs(l[0]-.2f)>1e-6||std::abs(r[0]+.1f)>1e-6)return 24;
+        auto truncated=*state;truncated.pop_back();
+        Lv2Engine invalid;
+        if(!invalid.open(bundle,uri,48000,2,error)||invalid.restore_state(truncated,error))return 25;
+        capture.set(capture.find("latch"),2);
+        capture.process(p,2,317);
+        if(capture.snapshot(error))return 26;
         Lv2Engine rejected;
         if(rejected.open(bundle,"urn:hyperdsp:lv2:unsupported",48000,2,error)||error.find("required")==error.npos)return 11;
         int cv=e.find("cv");

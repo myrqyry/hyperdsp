@@ -11,7 +11,7 @@ struct Lv2ParameterHint {
 struct Lv2CatalogEntry {
     std::string path,id,name;
     unsigned channels=0,unconnected_ports=0,discarded_cv_outputs=0,latency_samples=0;
-    bool latency_known=false;
+    bool latency_known=false,state_interface=false;
     std::vector<Lv2ParameterHint> parameters;
     std::string effect_id()const{return "lv2:"+path+"\t"+id;}
 };
@@ -37,7 +37,7 @@ inline std::vector<Lv2CatalogEntry> read_lv2_catalog(const std::string& path){
             bool valid=obs_data_get_bool(item,"qualified")&&ch>=1&&ch<=8&&platform::absolute_library_path(e.path)&&
                 platform::native_path(e.path).extension()==".lv2"&&text(e.id,4096)&&text(e.name,4096)&&e.effect_id().size()<=4096;
             if(valid){
-                e.channels=unsigned(ch);
+                e.channels=unsigned(ch);e.state_interface=obs_data_get_bool(item,"state_interface");
                 auto disconnected=obs_data_get_int(item,"unconnected_ports"),discarded=obs_data_get_int(item,"discarded_cv_outputs");
                 valid=disconnected>=0&&disconnected<=256&&discarded>=0&&discarded<=256;
                 e.unconnected_ports=unsigned(disconnected);e.discarded_cv_outputs=unsigned(discarded);

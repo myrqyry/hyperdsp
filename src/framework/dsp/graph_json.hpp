@@ -31,7 +31,7 @@ inline bool parse(const std::string& raw,GraphSpec& spec,std::string& error){
     json_array_foreach(nodes,index,n){
         auto* effect=json_object_get(n,"effect");auto* inputs=json_object_get(n,"inputs");
         auto* params=json_object_get(n,"params");
-        if(!keys(n,{"effect","inputs","params","clap_state"})||!json_is_string(effect)||json_string_length(effect)>4096||
+        if(!keys(n,{"effect","inputs","params","clap_state","lv2_state"})||!json_is_string(effect)||json_string_length(effect)>4096||
             !json_is_array(inputs)||json_array_size(inputs)>8||(params&&(!json_is_object(params)||json_object_size(params)>259))){
             error="Invalid node "+std::to_string(index);return false;
         }
@@ -48,6 +48,17 @@ inline bool parse(const std::string& raw,GraphSpec& spec,std::string& error){
                json_string_length(state)>2*graph_clap_state_limit){error="Invalid CLAP native state";return false;}
             node.clap_state=decode_clap_state({json_string_value(state),json_string_length(state)});
             if(!node.clap_state){error="Invalid CLAP native state encoding";return false;}
+        }
+        if(auto* state=json_object_get(n,"lv2_state")){
+            if(!node.effect.starts_with("lv2:")||!json_is_string(state)||
+               json_string_length(state)>2*graph_lv2_state_limit){error="Invalid LV2 native state";return false;}
+            node.lv2_state=decode_clap_state({json_string_value(state),json_string_length(state)});
+            auto sep=node.effect.find('\t');
+            std::vector<lv2_state::Property> properties;
+            if(!node.lv2_state||sep==std::string::npos||
+               !lv2_state::decode(*node.lv2_state,std::string_view(node.effect).substr(sep+1),properties)){
+                error="Invalid LV2 native state encoding";return false;
+            }
         }
         size_t ei;json_t* e;
         json_array_foreach(inputs,ei,e){

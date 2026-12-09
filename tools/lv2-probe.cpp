@@ -50,7 +50,7 @@ int main(int argc,char** argv){
             lv2_live::Bundle b;if(!b.load(bundle))return fail("Invalid bundle");
             lv2_live::Layout layout;std::string error;
             if(!lv2_live::inspect(b,b.get(id),layout,error))return fail(error);
-            return emit(json_pack("{s:i,s:o,s:b,s:i,s:i,s:b}","channels",int(layout.in.size()),"parameters",controls(layout),"latency_known",0,"unconnected_ports",int(layout.unconnected.size()),"discarded_cv_outputs",int(layout.cv_out.size()),"reports_latency",layout.latency_port>=0));
+            return emit(json_pack("{s:i,s:o,s:b,s:i,s:i,s:b,s:b}","channels",int(layout.in.size()),"parameters",controls(layout),"latency_known",0,"unconnected_ports",int(layout.unconnected.size()),"discarded_cv_outputs",int(layout.cv_out.size()),"reports_latency",layout.latency_port>=0,"state_interface",layout.state));
         }
         if(cmd=="check"&&(argc==4||argc==6)){
             unsigned width=0;
