@@ -358,7 +358,7 @@ public:
         for(unsigned t=0;t<song_tracks;++t){auto v=song.tracks[t];
             float gain=.22f;
             if(v.engine==clap_engine_id){
-#ifdef __linux__
+#ifdef HYPERDSP_CLAP_ENGINE_AVAILABLE
                 if(std::find(allowed.begin(),allowed.end(),v.clap_id)==allowed.end())throw std::runtime_error("CLAP instrument missing from local scanned catalog");
                 voices_[t]=std::make_unique<ClapInstrument>(v.clap_id,rate,gain,v.clap_params,v.clap_state);
 #else

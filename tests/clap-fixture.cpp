@@ -4,6 +4,7 @@
 #include <new>
 #include <atomic>
 #include <cstdlib>
+#include <thread>
 struct Gain {
     clap_plugin_t plugin{};
     bool synth=false,mono=false,restart_once=false;
@@ -48,6 +49,11 @@ static const clap_plugin_params_t params{
     }
 };
 static std::atomic<bool> restart_sent{false};
+static std::thread::id lifecycle_thread;
+static std::atomic<uint32_t> callback_count{0},deinit_count{0};
+extern "C" CLAP_EXPORT bool CLAP_ABI clap_fixture_lifecycle_thread(){return lifecycle_thread==std::this_thread::get_id();}
+extern "C" CLAP_EXPORT uint32_t CLAP_ABI clap_fixture_callback_count(){return callback_count.load();}
+extern "C" CLAP_EXPORT uint32_t CLAP_ABI clap_fixture_deinit_count(){return deinit_count.load();}
 static bool init(const clap_plugin_t* p){
     auto& g=self(p);g.restart_once=std::getenv("HYPERDSP_TEST_CLAP_RESTART_ONCE")!=nullptr;g.thread_check=static_cast<const clap_host_thread_check_t*>(g.host->get_extension(g.host,CLAP_EXT_THREAD_CHECK));
     if(!g.thread_check||!g.thread_check->is_main_thread(g.host)||g.thread_check->is_audio_thread(g.host))return false;
@@ -82,7 +88,7 @@ static clap_process_status process(const clap_plugin_t* p,const clap_process_t* 
             }
         }
         if(h->space_id==CLAP_CORE_EVENT_SPACE_ID&&h->type==CLAP_EVENT_PARAM_VALUE&&h->size==sizeof(clap_event_param_value_t)){
-            auto* e=reinterpret_cast<const clap_event_param_value_t*>(h);if(e->param_id==17)g.gain=e->value;
+            auto* e=reinterpret_cast<const clap_event_param_value_t*>(h);if(e->param_id==17){g.gain=e->value;g.host->request_callback(g.host);}
             if(e->param_id==18&&e->value==1&&(!g.restart_once||!restart_sent.exchange(true)))g.host->request_restart(g.host);
         }
     }
@@ -137,7 +143,7 @@ static const void* extension(const clap_plugin_t* p,const char* id){
     if(!std::strcmp(id,CLAP_EXT_PARAMS))return &params;
     return nullptr;
 }
-static void callback(const clap_plugin_t* p){auto& g=self(p);g.callback_seen=g.thread_check->is_main_thread(g.host)&&!g.thread_check->is_audio_thread(g.host);}
+static void callback(const clap_plugin_t* p){auto& g=self(p);g.callback_seen=g.thread_check->is_main_thread(g.host)&&!g.thread_check->is_audio_thread(g.host);if(g.callback_seen&&lifecycle_thread==std::this_thread::get_id())++callback_count;}
 static const clap_plugin_factory_t factory{
     [](const clap_plugin_factory_t*){return uint32_t(3);},
     [](const clap_plugin_factory_t*,uint32_t i)->const clap_plugin_descriptor_t*{return i==0?&desc:i==1?&synthDesc:i==2?&monoDesc:nullptr;},
@@ -147,4 +153,4 @@ static const clap_plugin_factory_t factory{
         g->synth=synth;g->mono=mono;g->host=h;g->plugin={mono?&monoDesc:synth?&synthDesc:&desc,g,init,destroy,activate,deactivate,start,stop,reset,process,extension,callback};return &g->plugin;
     }
 };
-extern "C" CLAP_EXPORT const clap_plugin_entry_t clap_entry{CLAP_VERSION,[](const char*){return true;},[]{},[](const char* id)->const void*{return !std::strcmp(id,CLAP_PLUGIN_FACTORY_ID)?&factory:nullptr;}};
+extern "C" CLAP_EXPORT const clap_plugin_entry_t clap_entry{CLAP_VERSION,[](const char*){lifecycle_thread=std::this_thread::get_id();return true;},[]{if(lifecycle_thread==std::this_thread::get_id())++deinit_count;},[](const char* id)->const void*{return !std::strcmp(id,CLAP_PLUGIN_FACTORY_ID)?&factory:nullptr;}};

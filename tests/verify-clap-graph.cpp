@@ -5,6 +5,9 @@
 #include <thread>
 using namespace hyperdsp;
 int main(int argc,char** argv){
+#ifdef HYPERDSP_CLAP_MAIN_OWNER
+    if(!clap_live::Service::instance().bind_main_thread())return 2;
+#endif
     if(argc!=3&&argc!=5)return 2;
     std::string id=std::string("clap:")+argv[1]+"\t"+argv[2],error;
     std::vector<std::string> allowed{id};

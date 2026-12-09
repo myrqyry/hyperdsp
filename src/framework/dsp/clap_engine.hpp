@@ -1,8 +1,11 @@
 #pragma once
 #include "clap_state.hpp"
-// Linux headless CLAP effects. Lifecycle belongs to a single non-audio
-// service thread; the existing graph handoff owns processing and retirement.
-#ifdef __linux__
+// Headless CLAP engine. Linux production uses a dedicated lifecycle worker.
+// Explicit main-owner mode is for standalone hosts that pump lifecycle jobs
+// on the program main thread. OBS does not opt in until its teardown and
+// transaction dispatch have been qualified on non-Linux platforms.
+#if defined(__linux__) || defined(HYPERDSP_CLAP_MAIN_OWNER)
+#define HYPERDSP_CLAP_ENGINE_AVAILABLE 1
 #include "../../../third_party/clap/include/clap/clap.h"
 #include "../../platform/native_library.hpp"
 #include <algorithm>
@@ -17,12 +20,22 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#ifndef _WIN32
 #include <pthread.h>
+#endif
+#include <stdexcept>
 #include <vector>
 #include <cstring>
 
 namespace hyperdsp {
 namespace clap_live {
+#ifdef _WIN32
+using AudioThreadId=DWORD;
+inline AudioThreadId current_audio_thread() noexcept{return GetCurrentThreadId();}
+#else
+using AudioThreadId=pthread_t;
+inline AudioThreadId current_audio_thread() noexcept{return pthread_self();}
+#endif
 struct Library {
     void* handle=nullptr;
     const clap_plugin_entry_t* entry=nullptr;
@@ -46,6 +59,9 @@ class Service {
     std::map<std::string,std::weak_ptr<Library>> libraries_;
     std::map<void*,std::function<void()>> callbacks_;
     std::thread worker_;
+#ifdef HYPERDSP_CLAP_MAIN_OWNER
+    std::thread::id main_owner_{};
+#else
     void loop(){
         for(;;){
             std::vector<std::function<void()>> jobs;
@@ -60,11 +76,52 @@ class Service {
             for(auto& [_,cb]:callbacks_)cb();
         }
     }
+#endif
 public:
+#ifdef HYPERDSP_CLAP_MAIN_OWNER
+    Service()=default;
+    ~Service()=default;
+    // Bind once, from the embedding application's main thread before using
+    // any plugin. The owner must keep pumping while workers await jobs.
+    bool bind_main_thread(){
+#ifdef __APPLE__
+        if(!pthread_main_np())return false;
+#endif
+        std::lock_guard lock(mutex_);
+        auto now=std::this_thread::get_id();
+        if(main_owner_!=std::thread::id{}&&main_owner_!=now)return false;
+        main_owner_=now;return true;
+    }
+    bool ready(){
+        std::lock_guard lock(mutex_);return main_owner_!=std::thread::id{};
+    }
+    bool pump(){
+        std::vector<std::function<void()>> jobs;
+        {
+            std::lock_guard lock(mutex_);
+            if(main_owner_!=std::this_thread::get_id())return false;
+            jobs.swap(jobs_);
+        }
+        for(auto& job:jobs)job();
+        for(auto& [_,cb]:callbacks_)cb();
+        return true;
+    }
+#else
     Service():worker_([this]{loop();}){}
     ~Service(){{std::lock_guard lock(mutex_);stop_=true;}cv_.notify_one();worker_.join();}
+    bool ready()const noexcept{return true;}
+#endif
     static Service& instance(){static Service service;return service;}
     template<class Fn> auto call(Fn fn){
+#ifdef HYPERDSP_CLAP_MAIN_OWNER
+        bool owner=false;
+        {
+            std::lock_guard lock(mutex_);
+            if(main_owner_==std::thread::id{})throw std::logic_error("CLAP main owner not bound");
+            owner=main_owner_==std::this_thread::get_id();
+        }
+        if(owner)return fn();
+#endif
         auto task=std::make_shared<std::packaged_task<decltype(fn())()>>(std::move(fn));
         auto result=task->get_future();
         {std::lock_guard lock(mutex_);jobs_.emplace_back([task]{(*task)();});}
@@ -95,12 +152,12 @@ class ClapEngine {
     static constexpr unsigned block=256,max_params=256;
     // A symbolic audio owner may migrate between serialized calls. Avoid
     // first-use dynamic TLS allocation on the host callback.
-    static_assert(std::atomic<pthread_t>::is_always_lock_free);
-    std::atomic<pthread_t> audio_owner_{};
+    static_assert(std::atomic<clap_live::AudioThreadId>::is_always_lock_free);
+    std::atomic<clap_live::AudioThreadId> audio_owner_{};
     struct AudioScope {
         ClapEngine* self;
-        explicit AudioScope(ClapEngine* engine):self(engine){self->audio_owner_.store(pthread_self(),std::memory_order_release);}
-        ~AudioScope(){self->audio_owner_.store(pthread_t{},std::memory_order_release);}
+        explicit AudioScope(ClapEngine* engine):self(engine){self->audio_owner_.store(clap_live::current_audio_thread(),std::memory_order_release);}
+        ~AudioScope(){self->audio_owner_.store(clap_live::AudioThreadId{},std::memory_order_release);}
     };
     std::thread::id owner_;
     std::shared_ptr<clap_live::Library> library_;
@@ -123,7 +180,7 @@ class ClapEngine {
     static const void* extension(const clap_host_t*,const char* id){
         static const clap_host_thread_check_t thread{
             [](const clap_host_t* h){return std::this_thread::get_id()==self(h).owner_;},
-            [](const clap_host_t* h){return self(h).audio_owner_.load(std::memory_order_acquire)==pthread_self();}
+            [](const clap_host_t* h){return self(h).audio_owner_.load(std::memory_order_acquire)==clap_live::current_audio_thread();}
         };
         return id&&!std::strcmp(id,CLAP_EXT_THREAD_CHECK)?&thread:nullptr;
     }
@@ -176,7 +233,7 @@ public:
     ClapEngine& operator=(const ClapEngine&)=delete;
     ~ClapEngine(){if(opened_)clap_live::Service::instance().call([this]{close();});}
     bool open(const std::string& file,const std::string& id,unsigned rate,unsigned channels,bool instrument=false,const ClapState& state={},bool rawMidi=false){
-        if((state&&state->size()>clap_state_limit)||opened_||!platform::absolute_library_path(file)||id.empty()||channels<1||channels>8)return false;
+        if((state&&state->size()>clap_state_limit)||opened_||!platform::absolute_library_path(file)||id.empty()||channels<1||channels>8||!clap_live::Service::instance().ready())return false;
         opened_=true;channels_=channels;instrument_=instrument;
         return clap_live::Service::instance().call([&,this]{
             owner_=std::this_thread::get_id();

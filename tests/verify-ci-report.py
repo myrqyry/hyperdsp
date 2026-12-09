@@ -5,7 +5,7 @@ import xml.etree.ElementTree as ET
 
 expected = (Path(__file__).with_name("ci-test-inventory.txt")).read_text().splitlines()
 if "--linux" in sys.argv[3:]:
-    expected += ["clap-graph", "clap-graph-catalog", "clap-obs", "clap-song", "clap-song-mono", "clap-midi-obs", "clap-native-midi-obs", "clap-editor"]
+    expected += ["clap-graph-catalog", "clap-obs", "clap-midi-obs", "clap-native-midi-obs", "clap-editor"]
 cases = ET.parse(sys.argv[1]).findall(".//testcase")
 names = [case.get("name") for case in cases]
 if sorted(names) != sorted(expected) or len(cases) < int(sys.argv[2]):

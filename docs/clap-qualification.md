@@ -117,3 +117,42 @@ resize drag, audible audition, automation gesture recording, factory preset
 discovery, live-instance editing and other operating systems remain pending.
 
 Native draft editor verification: 15 focused regressions passed after adding the silent processing worker. The opt-in Xvfb integration run passed all four cases (catalog, native editor, Builder and shape/song editor), with the actual helper capture returning fixture gain 0.75 and live settings unchanged until Apply/Save; Builder discard preserved the draft. Installed Nekobi and DISTRHO 3 Band EQ opened and round-tripped 133/122 state bytes respectively. Actual X11 mouse wheel interaction changed Nekobi volume 75 to 100 and captured the changed native state. Staged installation included the executable and resolved Qt dependencies. Full-suite, physical desktop and cross-platform qualification remain pending.
+
+### Portable main-thread ownership checkpoint
+
+The shared headless CLAP engine also supports an explicit main-owner mode
+for standalone embedding and qualification. Bind it once on the program
+main thread before preparing any plugin; lifecycle jobs from other threads
+are queued and the owner services them through pump(). Calls by the owner
+execute directly, and re-binding/pumping from another thread is refused.
+On macOS the binding additionally checks pthread_main_np(). On Windows the
+embedding caller is responsible for binding on its application main thread.
+Audio-thread identity uses a lock-free atomic native thread identifier
+(GetCurrentThreadId on Windows, pthread_self on POSIX); the process path
+never waits on the lifecycle queue. The Linux OBS module retains its
+existing dedicated service worker.
+
+Standalone graph and song qualification targets now compile the main-owner
+mode on Windows/macOS. The cross-platform test inventory requires the
+main-owner lifecycle test, graph state and preview/audition, and mono/stereo
+instrument composition tests. The new test uses the actual dynamically
+loaded fixture's independent lifecycle-thread record and callback/deinit
+counters; it queues preparation, snapshot and destruction from workers and
+verifies the main thread services them. The same owner mode was compiled
+and exercised locally on Linux with the complete graph and song fixtures
+and installed DISTRHO 3 Band EQ (native-state relative PCM error 6.51e-8)
+and Nekobi (rendered RMS 0.0164532). This does not prove native Windows or
+macOS compilation or playback.
+
+**Production gating:** non-Linux OBS hosting is not enabled by this change.
+The CLAP thread-check contract explicitly requires the actual program main
+thread on Windows/macOS. The standalone pump contract requires the owner
+not to block while a worker awaits a lifecycle job. OBS source teardown,
+preview/export future destruction, graph control locks and plugin retirement
+must be integrated with cancellation-safe dispatch and lifetime ownership
+before enabling this mode in the module. Do not simply remove Linux guards
+or use a blocking UI-thread invocation behind existing worker joins.
+Flat-file qualification does not imply macOS bundle support, and no new
+native GUI or dynamic port support is claimed.
+
+Portable lifecycle verification: 17 focused regressions passed against the rebuilt Linux module and core tests. The final inventory check found two pre-existing Opus OBS tests missing from the exact-name CI list; both are now included, and all 109 configured test names match the required inventory. Full-suite and native Windows/macOS qualification remain outstanding.

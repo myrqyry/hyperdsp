@@ -75,7 +75,7 @@ inline constexpr size_t graph_clap_state_limit=24*1024;
 inline bool capture_clap_effect_state(const std::string& identity,const Parameters& params,unsigned rate,unsigned channels,
                                       const std::vector<std::string>& allowed,ClapState& state,std::string& error){
     error.clear();
-#ifdef __linux__
+#ifdef HYPERDSP_CLAP_ENGINE_AVAILABLE
     if(!identity.starts_with("clap:")||std::find(allowed.begin(),allowed.end(),identity)==allowed.end()){
         error="CLAP effect not in the local scanned catalog";return false;
     }
@@ -154,7 +154,7 @@ public:
 private:
     struct Node {
         std::variant<GainNode,std::unique_ptr<Amp>,std::unique_ptr<Pedal>,std::unique_ptr<Color>,std::unique_ptr<Spectral>,std::unique_ptr<NativeFilter>,std::unique_ptr<Dynamics>,std::unique_ptr<Multiband>,std::unique_ptr<Stereo>,std::unique_ptr<Transient>,std::unique_ptr<BandTransient>,std::unique_ptr<DynamicEq>,std::unique_ptr<TimeEffect>,std::unique_ptr<Space>,std::unique_ptr<Formant>,std::unique_ptr<MicNode>,std::unique_ptr<LadspaEngine>
-#ifdef __linux__
+#ifdef HYPERDSP_CLAP_ENGINE_AVAILABLE
         ,std::unique_ptr<ClapEngine>
 #endif
         > engine{GainNode{}};
@@ -327,7 +327,7 @@ public:
     bool latency_known()const{return !unknown_latency_;}
     // Only the immutable variant and the engine's atomic fault flag are read.
     bool external_failed()const{
-#ifdef __linux__
+#ifdef HYPERDSP_CLAP_ENGINE_AVAILABLE
         for(auto& n:nodes_)if(auto* e=std::get_if<std::unique_ptr<ClapEngine>>(&n.engine);!n.bypassed&&e&&(*e)->failed())return true;
 #endif
         return false;
@@ -539,7 +539,7 @@ public:
                 auto engine=std::make_unique<Formant>();
                 if(!bind_native(n,engine.get(),settings,formant_parameters,mappings[i],g->values_))return fail("Invalid continuous parameter binding: "+spec.effect);
                 engine->reset(rate,settings);n.engine=std::move(engine);
-#ifdef __linux__
+#ifdef HYPERDSP_CLAP_ENGINE_AVAILABLE
             }else if(spec.effect.starts_with("clap:")){
                 if(std::find(allowed.begin(),allowed.end(),spec.effect)==allowed.end())return fail("CLAP effect not in the local scanned catalog");
                 auto id=spec.effect.substr(5);auto sep=id.find('\t');

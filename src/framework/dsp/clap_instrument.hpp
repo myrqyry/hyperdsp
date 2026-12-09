@@ -7,7 +7,7 @@ namespace hyperdsp {
 inline constexpr unsigned clap_engine_id=1002;
 using ClapPatch=std::map<uint32_t,double>;
 }
-#ifdef __linux__
+#ifdef HYPERDSP_CLAP_ENGINE_AVAILABLE
 namespace hyperdsp {
 class ClapInstrument final:public Instrument {
     ClapEngine engine_;

@@ -14,7 +14,11 @@ chip-instrument
 chip-mono
 chip-obs
 clap-discovery
+clap-graph
+clap-main-owner
 clap-probe
+clap-song
+clap-song-mono
 clock-obs
 clock-sync
 color
@@ -59,6 +63,7 @@ multiband
 multiband-obs
 native-filter
 native-obs
+opus-44100-obs
 opus-async
 opus-async-obs
 opus-bwe-async
@@ -66,6 +71,7 @@ opus-dred
 opus-dred-obs
 opus-lab
 opus-obs
+opus-surround-obs
 pedal-core
 pedal-obs
 portable-discovery

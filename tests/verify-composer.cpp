@@ -17,7 +17,10 @@ static std::vector<float> render(SongPlayer& player,unsigned frames,unsigned blo
 }
 static double rms(const std::vector<float>& a,unsigned l,unsigned r){double s=0;for(unsigned i=l;i<r;++i)s+=a[i]*a[i];return std::sqrt(s/(r-l));}
 int main(int argc,char** argv){
-#ifdef __linux__
+#ifdef HYPERDSP_CLAP_MAIN_OWNER
+    if(!clap_live::Service::instance().bind_main_thread())return 2;
+#endif
+#ifdef HYPERDSP_CLAP_ENGINE_AVAILABLE
     if(argc==2||argc==3){
         const bool fixture=argc==2||std::string_view(argv[2])=="org.hyperdsp.test.mono";
         std::string id=std::string("clap:")+argv[1]+"\t"+(argc==2?"org.hyperdsp.test.synth":argv[2]);
