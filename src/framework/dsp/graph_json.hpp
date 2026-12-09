@@ -31,7 +31,7 @@ inline bool parse(const std::string& raw,GraphSpec& spec,std::string& error){
     json_array_foreach(nodes,index,n){
         auto* effect=json_object_get(n,"effect");auto* inputs=json_object_get(n,"inputs");
         auto* params=json_object_get(n,"params");
-        if(!keys(n,{"effect","inputs","params"})||!json_is_string(effect)||json_string_length(effect)>4096||
+        if(!keys(n,{"effect","inputs","params","clap_state"})||!json_is_string(effect)||json_string_length(effect)>4096||
             !json_is_array(inputs)||json_array_size(inputs)>8||(params&&(!json_is_object(params)||json_object_size(params)>259))){
             error="Invalid node "+std::to_string(index);return false;
         }
@@ -42,6 +42,12 @@ inline bool parse(const std::string& raw,GraphSpec& spec,std::string& error){
                 if(!json_is_number(value)){error="Non-numeric parameter";return false;}
                 node.params.emplace(key,json_number_value(value));
             }
+        }
+        if(auto* state=json_object_get(n,"clap_state")){
+            if(!node.effect.starts_with("clap:")||!node.params.empty()||!json_is_string(state)||
+               json_string_length(state)>2*graph_clap_state_limit){error="Invalid CLAP native state";return false;}
+            node.clap_state=decode_clap_state({json_string_value(state),json_string_length(state)});
+            if(!node.clap_state){error="Invalid CLAP native state encoding";return false;}
         }
         size_t ei;json_t* e;
         json_array_foreach(inputs,ei,e){

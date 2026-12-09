@@ -86,6 +86,25 @@ int main(int argc,char** argv){
                     clap=clap&&nodes.size()==1&&nodes[0].toObject().value("params").toObject().value("param_17").toDouble()==.5;
                     auto* appliedBefore=obs_source_get_settings(filter);
                     std::string acceptedBefore=obs_data_get_string(appliedBefore,"graph_json");obs_data_release(appliedBefore);
+                    auto* capture=builder.findChild<QPushButton*>("captureClapEffectState");
+                    clap=clap&&capture;
+                    if(capture){
+                        capture->click();
+                        for(int i=0;i<150&&!builder.draft().value("nodes").toArray()[0].toObject().contains("clap_state");++i)widget_events.qWait(20);
+                        auto frozen=builder.draft().value("nodes").toArray()[0].toObject();
+                        clap=clap&&frozen.value("clap_state").isString()&&frozen.value("params").toObject().isEmpty();
+                        auto* reset=builder.findChild<QPushButton*>("clearClapEffectState");
+                        clap=clap&&reset&&!builder.findChild<QDoubleSpinBox*>("param_param_17");
+                        auto snapshot=builder.draft();
+                        // Native state survives the existing preset document storage.
+                        hyperdsp::BuilderStorage store(storage.filePath("state-preset-fixture"));
+                        QString error;
+                        auto saved=store.savePreset("CLAP native state",{snapshot,{},{}},error);
+                        hyperdsp::BuilderDocument restored;
+                        clap=clap&&!saved.isEmpty()&&store.readPreset(saved,restored,error)&&restored.graph==snapshot;
+                        if(reset){reset->click();clap=clap&&!builder.draft().value("nodes").toArray()[0].toObject().contains("clap_state");}
+                        builder.setDraft(snapshot);
+                    }
                     auto* p=builder.findChild<QPushButton*>("runPreview");
                     auto* status=builder.findChild<QLabel*>("previewStatus");
                     auto* a=builder.findChild<QPushButton*>("renderAudition");
@@ -115,7 +134,7 @@ int main(int argc,char** argv){
                     }else clap=false;
                     widget_events.mouseClick(apply,Qt::LeftButton);
                     auto* applied=obs_source_get_settings(filter);
-                    clap=clap&&std::string(obs_data_get_string(applied,"graph_json")).find("org.hyperdsp.test.gain")!=std::string::npos;
+                    clap=clap&&std::string(obs_data_get_string(applied,"graph_json")).find("org.hyperdsp.test.gain")!=std::string::npos&&std::string(obs_data_get_string(applied,"graph_json")).find("clap_state")!=std::string::npos;
                     obs_data_release(applied);
                 }
                 std::printf("BUILDER_CLAP_PASS=%d\n",clap);

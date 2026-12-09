@@ -43,11 +43,11 @@ static void stream(obs_source_t* source,unsigned rounds){
         std::this_thread::sleep_until(start+std::chrono::milliseconds(10*(k+1)));
     }
 }
-static std::string graph(const std::string& id,double value,const char* param="param_17"){
+static std::string graph(const std::string& id,double value,const char* param="param_17",const char* state=nullptr){
     auto* root=obs_data_create();auto* nodes=obs_data_array_create();auto* node=obs_data_create();
     auto* params=obs_data_create();auto* edges=obs_data_array_create();auto* edge=obs_data_create();
     obs_data_set_int(root,"schema",1);obs_data_set_int(root,"output",0);
-    obs_data_set_string(node,"effect",id.c_str());obs_data_set_double(params,param,value);obs_data_set_obj(node,"params",params);
+    obs_data_set_string(node,"effect",id.c_str());if(state)obs_data_set_string(node,"clap_state",state);else obs_data_set_double(params,param,value);obs_data_set_obj(node,"params",params);
     obs_data_set_int(edge,"source",-1);obs_data_set_double(edge,"weight",1);obs_data_array_push_back(edges,edge);
     obs_data_set_array(node,"inputs",edges);obs_data_array_push_back(nodes,node);obs_data_set_array(root,"nodes",nodes);
     std::string out=obs_data_get_json(root);
@@ -100,6 +100,23 @@ int main(int argc,char** argv){
     obs_data_set_string(settings,"graph_json",graph(id,.5).c_str());obs_source_update(filter,settings);
     auto recovered=measure();
     ok=ok&&stopped[0]<.0001&&reported&&std::abs(recovered[0]-.141421)<.003;
+    // Fixture state format is its native double, streamed byte by byte.
+    auto hex=[](double value){
+        std::string state;constexpr char digits[]="0123456789abcdef";
+        auto* bytes=reinterpret_cast<const unsigned char*>(&value);
+        for(unsigned i=0;i<sizeof(value);++i){state+=digits[bytes[i]>>4];state+=digits[bytes[i]&15];}
+        return state;
+    };
+    auto state=hex(.25);
+    obs_data_set_string(settings,"graph_json",graph(id,0,"param_17",state.c_str()).c_str());obs_source_update(filter,settings);
+    auto frozen=measure();
+    state=hex(.75);
+    obs_data_set_string(settings,"graph_json",graph(id,0,"param_17",state.c_str()).c_str());obs_source_update(filter,settings);
+    auto replaced=measure();
+    obs_data_set_string(settings,"graph_json",graph(id,0,"param_17","626164").c_str());obs_source_update(filter,settings);
+    auto stateRetained=measure();
+    ok=ok&&std::abs(frozen[0]-.0707107)<.003&&std::abs(replaced[0]-.212132)<.003&&std::abs(stateRetained[0]-replaced[0])<.003;
+    std::printf("CLAP_STATE_OBS quarter=%g replacement=%g retained=%g\n",frozen[0],replaced[0],stateRetained[0]);
     std::printf("CLAP_OBS stopped=%g reported=%d recovered=%g\n",stopped[0],reported,recovered[0]);
     std::printf("CLAP_OBS half=%g gain=%g retained=%g pass=%d\n",half[0],gain[0],retained[0],ok);
     obs_source_dec_active(source);obs_set_output_source(1,nullptr);obs_source_filter_remove(source,filter);

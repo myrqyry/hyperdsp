@@ -12,11 +12,42 @@
 #include <set>
 namespace hyperdsp {
 struct GraphEdge {int source=-1;double weight=1;bool operator==(const GraphEdge&)const=default;};
-struct GraphNode {std::string effect;Parameters params;std::vector<GraphEdge> inputs;};
+struct GraphNode {std::string effect;Parameters params;std::vector<GraphEdge> inputs;ClapState clap_state={};};
 struct GraphBinding {int node;std::string parameter;double low,high;bool operator==(const GraphBinding&)const=default;};
 struct GraphControl {std::string id,name;double initial=0;std::vector<GraphBinding> bindings;bool operator==(const GraphControl&)const=default;};
 struct GraphRoute {std::string control;RouteConfig config;std::string channel,category;bool operator==(const GraphRoute&)const=default;};
 struct GraphSpec {std::vector<GraphNode> nodes;int output=-1;std::vector<GraphControl> controls;std::vector<GraphRoute> routes;};
+// Keep the existing 64 KiB graph-document limit, including hex encoding.
+inline constexpr size_t graph_clap_state_limit=24*1024;
+inline bool capture_clap_effect_state(const std::string& identity,const Parameters& params,unsigned rate,unsigned channels,
+                                      const std::vector<std::string>& allowed,ClapState& state,std::string& error){
+    error.clear();
+#ifdef __linux__
+    if(!identity.starts_with("clap:")||std::find(allowed.begin(),allowed.end(),identity)==allowed.end()){
+        error="CLAP effect not in the local scanned catalog";return false;
+    }
+    auto id=identity.substr(5);auto sep=id.find('\t');
+    ClapEngine engine;
+    if(sep==std::string::npos||!engine.open(id.substr(0,sep),id.substr(sep+1),rate,channels)){
+        error="Cannot prepare compatible CLAP effect";return false;
+    }
+    for(auto& [key,value]:params){
+        int i=engine.find(key);
+        if(i<0||!engine.valid(unsigned(i),value)){error="Invalid CLAP parameter: "+key;return false;}
+        engine.set(unsigned(i),value);
+    }
+    std::array<float,8> samples{};std::array<float*,8> planes{};
+    for(unsigned c=0;c<channels;++c)planes[c]=&samples[c];
+    engine.process(planes.data(),channels,1);
+    auto captured=engine.snapshot();
+    if(!captured||captured->size()>graph_clap_state_limit){
+        error="Native effect state unavailable, failed or exceeds 24 KiB";return false;
+    }
+    state=std::move(captured);return true;
+#else
+    error="CLAP effect hosting requires Linux";return false;
+#endif
+}
 inline bool graph_control_id(std::string_view id){
     if(id.empty()||id.size()>32)return false;
     for(char c:id)if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_'))return false;
@@ -203,7 +234,7 @@ public:
         bool changed=false;
         for(unsigned i=0;i<before.nodes.size();++i){
             const auto& old=before.nodes[i];const auto& node=after.nodes[i];
-            if(old.effect!=node.effect||old.inputs!=node.inputs){
+            if(old.effect!=node.effect||old.inputs!=node.inputs||old.clap_state!=node.clap_state){
                 error="Graph topology changed";return false;
             }
             if(old.params==node.params)continue;
@@ -297,6 +328,7 @@ public:
         for(int i=0;i<count;++i){
             auto& n=s.nodes[i];
             if(n.inputs.empty()||n.inputs.size()>8||n.params.size()>((n.effect.starts_with("ladspa:")||n.effect.starts_with("clap:"))?259:24))return fail("Invalid node input or parameter count");
+            if(n.clap_state&&(!n.effect.starts_with("clap:")||!n.params.empty()||n.clap_state->size()>graph_clap_state_limit))return fail("Invalid CLAP native state");
             edges+=n.inputs.size();if(edges>32)return fail("At most 32 edges");
             for(auto& e:n.inputs)if(e.source<-1||e.source>=count||!std::isfinite(e.weight)||std::abs(e.weight)>4)return fail("Invalid edge");
         }
@@ -458,7 +490,7 @@ public:
                 auto id=spec.effect.substr(5);auto sep=id.find('\t');
                 if(sep==std::string::npos||id.find('\t',sep+1)!=std::string::npos)return fail("Invalid CLAP identity");
                 auto engine=std::make_unique<ClapEngine>();
-                if(!engine->open(id.substr(0,sep),id.substr(sep+1),rate,channels))return fail("Cannot prepare compatible CLAP effect");
+                if(!engine->open(id.substr(0,sep),id.substr(sep+1),rate,channels,false,spec.clap_state))return fail("Cannot prepare compatible CLAP effect");
                 for(auto& [key,value]:spec.params){
                     int index=engine->find(key);
                     if(index<0||!engine->valid(unsigned(index),value))return fail("Invalid CLAP parameter: "+key);

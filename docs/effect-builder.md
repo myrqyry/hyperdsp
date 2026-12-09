@@ -161,3 +161,24 @@ The new hyperdsp_graph_monitor_v3 caller-owned snapshot embeds the unchanged V2 
 Real OBS tests verify the parallel Dynamic EQ, compressor and multiband branches at 1.5 kHz, including -8.99995 dB EQ, -16.5263 dB compressor reduction (signed), -15.7453 dB mid-band gain, low/high neutral, independent detector peaks, analytical center/low-frequency response, invalid ABI size rejection, replacement and stale clearing. Qt tests select all three node types from actual applied audio. Both transient modes now report signed contour and gain; other effects without telemetry are excluded; standalone filters expose the same plots in a separate modeless analysis window via their native properties button; see [standalone analysis](filter-analysis.md). No physical device or worst-case callback benchmark.
 
 Transient node activity uses two bipolar meters per active band: normalized envelope contrast (decay/onset) and signed contour gain before wet/dry and trim. This is the last processed sample state, not a held peak, RMS or exact output gain. The graph selector includes both broadband and three-band nodes.
+
+### CLAP native effect snapshots (Linux)
+
+Select a CLAP effect node and use **Capture native snapshot**. The
+Builder prepares a separate catalog-approved effect with the selected
+draft's base parameters, processes a silent frame and captures its
+plugin-defined state on the lifecycle worker. Capture does not sample
+the live graph or modulation values. The UI remains responsive during
+capture; a changed draft or selection discards the result. Failure
+retains the numeric settings.
+
+A successful capture replaces the node's numeric overrides with its
+native state. The snapshot is stored in the graph, including local
+presets, recovery and JSON export. Base parameter controls are hidden
+while a snapshot is selected; **Clear snapshot (reset defaults)**
+restores numeric editing. Undo/redo is available through the existing
+draft history. Apply is required to change live audio. Macro bindings
+remain active and may override restored parameter values. The existing
+64 KiB graph limit is retained, with a maximum 24 KiB decoded state per
+effect. Larger native states are rejected. This is draft capture, not
+live GUI-state capture, factory preset discovery or crash isolation.

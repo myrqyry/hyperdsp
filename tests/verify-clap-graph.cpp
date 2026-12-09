@@ -5,9 +5,32 @@
 #include <thread>
 using namespace hyperdsp;
 int main(int argc,char** argv){
-    if(argc!=3)return 2;
+    if(argc!=3&&argc!=5)return 2;
     std::string id=std::string("clap:")+argv[1]+"\t"+argv[2],error;
     std::vector<std::string> allowed{id};
+    if(argc==5){
+        Parameters patch{{argv[3],std::stod(argv[4])}};
+        ClapState state;
+        if(!capture_clap_effect_state(id,patch,48000,2,allowed,state,error)||!state){
+            std::fprintf(stderr,"Native state capture: %s\n",error.c_str());return 7;
+        }
+        GraphSpec base{{{id,patch,{{-1,1}}}},0};
+        GraphSpec frozen=base;frozen.nodes[0].params.clear();frozen.nodes[0].clap_state=state;
+        auto a=PreparedGraph::prepare(base,48000,2,error,allowed);
+        auto b=PreparedGraph::prepare(frozen,48000,2,error,allowed);
+        if(!a||!b){std::fprintf(stderr,"Native state prepare: %s\n",error.c_str());return 8;}
+        double energy=0,difference=0;
+        for(unsigned block=0;block<64;++block){
+            std::array<float,256> l{},r{},x{},y{};
+            for(unsigned i=0;i<256;++i){x[i]=l[i]=.4f*std::sin((block*256+i)*6.283185307179586*1000/48000);y[i]=r[i]=.4f*l[i];}
+            float* first[]{l.data(),r.data()},*second[]{x.data(),y.data()};
+            a->process(first,2,256);b->process(second,2,256);
+            for(unsigned i=0;i<256;++i){energy+=l[i]*l[i]+r[i]*r[i];difference+=(l[i]-x[i])*(l[i]-x[i])+(r[i]-y[i])*(r[i]-y[i]);}
+        }
+        bool ok=!a->external_failed()&&!b->external_failed()&&energy>0&&std::isfinite(difference)&&difference/energy<1e-6;
+        std::printf("CLAP_REAL_STATE bytes=%zu relative_error=%g pass=%d\n",state->size(),std::sqrt(difference/energy),ok);
+        return ok?0:9;
+    }
     GraphSpec s{{{id,{{"param_17",.5}},{{-1,1}}}},0};
     GraphRuntime g;
     if(g.replace(s,48000,2,error)||!g.replace(s,48000,2,error,allowed)){
@@ -59,5 +82,32 @@ int main(int argc,char** argv){
         !audition_graph(restartJson,48000,2,AuditionSignal::Sine,1000,-12,{},allowed).ok;
     ok=ok&&measure(other,.5);
     std::printf("CLAP_PREVIEW_AUDITION preview=%d audition=%d independent=%d\n",preview.ok,audition.ok,ok);
+    ClapState state;
+    if(!capture_clap_effect_state(id,{{"param_17",.25}},48000,2,allowed,state,error)||!state)return 6;
+    auto native=s;native.controls.clear();native.nodes[0].clap_state=state;
+    ok=ok&&g.replace(native,48000,2,error,allowed)&&measure(g,.25)&&measure(other,.5);
+    auto macro=native;macro.controls={{"level","Level",.5,{{0,"param_17",0,2}}}};
+    ok=ok&&g.replace(macro,48000,2,error,allowed)&&measure(g,1);
+    ok=ok&&g.replace(native,48000,2,error,allowed)&&measure(g,.25);
+    auto broken=native;broken.nodes[0].clap_state=std::string("bad");
+    ok=ok&&!g.replace(broken,48000,2,error,allowed)&&measure(g,.25);
+    broken=native;broken.nodes[0].params["param_17"]=.5;
+    ok=ok&&!g.replace(broken,48000,2,error,allowed)&&measure(g,.25);
+    broken=native;broken.nodes[0].clap_state=std::string(graph_clap_state_limit+1,'x');
+    ok=ok&&!g.replace(broken,48000,2,error,allowed)&&measure(g,.25);
+    broken=native;broken.nodes[0].effect="gain";
+    ok=ok&&!g.replace(broken,48000,2,error,allowed)&&measure(g,.25);
+    auto* document=json_loads(raw.c_str(),0,nullptr);
+    auto* node=json_array_get(json_object_get(document,"nodes"),0);
+    json_object_del(node,"params");json_object_set_new(node,"clap_state",json_string(encode_clap_state(*state).c_str()));
+    auto* encoded=json_dumps(document,JSON_COMPACT);
+    GraphSpec parsed;
+    ok=ok&&graph_json::parse(encoded,parsed,error)&&parsed.nodes[0].clap_state==state;
+    auto response=preview_graph(encoded,48000,2,1000,-12,allowed);
+    ok=ok&&response.ok&&std::abs(response.output_rms_db-response.input_rms_db+12.0412)<.001;
+    std::free(encoded);json_object_set_new(node,"clap_state",json_string("zz"));
+    encoded=json_dumps(document,JSON_COMPACT);GraphSpec invalid;
+    ok=ok&&!graph_json::parse(encoded,invalid,error);std::free(encoded);json_decref(document);
+    std::printf("CLAP_EFFECT_STATE_PASS=%d\n",ok);
     std::printf("CLAP_GRAPH_PASS=%d\n",ok);return ok?0:1;
 }

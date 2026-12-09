@@ -52,7 +52,7 @@ frames with nonzero energy. All 13 focused CLAP, composition, Builder,
 Preview and Audition tests passed on Linux.
 
 Remaining: Windows and macOS live lifecycle dispatch, macOS bundles,
-effect graph opaque-state integration, live GUI state capture, native GUI
+live GUI state capture, native GUI
 embedding, live-source patch editing, nonzero-latency synths, dynamic
 ports/restart, per-plugin real-time qualification and graceful crash
 isolation. The unified CLI still reports native/LADSPA effects; the CLAP catalog is available via the separate tools and in Effect Builder. No production module was installed by this qualification.
@@ -77,3 +77,16 @@ deliberately leaves notes held during reset to preserve that regression.
 See [MIDI Instrument](midi-instrument.md#clap-synthesizers-linux).
 
 Linux qualification: all 17 focused tests passed, including both live MIDI dialects, existing Chip Lab and keyboard, composition and effect graph paths. Installed Nekobi passed the ALSA/OBS test with note RMS 0.0745671, panic RMS 0, recovered RMS 0.0372835 and retained endpoint across gain change. Synthetic ALSA sender only; physical controller, full suite and other platforms remain unqualified.
+
+Native effect-state snapshots reuse the instrument state streams in the
+existing graph compiler and Effect Builder. State restores before
+activation; changing only state requires a new prepared graph. Snapshot
+and nonempty base parameter overrides are mutually exclusive. Macros
+still override restored base values. Capture uses a separate draft
+instance, not the running graph, and a 24 KiB decoded per-node limit
+within the existing 64 KiB graph JSON limit. Preview, Audition, presets,
+recovery and export use the same graph representation. Invalid state
+fails closed and preserves the accepted graph. No native GUI capture or
+factory preset discovery is implied.
+
+Effect-state qualification: all ten focused CLAP/Builder/native/LADSPA graph tests passed. The real OBS fixture verified quarter-gain restoration, a state-only replacement, and corrupt-state rejection without changing accepted audio. Installed DISTRHO 3 Band EQ (Master -6 dB) round-tripped 123 state bytes; 16,384 rendered frames had relative RMS difference 6.51e-8 versus numeric preparation. Native snapshots are not a live GUI-state capture or a full cross-platform qualification.

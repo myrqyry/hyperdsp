@@ -1962,7 +1962,72 @@ void EffectBuilder::inspect(){
     auto n=nodes[selected_].toObject();auto meta=metadata(n.value("effect").toString());
     auto* heading=new QLabel(effectName(meta));heading->setTextFormat(Qt::PlainText);parameters_->addRow(heading);
     auto params=n.value("params").toObject();
-    for(auto value:meta.value("parameters").toArray()){
+    const bool frozen=n.contains("clap_state");
+    if(n.value("effect").toString().startsWith("clap:")){
+        if(frozen){
+            auto* note=new QLabel("Native snapshot · "+QString::number(n.value("clap_state").toString().size()/2)+" bytes. Macros still apply; clear snapshot to edit base parameters.");
+            note->setWordWrap(true);parameters_->addRow(note);
+            auto* clear=button("Clear snapshot (reset defaults)","clearClapEffectState",this);
+            parameters_->addRow(clear);
+            connect(clear,&QPushButton::clicked,this,[this]{
+                auto nodes=draft_.value("nodes").toArray();if(selected_<0||selected_>=nodes.size())return;
+                auto n=nodes[selected_].toObject();n.remove("clap_state");n["params"]=QJsonObject{};
+                replaceNode(n);inspect();message("Native snapshot cleared; Apply to reset the effect.");
+            });
+        }else{
+            auto* capture=button("Capture native snapshot","captureClapEffectState",this);
+            capture->setToolTip("Capture the selected draft's base parameter values in a separate CLAP instance. Does not capture the running filter or macro modulation. 24 KiB per node, 64 KiB total graph JSON.");
+            parameters_->addRow(capture);
+#ifdef __linux__
+            capture->setEnabled(!findChild<QTimer*>("clapEffectCaptureTimer"));
+            connect(capture,&QPushButton::clicked,this,[this,capture]{
+                if(findChild<QTimer*>("clapEffectCaptureTimer"))return;
+                obs_audio_info ai{};
+                if(!obs_get_audio_info(&ai)){message("OBS audio format unavailable",true);return;}
+                auto before=draft_;int index=selected_;
+                auto nodes=before.value("nodes").toArray();
+                if(index<0||index>=nodes.size())return;
+                auto n=nodes[index].toObject();Parameters params;
+                auto values=n.value("params").toObject();
+                for(auto it=values.begin();it!=values.end();++it){
+                    if(!it.value().isDouble()){message("Invalid effect parameter",true);return;}
+                    params.emplace(it.key().toStdString(),it.value().toDouble());
+                }
+                using Result=std::pair<ClapState,std::string>;
+                std::shared_ptr<std::future<Result>> future;
+                try{
+                    future=std::make_shared<std::future<Result>>(std::async(std::launch::async,
+                        [id=n.value("effect").toString().toStdString(),params=std::move(params),rate=ai.samples_per_sec,channels=get_audio_channels(ai.speakers)]{
+                            Result result;
+                            capture_clap_effect_state(id,params,rate,channels,clap_effect_allowlist(),result.first,result.second);
+                            return result;
+                        }));
+                }catch(const std::exception& e){message(QString::fromUtf8(e.what()),true);return;}
+                auto* timer=new QTimer(this);timer->setObjectName("clapEffectCaptureTimer");
+                capture->setEnabled(false);message("Capturing a separate draft effect instance…");
+                connect(timer,&QTimer::timeout,this,[this,timer,future,before,index]{
+                    if(future->wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
+                    timer->stop();timer->setObjectName("");timer->deleteLater();
+                    Result result;
+                    try{result=future->get();}catch(const std::exception& e){result.second=e.what();}
+                    if(draft_!=before||selected_!=index){inspect();message("Draft changed; snapshot discarded.",true);return;}
+                    if(!result.first){inspect();message(QString::fromStdString(result.second),true);return;}
+                    auto nodes=before.value("nodes").toArray();auto n=nodes[index].toObject();
+                    n["clap_state"]=QString::fromStdString(encode_clap_state(*result.first));n["params"]=QJsonObject{};
+                    nodes[index]=n;auto candidate=before;candidate["nodes"]=nodes;
+                    if(QJsonDocument(candidate).toJson(QJsonDocument::Compact).size()>65536){
+                        inspect();message("Snapshot would exceed the 64 KiB graph limit.",true);return;
+                    }
+                    replaceNode(n);inspect();message("Native snapshot captured in draft. Apply to use it.");
+                });
+                timer->start(40);
+            });
+#else
+            capture->setEnabled(false);
+#endif
+        }
+    }
+    if(!frozen)for(auto value:meta.value("parameters").toArray()){
         auto p=value.toObject();auto key=p.value("key").toString(),label=p.value("name").toString();
         const bool liveParameter=meta.value("format")!="clap"&&p.value("type")=="number"&&p.value("bindable").toBool();
         auto set=[this,key,liveParameter](double v){auto nodes=draft_.value("nodes").toArray();if(selected_<0||selected_>=nodes.size())return;auto n=nodes[selected_].toObject();auto params=n.value("params").toObject();params[key]=v;n["params"]=params;replaceNode(n,liveParameter);};
