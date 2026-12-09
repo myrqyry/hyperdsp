@@ -349,6 +349,37 @@ int main(int argc,char**argv) {
         std::abs(tracking[0]-.176777)<.005&&std::abs(motion_missing[0]-.070711)<.005;
     std::printf("SIGHT_LADSPA_OBS motion=%g invalid=%g tracking=%g missing=%g picker=%d pass=%d\n",
         movement[0],wrong_dimensions[0],tracking[0],motion_missing[0],sight_picker,sight_ok);
+
+    auto* side=obs_source_create("test_mic_audio_generator","Audit sidechain",nullptr,nullptr);
+    bool parity=side!=nullptr;
+    if(side){
+        auto id=std::string(obs_source_get_uuid(side));
+        obs_data_set_int(settings,"react2_source",11);
+        obs_data_set_string(settings,"react2_target","output");
+        obs_data_set_double(settings,"react2_amount",1.0);
+        obs_data_set_string(settings,"react2_audio_source",id.c_str());
+        obs_source_update(filter,settings);
+        auto* routeProps=obs_source_properties(filter);
+        auto* choice=obs_properties_get(routeProps,"react2_source");
+        auto* audio=obs_properties_get(routeProps,"react2_audio_source");
+        auto* flow=obs_properties_get(routeProps,"react2_flow");
+        auto* attack=obs_properties_get(routeProps,"react2_attack");
+        auto* sight=obs_properties_get(routeProps,"react2_sight_channel");
+        if(choice)obs_property_modified(choice,settings);
+        bool listed=false;
+        if(audio)for(size_t j=0;j<obs_property_list_item_count(audio);++j)listed|=id==obs_property_list_item_string(audio,j);
+        parity=choice&&obs_property_list_item_count(choice)==21&&listed&&flow&&obs_property_visible(flow)&&
+            attack&&obs_property_visible(attack)&&sight&&!obs_property_visible(sight)&&
+            std::string(obs_property_description(flow)).find("Audit sidechain")!=std::string::npos;
+        obs_properties_destroy(routeProps);
+        std::thread writer([&]{stream(side,100,1000);});
+        auto active=measure(100,60);writer.join();
+        obs_source_release(side);
+        auto expired=measure(100,60);
+        parity=parity&&std::abs(active[0]-.098995)<.006&&std::abs(expired[0]-.070711)<.006;
+        std::printf("AUDIT_SIDECHAIN active=%g expired=%g pass=%d\n",active[0],expired[0],parity);
+        obs_data_set_int(settings,"react2_source",0);obs_source_update(filter,settings);
+    }
     obs_data_set_double(settings,"output_db",12.);
     obs_data_set_string(settings,"label","unknown_label");
     obs_source_update(filter,settings);
@@ -357,7 +388,7 @@ int main(int argc,char**argv) {
     obs_source_update(filter,settings);
     auto dry=measure();
     auto near=[](double a,double b){return std::abs(a-b)<.005;};
-    bool pass=sight_ok && sound_ok && matrix_ok && react_ok && prop_ok && browser_ok && lfo_ok && near(quiet[0],.4/std::sqrt(2.)*.25) && near(quiet[1],.16/std::sqrt(2.)*.25)
+    bool pass=parity && sight_ok && sound_ok && matrix_ok && react_ok && prop_ok && browser_ok && lfo_ok && near(quiet[0],.4/std::sqrt(2.)*.25) && near(quiet[1],.16/std::sqrt(2.)*.25)
         && near(louder[0],quiet[0]*2) && near(louder[1],quiet[1]*2)
         && near(blend[0],.4/std::sqrt(2.)*.75) && near(blend[1],.16/std::sqrt(2.)*.75)
         && near(bypass[0],.4/std::sqrt(2.)) && near(bypass[1],.16/std::sqrt(2.))

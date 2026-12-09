@@ -26,10 +26,7 @@ uses the original monotonic timestamp (conservatively rounded to
 milliseconds, at most 750 ms); failed reads contribute zero. No new
 worker, mandatory dependency, chat credentials or audio transport.
 
-Legacy Native Filter and LADSPA route selectors use a separate schema
-and are not extended by this change. The shared native route controls and
-graph Builder are supported; no authenticated audience, hardware
-performance or every effect/destination combination is claimed.
+Legacy Native Filter and LADSPA route selectors retain their saved setting keys and now also expose sources 11–20, with attack/release and sidechain source/flow controls. The shared native route controls and graph Builder are supported. Standalone Native DSP source IDs 11–20 and actual Native/LADSPA sidechain audio and expiry were verified; live audience/music provider qualification on these two standalone adapters remains outstanding.
 
 ## Verification
 

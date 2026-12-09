@@ -52,7 +52,7 @@ obs_properties_t* properties(void*){
     auto* modes=obs_properties_add_list(p,"character","Reverb character",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
     const char* names[]={"Room 1","Room 2","Room 3","Hall 1","Hall 2","Plate","Delay","Panning delay"};
     for(unsigned i=0;i<8;++i)obs_property_list_add_int(modes,names[i],i);
-    obs_property_set_long_description(modes,"Changing character resets the reverb tail; firmware fade is not implemented.");
+    obs_property_set_long_description(modes,"Changing character fades the reverb return out over 8 ms, resets the tail, then fades in over 8 ms. Chorus and dry signal are unaffected.");
     for(auto& f:integers)obs_properties_add_int_slider(p,f.key,f.name,0,f.max,1);
     for(auto& f:floats)obs_properties_add_float_slider(p,f.key,f.name,f.lo,f.hi,f.step);
     return p;

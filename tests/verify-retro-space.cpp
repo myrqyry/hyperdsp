@@ -71,6 +71,27 @@ int main(){
         ongoing->process(pp,2,l.size());unchanged->process(p2,2,l2.size());
         if(l!=l2||r!=r2)return 9;
     }
+    // Character transitions must fade the *old* return before the hardware
+    // state is reset. Dry/chorus are not part of this fade.
+    auto changing=std::make_unique<RetroSpace>(),old=std::make_unique<RetroSpace>();
+    auto transition=s;transition.character=4;transition.mix=1;transition.chorus_send=0;transition.reverb_send=1;
+    changing->reset(32000,2,transition);old->reset(32000,2,transition);
+    for(unsigned j=0;j<32000;++j){
+        float a=.25f*std::sin(j*.031f),b=a,x=a,y=b;float* p[]={&a,&b},*q[]={&x,&y};
+        changing->process(p,2,1);old->process(q,2,1);if(a!=x||b!=y)return 10;
+    }
+    transition.character=7;changing->set(transition);
+    double oldEnergy=0,error=0;
+    for(unsigned j=0;j<256;++j){
+        float a=.25f*std::sin((32000+j)*.031f),b=a,x=a,y=b;float* p[]={&a,&b},*q[]={&x,&y};
+        changing->process(p,2,1);old->process(q,2,1);
+        float fade=1.f-float(j)/256.f;
+        oldEnergy+=x*x+y*y;error=std::max({error,double(std::abs(a-x*fade)),double(std::abs(b-y*fade))});
+    }
+    float a=0,b=0;float* p[]={&a,&b};changing->process(p,2,1);
+    bool fadeOk=oldEnergy>1e-6&&error<1e-6&&a==0&&b==0;
+    std::printf("RETRO_CHARACTER_FADE old_energy=%g max_error=%g switch=%g/%g pass=%d\n",oldEnergy,error,a,b,fadeOk);
+    if(!fadeOk)return 11;
     s.reverb_send=0;s.chorus_send=1;
     auto low=render(48000,317,s,true,1000),high=render(48000,317,s,true,21000);
     double lo=0,hi=0;for(size_t i=0;i<low.size();++i){lo+=double(low[i])*low[i];hi+=double(high[i])*high[i];}

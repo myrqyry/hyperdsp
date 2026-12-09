@@ -214,7 +214,38 @@ int main(int argc,char**argv){
         std::abs(hand_y[0]-.353553)<.005&&std::abs(pinch[0]-.339411)<.005&&
         std::abs(duplicate[0]-.282843)<.005&&std::abs(invalid[0]-.282843)<.005&&std::abs(absent[0]-.282843)<.005;
     std::printf("SIGHT_NATIVE_OBS x=%g y=%g pinch=%g duplicate=%g invalid=%g absent=%g pass=%d\n",hand_x[0],hand_y[0],pinch[0],duplicate[0],invalid[0],absent[0],sight_ok);
-    bool ok=sight_ok&&external_ok&&matrix_ok&&controls&&bass_active[0]>.40&&bass_reject[0]<.32&&treble_active[0]>.40&&treble_reject[0]<.32&&std::abs(resonant_cutoff[0]-.4/std::sqrt(2.)*.25)<.002&&std::abs(butter_cutoff[0]-.2)<.002&&opened[0]>2*closed[0]&&std::abs(opened[1]/opened[0]-.4)<.001&&std::abs(mix_dry[0]-.4/std::sqrt(2.))<.001&&low[0]>.27&&high[0]<.006&&steep[0]<.0001&&hp[0]>.27&&notch[0]<.0001&&
+
+    auto* side=obs_source_create("test_mic_audio_generator","Audit sidechain",nullptr,nullptr);
+    bool parity=side!=nullptr;
+    if(side){
+        auto id=std::string(obs_source_get_uuid(side));
+        obs_data_set_int(settings,"mod_source",11);
+        obs_data_set_int(settings,"mod_target",4);
+        obs_data_set_double(settings,"mod_depth",1.0);
+        obs_data_set_string(settings,"audio_source",id.c_str());
+        obs_source_update(filter,settings);
+        auto* routeProps=obs_source_properties(filter);
+        auto* choice=obs_properties_get(routeProps,"mod_source");
+        auto* audio=obs_properties_get(routeProps,"audio_source");
+        auto* flow=obs_properties_get(routeProps,"flow");
+        auto* attack=obs_properties_get(routeProps,"attack_ms");
+        auto* sight=obs_properties_get(routeProps,"sight_channel");
+        if(choice)obs_property_modified(choice,settings);
+        bool listed=false;
+        if(audio)for(size_t j=0;j<obs_property_list_item_count(audio);++j)listed|=id==obs_property_list_item_string(audio,j);
+        parity=choice&&obs_property_list_item_count(choice)==21&&listed&&flow&&obs_property_visible(flow)&&
+            attack&&obs_property_visible(attack)&&sight&&!obs_property_visible(sight)&&
+            std::string(obs_property_description(flow)).find("Audit sidechain")!=std::string::npos;
+        obs_properties_destroy(routeProps);
+        std::thread writer([&]{stream(side,100,1000);});
+        auto active=measure(1000,60);writer.join();
+        obs_source_release(side);
+        auto expired=measure(1000,60);
+        parity=parity&&std::abs(active[0]-.395980)<.006&&std::abs(expired[0]-.282843)<.006;
+        std::printf("AUDIT_SIDECHAIN active=%g expired=%g pass=%d\n",active[0],expired[0],parity);
+        obs_data_set_int(settings,"mod_source",0);obs_source_update(filter,settings);
+    }
+    bool ok=parity&&sight_ok&&external_ok&&matrix_ok&&controls&&bass_active[0]>.40&&bass_reject[0]<.32&&treble_active[0]>.40&&treble_reject[0]<.32&&std::abs(resonant_cutoff[0]-.4/std::sqrt(2.)*.25)<.002&&std::abs(butter_cutoff[0]-.2)<.002&&opened[0]>2*closed[0]&&std::abs(opened[1]/opened[0]-.4)<.001&&std::abs(mix_dry[0]-.4/std::sqrt(2.))<.001&&low[0]>.27&&high[0]<.006&&steep[0]<.0001&&hp[0]>.27&&notch[0]<.0001&&
         std::abs(dry[0]-.4/std::sqrt(2.))<.001&&std::abs(dry[1]-.16/std::sqrt(2.))<.001&&
         std::abs(low[1]/low[0]-.4)<.001&&std::abs(hp[1]/hp[0]-.4)<.001;
     std::printf("NATIVE_ENVELOPE_OBS closed=%g opened=%g mix_dry=%g\n",closed[0],opened[0],mix_dry[0]);

@@ -31,9 +31,12 @@ class RetroSpace {
     MixSettings mix_{};
     unsigned rate_=32000,channels_=0,return_delay_=0;
     int64_t host_=0,native_=0;
+    static constexpr unsigned character_fade_samples=256;
+    unsigned applied_character_=4;
+    unsigned reverb_fade_=character_fade_samples;
     void apply(){
         auto& s=settings_;
-        params_.set(P::ReverbCharacter,std::min(s.character,7u));
+        params_.set(P::ReverbCharacter,applied_character_);
         params_.set(P::ReverbTime,s.reverb_time);params_.set(P::ReverbDelayFeedback,s.reverb_feedback);
         params_.set(P::ReverbLevel,s.reverb_level);params_.set(P::ReverbPreLPF,std::min(s.reverb_lpf,4u));
         params_.set(P::ChorusRate,s.chorus_rate);params_.set(P::ChorusDepth,s.chorus_depth);
@@ -43,11 +46,20 @@ class RetroSpace {
         chorus_->update();reverb_->update();
     }
     void tick(float x)noexcept{
-        if(native_%256==0)apply();
+        const auto desired=std::min(settings_.character,7u);
+        // Keep processing the old character until its return reaches zero.
+        // A request that returns to the applied character reverses the fade
+        // without resetting its tail; further requests are latest-wins.
+        const bool change=desired!=applied_character_&&reverb_fade_==0;
+        if(change)applied_character_=desired;
+        if(change||native_%256==0)apply();
         float c[2]{},r[2]{},send=0;
         chorus_->process_sample(x*settings_.chorus_send,c,&send);
         reverb_->process_sample(x*settings_.reverb_send+send,r);
-        for(unsigned j=0;j<2;++j){const float v=c[j]+r[j];wet_[j][uint64_t(native_)&511]=std::isfinite(v)?std::clamp(v,-128.f,128.f):0.f;}
+        const float reverb_gain=float(reverb_fade_)/character_fade_samples;
+        for(unsigned j=0;j<2;++j){const float v=c[j]+r[j]*reverb_gain;wet_[j][uint64_t(native_)&511]=std::isfinite(v)?std::clamp(v,-128.f,128.f):0.f;}
+        if(desired!=applied_character_){if(reverb_fade_)--reverb_fade_;}
+        else if(reverb_fade_<character_fade_samples)++reverb_fade_;
         ++native_;
     }
 public:
@@ -57,7 +69,7 @@ public:
         return_delay_=rate==32000?0:(32*rate+31999)/32000;
         if(rate!=32000){input_.prepare(.94*std::min(1.,32000./rate));output_.prepare(.94*std::min(1.,rate/32000.));}
         reverb_=std::make_unique<EmuSCEffectsProbe::Reverb>(&params_);chorus_=std::make_unique<EmuSCEffectsProbe::Chorus>(&params_);
-        set(s);apply();
+        set(s);applied_character_=std::min(s.character,7u);reverb_fade_=character_fade_samples;apply();
     }
     unsigned latency()const noexcept{return rate_==32000?0:64+return_delay_;}
     void set(RetroSpaceSettings s)noexcept{

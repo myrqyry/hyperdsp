@@ -96,3 +96,5 @@ EmuSC synthesizer is still a separate future backend. ROM-free Retro Space
 is now built by default. The initial
 [shared MIDI instrument source](midi-instrument.md) now uses FluidSynth
 with actual local SoundFont and ALSA/OBS verification.
+
+Retro Space reverb character changes now fade the old reverb return over 256 native samples (8 ms at 32 kHz), reset the character only at zero return, and fade in over another 256 samples. Dry and chorus returns are not faded. Reverting the request before the switch restores the old return without resetting its tail. This is a host-side smoothing policy, not exact firmware timing. The native PCM regression compares the old tail against its expected gain envelope and verifies silence at the switch.

@@ -200,7 +200,7 @@ The December 1 architecture audit is tracked as a numbered candidate inventory i
 
 - Continue making sidechain setup understandable without prior routing knowledge: controlling source/affected source selection without requiring an existing graph filter, explicit control-vs-audio cable visualization, live peak/activity and resulting modulation meters, missing/inactive signal states. Preserve the existing draft/Apply boundary and avoid installing a second routing system.
 
-- Extend sidechain support to legacy Native Filter and LADSPA route adapters, deduplicate source taps, add sensitivity/threshold mapping and detector bands, then qualify independent sample-aligned dynamics sidechain audio. Profile capture and multi-consumer overhead.
+- Legacy Native Filter and LADSPA now support sidechain peak, audience and music intent routes with original setting keys. Continue with sensitivity/threshold mapping and detector bands, then qualify independent sample-aligned dynamics sidechain audio. Profile capture and multi-consumer overhead.
 
 - Finish live qualification: installed desktop/theme interactions, physical audio and actual Sound/Sight producers; measure realistic staggered high-load audio scheduling and native-platform performance. Native Windows/macOS audible audition playback remains a separate implementation task.
 

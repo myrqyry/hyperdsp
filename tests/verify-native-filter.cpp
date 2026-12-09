@@ -76,6 +76,25 @@ int main(){
     for(unsigned block=0;block<100;++block){l.fill(0);f.process(ch,2,l.size());}
     auto closed=f.current_frequency();
     ok=ok&&opened>1000&&closed<250;
+    // Every external source ID must reach the standalone DSP, not just the graph.
+    bool parity=true;
+    for(int id=11;id<=20;++id){
+        FilterSettings external;external.mode=FilterMode::AllPass;external.source=ModSource(id);
+        external.target=ModTarget::Output;external.depth=1;external.attack_ms=1;external.release_ms=10;
+        f.reset(sr,external);f.external_values({.5f,0,0,0});
+        auto rms=[&]{
+            double sum=0;
+            for(unsigned block=0;block<20;++block){
+                for(unsigned j=0;j<l.size();++j)l[j]=.2f*std::sin(2*pi*j/48);
+                f.process(ch,2,l.size());
+                if(block==19)for(float v:l)sum+=double(v)*v;
+            }
+            return std::sqrt(sum/l.size());
+        };
+        auto active=rms();f.external_values({});auto expired=rms();
+        parity=parity&&std::abs(active-.3/std::sqrt(2.))<.001&&std::abs(expired-.2/std::sqrt(2.))<.001;
+    }
+    std::printf("NATIVE_EXTERNAL_PARITY=%d\n",parity);ok=ok&&parity;
     // A topology reset must not expose stale comb taps before the new
     // ring history reaches them, including fractional interpolation.
     s=FilterSettings{};s.mode=FilterMode::Comb;s.frequency=1000;s.comb_depth=1;f.reset(sr,s);

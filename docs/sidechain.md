@@ -143,3 +143,5 @@ widget regression failed. These tests use synthetic audio routed through
 real libobs, not physical devices or proof of native-platform performance.
 
 The external-sharing regression exercises the actual libobs capture path with three routes on one synthetic microphone, verifies subscription identity, identical peak values, releasing one route, renaming/removing the original, and final subscription expiration. This establishes shared processing, not a measured CPU improvement or physical-device qualification.
+
+Legacy Native Filter and LADSPA now expose the same source IDs 11–20 through their existing route settings. The sidechain selector and flow summary use the shared source picker, and the existing external-input subscription and per-sample attack/release ramp. Actual OBS fixtures verified both adapters with a live synthetic controlling source and zero fallback after its removal.

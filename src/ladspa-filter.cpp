@@ -5,6 +5,7 @@
 #include "framework/dsp/realtime_handoff.hpp"
 #include "framework/dsp/modulation_matrix.hpp"
 #include "interop/external_inputs.hpp"
+#include "framework/obs/route_properties.hpp"
 #include <ladspa.h>
 
 #include <algorithm>
@@ -50,7 +51,7 @@ struct Instance : hyperdsp::LadspaEngine {
             auto number=[&](const char* key){return obs_data_get_double(settings,route_key(slot,key).c_str());};
             auto& target=p.targets[slot];target=obs_data_get_string(settings,route_key(slot,"target").c_str());
             const auto source=integer("source"),shape=integer("shape");
-            r.source=source>=0&&source<=10?int(source):0;
+            r.source=source>=0&&source<=hyperdsp::music_source_last?int(source):0;
             r.mix=target=="mix";r.output=target=="output";
             for(const auto& c:controls)
                 if(!c.integer&&!c.toggle&&c.max>c.min&&target==target_id(path,label,c.port)){
@@ -62,7 +63,7 @@ struct Instance : hyperdsp::LadspaEngine {
             const int destination=r.port>=0?r.port+2:r.mix?0:r.output?1:-1;
             p.configs[slot]={r.source,destination,shape>=0&&shape<=3?int(shape):0,
                 number("rate"),amount,number("attack"),number("release"),number("sensitivity")};
-            if(subscribe)p.external.configure(slot,r.source,obs_data_get_string(settings,route_key(slot,r.source>=7?"sight_channel":"sound_channel").c_str()),
+            if(subscribe)p.external.configure(slot,r.source,obs_data_get_string(settings,route_key(slot,r.source==11?"audio_source":r.source>=7?"sight_channel":"sound_channel").c_str()),
                 obs_data_get_string(settings,route_key(slot,"sound_category").c_str()));
         }
         for(const auto& c:controls){
@@ -294,11 +295,17 @@ bool reactive_visibility(obs_properties_t* props,obs_property_t*,obs_data_t* set
         auto show=[&](const char* field,bool yes){if(auto* p=obs_properties_get(props,route_key(slot,field).c_str()))obs_property_set_visible(p,yes);};
         show("target",source!=0);show("amount",source!=0);
         show("shape",source==1);show("rate",source==1);
-        show("attack",source>=2&&source<=5);show("release",source>=2&&source<=5);show("sensitivity",source>=3&&source<=5);
+        show("attack",(source>=2&&source<=5)||(source>=11&&source<=hyperdsp::music_source_last));show("release",(source>=2&&source<=5)||(source>=11&&source<=hyperdsp::music_source_last));show("sensitivity",source>=3&&source<=5);
         show("sound_channel",source==6);show("sound_category",source==6);
-        show("sight_channel",source>=7);
-        if(source>=7)hyperdsp::sight_channel_choices(obs_properties_get(props,route_key(slot,"sight_channel").c_str()),obs_data_get_string(settings,route_key(slot,"sight_channel").c_str()),source);
+        show("sight_channel",source>=7&&source<=10);show("audio_source",source==11);
+        if(source>=7&&source<=10)hyperdsp::sight_channel_choices(obs_properties_get(props,route_key(slot,"sight_channel").c_str()),obs_data_get_string(settings,route_key(slot,"sight_channel").c_str()),source);
         if(source==6)hyperdsp::sound_channel_choices(obs_properties_get(props,route_key(slot,"sound_channel").c_str()),obs_data_get_string(settings,route_key(slot,"sound_channel").c_str()));
+        if(source==11)hyperdsp::audio_source_choices(obs_properties_get(props,route_key(slot,"audio_source").c_str()),obs_data_get_string(settings,route_key(slot,"audio_source").c_str()));
+        auto key=[&](const char* f){return route_key(slot,f);};
+        hyperdsp::obs_routes::update_flow(obs_properties_get(props,key("flow").c_str()),source==11,
+            hyperdsp::obs_routes::selected_name(obs_properties_get(props,key("audio_source").c_str()),obs_data_get_string(settings,key("audio_source").c_str())),
+            hyperdsp::obs_routes::selected_name(obs_properties_get(props,key("target").c_str()),obs_data_get_string(settings,key("target").c_str())),
+            obs_data_get_double(settings,key("amount").c_str()));
     }
     return true;
 }
@@ -342,13 +349,13 @@ obs_properties_t* properties(void* p){
     auto* output=obs_properties_add_float_slider(props,"output_db","Output gain",-24.,24.,.1);
     obs_property_float_set_suffix(input," dB");
     obs_property_float_set_suffix(output," dB");
-    const char* sources[]={"Off","LFO","Input envelope","Bass energy","Mid energy","Treble energy","Sound category confidence","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness"};
+    const char* sources[]={"Off","LFO","Input envelope","Bass energy","Mid energy","Treble energy","Sound category confidence","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak","Audience participation (Synapse)","Music · beat","Music · accent","Music · vocal phrase","Music · lyric emphasis","Music · chorus power","Music · breakdown relief","Music · transition fill","Music · silence tension"};
     const char* shapes[]={"Sine","Triangle","Square","Saw"};
     for(unsigned slot=0;slot<route_count;++slot){
         const std::string title="Route "+std::to_string(slot+1)+" · ";
         auto field=[&](const char* name){return route_key(slot,name);};
         auto* reactive=obs_properties_add_list(props,field("source").c_str(),(title+"Source").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
-        for(int i=0;i<11;++i)obs_property_list_add_int(reactive,sources[i],i);
+        for(int i=0;i<=hyperdsp::music_source_last;++i)obs_property_list_add_int(reactive,sources[i],i);
         obs_properties_add_list(props,field("target").c_str(),(title+"Destination").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
         auto* amount=obs_properties_add_float(props,field("amount").c_str(),(title+"Amount").c_str(),-10000,10000,.01);
         obs_property_set_long_description(amount,"Signed parameter units. Mix/output amount is bounded to ±1. Contributions to the same destination are summed before clamping.");
@@ -362,7 +369,10 @@ obs_properties_t* properties(void* p){
         obs_property_list_add_string(ch,"Choose Sound classifier","");
         obs_properties_add_text(props,field("sound_category").c_str(),(title+"Sound category (exact label)").c_str(),OBS_TEXT_DEFAULT);
         obs_properties_add_list(props,field("sight_channel").c_str(),(title+"Sight input").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
-        obs_property_set_modified_callback(reactive,reactive_visibility);
+        auto* audio=obs_properties_add_list(props,field("audio_source").c_str(),(title+"Sidechain source").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+        obs_property_list_add_string(audio,"Choose audio source","");
+        hyperdsp::obs_routes::add_flow(props,field("flow"));
+        for(auto* prop:{reactive,obs_properties_get(props,field("target").c_str()),amount,audio})obs_property_set_modified_callback(prop,reactive_visibility);
     }
     fill_targets(props,nullptr);
     auto* lfo=obs_properties_add_list(props,"lfo_target","LFO target",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
