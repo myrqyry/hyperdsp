@@ -59,7 +59,7 @@ Standalone conventional audio effects and hosting for OBS, with optional inputs 
 
 - Isolated draft Preview with worker-rendered native test tone, waveform/spectrum, peak/RMS and finite-impulse magnitude response for stationary gain/filter graphs. Shared strict graph parser, live settings untouched; external nodes rejected before loading.
 
-- Native draft A/B audition: deterministic synthetic signals and bounded local PCM16 WAV, matched latency and shared attenuation, explicitly selected PulseAudio/PipeWire sink, real null-sink playback test. Desktop capture caveat surfaced.
+- Native draft A/B audition: deterministic synthetic signals and bounded local PCM16 WAV, matched latency and shared attenuation, explicitly selected output via packaged native miniaudio helper (PulseAudio/PipeWire, WASAPI, CoreAudio); Linux null-sink PCM delivery verified. Desktop capture caveat surfaced.
 
 - Persistent local draft and layout recovery, previous-draft slot, bundled examples and named local presets; atomic individual document writes and corrupt recovery archival; Qt restart/layout regression.
 
@@ -202,7 +202,7 @@ The December 1 architecture audit is tracked as a numbered candidate inventory i
 
 - Legacy Native Filter and LADSPA now support sidechain peak, audience and music intent routes with original setting keys. Continue with sensitivity/threshold mapping and detector bands, then qualify independent sample-aligned dynamics sidechain audio. Profile capture and multi-consumer overhead.
 
-- Finish live qualification: installed desktop/theme interactions, physical audio and actual Sound/Sight producers; measure realistic staggered high-load audio scheduling and native-platform performance. Native Windows/macOS audible audition playback remains a separate implementation task.
+- Finish live qualification: installed desktop/theme interactions, physical audio and actual Sound/Sight producers; measure realistic staggered high-load audio scheduling and native-platform performance. Windows/macOS native audition helper implementation is present; native build/device qualification remains pending.
 
 - Unified discoverable effect library: favorites, native/installed external/community definitions, backend compatibility, descriptions, safe explicit acquisition and reusable presets. Reset/import/export and a compact native frequency-response view.
 - Extend the shared modulation matrix with a destination registry, configurable detector bands, additional backends, external signals and native port smoothing.

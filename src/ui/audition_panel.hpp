@@ -14,7 +14,11 @@
 #include <QFile>
 #include <QScrollArea>
 #include <QProcess>
-#include <QStandardPaths>
+#include <QDir>
+#include <QJsonDocument>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QSet>
 #include <QTimer>
 #include <QShowEvent>
 #include <QHideEvent>
@@ -30,7 +34,7 @@ class AuditionPanel final:public QWidget {
     QPushButton *open_,*render_,*dry_,*wet_,*stop_,*refresh_;
     QLabel *fileLabel_,*status_;
     QProcess playback_,discovery_;
-    QTimer timer_;
+    QTimer timer_,discoveryDeadline_,playbackDeadline_;
     std::future<GraphAudition> future_;
     GraphAudition result_;
     QByteArray captured_,pending_;
@@ -38,7 +42,34 @@ class AuditionPanel final:public QWidget {
     int kind_=-1;
     double hz_=0,db_=0;
     unsigned rate_=0,channels_=0;
-    bool ready_=false,stopping_=false;
+    bool ready_=false,stopping_=false,playbackTimedOut_=false;
+    static QString playbackHelper(){
+        const auto* binary=obs_get_module_binary_path(obs_current_module());
+        if(!binary)return {};
+        const QDir base=QFileInfo(QString::fromUtf8(binary)).absoluteDir();
+#ifdef _WIN32
+        const QString name="hyperdsp-audition-playback.exe";
+#else
+        const QString name="hyperdsp-audition-playback";
+#endif
+        QStringList paths{base.filePath(name),base.filePath("tools/"+name)};
+        auto parent=base;parent.cdUp();
+        if(base.dirName()=="64bit"&&parent.dirName()=="bin")paths.append(base.filePath("../../tools/"+name));
+        if(base.dirName()=="MacOS"&&parent.dirName()=="Contents")paths.append(base.filePath("../Resources/tools/"+name));
+        for(const auto& path:paths){
+            QFileInfo file(path);
+            if(file.isFile()&&file.isExecutable())return file.absoluteFilePath();
+        }
+        return {};
+    }
+    void resetDevices(){
+        QSignalBlocker block(device_);
+        device_->clear();device_->addItem("Select output device…");device_->setToolTip({});
+    }
+    static QString processError(QProcess& process,const QString& fallback){
+        const auto diagnostic=QString::fromUtf8(process.readAllStandardError().left(1024)).trimmed();
+        return diagnostic.isEmpty()?fallback:fallback+" · "+diagnostic;
+    }
     bool matches()const{
         if(draft_()!=captured_||signal_->currentIndex()!=kind_||frequency_->value()!=hz_||level_->value()!=db_||path_!=capturedPath_)return false;
         if(kind_==int(AuditionSignal::File))return true;
@@ -47,10 +78,11 @@ class AuditionPanel final:public QWidget {
     }
     void buttons(){
         bool playing=playback_.state()!=QProcess::NotRunning;
-        bool enabled=ready_&&!playing&&device_->currentIndex()>0&&!QStandardPaths::findExecutable("paplay").isEmpty();
+        bool discovering=discovery_.state()!=QProcess::NotRunning;
+        bool enabled=ready_&&!playing&&!discovering&&device_->currentIndex()>0&&!playbackHelper().isEmpty();
         dry_->setEnabled(enabled);wet_->setEnabled(enabled);stop_->setEnabled(playing&&!stopping_);
         render_->setEnabled(!future_.valid()&&!playing);
-        device_->setEnabled(!playing);refresh_->setEnabled(!playing&&discovery_.state()==QProcess::NotRunning);
+        device_->setEnabled(!playing&&!discovering);refresh_->setEnabled(!playing&&!discovering);
         volume_->setEnabled(!playing);
     }
     void stopPlayback(){
@@ -108,30 +140,25 @@ class AuditionPanel final:public QWidget {
         buttons();
     }
     void refreshDevices(){
-#if defined(_WIN32) || defined(__APPLE__)
-        // Isolated rendering is portable; device playback still needs a
-        // native output backend. Do not select the system default silently.
-        status_->setText("Native playback is not yet available on this platform. Isolated A/B rendering is available.");
-        buttons();return;
-#endif
         if(discovery_.state()!=QProcess::NotRunning||playback_.state()!=QProcess::NotRunning)return;
-        auto program=QStandardPaths::findExecutable("pactl");
-        if(program.isEmpty()){status_->setText("Playback unavailable: pactl is not installed.");return;}
-        discovery_.start(program,{"list","short","sinks"});buttons();
+        auto program=playbackHelper();
+        if(program.isEmpty()){
+            resetDevices();device_->setItemText(0,"Playback helper missing");status_->setText("Playback helper missing; install HyperDSP with its tools.");buttons();return;
+        }
+        discoveryDeadline_.start(5000);discovery_.start(program,{"--list"});buttons();
     }
     void play(bool wet){
         if(!ready_||!matches()){invalidate();return;}
-        if(device_->currentIndex()<=0||playback_.state()!=QProcess::NotRunning)return;
-        auto program=QStandardPaths::findExecutable("paplay");
-        if(program.isEmpty()){status_->setText("Playback unavailable: paplay is not installed.");return;}
+        if(device_->currentIndex()<=0||playback_.state()!=QProcess::NotRunning||discovery_.state()!=QProcess::NotRunning)return;
+        auto program=playbackHelper();
+        if(program.isEmpty()){status_->setText("Playback helper missing; install HyperDSP with its tools.");buttons();return;}
         auto bytes=audition_pcm(result_,wet,volume_->value());
         if(bytes.empty()){status_->setText("Error: no audition PCM");return;}
         pending_=QByteArray(reinterpret_cast<const char*>(bytes.data()),qsizetype(bytes.size()));
-        stopping_=false;
-        playback_.start(program,{"--raw","--format=s16le","--rate="+QString::number(result_.rate),
-            "--channels="+QString::number(result_.channels),"--device="+device_->currentData().toString(),
-            "--client-name=HyperDSP","--stream-name=HyperDSP isolated audition","--volume=65536"});
+        stopping_=false;playbackTimedOut_=false;
+        playbackDeadline_.start(15000);
         status_->setText(wet?"Requested playback: B · processed":"Requested playback: A · dry");
+        playback_.start(program,{"--play",device_->currentData().toString(),QString::number(result_.rate),QString::number(result_.channels)});
         buttons();
     }
 public:
@@ -152,7 +179,7 @@ public:
         fileLayout->addWidget(open_);fileLayout->addWidget(fileLabel_,1);form->addRow("File",fileRow);
         device_=new QComboBox;device_->setObjectName("auditionDevice");device_->setMinimumContentsLength(12);device_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         device_->addItem("Select output device…");
-        refresh_=new QPushButton("Refresh");auto* devices=new QWidget;auto* deviceLayout=new QHBoxLayout(devices);deviceLayout->setContentsMargins(0,0,0,0);deviceLayout->addWidget(device_,1);deviceLayout->addWidget(refresh_);
+        refresh_=new QPushButton("Refresh");refresh_->setObjectName("refreshAuditionDevices");auto* devices=new QWidget;auto* deviceLayout=new QHBoxLayout(devices);deviceLayout->setContentsMargins(0,0,0,0);deviceLayout->addWidget(device_,1);deviceLayout->addWidget(refresh_);
         form->addRow("Playback device",devices);
         volume_=spin("auditionVolume",-60,0,-18," dB");form->addRow("Listening gain",volume_);
         auto* settings=new QWidget;settings->setLayout(form);
@@ -183,35 +210,56 @@ public:
         connect(dry_,&QPushButton::clicked,this,[this]{play(false);});
         connect(wet_,&QPushButton::clicked,this,[this]{play(true);});
         connect(stop_,&QPushButton::clicked,this,[this]{stopPlayback();});
+        discoveryDeadline_.setSingleShot(true);playbackDeadline_.setSingleShot(true);
+        connect(&discoveryDeadline_,&QTimer::timeout,this,[this]{if(discovery_.state()!=QProcess::NotRunning)discovery_.kill();});
+        connect(&playbackDeadline_,&QTimer::timeout,this,[this]{
+            if(playback_.state()!=QProcess::NotRunning){playbackTimedOut_=true;playback_.kill();}
+        });
         connect(&discovery_,&QProcess::finished,this,[this](int code,QProcess::ExitStatus exit){
-            auto old=device_->currentData();QSignalBlocker b(device_);device_->clear();device_->addItem("Select output device…");
-            if(code==0&&exit==QProcess::NormalExit){
-                for(auto line:discovery_.readAllStandardOutput().split('\n')){
-                    auto parts=line.split('\t');
-                    if(parts.size()>1&&!parts[1].isEmpty())device_->addItem(QString::fromUtf8(parts[1]),QString::fromUtf8(parts[1]));
+            discoveryDeadline_.stop();auto old=device_->currentData();resetDevices();
+            auto bytes=discovery_.readAllStandardOutput();
+            QJsonParseError error{};
+            auto doc=bytes.size()<=2*1024*1024?QJsonDocument::fromJson(bytes,&error):QJsonDocument{};
+            if(code==0&&exit==QProcess::NormalExit&&error.error==QJsonParseError::NoError&&doc.isArray()&&doc.array().size()<=1024){
+                QSignalBlocker block(device_);QSet<QString> seen;
+                for(auto entry:doc.array()){
+                    auto obj=entry.toObject();auto id=obj.value("id").toString();auto name=obj.value("name").toString();
+                    if(id.isEmpty()||id.size()>1024||name.isEmpty()||name.size()>1024||seen.contains(id))continue;
+                    seen.insert(id);device_->addItem(name,id);
                 }
                 auto i=device_->findData(old);device_->setCurrentIndex(i>0?i:0);
-            }else status_->setText("Output device discovery failed.");
+                if(device_->count()==1){
+                    device_->setItemText(0,"No output devices — Refresh");
+                    if(!ready_)status_->setText("No output devices available.");
+                }
+            }else{
+                auto message=processError(discovery_,"Output device discovery failed");
+                device_->setItemText(0,"Discovery failed — Refresh");device_->setToolTip(message);
+                if(!ready_)status_->setText(message);
+            }
             buttons();
         });
-        connect(&discovery_,&QProcess::errorOccurred,this,[this](QProcess::ProcessError){status_->setText("Output device discovery unavailable.");buttons();});
+        connect(&discovery_,&QProcess::errorOccurred,this,[this](QProcess::ProcessError error){
+            if(error==QProcess::FailedToStart){discoveryDeadline_.stop();resetDevices();device_->setItemText(0,"Discovery unavailable — Refresh");if(!ready_)status_->setText("Output device discovery unavailable.");buttons();}
+        });
         connect(&playback_,&QProcess::started,this,[this]{
             if(stopping_){playback_.kill();return;}
             if(playback_.write(pending_)!=pending_.size()){stopPlayback();return;}
             playback_.closeWriteChannel();pending_.clear();
         });
         connect(&playback_,&QProcess::finished,this,[this](int code,QProcess::ExitStatus exit){
-            pending_.clear();bool stopped=stopping_;stopping_=false;
-            if(ready_)status_->setText(stopped?"Stopped":code==0&&exit==QProcess::NormalExit?"Finished playback":"Error: output playback failed");
+            playbackDeadline_.stop();pending_.clear();bool stopped=stopping_;stopping_=false;
+            if(ready_)status_->setText(playbackTimedOut_?"Error: output playback timed out":stopped?"Stopped":code==0&&exit==QProcess::NormalExit?"Finished playback":processError(playback_,"Error: output playback failed"));
+            playbackTimedOut_=false;
             buttons();
         });
         connect(&playback_,&QProcess::errorOccurred,this,[this](QProcess::ProcessError error){
-            if(error==QProcess::FailedToStart){pending_.clear();stopping_=false;status_->setText("Error: playback process unavailable");buttons();}
+            if(error==QProcess::FailedToStart){playbackDeadline_.stop();pending_.clear();stopping_=false;status_->setText("Error: playback process unavailable");buttons();}
         });
         timer_.setInterval(50);connect(&timer_,&QTimer::timeout,this,[this]{poll();});buttons();
     }
     ~AuditionPanel()override{
-        timer_.stop();playback_.disconnect(this);discovery_.disconnect(this);
+        timer_.stop();discoveryDeadline_.stop();playbackDeadline_.stop();playback_.disconnect(this);discovery_.disconnect(this);
         if(playback_.state()!=QProcess::NotRunning){playback_.kill();playback_.waitForFinished(250);}
         if(discovery_.state()!=QProcess::NotRunning){discovery_.kill();discovery_.waitForFinished(250);}
     }

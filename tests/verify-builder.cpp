@@ -815,6 +815,18 @@ int main(int argc,char** argv){
                 widget_events.mouseClick(renderAudition,Qt::LeftButton);
                 for(int i=0;i<150&&!renderAudition->isEnabled();++i)widget_events.qWait(20);
                 auditioned=auditionStatus->text().startsWith("Ready")&&!dry->isEnabled()&&!wet->isEnabled();
+                // Missing or stale output identities must fail closed, never
+                // fall through to the system default. No physical device opened.
+                auto* refreshDevices=builder.findChild<QPushButton*>("refreshAuditionDevices");
+                for(int i=0;i<300&&refreshDevices&&!refreshDevices->isEnabled();++i)widget_events.qWait(20);
+                auditioned=auditioned&&refreshDevices&&refreshDevices->isEnabled()&&device->currentIndex()==0;
+                device->addItem("Missing test output","hyperdsp-nonexistent-device-id");
+                device->setCurrentIndex(device->count()-1);
+                auditioned=auditioned&&dry->isEnabled();
+                widget_events.mouseClick(dry,Qt::LeftButton);
+                for(int i=0;i<150&&!auditionStatus->text().startsWith("Error");++i)widget_events.qWait(20);
+                auditioned=auditioned&&auditionStatus->text().startsWith("Error")&&!stop->isEnabled();
+                device->setCurrentIndex(0);device->removeItem(device->count()-1);
                 if(qEnvironmentVariableIsSet("HYPERDSP_AUDITION_TEST_SINK")){
                     auto sink=qEnvironmentVariable("HYPERDSP_AUDITION_TEST_SINK");
                     for(int i=0;i<100&&device->findData(sink)<0;++i)widget_events.qWait(20);
@@ -828,6 +840,8 @@ int main(int argc,char** argv){
                         widget_events.mouseClick(wet,Qt::LeftButton);widget_events.qWait(120);
                         tabs->setCurrentIndex(5);widget_events.qWait(200);tabs->setCurrentIndex(6);
                         auditioned=auditioned&&!stop->isEnabled();
+                        for(int i=0;i<300&&refreshDevices&&!refreshDevices->isEnabled();++i)widget_events.qWait(20);
+                        auditioned=auditioned&&device->currentData().toString()==sink;
                     }
                 }
                 QTemporaryFile wave(QDir::tempPath()+"/hyperdsp-XXXXXX.wav");

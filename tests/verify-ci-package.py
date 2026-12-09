@@ -14,7 +14,7 @@ if version not in ("32.2.0", "33.0.3"):
 graphs = {p.relative_to(ROOT / "examples/graphs").as_posix(): p for p in (ROOT / "examples/graphs").rglob("*.json")}
 expected = {module, "LICENSE", "data/LICENSE", "tools/hyperdsp-ladspa-probe",
             "tools/hyperdsp-effects", "tools/scan-ladspa.py", "tools/hyperdsp-clap-probe",
-            "tools/scan-clap.py", "tools/hyperdsp-clap-editor", "data/licenses/clap/LICENSE", "data/licenses/clap/PROVENANCE.md"} | {f"data/graphs/{n}" for n in graphs}
+            "tools/scan-clap.py", "tools/hyperdsp-clap-editor", "tools/hyperdsp-audition-playback", "data/licenses/miniaudio/LICENSE", "data/licenses/miniaudio/PROVENANCE.md", "data/licenses/clap/LICENSE", "data/licenses/clap/PROVENANCE.md"} | {f"data/graphs/{n}" for n in graphs}
 runtime_line = next(line for line in (build / "CMakeCache.txt").read_text().splitlines()
                     if line.startswith("HYPERDSP_RETRO_RUNTIME_DIR:INTERNAL="))
 runtime = Path(runtime_line.split("=", 1)[1])
@@ -103,7 +103,7 @@ if (plugin / "tools/scan-ladspa.py").read_bytes() != (ROOT / "tools/scan-ladspa.
     raise SystemExit("Scanner script mismatch")
 if (plugin / "tools/scan-clap.py").read_bytes() != (ROOT / "tools/scan-clap.py").read_bytes():
     raise SystemExit("CLAP scanner script mismatch")
-for tool in ("hyperdsp-ladspa-probe", "hyperdsp-effects", "hyperdsp-clap-probe", "hyperdsp-clap-editor"):
+for tool in ("hyperdsp-ladspa-probe", "hyperdsp-effects", "hyperdsp-clap-probe", "hyperdsp-clap-editor", "hyperdsp-audition-playback"):
     if not os.access(plugin / "tools" / tool, os.X_OK):
         raise SystemExit(f"Tool executable mode lost: {tool}")
 subprocess.run(["xvfb-run", "-a", str(build / "verify-catalog-obs"), str(plugin / module), str(plugin / "data"), "/usr/lib/ladspa/amp.so"], check=True)
@@ -112,4 +112,5 @@ subprocess.run([sys.executable, str(plugin / "tools/scan-ladspa.py"), "--probe",
 subprocess.run([sys.executable, str(ROOT / "tests/verify-library-cli.py"), str(plugin / "tools/hyperdsp-effects"), str(catalog)], check=True)
 subprocess.run([sys.executable, str(ROOT / "tests/verify-clap-probe.py"), str(plugin / "tools/hyperdsp-clap-probe"), str(build / "hyperdsp-clap-fixture.clap")], check=True)
 subprocess.run([sys.executable, str(ROOT / "tests/verify-clap-discovery.py"), str(plugin / "tools/scan-clap.py"), str(plugin / "tools/hyperdsp-clap-probe"), str(build / "hyperdsp-clap-fixture.clap")], check=True)
+subprocess.run([sys.executable, str(ROOT / "tests/verify-audition-playback.py"), str(plugin / "tools/hyperdsp-audition-playback")], check=True)
 print(f"Verified extracted {version} layout, installed scanner, effect CLI and {len(graphs)} presets")

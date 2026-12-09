@@ -1,5 +1,6 @@
 amp-core
 amp-obs
+audition-playback
 band-energy
 band-transient
 band-transient-obs

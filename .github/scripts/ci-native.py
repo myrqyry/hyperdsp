@@ -112,7 +112,7 @@ def stage(root, installed, stage_root, target, version):
     module = installed / ('hyperdsp.dll' if suffix else 'hyperdsp.so')
     if not suffix and not module.is_file():
         module = installed / 'hyperdsp.dylib'
-    tools = ('hyperdsp-ladspa-probe'+suffix, 'hyperdsp-effects'+suffix, 'hyperdsp-clap-probe'+suffix, 'scan-ladspa.py', 'scan-clap.py')
+    tools = ('hyperdsp-ladspa-probe'+suffix, 'hyperdsp-effects'+suffix, 'hyperdsp-clap-probe'+suffix, 'hyperdsp-audition-playback'+suffix, 'scan-ladspa.py', 'scan-clap.py')
     dep_root = work / 'hyperdsp-deps'
     assets = {'LICENSE': root/'LICENSE', 'data/LICENSE': root/'LICENSE',
               'data/licenses/jansson/LICENSE': dep_root/'jansson-2.14.1/LICENSE',
@@ -122,6 +122,8 @@ def stage(root, installed, stage_root, target, version):
               'tools/scan-clap.py': root/'tools/scan-clap.py',
               'data/licenses/clap/LICENSE': root/'third_party/clap/LICENSE',
               'data/licenses/clap/PROVENANCE.md': root/'third_party/clap/PROVENANCE.md'}
+    for name in ('LICENSE', 'PROVENANCE.md'):
+        assets['data/licenses/miniaudio/'+name] = root/'third_party/miniaudio'/name
     for path in (root/'examples/graphs').rglob('*.json'):
         assets['data/graphs/'+path.relative_to(root/'examples/graphs').as_posix()] = path
     runtime_line = next(line for line in (build/'CMakeCache.txt').read_text().splitlines()
@@ -175,7 +177,7 @@ def stage(root, installed, stage_root, target, version):
         sdk.run(*sdk.mac_arch_command(renderer, target))
         sdk.run('codesign', '--force', '--sign', '-', renderer)
         sdk.run('codesign', '--verify', '--strict', renderer)
-        for tool in tools[:3]:
+        for tool in tools[:4]:
             sdk.run(*sdk.mac_arch_command(tool_dir/tool, target))
             sdk.run('codesign', '--force', '--sign', '-', tool_dir/tool)
             sdk.run('codesign', '--verify', '--strict', tool_dir/tool)
@@ -197,6 +199,7 @@ def stage(root, installed, stage_root, target, version):
     clap = find_one('hyperdsp-clap-fixture.clap')
     sdk.run(sys.executable, root/'tests/verify-clap-probe.py', tool_dir/tools[2], clap, env=env)
     sdk.run(sys.executable, root/'tests/verify-clap-discovery.py', tool_dir/'scan-clap.py', tool_dir/tools[2], clap, env=env)
+    sdk.run(sys.executable, root/'tests/verify-audition-playback.py', tool_dir/tools[3], env=env)
     print(f'Native package verified: {len([p for p in stage_root.rglob("*") if p.is_file()])} files; all {len(required)} tests and installed tools')
     return binary
 
