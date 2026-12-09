@@ -20,6 +20,10 @@ int main(int argc,char** argv){
     bool ok=measure(.5);
     auto bad=s;bad.nodes[0].params["gain"]=9;
     ok=ok&&!g.replace(bad,48000,2,error,allowed)&&measure(.5);
+    bad=s;bad.nodes[0].params["mode"]=0;
+    ok=ok&&!g.replace(bad,48000,2,error,allowed)&&measure(.5);
+    bad=s;bad.nodes[0].params["scaled"]=12000;
+    ok=ok&&!g.replace(bad,48000,2,error,allowed)&&measure(.5);
     bad=s;bad.nodes[0].params["meter"]=1;
     ok=ok&&!g.replace(bad,48000,2,error,allowed)&&measure(.5);
     bad=s;bad.nodes[0].params["fault"]=.5;

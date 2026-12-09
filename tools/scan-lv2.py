@@ -86,6 +86,21 @@ def details(info):
         values = [p.get(k) for k in ("min", "default", "max")]
         if any(type(v) not in (int, float) or not math.isfinite(v) for v in values) or not values[0] <= values[1] <= values[2] or type(p.get("stepped")) is not bool:
             raise ValueError("invalid parameter range")
+        scaled = p.get("sample_scaled", False)
+        choices = p.get("choices", [])
+        if type(scaled) is not bool or not isinstance(choices, list) or len(choices) > 256 or (scaled and (choices or p["stepped"])):
+            raise ValueError("invalid scaled or enumerated control")
+        if choices:
+            seen = set()
+            for c in choices:
+                if not isinstance(c, dict) or not text(c.get("label"), 256):
+                    raise ValueError("invalid choice label")
+                v = c.get("value")
+                if type(v) not in (int, float) or not math.isfinite(v) or not values[0] <= v <= values[2] or v in seen or (p["stepped"] and v != round(v)):
+                    raise ValueError("invalid choice value")
+                seen.add(v)
+            if values[1] not in seen:
+                raise ValueError("invalid choice default")
         keys.add(p["key"])
     return {"channels": info["channels"], "parameters": params, "latency_known": False}
 

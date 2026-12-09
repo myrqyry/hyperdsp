@@ -5,6 +5,8 @@ struct Lv2ParameterHint {
     std::string key,name;
     double min,max,initial;
     bool stepped;
+    bool sample_scaled=false;
+    std::vector<std::pair<double,std::string>> choices;
 };
 struct Lv2CatalogEntry {
     std::string path,id,name;
@@ -46,6 +48,23 @@ inline std::vector<Lv2CatalogEntry> read_lv2_catalog(const std::string& path){
                             std::isfinite(float(hint.min))&&std::isfinite(float(hint.max))&&std::isfinite(float(hint.initial))&&
                             hint.min<=hint.initial&&hint.initial<=hint.max&&(!hint.stepped||std::round(hint.initial)==hint.initial)&&
                             std::none_of(e.parameters.begin(),e.parameters.end(),[&](auto& x){return x.key==hint.key;});
+                        hint.sample_scaled=obs_data_get_bool(p,"sample_scaled");
+                        if(auto* choices=obs_data_get_array(p,"choices")){
+                            valid=valid&&obs_data_array_count(choices)>0&&obs_data_array_count(choices)<=256&&!hint.sample_scaled;
+                            for(size_t k=0;valid&&k<obs_data_array_count(choices);++k){
+                                auto* choice=obs_data_array_item(choices,k);
+                                double value=obs_data_get_double(choice,"value");
+                                std::string label=obs_data_get_string(choice,"label");
+                                valid=obs_data_has_user_value(choice,"value")&&text(label,256)&&std::isfinite(value)&&
+                                    value>=hint.min&&value<=hint.max&&(!hint.stepped||std::round(value)==value)&&
+                                    std::none_of(hint.choices.begin(),hint.choices.end(),[&](auto& x){return float(x.first)==float(value);});
+                                if(valid)hint.choices.emplace_back(value,std::move(label));
+                                obs_data_release(choice);
+                            }
+                            obs_data_array_release(choices);
+                            valid=valid&&std::any_of(hint.choices.begin(),hint.choices.end(),[&](auto& x){return x.first==hint.initial;});
+                        }
+                        if(hint.sample_scaled)valid=valid&&!hint.stepped&&std::isfinite(float(hint.min*192000))&&std::isfinite(float(hint.max*192000));
                         if(valid)e.parameters.push_back(std::move(hint));
                         obs_data_release(p);
                     }

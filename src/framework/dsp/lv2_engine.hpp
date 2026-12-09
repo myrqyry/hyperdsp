@@ -98,6 +98,10 @@ struct Api {
     HDSP_LILV(plugin_has_feature);HDSP_LILV(plugin_get_value);HDSP_LILV(nodes_contains);HDSP_LILV(plugin_has_latency);HDSP_LILV(plugin_get_num_ports);
     HDSP_LILV(plugin_get_port_ranges_float);HDSP_LILV(plugin_get_port_by_index);
     HDSP_LILV(port_is_a);HDSP_LILV(port_has_property);HDSP_LILV(port_get_symbol);HDSP_LILV(port_get_name);HDSP_LILV(port_get_value);
+    HDSP_LILV(port_get_scale_points);HDSP_LILV(scale_points_free);HDSP_LILV(scale_points_size);
+    HDSP_LILV(scale_points_begin);HDSP_LILV(scale_points_next);HDSP_LILV(scale_points_get);HDSP_LILV(scale_points_is_end);
+    HDSP_LILV(scale_point_get_value);HDSP_LILV(scale_point_get_label);
+    HDSP_LILV(node_is_float);HDSP_LILV(node_is_int);HDSP_LILV(node_as_float);HDSP_LILV(node_is_string);
     HDSP_LILV(plugin_instantiate);HDSP_LILV(instance_free);
 #undef HDSP_LILV
 };
@@ -128,7 +132,12 @@ struct Bundle {
         return owns(p)?p:nullptr;
     }
 };
-struct Control {unsigned port;std::string key,name;float lo,hi,initial;bool stepped;};
+struct Choice {float value;std::string label;};
+struct Control {
+    unsigned port;std::string key,name;float lo,hi,initial;bool stepped;
+    bool sample_scaled=false;
+    std::vector<Choice> choices;
+};
 struct Layout {
     std::vector<unsigned> in,out,control_out,freewheel;
     std::vector<Control> controls;
@@ -189,9 +198,10 @@ inline bool inspect(Bundle& b,const LilvPlugin* plugin,Layout& out,std::string& 
         if(designated&&a.nodes_contains(designated.get(),freewheel.get())){
             next.freewheel.push_back(i);continue;
         }
-        if(a.port_has_property(plugin,p,rate.get())||a.port_has_property(plugin,p,enumeration.get()))return fail("Unsupported scaled or enumerated LV2 control");
+        bool scaled=a.port_has_property(plugin,p,rate.get()),enumerated=a.port_has_property(plugin,p,enumeration.get());
         bool toggled=a.port_has_property(plugin,p,toggle.get());
         bool stepped=a.port_has_property(plugin,p,integer.get())||toggled;
+        if(scaled&&(stepped||enumerated))return fail("Unsupported scaled discrete LV2 control");
         if(!std::isfinite(lo[i])||!std::isfinite(hi[i])||!std::isfinite(def[i])||lo[i]>hi[i]||
             def[i]<lo[i]||def[i]>hi[i]||(stepped&&std::round(def[i])!=def[i])||(toggled&&(lo[i]!=0||hi[i]!=1)))
             return fail("LV2 control missing valid bounds/default");
@@ -199,7 +209,25 @@ inline bool inspect(Bundle& b,const LilvPlugin* plugin,Layout& out,std::string& 
         std::string key=a.node_as_string(symbol);
         if(key.empty()||key.size()>64||!symbols.insert(key).second)return fail("Invalid LV2 control symbol");
         auto name=std::unique_ptr<LilvNode,decltype(a.node_free)>(a.port_get_name(plugin,p),a.node_free);
-        next.controls.push_back({i,key,name?a.node_as_string(name.get()):key,lo[i],hi[i],def[i],stepped});
+        Control c{i,key,name?a.node_as_string(name.get()):key,lo[i],hi[i],def[i],stepped,scaled};
+        if(scaled&&(!std::isfinite(lo[i]*192000.f)||!std::isfinite(hi[i]*192000.f)))
+            return fail("Scaled LV2 control exceeds supported range");
+        if(enumerated){
+            auto points=std::unique_ptr<LilvScalePoints,decltype(a.scale_points_free)>(a.port_get_scale_points(plugin,p),a.scale_points_free);
+            if(!points||!a.scale_points_size(points.get())||a.scale_points_size(points.get())>256)return fail("Invalid LV2 enumeration size");
+            for(auto it=a.scale_points_begin(points.get());!a.scale_points_is_end(points.get(),it);it=a.scale_points_next(points.get(),it)){
+                auto* point=a.scale_points_get(points.get(),it);
+                auto* val=a.scale_point_get_value(point);auto* label=a.scale_point_get_label(point);
+                if(!val||(!a.node_is_float(val)&&!a.node_is_int(val))||!label||!a.node_is_string(label))return fail("Invalid LV2 scale point");
+                float v=a.node_as_float(val);std::string title=a.node_as_string(label);
+                if(!std::isfinite(v)||v<c.lo||v>c.hi||(stepped&&std::round(v)!=v)||title.empty()||title.size()>256||
+                   std::any_of(c.choices.begin(),c.choices.end(),[&](auto& x){return x.value==v;}))return fail("Invalid LV2 enumeration value");
+                c.choices.push_back({v,std::move(title)});
+            }
+            if(std::none_of(c.choices.begin(),c.choices.end(),[&](auto& x){return x.value==c.initial;}))return fail("LV2 enumeration default is not a choice");
+            std::sort(c.choices.begin(),c.choices.end(),[](auto& a,auto& b){return a.value<b.value;});
+        }
+        next.controls.push_back(std::move(c));
     }
     if(next.in.empty()||next.in.size()!=next.out.size()||next.in.size()>8)return fail("LV2 requires matching audio input/output channels");
     out=std::move(next);error.clear();return true;
@@ -218,7 +246,7 @@ class Lv2Engine {
     std::unique_ptr<lv2_live::Bundle> bundle_;
     std::vector<std::unique_ptr<Voice>> voices_;
     lv2_live::Layout layout_;
-    unsigned channels_=0;
+    unsigned channels_=0,rate_=0;
     std::atomic<bool> failed_{false};
     void clear(){
         for(auto& v:voices_)if(v->instance){
@@ -251,7 +279,7 @@ public:
                 auto& voice=*voices_.back();
                 auto* descriptor=lilv_instance_get_descriptor(voice.instance);
                 if(!descriptor||!descriptor->connect_port||!descriptor->run)return fail("Invalid LV2 native descriptor");
-                for(auto& c:layout_.controls)voice.values[c.port]=c.initial;
+                for(auto& c:layout_.controls)voice.values[c.port]=c.initial*(c.sample_scaled?rate:1u);
                 for(auto& c:layout_.controls)lilv_instance_connect_port(voice.instance,c.port,&voice.values[c.port]);
                 for(auto p:layout_.freewheel)lilv_instance_connect_port(voice.instance,p,&voice.values[p]);
                 for(auto p:layout_.control_out)lilv_instance_connect_port(voice.instance,p,&voice.values[p]);
@@ -261,7 +289,7 @@ public:
                 }
                 lilv_instance_activate(voice.instance);voice.activated=true;
             }
-            channels_=channels;failed_=false;error.clear();return true;
+            channels_=channels;rate_=rate;failed_=false;error.clear();return true;
         }catch(const std::exception& e){return fail(e.what());}
     }
     const auto& controls()const{return layout_.controls;}
@@ -270,9 +298,12 @@ public:
     bool valid(unsigned i,double v,bool continuous=false)const{
         if(i>=layout_.controls.size()||!std::isfinite(v))return false;
         auto& c=layout_.controls[i];
-        return v>=c.lo&&v<=c.hi&&(!c.stepped||(!continuous&&std::round(v)==v));
+        float rounded=float(v);
+        if(!std::isfinite(rounded)||rounded<c.lo||rounded>c.hi)return false;
+        if(!c.choices.empty())return !continuous&&std::any_of(c.choices.begin(),c.choices.end(),[&](auto& choice){return choice.value==rounded;});
+        return !c.stepped||(!continuous&&std::round(v)==v);
     }
-    void set(unsigned i,double v){if(valid(i,v))for(auto& voice:voices_)voice->values[layout_.controls[i].port]=float(v);}
+    void set(unsigned i,double v){if(valid(i,v))for(auto& voice:voices_)voice->values[layout_.controls[i].port]=float(v)*(layout_.controls[i].sample_scaled?rate_:1u);}
     bool failed()const noexcept{return failed_.load(std::memory_order_relaxed);}
     void process(float*const* p,unsigned channels,unsigned frames){
         if(!p||channels!=channels_||!channels)return;

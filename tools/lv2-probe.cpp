@@ -14,8 +14,17 @@ static int emit(json_t* obj){
 }
 static json_t* controls(const lv2_live::Layout& layout){
     auto* params=json_array();
-    for(auto& c:layout.controls)json_array_append_new(params,json_pack("{s:s,s:s,s:f,s:f,s:f,s:b}",
-        "key",c.key.c_str(),"name",c.name.c_str(),"min",double(c.lo),"max",double(c.hi),"default",double(c.initial),"stepped",c.stepped));
+    for(auto& c:layout.controls){
+        auto* p=json_pack("{s:s,s:s,s:f,s:f,s:f,s:b,s:b}",
+            "key",c.key.c_str(),"name",c.name.c_str(),"min",double(c.lo),"max",double(c.hi),"default",double(c.initial),
+            "stepped",c.stepped,"sample_scaled",c.sample_scaled);
+        if(!c.choices.empty()){
+            auto* choices=json_array();
+            for(auto& choice:c.choices)json_array_append_new(choices,json_pack("{s:f,s:s}","value",double(choice.value),"label",choice.label.c_str()));
+            json_object_set_new(p,"choices",choices);
+        }
+        json_array_append_new(params,p);
+    }
     return params;
 }
 int main(int argc,char** argv){

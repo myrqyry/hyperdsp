@@ -28,6 +28,16 @@ int main(int argc,char** argv){
     if(uri=="urn:hyperdsp:lv2:gain"){
         Lv2Engine rejected;
         if(rejected.open(bundle,"urn:hyperdsp:lv2:unsupported",48000,2,error)||error.find("required")==error.npos)return 11;
+        int scaled=e.find("scaled"),mode=e.find("mode");
+        if(scaled<0||mode<0||!e.valid(scaled,.0001)||!e.valid(scaled,.125,true)||
+           e.valid(scaled,12000)||!e.valid(mode,-1)||!e.valid(mode,.5)||e.valid(mode,0)||e.valid(mode,.5,true))return 17;
+        e.set(scaled,.125);e.set(mode,-1);
+        l.fill(.4f);r.fill(-.2f);e.process(p,2,317);
+        if(std::abs(l[0]-.05f)>1e-6||std::abs(r[0]+.025f)>1e-6)return 18;
+        other.set(other.find("scaled"),.125);other.set(other.find("mode"),2);
+        l.fill(.4f);other.process(p,1,317);
+        if(std::abs(l[0]-.4f)>1e-6)return 19;
+        e.set(scaled,.25);e.set(mode,.5);
         int fault=e.find("fault");
         if(e.find("freewheel")>=0||fault<0||e.valid(fault,.5)||e.valid(fault,1,true))return 12;
         l.fill(NAN);r.fill(.2f);e.process(p,2,317);

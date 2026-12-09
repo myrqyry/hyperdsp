@@ -2229,9 +2229,12 @@ void EffectBuilder::inspect(){
             connect(choice,&QComboBox::currentIndexChanged,this,[choice,set]{if(choice->currentIndex()>=0)set(choice->currentData().toDouble());});parameters_->addRow(label,choice);
         }else{
             auto* spin=new QDoubleSpinBox;spin->setObjectName("param_"+key);spin->setDecimals(4);
-            const double step=p.value("step").toDouble();spin->setDecimals(std::clamp(int(std::ceil(-std::log10(std::max(.0001,step)))),0,4));
-            spin->setRange(p.value("min").toDouble(),p.value("max").toDouble());spin->setSingleStep(std::max(.0001,p.value("step").toDouble()));spin->setSuffix(p.value("unit").toString());spin->setValue(initial);
-            connect(spin,&QDoubleSpinBox::valueChanged,this,set);parameters_->addRow(label,spin);
+            const double scale=p.value("display_scale").toDouble(1);
+            const double step=p.value("step").toDouble()*scale;
+            spin->setDecimals(scale!=1?6:std::clamp(int(std::ceil(-std::log10(std::max(.0001,step)))),0,4));
+            spin->setRange(p.value("min").toDouble()*scale,p.value("max").toDouble()*scale);spin->setSingleStep(std::max(.0001,step));spin->setSuffix(p.value("unit").toString());spin->setValue(initial*scale);
+            if(scale!=1)spin->setToolTip("Displayed at the current sample rate; saved as a sample-rate multiple.");
+            connect(spin,&QDoubleSpinBox::valueChanged,this,[set,scale](double v){set(v/scale);});parameters_->addRow(label,spin);
         }
     }
     auto inputs=n.value("inputs").toArray();edges_->setRowCount(std::min<qsizetype>(inputs.size(),8));
@@ -2304,15 +2307,16 @@ void EffectBuilder::inspectMacro(){
         label->setFlags(label->flags()&~Qt::ItemIsEditable);macroBindings_->setItem(row,0,label);
         for(int col=1;col<3;++col){
             auto field=col==1?QString("low"):QString("high");auto* spin=new QDoubleSpinBox;
-            const auto step=p.value("step").toDouble(.01);
-            spin->setDecimals(std::clamp(int(std::ceil(-std::log10(std::max(.000001,step)))),2,6));
-            spin->setRange(p.value("min").toDouble(-1e9),p.value("max").toDouble(1e9));
-            spin->setSingleStep(std::max(.000001,p.value("step").toDouble(.01)));spin->setSuffix(p.value("unit").toString());
-            spin->setValue(b.value(field).toDouble());spin->setEnabled(!p.isEmpty());
-            connect(spin,&QDoubleSpinBox::valueChanged,this,[this,row,field](double v){
+            const double scale=p.value("display_scale").toDouble(1);
+            const auto step=p.value("step").toDouble(.01)*scale;
+            spin->setDecimals(scale!=1?6:std::clamp(int(std::ceil(-std::log10(std::max(.000001,step)))),2,6));
+            spin->setRange(p.value("min").toDouble(-1e9)*scale,p.value("max").toDouble(1e9)*scale);
+            spin->setSingleStep(std::max(.000001,step));spin->setSuffix(p.value("unit").toString());
+            spin->setValue(b.value(field).toDouble()*scale);spin->setEnabled(!p.isEmpty());
+            connect(spin,&QDoubleSpinBox::valueChanged,this,[this,row,field,scale](double v){
                 auto controls=draft_.value("controls").toArray();int i=macros_->currentIndex();
                 if(i<0||i>=controls.size())return;auto bindings=controls[i].toObject().value("bindings").toArray();
-                if(row>=bindings.size())return;auto b=bindings[row].toObject();b[field]=v;bindings[row]=b;
+                if(row>=bindings.size())return;auto b=bindings[row].toObject();b[field]=v/scale;bindings[row]=b;
                 changeMacro("bindings",bindings);
             });
             macroBindings_->setCellWidget(row,col,spin);

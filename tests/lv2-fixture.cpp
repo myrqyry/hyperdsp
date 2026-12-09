@@ -10,7 +10,8 @@
 #include <limits>
 namespace {
 struct Gain {
-    float *gain=nullptr,*in=nullptr,*out=nullptr,*meter=nullptr,*fault=nullptr,*freewheel=nullptr;
+    float *gain=nullptr,*in=nullptr,*out=nullptr,*meter=nullptr,*fault=nullptr,*freewheel=nullptr,*scaled=nullptr,*mode=nullptr;
+    double rate=0;
     const LV2_URID_Map* map=nullptr;
     const LV2_URID_Unmap* unmap=nullptr;
     LV2_URID known=0;
@@ -45,14 +46,14 @@ LV2_Handle create(const LV2_Descriptor*,double rate,const char*,const LV2_Featur
     if(!minOk||!maxOk||!nomOk||!rateOk)return nullptr;
     auto* g=new(std::nothrow) Gain;
     if(!g)return nullptr;
-    g->map=map;g->unmap=unmap;g->known=id("urn:fixture:known");
+    g->rate=rate;g->map=map;g->unmap=unmap;g->known=id("urn:fixture:known");
     g->stable=unmap->unmap(unmap->handle,g->known);
     if(!g->known||!g->stable||std::strcmp(g->stable,"urn:fixture:known")){delete g;return nullptr;}
     return g;
 }
 void connect(LV2_Handle h,uint32_t i,void* data){
     auto& g=*static_cast<Gain*>(h);auto* p=static_cast<float*>(data);
-    switch(i){case 0:g.gain=p;break;case 1:g.in=p;break;case 2:g.out=p;break;case 3:g.meter=p;break;case 4:g.fault=p;break;case 5:g.freewheel=p;break;}
+    switch(i){case 0:g.gain=p;break;case 1:g.in=p;break;case 2:g.out=p;break;case 3:g.meter=p;break;case 4:g.fault=p;break;case 5:g.freewheel=p;break;case 6:g.scaled=p;break;case 7:g.mode=p;break;}
 }
 void run(LV2_Handle h,uint32_t n){
     auto& g=*static_cast<Gain*>(h);float peak=0;
@@ -63,7 +64,7 @@ void run(LV2_Handle h,uint32_t n){
         !std::strcmp(g.unmap->unmap(g.unmap->handle,late),"urn:fixture:late")&&
         !g.unmap->unmap(g.unmap->handle,0);
     for(uint32_t j=0;j<n;++j){
-        g.out[j]=(!valid||*g.fault)?std::numeric_limits<float>::quiet_NaN():g.in[j]* *g.gain;
+        g.out[j]=(!valid||!g.scaled||!g.mode||*g.fault)?std::numeric_limits<float>::quiet_NaN():g.in[j]* *g.gain*float(*g.scaled/(g.rate*.25))*(*g.mode==-1?.5f:*g.mode==2?2.f:1.f);
         peak=std::fmax(peak,std::abs(g.out[j]));
     }
     *g.meter=peak;

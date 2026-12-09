@@ -26,6 +26,8 @@ assert info["channels"] == 1 and not info["latency_known"]
 params = {p["key"]: p for p in info["parameters"]}
 assert params["gain"]["default"] == 1 and not params["gain"]["stepped"]
 assert params["fault"]["stepped"] and "meter" not in params and "freewheel" not in params
+assert params["scaled"]["sample_scaled"]
+assert {c["value"]: c["label"] for c in params["mode"]["choices"]} == {-1:"Half", .5:"Normal", 2:"Double"}
 result = read("check", bundle, gain, "gain", ".5")
 assert result["frames"] == 16384 and result["channels"] == 2
 assert math.isclose(result["output_rms"] / result["input_rms"], .5, rel_tol=1e-6)
@@ -35,6 +37,8 @@ for args in [
     ("check", bundle, gain, "gain", "nan"),
     ("check", bundle, gain, "gain", "99"),
     ("check", bundle, gain, "fault", "1"),
+    ("check", bundle, gain, "mode", "0"),
+    ("check", bundle, gain, "scaled", "12000"),
     ("list", "relative.lv2"),
 ]:
     assert run(*args).returncode != 0, args

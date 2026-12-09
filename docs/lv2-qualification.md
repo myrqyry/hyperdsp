@@ -41,9 +41,10 @@ is a crash boundary, not a security sandbox.
 - Required URID map/unmap, options and boundedBlockLength features are
   supported. Advertised block lengths are 1–256 frames (nominal 256);
   sample rate is the actual instance rate. Unknown required features or
-  options, fixed/power-of-two block requirements, sample-rate-scaled or
-  enumerated controls, non-audio/control ports and latency-reporting
-  plugins are rejected. Host-designated freewheel inputs are connected
+  options, fixed/power-of-two block requirements, non-audio/control ports
+  and latency-reporting plugins are rejected. Continuous sample-rate-scaled
+  controls and named enumerations are supported, but combining sample-rate
+  scaling with discrete controls is not supported. Host-designated freewheel inputs are connected
   to zero (live processing semantics, including offline audition) and
   excluded from user controls.
 - Unknown latency (do not use a zero delay assumption for compensation).
@@ -124,6 +125,29 @@ and checks exact option types/values, a second sample rate, odd-sized
 processing, stable map/unmap across processing, and hidden freewheel.
 Unknown required option and fixed-block declarations are rejected.
 
-Next: extend scaled and enumerated control handling and the supported
-port contract, then latency reporting, state and instruments. Native
-plugin UI and other platforms remain separate.
+## Scaled controls and enumerations
+
+Continuous ports with the sampleRate property store the unscaled metadata
+value in graph JSON, including macro endpoints. During preparation and
+processing the host multiplies by the actual instance sample rate. The
+Builder shows the corresponding scaled value at the current OBS sample
+rate and converts edits back to the saved representation. For example,
+a saved value of 0.125 becomes 6000 at 48 kHz or 5512.5 at 44.1 kHz.
+Numeric port defaults and limits must be valid in the unscaled domain.
+Out-of-range metadata is not silently repaired.
+
+Enumerated ports require finite, unique scale points with labels and a
+default matching one of those points. The inspector uses named choices
+with their numeric identities; negative and fractional choices are
+supported. Arbitrary values and continuous macro bindings to enumerations
+are rejected. Existing catalogs without the new metadata remain readable;
+rescan to expose the new controls. The engine always revalidates metadata
+at preparation. Sample-rate-scaled discrete controls remain excluded.
+
+Rescanning the same 14 bundles (52 descriptors) now qualifies 15 effects,
+including Glame Bandpass Analog Filter and Glame Bandpass Filter. Both
+passed offline PCM qualification. The fixture verifies scaled values at
+48 and 44.1 kHz, discrete choices, invalid values and independent voices.
+
+Next: extend the supported port contract, then latency reporting, state
+and instruments. Native plugin UI and other platforms remain separate.

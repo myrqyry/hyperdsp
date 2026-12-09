@@ -207,8 +207,17 @@ int main(int argc,char** argv){
                     auto* value=builder.findChild<QDoubleSpinBox*>("param_gain");
                     auto* fault=builder.findChild<QDoubleSpinBox*>("param_fault");
                     lv2=value&&fault&&value->minimum()==0&&value->maximum()==2&&fault->decimals()==0;
+                    auto* scaled=builder.findChild<QDoubleSpinBox*>("param_scaled");
+                    auto* mode=builder.findChild<QComboBox*>("param_mode");
+                    obs_audio_info ai{};obs_get_audio_info(&ai);
+                    lv2=lv2&&scaled&&mode&&mode->count()==3&&mode->currentText()=="Normal"&&
+                        std::abs(scaled->value()-ai.samples_per_sec*.25)<.001;
+                    if(scaled)scaled->setValue(ai.samples_per_sec*.125);
+                    if(mode)mode->setCurrentIndex(mode->findData(-1.0));
                     if(value)value->setValue(.5);
                     auto nodes=builder.draft().value("nodes").toArray();
+                    auto saved=nodes[0].toObject().value("params").toObject();
+                    lv2=lv2&&saved.value("scaled").toDouble()==.125&&saved.value("mode").toDouble()==-1;
                     lv2=lv2&&nodes.size()==1&&nodes[0].toObject().value("params").toObject().value("gain").toDouble()==.5;
                     auto showPanel=[](QWidget* w){
                         for(auto* page=w;page;page=page->parentWidget()){
