@@ -2214,7 +2214,7 @@ void EffectBuilder::inspect(){
     }
     if(!frozen)for(auto value:meta.value("parameters").toArray()){
         auto p=value.toObject();auto key=p.value("key").toString(),label=p.value("name").toString();
-        const bool liveParameter=meta.value("format")!="clap"&&p.value("type")=="number"&&p.value("bindable").toBool();
+        const bool liveParameter=meta.value("format")=="native"&&p.value("type")=="number"&&p.value("bindable").toBool();
         auto set=[this,key,liveParameter](double v){auto nodes=draft_.value("nodes").toArray();if(selected_<0||selected_>=nodes.size())return;auto n=nodes[selected_].toObject();auto params=n.value("params").toObject();params[key]=v;n["params"]=params;replaceNode(n,liveParameter);};
         auto initial=params.value(key).toDouble(p.value("default").toDouble());
         if(p.value("type")=="choice"){

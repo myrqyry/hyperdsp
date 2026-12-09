@@ -80,11 +80,12 @@ public:
     // y[n] = b0*x[n] + b1*x[n-1] + b2*x[n-2] - a1*y[n-1] - a2*y[n-2]
     // Normalized a0=1
     inline float process(float in) {
+        if(!std::isfinite(in)||std::abs(in)<1e-30f)in=0.f;
         float out = coeffs_.b0 * in + coeffs_.b1 * x1_ + coeffs_.b2 * x2_
                                     - coeffs_.a1 * y1_ - coeffs_.a2 * y2_;
 
-        // Denormal protection ? Usually handled by CPU flags, but explicit is safe
-        // out += 1e-20f; out -= 1e-20f;
+        if(!std::isfinite(out)){reset();return 0.f;}
+        if(std::abs(out)<1e-30f)out=0.f;
 
         x2_ = x1_;
         x1_ = in;
@@ -109,6 +110,8 @@ public:
     };
 
     static BiquadCoeffs design_rbj(Type type, float freq, float sample_rate, float Q, float dbGain = 0.0f) {
+        if(!std::isfinite(freq)||!std::isfinite(sample_rate)||!std::isfinite(Q)||!std::isfinite(dbGain)||
+           sample_rate<=0||freq<=0||freq>=sample_rate*.5f||Q<=0)return {};
         float w0 = 2.0f * 3.14159265f * freq / sample_rate;
         float cos_w0 = std::cos(w0);
         float sin_w0 = std::sin(w0);
@@ -141,6 +144,10 @@ public:
                 a0 = 1 + alpha;
                 a1 = -2 * cos_w0;
                 a2 = 1 - alpha;
+                break;
+            case Notch:
+                b0=1; b1=-2*cos_w0; b2=1;
+                a0=1+alpha; a1=-2*cos_w0; a2=1-alpha;
                 break;
             case Peaking:
                 b0 = 1 + alpha * A;
@@ -177,9 +184,11 @@ public:
                 b0=1; b1=0; b2=0; a0=1; a1=0; a2=0;
         }
 
+        if(!std::isfinite(a0)||std::abs(a0)<1e-12f)return {};
         BiquadCoeffs c;
         c.b0 = b0/a0; c.b1 = b1/a0; c.b2 = b2/a0;
         c.a1 = a1/a0; c.a2 = a2/a0;
+        if(!std::isfinite(c.b0)||!std::isfinite(c.b1)||!std::isfinite(c.b2)||!std::isfinite(c.a1)||!std::isfinite(c.a2))return {};
         return c;
     }
 };

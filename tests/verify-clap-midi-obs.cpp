@@ -55,8 +55,22 @@ int main(int argc,char** argv){
     auto* picker=obs_properties_get(props,"clap_id");
     bool listed=false;if(picker)for(size_t i=0;i<obs_property_list_item_count(picker);++i)listed|=id==obs_property_list_item_string(picker,i);
     bool ok=picker&&obs_property_visible(picker)&&listed&&!obs_property_visible(obs_properties_get(props,"instrument_soundfont"));
-    obs_properties_destroy(props);
     ok=wait(true)&&ok;
+    // Actual OBS button dispatch, using the explicit callback context.
+    auto* status=obs_properties_get(props,"status");
+    auto* reload=obs_properties_get(props,"reload_clap");
+    auto* scanStatus=obs_properties_get(props,"clap_scan_status");
+    obs_property_set_description(status,"stale");
+    obs_property_set_description(scanStatus,"stale");
+    obs_property_list_clear(picker);
+    obs_property_button_clicked(reload,nullptr);
+    bool reloaded=false;for(size_t i=0;i<obs_property_list_item_count(picker);++i)reloaded|=id==obs_property_list_item_string(picker,i);
+    obs_property_button_clicked(obs_properties_get(props,"refresh"),nullptr);
+    bool refreshed=std::string(obs_property_description(status)).find("ready")!=std::string::npos;
+    bool scanRefreshed=std::string(obs_property_description(scanStatus))!="stale";
+    std::printf("CLAP_PROPERTY_REFRESH reload=%d status=%d scan=%d\n",reloaded,refreshed,scanRefreshed);
+    ok=ok&&reloaded&&refreshed&&scanRefreshed;
+    obs_properties_destroy(props);
     ok=midi(0x90,60,100)&&!midi(0x90,128,100)&&ok;double loud=measure();
     if(fixture){ok=midi(0xb0,7,32)&&ok;double quiet=measure();ok=ok&&std::abs(quiet/loud-32./127)<.02;std::printf("MIDI_CC loud=%g quiet=%g\n",loud,quiet);}
     if(native)ok=!midi(0xb0,7,32)&&ok;

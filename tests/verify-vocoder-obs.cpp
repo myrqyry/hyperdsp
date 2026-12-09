@@ -90,7 +90,8 @@ int main(int argc,char** argv){
     diagnostic=diagnostic&&pitch_status(true,220);
     props=obs_source_properties(filter);
     if(auto* b=obs_properties_get(props,"refresh_pitch")){
-        obs_property_button_clicked(b,filter);
+        obs_property_set_description(obs_properties_get(props,"pitch_status"),"stale");
+        obs_property_button_clicked(b,nullptr);
         diagnostic=diagnostic&&std::string(obs_property_description(obs_properties_get(props,"pitch_status"))).find("A3")!=std::string::npos;
     }else diagnostic=false;
     obs_properties_destroy(props);

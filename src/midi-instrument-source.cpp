@@ -428,6 +428,38 @@ void add_bass_controls(obs_properties_t* props){
     show_property(props,"bass_edit_hint",false);
     for(auto& panel:bass_panels)show_property(props,panel.key,false);
 }
+obs_properties_t* root_properties(obs_properties_t* props){
+    while(props){auto* parent=obs_properties_get_parent(props);if(!parent)break;props=parent;}return props;
+}
+std::string instrument_status(State* s){
+    if(!s)return "Select an instrument";
+    std::lock_guard lock(s->mutex);
+    auto text=s->status;if(s->client>=0)text+=" | ALSA "+std::to_string(s->client)+":"+std::to_string(s->port);return text;
+}
+bool refresh_instrument_status(obs_properties_t* props,State* s){
+    if(!s||!props)return false;
+    if(auto* prop=obs_properties_get(root_properties(props),"status")){
+        obs_property_set_description(prop,instrument_status(s).c_str());return true;
+    }
+    return false;
+}
+#ifdef __linux__
+void populate_clap_instruments(obs_property_t* plugin,State* s){
+    if(!plugin)return;
+    obs_property_list_clear(plugin);
+    obs_property_list_add_string(plugin,"Select a scanned instrument","");
+    for(const auto& e:read_clap_catalog())if(e.inspected&&e.instrument&&(e.channels==1||e.channels==2))
+        obs_property_list_add_string(plugin,e.name.c_str(),e.effect_id().c_str());
+    if(!s)return;
+    std::string id;{std::lock_guard lock(s->mutex);id=s->config.clap_id;}
+    if(id.empty())return;
+    for(size_t i=0;i<obs_property_list_item_count(plugin);++i){
+        auto* value=obs_property_list_item_string(plugin,i);if(value&&id==value)return;
+    }
+    auto index=obs_property_list_add_string(plugin,"Missing CLAP instrument",id.c_str());
+    obs_property_list_item_disable(plugin,index,true);
+}
+#endif
 obs_properties_t* properties(void* p){
     auto* props=obs_properties_create();
     auto* instrument=section(props,"instrument_selection","Instrument");
@@ -438,23 +470,20 @@ obs_properties_t* properties(void* p){
 #ifdef __linux__
     obs_property_list_add_int(engine,"CLAP synthesizer",clap_engine_id);
     auto* plugin=obs_properties_add_list(instrument,"clap_id","CLAP instrument",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
-    obs_property_list_add_string(plugin,"Select a scanned instrument","");
-    for(const auto& e:read_clap_catalog())if(e.inspected&&e.instrument&&(e.channels==1||e.channels==2))
-        obs_property_list_add_string(plugin,e.name.c_str(),e.effect_id().c_str());
-    if(p){
-        auto& state=*static_cast<State*>(p);std::lock_guard lock(state.mutex);
-        auto id=state.config.clap_id;
-        if(!id.empty()){
-            bool found=false;
-            for(size_t i=0;i<obs_property_list_item_count(plugin);++i)found|=id==obs_property_list_item_string(plugin,i);
-            if(!found){auto index=obs_property_list_add_string(plugin,"Missing CLAP instrument",id.c_str());obs_property_list_item_disable(plugin,index,true);}
-        }
-    }
-    obs_properties_add_button2(instrument,"scan_clap","Scan CLAP",[](obs_properties_t*,obs_property_t*,void*){
-        CatalogScan::start_clap();return true;
+    populate_clap_instruments(plugin,static_cast<State*>(p));
+    obs_properties_add_button2(instrument,"scan_clap","Scan CLAP",[](obs_properties_t* props,obs_property_t*,void*){
+        auto msg=CatalogScan::start_clap();
+        if(auto* status=obs_properties_get(root_properties(props),"clap_scan_status"))obs_property_set_description(status,msg.c_str());
+        return true;
     },nullptr);
     obs_properties_add_text(instrument,"clap_scan_status",CatalogScan::status().c_str(),OBS_TEXT_INFO);
-    obs_properties_add_button2(instrument,"reload_clap","Reload instruments",[](obs_properties_t*,obs_property_t*,void*){return true;},nullptr);
+    obs_properties_add_button2(instrument,"reload_clap","Reload instruments",[](obs_properties_t* props,obs_property_t*,void* raw){
+        auto* root=root_properties(props);
+        auto msg=CatalogScan::status();
+        populate_clap_instruments(obs_properties_get(root,"clap_id"),static_cast<State*>(raw));
+        if(auto* status=obs_properties_get(root,"clap_scan_status"))obs_property_set_description(status,msg.c_str());
+        return true;
+    },p);
     for(auto key:{"clap_id","scan_clap","clap_scan_status","reload_clap"})show_property(props,key,false);
 #endif
 
@@ -487,13 +516,14 @@ obs_properties_t* properties(void* p){
     auto* alsa=obs_properties_add_bool(connection,"alsa_midi","Enable local ALSA MIDI input");
     obs_property_set_long_description(alsa,"Use either this port or the Aftermarket MIDI route for a controller, not both. Sound edits preserve an existing healthy subscription.");
 #endif
-    if(p){
-        auto& s=*static_cast<State*>(p);std::lock_guard lock(s.mutex);
-        std::string status=s.status;if(s.client>=0)status+=" | ALSA "+std::to_string(s.client)+":"+std::to_string(s.port);
-        obs_properties_add_text(connection,"status",status.c_str(),OBS_TEXT_INFO);
-    }
-    obs_properties_add_button2(connection,"retry_instrument","Retry instrument",[](obs_properties_t*,obs_property_t*,void* p){if(p)static_cast<State*>(p)->action("retry");return false;},p);
-    obs_properties_add_button2(connection,"refresh","Refresh status",[](obs_properties_t*,obs_property_t*,void*){return true;},p);
+    obs_properties_add_text(connection,"status",instrument_status(static_cast<State*>(p)).c_str(),OBS_TEXT_INFO);
+    obs_properties_add_button2(connection,"retry_instrument","Retry instrument",[](obs_properties_t* props,obs_property_t*,void* raw){
+        auto* s=static_cast<State*>(raw);if(!s||!s->action("retry"))return false;
+        return refresh_instrument_status(props,s);
+    },p);
+    obs_properties_add_button2(connection,"refresh","Refresh status",[](obs_properties_t* props,obs_property_t*,void* raw){
+        return refresh_instrument_status(props,static_cast<State*>(raw));
+    },p);
     add_chip_controls(props);
     add_bass_controls(props);
     show_property(props,"chip_preset",false);

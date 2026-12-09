@@ -664,6 +664,9 @@ public:
         if(auto* sampler=findChild<QDialog*>("songSamplerEditor");sampler&&sampler->isVisible()){
             state_->setText("Apply or cancel the sampler edits before closing.");return false;
         }
+        if(auto* patch=findChild<QDialog*>("songClapPatchEditor");patch&&patch->isVisible()){
+            state_->setText("Apply or cancel the CLAP patch edits before closing.");return false;
+        }
         return save();
     }
     bool matches(obs_source_t* s){auto* w=obs_source_get_weak_source(s);bool match=w==weak_;obs_weak_source_release(w);return match;}

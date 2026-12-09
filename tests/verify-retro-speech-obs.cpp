@@ -57,7 +57,7 @@ bool action(obs_source_t* s,const char* id){
 bool click(obs_source_t* s,const char* key){
     auto* p=obs_source_properties(s);if(!p)return false;
     auto* b=obs_properties_get(p,key);
-    if(b)obs_property_button_clicked(b,s);
+    if(b)obs_property_button_clicked(b,nullptr);
     obs_properties_destroy(p);return b!=nullptr;
 }
 template<class F> bool wait_for(F f){

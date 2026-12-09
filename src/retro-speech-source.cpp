@@ -583,29 +583,27 @@ Request read_request(obs_data_t* d){
     r.volume=std::isfinite(volume)?float(std::clamp(volume,0.,1.)):1.f;
     return r;
 }
-bool speak(obs_properties_t*,obs_property_t*,void* p){
-    auto* s=static_cast<State*>(p);if(!s)return false;
-    auto* d=obs_source_get_settings(s->source);
-    Request r=read_request(d);obs_data_release(d);
-    s->enqueue(false,std::move(r));return true;
-}
-bool replay(obs_properties_t*,obs_property_t*,void* p){
-    if(p){
-        auto* s=static_cast<State*>(p);auto* d=obs_source_get_settings(s->source);
-        Request r=read_request(d);obs_data_release(d);
-        s->enqueue(true,std::move(r));
-    }
-    return true;
-}
-bool stop(obs_properties_t*,obs_property_t*,void* p){
-    if(p)static_cast<State*>(p)->stop();
-    return true;
-}
 bool refresh(obs_properties_t* props,obs_property_t*,void* p){
-    if(!p)return false;
+    if(!p||!props)return false;
     auto* s=static_cast<State*>(p);std::lock_guard lock(s->mutex);
-    obs_property_set_description(obs_properties_get(props,"status"),s->status);
-    return true;
+    auto* status=obs_properties_get(props,"status");if(!status)return false;
+    obs_property_set_description(status,s->status);return true;
+}
+bool speak(obs_properties_t* props,obs_property_t* prop,void* p){
+    auto* s=static_cast<State*>(p);if(!s)return false;
+    auto* d=obs_source_get_settings(s->source);if(!d)return false;
+    Request r=read_request(d);obs_data_release(d);
+    s->enqueue(false,std::move(r));return refresh(props,prop,p);
+}
+bool replay(obs_properties_t* props,obs_property_t* prop,void* p){
+    auto* s=static_cast<State*>(p);if(!s)return false;
+    auto* d=obs_source_get_settings(s->source);if(!d)return false;
+    Request r=read_request(d);obs_data_release(d);
+    s->enqueue(true,std::move(r));return refresh(props,prop,p);
+}
+bool stop(obs_properties_t* props,obs_property_t* prop,void* p){
+    if(!p)return false;
+    static_cast<State*>(p)->stop();return refresh(props,prop,p);
 }
 obs_properties_t* properties(void* p){
     auto* props=obs_properties_create();
@@ -677,10 +675,10 @@ obs_properties_t* properties(void* p){
     if(s){std::lock_guard lock(s->mutex);current=s->status;}
     auto* note=obs_properties_add_text(props,"status",current,OBS_TEXT_INFO);
     obs_property_text_set_info_word_wrap(note,true);
-    obs_properties_add_button2(props,"speak","Speak",speak,nullptr);
-    obs_properties_add_button2(props,"stop","Stop",stop,nullptr);
-    obs_properties_add_button2(props,"replay","Replay last successful render",replay,nullptr);
-    obs_properties_add_button2(props,"refresh_status","Refresh status",refresh,nullptr);
+    obs_properties_add_button2(props,"speak","Speak",speak,p);
+    obs_properties_add_button2(props,"stop","Stop",stop,p);
+    obs_properties_add_button2(props,"replay","Replay last successful render",replay,p);
+    obs_properties_add_button2(props,"refresh_status","Refresh status",refresh,p);
     return props;
 }
 void status(void* p,calldata_t* d){

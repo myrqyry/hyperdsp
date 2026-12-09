@@ -526,7 +526,7 @@ bool graph_preset_action(Source* f,std::string_view key,obs_properties_t* props=
     }
     obs_audio_info ai{};if(!obs_get_audio_info(&ai))return false;
     const unsigned rate=ai.samples_per_sec,channels=get_audio_channels(ai.speakers);
-    const bool same=f->accepted==raw&&f->accepted_state->rate==rate&&
+    const bool same=!f->accepted_state->graph->external_failed()&&f->accepted==raw&&f->accepted_state->rate==rate&&
         f->accepted_state->channels==channels&&f->accepted_state->budget==latency_budget(settings);
     try{
         if(same){

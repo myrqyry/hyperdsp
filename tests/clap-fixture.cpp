@@ -3,9 +3,10 @@
 #include <cstring>
 #include <new>
 #include <atomic>
+#include <cstdlib>
 struct Gain {
     clap_plugin_t plugin{};
-    bool synth=false,mono=false;
+    bool synth=false,mono=false,restart_once=false;
     bool held[128]{};
     const clap_host_t* host;
     double gain=1;
@@ -46,8 +47,9 @@ static const clap_plugin_params_t params{
         }
     }
 };
+static std::atomic<bool> restart_sent{false};
 static bool init(const clap_plugin_t* p){
-    auto& g=self(p);g.thread_check=static_cast<const clap_host_thread_check_t*>(g.host->get_extension(g.host,CLAP_EXT_THREAD_CHECK));
+    auto& g=self(p);g.restart_once=std::getenv("HYPERDSP_TEST_CLAP_RESTART_ONCE")!=nullptr;g.thread_check=static_cast<const clap_host_thread_check_t*>(g.host->get_extension(g.host,CLAP_EXT_THREAD_CHECK));
     if(!g.thread_check||!g.thread_check->is_main_thread(g.host)||g.thread_check->is_audio_thread(g.host))return false;
     g.host->request_callback(g.host);return true;
 }
@@ -81,7 +83,7 @@ static clap_process_status process(const clap_plugin_t* p,const clap_process_t* 
         }
         if(h->space_id==CLAP_CORE_EVENT_SPACE_ID&&h->type==CLAP_EVENT_PARAM_VALUE&&h->size==sizeof(clap_event_param_value_t)){
             auto* e=reinterpret_cast<const clap_event_param_value_t*>(h);if(e->param_id==17)g.gain=e->value;
-            if(e->param_id==18&&e->value==1)g.host->request_restart(g.host);
+            if(e->param_id==18&&e->value==1&&(!g.restart_once||!restart_sent.exchange(true)))g.host->request_restart(g.host);
         }
     }
     for(unsigned ch=0;ch<(g.mono?1u:2u);++ch)for(unsigned i=0;i<data->frames_count;++i)data->audio_outputs[0].data32[ch][i]=g.synth?float(.05*g.gain*std::count(g.held,g.held+128,true)):float(data->audio_inputs[0].data32[ch][i]*g.gain);

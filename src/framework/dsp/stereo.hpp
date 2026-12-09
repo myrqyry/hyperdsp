@@ -28,11 +28,12 @@ public:
         if(!enabled_||channels!=2||!p||!p[0]||!p[1])return;
         for(unsigned j=0;j<frames;++j){
             auto mix=mixer_.next();
-            float l=mix.input(p[0][j]),r=mix.input(p[1][j]);
+            const float dl=std::isfinite(p[0][j])?p[0][j]:0.f,dr=std::isfinite(p[1][j])?p[1][j]:0.f;
+            float l=mix.input(dl),r=mix.input(dr);
             float m=(l+r)*.5f*mid_.next(),s=(l-r)*.5f*side_.next()*width_.next();
             float b=balance_.next();
-            p[0][j]=mix.output(p[0][j],l,(m+s)*(1-std::max(b,0.f)));
-            p[1][j]=mix.output(p[1][j],r,(m-s)*(1+std::min(b,0.f)));
+            p[0][j]=mix.output(dl,l,(m+s)*(1-std::max(b,0.f)));
+            p[1][j]=mix.output(dr,r,(m-s)*(1+std::min(b,0.f)));
         }
     }
 };

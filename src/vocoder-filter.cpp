@@ -121,7 +121,8 @@ std::string pitch_description(Source* f){
 }
 bool refresh_pitch(obs_properties_t* props,obs_property_t*,void* p){
     auto text=pitch_description(static_cast<Source*>(p));
-    obs_property_set_description(obs_properties_get(props,"pitch_status"),text.c_str());return true;
+    auto* status=props?obs_properties_get(props,"pitch_status"):nullptr;if(!status)return false;
+    obs_property_set_description(status,text.c_str());return true;
 }
 void* create(obs_data_t* d,obs_source_t* source){
     try{
@@ -162,7 +163,7 @@ obs_properties_t* properties(void* ptr){
     auto description=pitch_description(static_cast<Source*>(ptr));
     auto* status=obs_properties_add_text(p,"pitch_status",description.c_str(),OBS_TEXT_INFO);
     obs_property_text_set_info_word_wrap(status,true);
-    obs_properties_add_button2(p,"refresh_pitch","Refresh current pitch",refresh_pitch,nullptr);
+    obs_properties_add_button2(p,"refresh_pitch","Refresh current pitch",refresh_pitch,ptr);
 #ifdef HYPERDSP_WITH_BUILDER
     if(ptr)obs_properties_add_button2(p,"open_pitch","Open live pitch keyboard",open_pitch,ptr);
 #endif

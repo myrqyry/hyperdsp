@@ -2,6 +2,8 @@
 #include "framework/dsp/effect_graph.hpp"
 #include <cstdio>
 #include <numbers>
+#include <limits>
+#include "framework/dsp/simple_dsp.hpp"
 using namespace hyperdsp;
 int main(){
     bool ok=true;
@@ -16,6 +18,22 @@ int main(){
     s={};s.mid_db=-6;s.side_db=6;auto ms=sample(s,.4f,-.2f);
     ok=ok&&std::abs((ms[0]+ms[1])/2-.1*std::pow(10.,-.3))<1e-6&&std::abs((ms[0]-ms[1])/2-.3*std::pow(10.,.3))<1e-6;
     s.wet=0;auto dry=sample(s,.4f,-.2f);ok=ok&&std::abs(dry[0]-.4)<1e-6&&std::abs(dry[1]+.2)<1e-6;
+    auto invalid=sample({},std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::infinity());
+    auto oneBad=sample({},std::numeric_limits<float>::quiet_NaN(),.25f);
+    bool finite=invalid[0]==0&&invalid[1]==0&&oneBad[0]==0&&oneBad[1]==.25f;
+    using namespace stts::dsp;
+    auto notch=FilterDesign::design_rbj(FilterDesign::Notch,1000,48000,2);
+    auto response=[&](double hz){
+        auto z=std::polar(1.,-2*std::numbers::pi*hz/48000);
+        return std::abs((double(notch.b0)+double(notch.b1)*z+double(notch.b2)*z*z)/(1.+double(notch.a1)*z+double(notch.a2)*z*z));
+    };
+    Biquad b;b.set_coeffs(notch);bool stable=b.process(std::numeric_limits<float>::quiet_NaN())==0;
+    stable=stable&&std::isfinite(b.process(.5f))&&std::isfinite(b.process(std::numeric_limits<float>::infinity()))&&std::isfinite(b.process(.25f));
+    auto fallback=FilterDesign::design_rbj(FilterDesign::Notch,1000,0,0);
+    stable=stable&&fallback.b0==1&&fallback.b1==0&&fallback.a1==0;
+    bool notchOk=response(1000)<1e-4&&std::abs(response(0)-1)<1e-4&&std::abs(response(24000)-1)<1e-4;
+    std::printf("DSP_NOTCH=%d STABLE=%d STEREO_FINITE=%d notch=%g\n",notchOk,stable,finite,response(1000));
+    ok=ok&&notchOk&&stable&&finite;
     Stereo e;e.reset(48000,{});float l=.4,r=-.2,center=.1;float* surround[]={&l,&r,&center};
     e.process(surround,3,1);ok=ok&&l==.4f&&r==-.2f&&center==.1f;
     StereoAnalysis meter;meter.reset(48000);

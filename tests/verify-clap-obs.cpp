@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <string>
 #include <thread>
+#include <cstdlib>
 
 struct Stats {
     std::atomic<unsigned> frames{0};
@@ -100,6 +101,23 @@ int main(int argc,char** argv){
     obs_data_set_string(settings,"graph_json",graph(id,.5).c_str());obs_source_update(filter,settings);
     auto recovered=measure();
     ok=ok&&stopped[0]<.0001&&reported&&std::abs(recovered[0]-.141421)<.003;
+    // Same-JSON preset recall must recreate a faulted plugin. The fixture
+    // requests one restart across both instances, then processes normally.
+    setenv("HYPERDSP_TEST_CLAP_RESTART_ONCE","1",1);
+    auto faultGraph=graph(id,1,"param_18");
+    obs_data_set_string(settings,"graph_json",faultGraph.c_str());obs_source_update(filter,settings);
+    auto faulted=measure();
+    auto* props=obs_source_properties(filter);
+    auto* button=props?obs_properties_get(props,"graph_capture_a"):nullptr;
+    bool saved=button&&obs_property_button_clicked(button,nullptr);
+    if(props)obs_properties_destroy(props);
+    calldata_t recall{};calldata_init(&recall);calldata_set_string(&recall,"id","recall_a");
+    bool recalled=proc_handler_call(obs_source_get_proc_handler(filter),"mqr_source_action_v1",&recall)&&calldata_bool(&recall,"accepted");
+    calldata_free(&recall);
+    auto afterRecall=measure();unsetenv("HYPERDSP_TEST_CLAP_RESTART_ONCE");
+    bool recoveryOk=saved&&recalled&&faulted[0]<.0001&&std::abs(afterRecall[0]-.282843)<.003;
+    std::printf("CLAP_SAME_PRESET_RECOVERY fault=%g recovered=%g pass=%d\n",faulted[0],afterRecall[0],recoveryOk);
+    ok=ok&&recoveryOk;
     // Fixture state format is its native double, streamed byte by byte.
     auto hex=[](double value){
         std::string state;constexpr char digits[]="0123456789abcdef";
