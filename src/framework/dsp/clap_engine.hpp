@@ -1,4 +1,5 @@
 #pragma once
+#include "clap_state.hpp"
 // Linux headless CLAP effects. Lifecycle belongs to a single non-audio
 // service thread; the existing graph handoff owns processing and retirement.
 #ifdef __linux__
@@ -166,8 +167,8 @@ public:
     ClapEngine(const ClapEngine&)=delete;
     ClapEngine& operator=(const ClapEngine&)=delete;
     ~ClapEngine(){if(opened_)clap_live::Service::instance().call([this]{close();});}
-    bool open(const std::string& file,const std::string& id,unsigned rate,unsigned channels,bool instrument=false){
-        if(opened_||!platform::absolute_library_path(file)||id.empty()||channels<1||channels>8)return false;
+    bool open(const std::string& file,const std::string& id,unsigned rate,unsigned channels,bool instrument=false,const ClapState& state={}){
+        if((state&&state->size()>clap_state_limit)||opened_||!platform::absolute_library_path(file)||id.empty()||channels<1||channels>8)return false;
         opened_=true;channels_=channels;instrument_=instrument;
         return clap_live::Service::instance().call([&,this]{
             owner_=std::this_thread::get_id();
@@ -177,6 +178,19 @@ public:
             if(!plugin_)return false;
             if(!plugin_->destroy){plugin_=nullptr;return false;}
             if(!plugin_->init||!plugin_->get_extension||!plugin_->init(plugin_)||!drain_callbacks())return false;
+            if(state){
+                auto* ext=static_cast<const clap_plugin_state_t*>(plugin_->get_extension(plugin_,CLAP_EXT_STATE));
+                if(!ext||!ext->load)return false;
+                struct Reader{const std::string& bytes;size_t offset=0;bool error=false;} reader{*state};
+                const clap_istream_t stream{&reader,[](const clap_istream_t* stream,void* data,uint64_t size)->int64_t{
+                    auto& r=*static_cast<Reader*>(stream->ctx);
+                    if(size&&!data){r.error=true;return -1;}
+                    auto count=std::min<uint64_t>(size,r.bytes.size()-r.offset);
+                    if(count)std::memcpy(data,r.bytes.data()+r.offset,size_t(count));
+                    r.offset+=size_t(count);return int64_t(count);
+                }};
+                if(!ext->load(plugin_,&stream)||reader.error||!drain_callbacks())return false;
+            }
             auto* ports=static_cast<const clap_plugin_audio_ports_t*>(plugin_->get_extension(plugin_,CLAP_EXT_AUDIO_PORTS));
             if(!ports||!ports->count||!ports->get)return false;
             for(bool input:{true,false}){
@@ -222,6 +236,25 @@ public:
             if(!processing_||!drain_callbacks())return false;
             clap_live::Service::instance().watch(this,[this]{callbacks();});
             return true;
+        });
+    }
+    // Only call on an unpublished, exclusively owned instance. No audio
+    // callback may be running while this synchronous lifecycle job executes.
+    ClapState snapshot(){
+        if(!plugin_||failed())return {};
+        return clap_live::Service::instance().call([this]()->ClapState{
+            auto* ext=static_cast<const clap_plugin_state_t*>(plugin_->get_extension(plugin_,CLAP_EXT_STATE));
+            if(!ext||!ext->save)return {};
+            struct Writer{std::string bytes;bool error=false;} writer;
+            const clap_ostream_t stream{&writer,[](const clap_ostream_t* stream,const void* data,uint64_t size)->int64_t{
+                auto& w=*static_cast<Writer*>(stream->ctx);
+                if(w.error||(size&&!data)||size>clap_state_limit-w.bytes.size()){w.error=true;return -1;}
+                try{if(size)w.bytes.append(static_cast<const char*>(data),size_t(size));}
+                catch(...){w.error=true;return -1;}
+                return int64_t(size);
+            }};
+            if(!ext->save(plugin_,&stream)||writer.error||!drain_callbacks())return {};
+            return std::move(writer.bytes);
         });
     }
     unsigned latency()const{return latency_;}

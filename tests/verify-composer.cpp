@@ -58,6 +58,20 @@ int main(int argc,char** argv){
             if(valid_song(invalid)||!encode_song(invalid).empty())return 122;
             invalid=s;invalid.tracks[1].clap_params={{17,.5}};
             if(valid_song(invalid))return 123;
+            ClapInstrument frozen(id,48000,1,{{17,.25}});
+            auto state=frozen.snapshot();
+            if(!state||state->empty())return 124;
+            auto native=s;native.tracks[0].clap_state=state;
+            if(!decode_song(encode_song(native),decoded)||decoded!=native||same_song_layout(s,native))return 125;
+            SongPlayer restored(native,48000,{id});restored.start(0,false);
+            if(render(restored,12000,317)!=quieter)return 126;
+            auto badState=native;badState.tracks[0].clap_state=std::string("bad");
+            try{SongPlayer denied(badState,48000,{id});return 127;}catch(const std::exception&){}
+            badState=native;badState.tracks[0].clap_state=std::string(clap_state_limit+1,'x');
+            if(valid_song(badState)||!encode_song(badState).empty())return 128;
+            badState=native;badState.tracks[0].clap_params={{17,.5}};
+            if(valid_song(badState))return 129;
+            std::puts("CLAP_NATIVE_STATE_PASS=1");
             std::puts("CLAP_PATCH_PASS=1");
         }
         std::puts("CLAP_SONG_PASS=1");return 0;

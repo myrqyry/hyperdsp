@@ -40,7 +40,7 @@ bus and one compatible note input. Mono is duplicated before mixing.
 Transport reset uses CLAP reset, clearing queued notes and held voices.
 Playback failures stop the song; offline WAV export fails instead of
 silently exporting a faulty render. Selection is persisted by path and
-descriptor ID in schema 8, or schema 9 when plain parameter overrides are saved. See [song editor](song-composer.md#clap-instruments-linux).
+descriptor ID in schema 8, schema 9 for plain parameter overrides, or schema 10 for native instrument snapshots. See [song editor](song-composer.md#clap-instruments-linux).
 
 The native stereo and mono MIDI fixture descriptors verify admission,
 note-on/off, chords, reset, block partition invariance, serialization,
@@ -52,11 +52,15 @@ frames with nonzero energy. All 13 focused CLAP, composition, Builder,
 Preview and Audition tests passed on Linux.
 
 Remaining: Windows and macOS live lifecycle dispatch, macOS bundles,
-plugin-defined state streams, native GUI
+effect graph opaque-state integration, live GUI state capture, native GUI
 embedding, external MIDI-source routing, nonzero-latency synths, dynamic
 ports/restart, per-plugin real-time qualification and graceful crash
 isolation. The unified CLI still reports native/LADSPA effects; the CLAP catalog is available via the separate tools and in Effect Builder. No production module was installed by this qualification.
 
 Instrument patch qualification: the stereo CLAP and mono MIDI fixtures verify a saved gain override at 25% amplitude, exact persistence and transport restart, rejection of unknown/out-of-range/stepped-invalid values. The Qt shape-obs fixture tests editing, draft Apply, Save, Reload and Cancel after reset; the installed Nekobi synth also passed with Volume set to 50 and 40,800 captured OBS audio frames. Eleven focused CLAP/Builder/composition tests passed; cross-platform and full-suite requalification remain pending.
 
-Reusable named instrument presets are atomically saved as local UUID JSON files. They are scoped to the exact plugin identity, contain sparse numeric parameter overrides only, and are copied into the dialog draft on load. No opaque plugin state or native factory preset support is implied. The Qt shape-obs fixture verifies save, load, reopen and subsequent OBS playback.
+Reusable named instrument presets are atomically saved as local UUID JSON files. They are scoped to the exact plugin identity, contain sparse numeric parameter overrides or bounded native state, and are copied into the dialog draft on load. Native-state capture uses a separate draft instance and CLAP state streams, not native factory preset discovery or a snapshot of the running song. The Qt shape-obs fixture verifies save, load, reopen and subsequent OBS playback.
+
+Native instrument state: save and load use bounded streams on the lifecycle owner, with load before activation and save only on a separate, exclusively owned draft instance. State is hex encoded, at most 64 KiB per instrument; the song JSON reader is capped at 1 MiB. A native snapshot replaces numeric overrides, with schema 10 and preset schema 2 only when needed. Invalid state prevents preparation rather than silently falling back. The fixture checks state restoration audio equivalence, bad-state rejection and size limits. Live effect graph state and live native GUI capture remain future work.
+
+Native-state verification on Linux: all eleven focused tests passed; the installed Nekobi synth also passed capture, named native preset save/load, song save/reload and playback of a shape-generated pattern, with 40,800 captured OBS audio frames. This is not a cross-platform or full-suite qualification.

@@ -2,6 +2,9 @@
 #include "clap-catalog.hpp"
 #include "clap_preset_storage.hpp"
 #include <QComboBox>
+#include <QTimer>
+#include <future>
+#include <chrono>
 #include "framework/dsp/clap_instrument.hpp"
 #include "../../third_party/clap/include/clap/ext/params.h"
 #include <QDialog>
@@ -18,6 +21,10 @@
 namespace hyperdsp::ui {
 class SongClapPatchDialog final:public QDialog{
     ClapPatch patch_;
+    ClapState state_;
+    std::future<ClapState> capture_;
+    QTimer captureTimer_;
+    QPushButton* captureButton_;
     struct Row{
         ClapParameterHint hint;
         QWidget* widget;
@@ -33,7 +40,7 @@ class SongClapPatchDialog final:public QDialog{
     QLineEdit* presetName_;
     std::string identity_;
     ClapPresetStorage storage_{ClapPresetStorage::defaultRoot()};
-    std::function<bool(const ClapPatch&)> accepted_;
+    std::function<bool(const ClapPatch&,const ClapState&)> accepted_;
     bool validValue(const ClapParameterHint& p,double v)const{
         return std::isfinite(v)&&v>=p.min&&v<=p.max&&
             (!(p.flags&CLAP_PARAM_IS_STEPPED)||std::trunc(v)==v);
@@ -44,16 +51,24 @@ class SongClapPatchDialog final:public QDialog{
             auto it=std::find_if(rows_.begin(),rows_.end(),[&](const auto& r){return r.hint.id==id;});
             if(it==rows_.end()||!validValue(it->hint,value))++stale;
         }
-        for(auto& r:rows_)r.reset->setEnabled(patch_.contains(r.hint.id));
-        status_->setText(stale?QString("%1 unavailable or invalid overrides. Reset defaults to remove them.").arg(stale):
+        for(auto& r:rows_){
+            r.value->setEnabled(!state_);
+            r.reset->setEnabled(!state_&&patch_.contains(r.hint.id));
+        }
+        status_->setText(state_?QString("Native snapshot · %1 bytes. Reset defaults or load a numeric preset to edit parameters.").arg(state_->size()):stale?QString("%1 unavailable or invalid overrides. Reset defaults to remove them.").arg(stale):
             QString("%1 parameter overrides · changes are saved with the song.").arg(patch_.size()));
         apply_->setEnabled(!stale);
+#ifdef __linux__
+        captureButton_->setEnabled(!state_&&!stale);
+#else
+        captureButton_->setEnabled(false);
+#endif
         savePreset_->setEnabled(!stale&&!presetName_->text().trimmed().isEmpty());
         loadPreset_->setEnabled(presets_->currentIndex()>=0);
     }
     void refreshPresets(const QString& selected={}){
         QSignalBlocker block(presets_);presets_->clear();
-        for(const auto& p:storage_.list(identity_))presets_->addItem(p.name,p.id);
+        for(const auto& p:storage_.list(identity_))presets_->addItem(p.name+(p.state?" · native state":""),p.id);
         if(!selected.isEmpty())presets_->setCurrentIndex(presets_->findData(selected));
         refresh();
     }
@@ -65,8 +80,8 @@ class SongClapPatchDialog final:public QDialog{
         refresh();
     }
 public:
-    SongClapPatchDialog(const ClapCatalogEntry& plugin,const ClapPatch& initial,QWidget* parent,
-        std::function<bool(const ClapPatch&)> accepted):QDialog(parent),patch_(initial),identity_(plugin.effect_id()),accepted_(std::move(accepted)){
+    SongClapPatchDialog(const ClapCatalogEntry& plugin,const ClapPatch& initial,const ClapState& state,QWidget* parent,
+        std::function<bool(const ClapPatch&,const ClapState&)> accepted):QDialog(parent),patch_(initial),state_(state),identity_(plugin.effect_id()),accepted_(std::move(accepted)){
         setObjectName("songClapPatchEditor");
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle(QString::fromStdString(plugin.name)+" · Instrument patch");
@@ -110,19 +125,22 @@ public:
         }
         if(rows_.empty())layout->addWidget(new QLabel("No editable parameters were found. Rescan if this catalog is older."));
         layout->addStretch();scroll->setWidget(body);main->addWidget(scroll,1);
-        status_=new QLabel;status_->setWordWrap(true);main->addWidget(status_);
+        status_=new QLabel;status_->setObjectName("clapPatchStatus");status_->setWordWrap(true);main->addWidget(status_);
+        captureButton_=new QPushButton("Capture native snapshot");captureButton_->setObjectName("clapStateCapture");
+        captureButton_->setToolTip("Instantiate a separate draft synth, apply its numeric patch, and save plugin-defined state (64 KiB maximum). Does not capture the live source.");
+        captureButton_->setAutoDefault(false);main->addWidget(captureButton_);
         auto* buttons=new QHBoxLayout;auto* resetAll=new QPushButton("Reset defaults");resetAll->setObjectName("clapPatchReset");
         auto* cancel=new QPushButton("Cancel");apply_=new QPushButton("Apply to draft");apply_->setObjectName("clapPatchApply");
         for(auto* b:{resetAll,cancel,apply_}){b->setAutoDefault(false);buttons->addWidget(b);}
         main->addLayout(buttons);
         connect(search,&QLineEdit::textChanged,this,[this](const QString& term){for(auto& r:rows_)r.widget->setVisible(r.label->text().contains(term,Qt::CaseInsensitive));});
-        connect(resetAll,&QPushButton::clicked,this,[this]{patch_.clear();for(auto& r:rows_){QSignalBlocker b(r.value);r.value->setValue(r.hint.initial);}refresh();});
+        connect(resetAll,&QPushButton::clicked,this,[this]{patch_.clear();state_.reset();for(auto& r:rows_){QSignalBlocker b(r.value);r.value->setValue(r.hint.initial);}refresh();});
         connect(cancel,&QPushButton::clicked,this,&QDialog::reject);
-        connect(apply_,&QPushButton::clicked,this,[this]{if(accepted_(patch_))accept();else status_->setText("Track changed elsewhere. Cancel and reopen the patch editor.");});
+        connect(apply_,&QPushButton::clicked,this,[this]{if(accepted_(patch_,state_))accept();else status_->setText("Track changed elsewhere. Cancel and reopen the patch editor.");});
         connect(presetName_,&QLineEdit::textChanged,this,[this]{refresh();});
         connect(presets_,&QComboBox::currentIndexChanged,this,[this]{refresh();});
         connect(savePreset_,&QPushButton::clicked,this,[this]{
-            QString error;auto id=storage_.save(presetName_->text(),identity_,patch_,error);
+            QString error;auto id=storage_.save(presetName_->text(),identity_,patch_,error,state_);
             if(id.isEmpty()){status_->setText(error);return;}
             refreshPresets(id);status_->setText("Saved reusable preset; source draft unchanged.");
         });
@@ -131,7 +149,32 @@ public:
             if(!storage_.read(presets_->currentData().toString(),p,error)||p.identity!=identity_){
                 status_->setText("Preset unavailable or belongs to another instrument.");return;
             }
-            patch_=std::move(p.patch);showPatch();
+            patch_=std::move(p.patch);state_=std::move(p.state);showPatch();
+        });
+        connect(captureButton_,&QPushButton::clicked,this,[this]{
+#ifdef __linux__
+            if(capture_.valid()||state_)return;
+            obs_audio_info info{};
+            unsigned rate=obs_get_audio_info(&info)?info.samples_per_sec:48000;
+            try{
+                capture_=std::async(std::launch::async,[id=identity_,patch=patch_,rate]{
+                    auto allowed=clap_instrument_allowlist();
+                    if(std::find(allowed.begin(),allowed.end(),id)==allowed.end())throw std::runtime_error("Instrument is no longer in the scanned catalog");
+                    ClapInstrument instrument(id,rate,1,patch);
+                    return instrument.snapshot();
+                });
+            }catch(const std::exception& e){status_->setText(QString::fromUtf8(e.what()));return;}
+            status_->setText("Capturing a separate instrument instance…");setEnabled(false);captureTimer_.start(40);
+#endif
+        });
+        connect(&captureTimer_,&QTimer::timeout,this,[this]{
+            if(!capture_.valid()||capture_.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
+            captureTimer_.stop();setEnabled(true);
+            try{
+                auto captured=capture_.get();
+                if(captured){state_=std::move(captured);patch_.clear();showPatch();}
+                else{refresh();status_->setText("Native snapshot unavailable, failed or exceeds 64 KiB; numeric patch retained.");}
+            }catch(const std::exception& e){refresh();status_->setText(QString::fromUtf8(e.what()));}
         });
         refreshPresets();
     }

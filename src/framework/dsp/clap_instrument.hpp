@@ -12,10 +12,10 @@ class ClapInstrument final:public Instrument {
     ClapEngine engine_;
     float gain_;
 public:
-    ClapInstrument(const std::string& identity,unsigned rate,float gain,const ClapPatch& patch={}):gain_(gain){
+    ClapInstrument(const std::string& identity,unsigned rate,float gain,const ClapPatch& patch={},const ClapState& state={}):gain_(gain){
         auto sep=identity.find('\t');
         if(!identity.starts_with("clap:")||sep==std::string::npos||
-           !engine_.open(identity.substr(5,sep-5),identity.substr(sep+1),rate,2,true))
+           !engine_.open(identity.substr(5,sep-5),identity.substr(sep+1),rate,2,true,state))
             throw std::runtime_error("Cannot prepare mono/stereo CLAP instrument (requires zero latency and supported note port)");
         for(auto [id,value]:patch){
             int index=engine_.find("param_"+std::to_string(id));
@@ -23,6 +23,12 @@ public:
                 throw std::runtime_error("Invalid CLAP instrument parameter "+std::to_string(id)+"; edit patch or rescan");
             engine_.set(unsigned(index),value);
         }
+    }
+    // Capture a fresh draft instrument, never the live song instance.
+    ClapState snapshot(){
+        std::array<float,1> left{},right{};
+        if(!render(left.data(),right.data(),1))return {};
+        return engine_.snapshot();
     }
     bool midi(MidiMessage m)override{return m.valid()&&engine_.note(m.status,m.data1,m.data2);}
     void panic()override{engine_.panic();}

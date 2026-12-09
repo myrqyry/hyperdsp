@@ -80,7 +80,26 @@ static const clap_plugin_note_ports_t notes{
         if(index||!input)return false;*info={};info->id=0;info->supported_dialects=self(p).mono?CLAP_NOTE_DIALECT_MIDI:CLAP_NOTE_DIALECT_CLAP;info->preferred_dialect=info->supported_dialects;return true;
     }
 };
+static const clap_plugin_state_t state{
+    [](const clap_plugin_t* p,const clap_ostream_t* stream){
+        auto& g=self(p);
+        if(!g.thread_check->is_main_thread(g.host)||g.thread_check->is_audio_thread(g.host))return false;
+        const double value=g.gain;
+        const char* data=reinterpret_cast<const char*>(&value);
+        for(size_t i=0;i<sizeof(value);++i)if(stream->write(stream,data+i,1)!=1)return false;
+        return true;
+    },
+    [](const clap_plugin_t* p,const clap_istream_t* stream){
+        auto& g=self(p);double value=0;
+        if(g.active||!g.thread_check->is_main_thread(g.host)||g.thread_check->is_audio_thread(g.host))return false;
+        char* data=reinterpret_cast<char*>(&value);
+        for(size_t i=0;i<sizeof(value);++i)if(stream->read(stream,data+i,1)!=1)return false;
+        if(!(value>=0&&value<=2))return false;
+        g.gain=value;return true;
+    }
+};
 static const void* extension(const clap_plugin_t* p,const char* id){
+    if(!std::strcmp(id,CLAP_EXT_STATE))return &state;
     if(self(p).synth&&!std::strcmp(id,CLAP_EXT_NOTE_PORTS))return &notes;
     if(!std::strcmp(id,CLAP_EXT_AUDIO_PORTS))return &ports;
     if(!std::strcmp(id,CLAP_EXT_PARAMS))return &params;

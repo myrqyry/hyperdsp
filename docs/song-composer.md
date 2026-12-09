@@ -94,7 +94,7 @@ sketches. Save persists them even without Write notes. Reload restores
 the saved sketch; copy/paste and sequencer import carry it along with
 the notes. Clear pattern removes both; Clear sketch leaves the notes.
 Editing a sketch alone does not regenerate notes or interrupt playback.
-Songs with non-default sketches use schema 7 (schema 8 for CLAP instruments, schema 9 for edited CLAP patches); otherwise schema 6 is
+Songs with non-default sketches use schema 7 (schema 8 for CLAP instruments, schema 9 for edited CLAP patches, schema 10 for native snapshots); otherwise schema 6 is
 emitted, and schemas 1–6 remain readable. Older builds cannot read newer schemas, so preserve the original project if rolling back. Independent arbitrary
 loop lengths, overlapping onsets per lane, curved paths and live geometry
 modulation remain future work. The
@@ -129,11 +129,11 @@ or restart request stops playback with an error; Play retries preparation.
 
 Plugin selections persist as schema 8 with an absolute library path and
 descriptor ID, not an index in the scanned list. Edited patches use schema 9,
-with sparse parameter ID/value pairs. Existing schema 1–8 songs remain readable. A missing selection remains visible rather than
+with sparse parameter ID/value pairs. Native snapshots use schema 10; existing schema 1–9 songs remain readable. A missing selection remains visible rather than
 silently substituting a different synth; missing or incompatible plugins
 currently prevent playback and WAV rendering until replaced or restored.
 MIDI export retains notes and a descriptive track name. WAV export uses
-a fresh instance of the same approved synth and saved parameter overrides.
+a fresh instance of the same approved synth with its saved numeric patch or native snapshot.
 
 Use the track **Patch** button to open a searchable native editor. Older
 catalogs need Scan CLAP and Reload instruments to expose writable parameters.
@@ -145,7 +145,22 @@ so edits are not live automation. Cancel discards dialog edits. Changing the
 instrument discards its overrides. The actual plugin metadata is checked
 at preparation; a stale/invalid override is rejected, not silently ignored.
 The numeric patch is distinct from an opaque plugin state chunk or native
-preset. The Patch dialog saves named reusable presets to the local HyperDSP config\nclap-presets directory. Each save creates a new UUID file; loading a preset\nreplaces only the dialog draft and never changes the source until Apply and\nSave/Play. Presets are filtered to the exact library path and descriptor ID.\nMalformed files are ignored, and saved parameter overrides remain independent\nof preset files. Opaque state, nonzero-latency instruments,
+preset. The Patch dialog saves named reusable presets to the local HyperDSP config `clap-presets` directory. Each save creates a new UUID file; loading a preset\nreplaces only the dialog draft and never changes the source until Apply and\nSave/Play. Presets are filtered to the exact library path and descriptor ID.
+Malformed files are ignored, and saved parameter overrides remain independent of preset files. **Capture native snapshot** asks a fresh, catalog-approved instrument
+instance to process the current numeric patch and serialize its native CLAP
+state on the lifecycle owner. It does not read or change the running song
+instance. Capture occurs off the UI/audio thread. If the plugin lacks state
+support, fails, or exceeds 64 KiB, the numeric patch remains intact. The
+captured state replaces numeric overrides and can be saved as a reusable
+native-state preset or committed with the song. While a native snapshot is
+selected, numeric controls are disabled rather than displaying misleading
+default values. Reset defaults or load a numeric preset to return to numeric
+editing. Restore occurs before activation, with ports and latency rechecked.
+State files remain scoped to the exact plugin identity; only trust local
+plugins and presets. Neither native factory-preset discovery nor live GUI
+state capture is implemented.
+
+Nonzero-latency instruments,
 transport extensions, native GUI and
 external keyboard/MIDI source routing are not yet implemented. Native
 plugin code executes inside OBS; it is not crash-sandboxed.
@@ -161,7 +176,7 @@ timing. The UI polls transport state rather than driving the clock.
 A scheduling overrun beyond two blocks stops playback and reanchors
 timestamps rather than playing a burst of overdue notes.
 
-The bounded schema-6/7/8/9 JSON song setting (with schema-1 through 5 backward
+The bounded schema-6/7/8/9/10 JSON song setting (with schema-1 through 5 backward
 reading) stores tempo, track engine,
 preset, mixer level, pan, mute, solo and local WAV path, 8 x 4 x 16 pitch/velocity/length/chord cells, and the 32-bar
 pattern order. Malformed updates leave the previously accepted song

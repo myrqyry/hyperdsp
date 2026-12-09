@@ -187,7 +187,7 @@ class ComposerDialog final:public QDialog{
     unsigned pattern()const{return unsigned(pattern_->currentIndex());}
     void presets(unsigned t){
         QSignalBlocker block(presets_[t]);auto& track=draft_.tracks[t];auto* p=presets_[t];p->clear();
-        if(track.engine==clap_engine_id)p->addItem(track.clap_params.empty()?"Plugin default":"Edited patch");
+        if(track.engine==clap_engine_id)p->addItem(track.clap_state?"Native snapshot":track.clap_params.empty()?"Plugin default":"Edited patch");
         else if(track.engine==sample_engine_id)p->addItem("Sampler");
         else if(track.engine==bass_engine_id)for(auto& preset:bass_presets)p->addItem(preset.name);
         else for(auto& preset:chip_presets(ChipKind(track.engine-1)))p->addItem(preset.name);
@@ -399,7 +399,7 @@ public:
             auto* v=spin(qPrintable(QString("songLevel%1").arg(t)),0,100,80);engines_[t]=e;presets_[t]=p;volumes_[t]=v;
             instruments->addWidget(e,t+1,1);instruments->addWidget(p,t+1,2);instruments->addWidget(v,t+1,3);
             auto* sample=new SampleDropButton(this,[this,t](QString path){
-                auto& track=draft_.tracks[t];if(track.sample_path!=path.toUtf8().toStdString())track.sample={};track.sample_path=path.toUtf8().toStdString();track.engine=sample_engine_id;track.preset=0;track.clap_id.clear();track.clap_params.clear();
+                auto& track=draft_.tracks[t];if(track.sample_path!=path.toUtf8().toStdString())track.sample={};track.sample_path=path.toUtf8().toStdString();track.engine=sample_engine_id;track.preset=0;track.clap_id.clear();track.clap_params.clear();track.clap_state.reset();
                 {QSignalBlocker block(engines_[t]);engines_[t]->setCurrentIndex(engines_[t]->findData(sample_engine_id));}
                 presets(t);refresh();
             });sample->setObjectName(QString("songSample%1").arg(t));samples_[t]=sample;
@@ -414,10 +414,10 @@ public:
                     auto catalog=read_clap_catalog();
                     auto it=std::find_if(catalog.begin(),catalog.end(),[&](const auto& x){return x.inspected&&x.instrument&&x.effect_id()==track.clap_id;});
                     if(it==catalog.end()){state_->setText("CLAP instrument missing. Scan CLAP and reload instruments first.");return;}
-                    auto* editor=new ui::SongClapPatchDialog(*it,track.clap_params,this,[this,t,track](const ClapPatch& patch){
+                    auto* editor=new ui::SongClapPatchDialog(*it,track.clap_params,track.clap_state,this,[this,t,track](const ClapPatch& patch,const ClapState& state){
                         auto& current=draft_.tracks[t];
-                        if(current.engine!=clap_engine_id||current.clap_id!=track.clap_id||current.clap_params!=track.clap_params)return false;
-                        current.clap_params=patch;presets(t);refresh();return true;
+                        if(current.engine!=clap_engine_id||current.clap_id!=track.clap_id||current.clap_params!=track.clap_params||current.clap_state!=track.clap_state)return false;
+                        current.clap_params=patch;current.clap_state=state;presets(t);refresh();return true;
                     });
                     if(embedded){
                         auto* tabs=findChild<QTabWidget*>("songEditorTabs");
@@ -444,7 +444,7 @@ public:
 
             connect(e,&QComboBox::currentIndexChanged,this,[this,t](int){if(!syncing_){auto& track=draft_.tracks[t];auto oldId=track.clap_id;
                 track.engine=engines_[t]->currentData().toUInt();track.clap_id=track.engine==clap_engine_id?engines_[t]->currentData(Qt::UserRole+1).toString().toStdString():std::string{};
-                if(track.clap_id!=oldId||track.engine!=clap_engine_id)track.clap_params.clear();track.preset=0;presets(t);refresh();}});
+                if(track.clap_id!=oldId||track.engine!=clap_engine_id){track.clap_params.clear();track.clap_state.reset();}track.preset=0;presets(t);refresh();}});
             connect(p,&QComboBox::currentIndexChanged,this,[this,t](int i){if(!syncing_&&i>=0){draft_.tracks[t].preset=unsigned(i);refresh();}});
             connect(v,&QSpinBox::valueChanged,this,[this,t](int i){if(!syncing_){draft_.tracks[t].volume=unsigned(i);refresh();}});
         }

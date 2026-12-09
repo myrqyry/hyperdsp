@@ -75,6 +75,7 @@ struct SongTrack{
     SampleSettings sample;
     std::string clap_id;
     ClapPatch clap_params;
+    ClapState clap_state;
     bool operator==(const SongTrack&)const=default;
 };
 struct SongMixChannel{
@@ -148,7 +149,7 @@ inline bool same_song_layout(const Song& a,const Song& b){
     if(a.bpm!=b.bpm||a.bars!=b.bars||a.swing!=b.swing||a.order!=b.order)return false;
     for(unsigned t=0;t<song_tracks;++t){
         const auto& x=a.tracks[t];const auto& y=b.tracks[t];
-        if(x.engine!=y.engine||x.preset!=y.preset||x.sample_path!=y.sample_path||x.sample!=y.sample||x.clap_id!=y.clap_id||x.clap_params!=y.clap_params||(x.engine!=clap_engine_id&&song_polyphonic(a,t)!=song_polyphonic(b,t)))return false;
+        if(x.engine!=y.engine||x.preset!=y.preset||x.sample_path!=y.sample_path||x.sample!=y.sample||x.clap_id!=y.clap_id||x.clap_params!=y.clap_params||x.clap_state!=y.clap_state||(x.engine!=clap_engine_id&&song_polyphonic(a,t)!=song_polyphonic(b,t)))return false;
     }
     return true;
 }
@@ -168,6 +169,7 @@ inline bool valid_song(const Song& s){
     for(auto t:s.tracks)if(!song_preset_count(t.engine)||t.preset>=song_preset_count(t.engine)||t.volume>100||!valid_sample_settings(t.sample)||t.sample_path.size()>4096||t.sample_path.find(char(0))!=std::string::npos||(t.engine==sample_engine_id&&!platform::absolute_library_path(t.sample_path)))return false;
     for(const auto& t:s.tracks)if(t.engine==clap_engine_id?!valid_clap_identity(t.clap_id):!t.clap_id.empty())return false;
     for(const auto& t:s.tracks){
+        if(t.clap_state&&(t.engine!=clap_engine_id||!t.clap_params.empty()||t.clap_state->size()>clap_state_limit))return false;
         if(t.clap_params.size()>256||(t.engine!=clap_engine_id&&!t.clap_params.empty()))return false;
         for(auto [id,value]:t.clap_params)if(id==UINT32_MAX||!std::isfinite(value))return false;
     }
@@ -179,7 +181,8 @@ inline std::string encode_song(const Song& s){
     const bool hasShapes=s.shapes!=SongShapes{};
     const bool hasClap=std::any_of(s.tracks.begin(),s.tracks.end(),[](const auto& t){return t.engine==clap_engine_id;});
     const bool hasPatch=std::any_of(s.tracks.begin(),s.tracks.end(),[](const auto& t){return !t.clap_params.empty();});
-    auto* root=json_object();json_object_set_new(root,"schema",json_integer(hasPatch?9:hasClap?8:hasShapes?7:6));json_object_set_new(root,"bpm",json_integer(s.bpm));json_object_set_new(root,"bars",json_integer(s.bars));json_object_set_new(root,"swing",json_integer(s.swing));
+    const bool hasState=std::any_of(s.tracks.begin(),s.tracks.end(),[](const auto& t){return t.clap_state.has_value();});
+    auto* root=json_object();json_object_set_new(root,"schema",json_integer(hasState?10:hasPatch?9:hasClap?8:hasShapes?7:6));json_object_set_new(root,"bpm",json_integer(s.bpm));json_object_set_new(root,"bars",json_integer(s.bars));json_object_set_new(root,"swing",json_integer(s.swing));
     auto* tracks=json_array();auto* patterns=json_array();auto* order=json_array();
     json_object_set_new(root,"tracks",tracks);json_object_set_new(root,"patterns",patterns);json_object_set_new(root,"order",order);
     for(auto t:s.tracks){
@@ -187,11 +190,12 @@ inline std::string encode_song(const Song& s){
         const auto& x=t.sample;
         json_array_append_new(track,json_pack("[iiiiiiiibbbb]",x.start,x.end,x.root,x.tune,x.attack,x.decay,x.sustain,x.release,int(x.pitched),int(x.reverse),int(x.loop),int(x.gated)));
         if(hasClap)json_array_append_new(track,json_string(t.clap_id.c_str()));
-        if(hasPatch){
+        if(hasPatch||hasState){
             auto* params=json_array();
             for(auto [id,value]:t.clap_params)json_array_append_new(params,json_pack("[If]",json_int_t(id),value));
             json_array_append_new(track,params);
         }
+        if(hasState)json_array_append_new(track,t.clap_state?json_string(encode_clap_state(*t.clap_state).c_str()):json_null());
         json_array_append_new(tracks,track);
     }
     for(auto p:s.order)json_array_append_new(order,json_integer(p));
@@ -212,20 +216,20 @@ inline std::string encode_song(const Song& s){
     char* bytes=json_dumps(root,JSON_COMPACT|JSON_SORT_KEYS);std::string out=bytes?bytes:"";std::free(bytes);json_decref(root);return out;
 }
 inline bool decode_song(std::string_view bytes,Song& result){
-    if(bytes.empty()||bytes.size()>131072)return false;
+    if(bytes.empty()||bytes.size()>1048576)return false;
     auto* root=json_loadb(bytes.data(),bytes.size(),JSON_REJECT_DUPLICATES,nullptr);
     if(!root)return false;
     std::unique_ptr<json_t,decltype(&json_decref)> owner(root,json_decref);
     auto integer=[](json_t* v,int lo,int hi,int& out){if(!json_is_integer(v))return false;auto n=json_integer_value(v);if(n<lo||n>hi)return false;out=int(n);return true;};
     auto array=[](json_t* v,unsigned n){return json_is_array(v)&&json_array_size(v)==n;};
     Song candidate;int n=0,schema=0;
-    if(!integer(json_object_get(root,"schema"),1,9,schema)||!integer(json_object_get(root,"bpm"),40,300,n))return false;
+    if(!integer(json_object_get(root,"schema"),1,10,schema)||!integer(json_object_get(root,"bpm"),40,300,n))return false;
     candidate.bpm=unsigned(n);if(!integer(json_object_get(root,"bars"),1,song_bars,n))return false;candidate.bars=unsigned(n);
     if(schema>=4){if(!integer(json_object_get(root,"swing"),0,100,n))return false;candidate.swing=unsigned(n);}
     auto* tracks=json_object_get(root,"tracks");auto* patterns=json_object_get(root,"patterns");auto* order=json_object_get(root,"order");
     if(!array(tracks,song_tracks)||!array(patterns,song_patterns)||!array(order,song_bars))return false;
     for(unsigned i=0;i<song_tracks;++i){auto* t=json_array_get(tracks,i);int e,p,v;
-        if(!array(t,schema>=9?10:schema>=8?9:schema>=6?8:schema>=5?7:schema==1?3:4)||!integer(json_array_get(t,0),1,schema>=8?clap_engine_id:schema==1?bass_engine_id:sample_engine_id,e)||!integer(json_array_get(t,1),0,127,p)||!integer(json_array_get(t,2),0,100,v))return false;
+        if(!array(t,schema>=10?11:schema>=9?10:schema>=8?9:schema>=6?8:schema>=5?7:schema==1?3:4)||!integer(json_array_get(t,0),1,schema>=8?clap_engine_id:schema==1?bass_engine_id:sample_engine_id,e)||!integer(json_array_get(t,1),0,127,p)||!integer(json_array_get(t,2),0,100,v))return false;
         candidate.tracks[i]={unsigned(e),unsigned(p),unsigned(v)};
         if(schema>=2){auto* path=json_array_get(t,3);if(!json_is_string(path)||json_string_length(path)>4096)return false;
             candidate.tracks[i].sample_path.assign(json_string_value(path),json_string_length(path));}
@@ -247,6 +251,15 @@ inline bool decode_song(std::string_view bytes,Song& result){
                 if(!array(param,2)||!json_is_integer(json_array_get(param,0))||!json_is_number(json_array_get(param,1)))return false;
                 auto id=json_integer_value(json_array_get(param,0));double value=json_number_value(json_array_get(param,1));
                 if(id<0||id>=UINT32_MAX||!std::isfinite(value)||!candidate.tracks[i].clap_params.emplace(uint32_t(id),value).second)return false;
+            }
+        }
+        if(schema>=10){
+            auto* state=json_array_get(t,10);
+            if(!json_is_null(state)){
+                if(!json_is_string(state))return false;
+                auto decoded=decode_clap_state({json_string_value(state),json_string_length(state)});
+                if(!decoded)return false;
+                candidate.tracks[i].clap_state=std::move(decoded);
             }
         }
         if(schema>=6){
@@ -347,7 +360,7 @@ public:
             if(v.engine==clap_engine_id){
 #ifdef __linux__
                 if(std::find(allowed.begin(),allowed.end(),v.clap_id)==allowed.end())throw std::runtime_error("CLAP instrument missing from local scanned catalog");
-                voices_[t]=std::make_unique<ClapInstrument>(v.clap_id,rate,gain,v.clap_params);
+                voices_[t]=std::make_unique<ClapInstrument>(v.clap_id,rate,gain,v.clap_params,v.clap_state);
 #else
                 throw std::runtime_error("CLAP instrument hosting requires Linux");
 #endif

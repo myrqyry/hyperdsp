@@ -6,6 +6,7 @@
 #include <QSpinBox>
 #include <QDoubleSpinBox>
 #include <QLineEdit>
+#include <QLabel>
 #include <QDir>
 #include <QFile>
 #include <QTabWidget>
@@ -185,6 +186,35 @@ int main(int argc,char** argv){
                             }
                             events.qWait(60);
                             instrument=instrument&&read()==selected;
+                            // Freeze a fresh draft instance, not the running source.
+                            edit->click();events.qWait(60);
+                            patch=dialog->findChild<QDialog*>("songClapPatchEditor");
+                            auto* freeze=patch?patch->findChild<QPushButton*>("clapStateCapture"):nullptr;
+                            auto* stateStatus=patch?patch->findChild<QLabel*>("clapPatchStatus"):nullptr;
+                            instrument=instrument&&freeze&&stateStatus;
+                            if(freeze&&stateStatus){
+                                freeze->click();
+                                for(int i=0;i<150&&!patch->isEnabled();++i)events.qWait(20);
+                                instrument=instrument&&patch->isEnabled()&&stateStatus->text().contains("Native snapshot");
+                                auto* name=patch->findChild<QLineEdit*>("clapPresetName");
+                                auto* saveNative=patch->findChild<QPushButton*>("clapPresetSave");
+                                name->setText("Native snapshot fixture");saveNative->click();
+                                auto* list=patch->findChild<QComboBox*>("clapPresetList");
+                                instrument=instrument&&list->count()==2&&read()==selected;
+                                auto* reset=patch->findChild<QPushButton*>("clapPatchReset");
+                                reset->click();
+                                patch->findChild<QPushButton*>("clapPresetLoad")->click();
+                                instrument=instrument&&stateStatus->text().contains("Native snapshot");
+                                patch->findChild<QPushButton*>("clapPatchApply")->click();events.qWait(60);
+                                instrument=instrument&&read()==selected&&save->isEnabled();
+                                save->click();selected=read();
+                                instrument=instrument&&selected.tracks[0].clap_state.has_value()&&selected.tracks[0].clap_params.empty();
+                                reload->click();edit->click();events.qWait(60);
+                                patch=dialog->findChild<QDialog*>("songClapPatchEditor");
+                                stateStatus=patch?patch->findChild<QLabel*>("clapPatchStatus"):nullptr;
+                                instrument=instrument&&stateStatus&&stateStatus->text().contains("Native snapshot");
+                                if(patch)patch->reject();events.qWait(60);
+                            }else if(patch){patch->reject();events.qWait(60);}
                         }
                     }
                     events.qWait(200);
