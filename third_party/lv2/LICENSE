@@ -4,6 +4,9 @@ Copyright 2006-2012 Steve Harris
 Copyright 2000-2002 Richard W.E. Furse, Paul Barton-Davis, Stefan Westerfeld
 LV2 URID: Copyright 2008-2016 David Robillard
 Copyright 2011 Gabriel M. Beddingfield
+LV2 Options and Parameters: Copyright 2012-2016 David Robillard
+LV2 Buffer Size: Copyright 2007-2016 David Robillard
+LV2 Atom: Copyright 2008-2016 David Robillard
 
 Permission to use, copy, modify, and/or distribute this software for any
 purpose with or without fee is hereby granted, provided that the above

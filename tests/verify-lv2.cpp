@@ -19,7 +19,7 @@ int main(int argc,char** argv){
     for(unsigned j=0;j<l.size();++j)if(std::abs(l[j]-.4*expected)>1e-5||std::abs(r[j]+.2*expected)>1e-5)return 6;
     if(e.failed())return 7;
     Lv2Engine other;
-    if(!other.open(bundle,uri,48000,1,error))return 8;
+    if(!other.open(bundle,uri,44100,1,error))return 8;
     l.fill(.4f);r.fill(-.2f);other.process(p,1,317);
     if(std::abs(l[0]-.4)>1e-5||r[0]!=-.2f)return 9;
     l.fill(.4f);r.fill(-.2f);e.process(p,2,317);
@@ -29,7 +29,7 @@ int main(int argc,char** argv){
         Lv2Engine rejected;
         if(rejected.open(bundle,"urn:hyperdsp:lv2:unsupported",48000,2,error)||error.find("required")==error.npos)return 11;
         int fault=e.find("fault");
-        if(fault<0||e.valid(fault,.5)||e.valid(fault,1,true))return 12;
+        if(e.find("freewheel")>=0||fault<0||e.valid(fault,.5)||e.valid(fault,1,true))return 12;
         l.fill(NAN);r.fill(.2f);e.process(p,2,317);
         if(l[0]!=0||std::abs(r[0]-.1f)>1e-6||e.failed())return 13;
         e.set(fault,1);e.process(p,2,317);

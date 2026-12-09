@@ -38,8 +38,14 @@ is a crash boundary, not a security sandbox.
 - The standard hardRTCapable declaration or the explicitly declared
   legacy SWH pluginProperty/hardRtCapable spelling. Metadata declarations
   are admission hints, not demonstrated real-time performance.
-- No required extensions. Reject sample-rate-scaled or enumerated
-  controls, non-audio/control ports and latency-reporting plugins.
+- Required URID map/unmap, options and boundedBlockLength features are
+  supported. Advertised block lengths are 1–256 frames (nominal 256);
+  sample rate is the actual instance rate. Unknown required features or
+  options, fixed/power-of-two block requirements, sample-rate-scaled or
+  enumerated controls, non-audio/control ports and latency-reporting
+  plugins are rejected. Host-designated freewheel inputs are connected
+  to zero (live processing semantics, including offline audition) and
+  excluded from user controls.
 - Unknown latency (do not use a zero delay assumption for compensation).
 - Private preallocated input/output buffers, bounded chunks of at most
   256 frames, no audio-path Lilv discovery, allocation or locks in the host.
@@ -52,7 +58,7 @@ tone at 48 kHz. RMS is evidence of finite processing, not proof of intended
 effect quality, audible output, tail behavior or hard real-time safety.
 Silence is allowed because a gate/delay may legitimately produce no output
 during the bounded test. GUI, state, presets, instruments, event/atom/worker
-support, URID mapping, latency reporting and other operating systems are
+support, latency reporting and other operating systems are
 outside this initial contract.
 
 ## Local verification
@@ -95,6 +101,29 @@ The scanner's current probe inherits its scanner process group, so
 OBS shutdown can stop both. A per-probe deadline kills the direct
 helper. This is process ownership, not containment of arbitrary code.
 
-Next: extend the required-feature/port contract, including bounded block
-size, options and URID mapping, then latency reporting, state and
-instruments. Native plugin UI and other platforms remain separate.
+## Extended host features
+
+Every instance owns its feature descriptors, terminated options array,
+and a preallocated URI table for 512 distinct URIs of up to 1,023 bytes
+each (about 512 KiB per instance). IDs and unmapped string addresses
+remain stable for its lifetime. New mappings use a non-waiting atomic
+writer claim; unknown IDs, capacity exhaustion, oversized URIs and
+concurrent new mappings may return the LV2 failure value. The host
+performs no allocation or blocking wait in these callbacks; plugins
+should still cache URIDs rather than repeatedly map in their audio
+callback. This bounded implementation is not a real-time timing
+guarantee. The host supplies typed instance options for min/max/nominal
+block length and sample rate, not a dynamic options interface. It does
+not advertise fixed or power-of-two blocks, atom/event support or
+worker scheduling.
+
+The same representative 14-bundle, 52-descriptor rescan now qualifies
+13 effects instead of 10. Newly qualified: DISTRHO 3 Band EQ and Carla
+Audio Gain (mono and stereo). The fixture requires the new features
+and checks exact option types/values, a second sample rate, odd-sized
+processing, stable map/unmap across processing, and hidden freewheel.
+Unknown required option and fixed-block declarations are rejected.
+
+Next: extend scaled and enumerated control handling and the supported
+port contract, then latency reporting, state and instruments. Native
+plugin UI and other platforms remain separate.

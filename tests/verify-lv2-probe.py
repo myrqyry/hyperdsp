@@ -25,7 +25,7 @@ info = read("inspect", bundle, gain)
 assert info["channels"] == 1 and not info["latency_known"]
 params = {p["key"]: p for p in info["parameters"]}
 assert params["gain"]["default"] == 1 and not params["gain"]["stepped"]
-assert params["fault"]["stepped"] and "meter" not in params
+assert params["fault"]["stepped"] and "meter" not in params and "freewheel" not in params
 result = read("check", bundle, gain, "gain", ".5")
 assert result["frames"] == 16384 and result["channels"] == 2
 assert math.isclose(result["output_rms"] / result["input_rms"], .5, rel_tol=1e-6)
@@ -54,6 +54,19 @@ with tempfile.TemporaryDirectory() as tmp:
     no_runtime = dict(os.environ, HYPERDSP_RUNTIME_ROOT=str(Path(tmp)/"empty-runtime"))
     assert subprocess.run([*scan, bundle], env=no_runtime, timeout=5).returncode != 0
     assert output.read_bytes() == original
+    # Preserve the real fixture but declare a requirement we cannot provide.
+    import shutil
+    unknown = Path(tmp)/"unknown-option.lv2"
+    shutil.copytree(bundle, unknown)
+    ttl = unknown/"gain.ttl"
+    original_ttl = ttl.read_text()
+    ttl.write_text(original_ttl.replace("<http://lv2plug.in/ns/ext/parameters#sampleRate> ;",
+                                        "<urn:fixture:unsupported-option> ;"))
+    result = run("inspect", str(unknown), gain)
+    assert result.returncode != 0 and b"Unsupported required LV2 option" in result.stderr
+    ttl.write_text(original_ttl.replace("buf-size#boundedBlockLength", "buf-size#fixedBlockLength"))
+    result = run("inspect", str(unknown), gain)
+    assert result.returncode != 0 and b"fixedBlockLength" in result.stderr
     broken = Path(tmp)/"broken.lv2"
     broken.mkdir()
     (broken/"manifest.ttl").write_text("not RDF")

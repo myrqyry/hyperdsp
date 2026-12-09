@@ -2,6 +2,13 @@
 #ifdef __linux__
 #include "../../platform/runtime_library.hpp"
 #include <lilv/lilv.h>
+#include <lv2/urid/urid.h>
+#include <lv2/options/options.h>
+#include <lv2/buf-size/buf-size.h>
+#include <lv2/atom/atom.h>
+#include <lv2/parameters/parameters.h>
+#include <cstring>
+#include <string_view>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -16,6 +23,69 @@ namespace lv2_live {
 // LV2 discovery functions may share process-global plugin resources.
 // Serialize discovery, instantiation and disposal, never audio processing.
 inline std::mutex discovery;
+inline constexpr int32_t max_block=256;
+inline constexpr std::array supported_features{
+    std::string_view(LV2_URID__map),std::string_view(LV2_URID__unmap),
+    std::string_view(LV2_OPTIONS__options),std::string_view(LV2_BUF_SIZE__boundedBlockLength)};
+inline constexpr std::array supported_options{
+    std::string_view(LV2_BUF_SIZE__minBlockLength),std::string_view(LV2_BUF_SIZE__maxBlockLength),
+    std::string_view(LV2_BUF_SIZE__nominalBlockLength),std::string_view(LV2_PARAMETERS__sampleRate)};
+// Per-instance stable storage. Readers only inspect fully published slots.
+// A new mapping takes a non-waiting writer claim; no heap work in run().
+class FeatureContext {
+    static constexpr unsigned capacity=512,uri_bytes=1024;
+    std::array<std::array<char,uri_bytes>,capacity> uris_{};
+    static_assert(std::atomic<unsigned>::is_always_lock_free);
+    std::atomic<unsigned> count_{0};
+    std::atomic_flag writing_=ATOMIC_FLAG_INIT;
+    int32_t minimum_=1,maximum_=max_block,nominal_=max_block;
+    float rate_;
+    LV2_URID_Map map_{this,map_uri};
+    LV2_URID_Unmap unmap_{this,unmap_uri};
+    std::array<LV2_Options_Option,5> options_{};
+    std::array<LV2_Feature,4> features_{{
+        {LV2_URID__map,&map_},{LV2_URID__unmap,&unmap_},
+        {LV2_OPTIONS__options,options_.data()},{LV2_BUF_SIZE__boundedBlockLength,nullptr}}};
+    std::array<const LV2_Feature*,5> pointers_{};
+    LV2_URID lookup(const char* uri,unsigned n)const noexcept{
+        for(unsigned i=0;i<n;++i)if(!std::strcmp(uris_[i].data(),uri))return i+1;
+        return 0;
+    }
+    static LV2_URID map_uri(LV2_URID_Map_Handle h,const char* uri) noexcept{
+        auto& self=*static_cast<FeatureContext*>(h);
+        if(!uri||!*uri)return 0;
+        size_t len=0;while(len<uri_bytes&&uri[len])++len;
+        if(len==uri_bytes)return 0;
+        auto n=self.count_.load(std::memory_order_acquire);
+        if(auto id=self.lookup(uri,n))return id;
+        if(self.writing_.test_and_set(std::memory_order_acquire))return 0;
+        n=self.count_.load(std::memory_order_acquire);
+        auto id=self.lookup(uri,n);
+        if(!id&&n<capacity){
+            std::memcpy(self.uris_[n].data(),uri,len+1);
+            id=n+1;self.count_.store(id,std::memory_order_release);
+        }
+        self.writing_.clear(std::memory_order_release);
+        return id;
+    }
+    static const char* unmap_uri(LV2_URID_Unmap_Handle h,LV2_URID id) noexcept{
+        auto& self=*static_cast<FeatureContext*>(h);
+        return id&&id<=self.count_.load(std::memory_order_acquire)?self.uris_[id-1].data():nullptr;
+    }
+public:
+    explicit FeatureContext(unsigned rate):rate_(float(rate)){
+        const auto integer=map_uri(this,LV2_ATOM__Int),real=map_uri(this,LV2_ATOM__Float);
+        options_[0]={LV2_OPTIONS_INSTANCE,0,map_uri(this,LV2_BUF_SIZE__minBlockLength),sizeof(minimum_),integer,&minimum_};
+        options_[1]={LV2_OPTIONS_INSTANCE,0,map_uri(this,LV2_BUF_SIZE__maxBlockLength),sizeof(maximum_),integer,&maximum_};
+        options_[2]={LV2_OPTIONS_INSTANCE,0,map_uri(this,LV2_BUF_SIZE__nominalBlockLength),sizeof(nominal_),integer,&nominal_};
+        options_[3]={LV2_OPTIONS_INSTANCE,0,map_uri(this,LV2_PARAMETERS__sampleRate),sizeof(rate_),real,&rate_};
+        for(unsigned i=0;i<features_.size();++i)pointers_[i]=&features_[i];
+    }
+    FeatureContext(const FeatureContext&)=delete;
+    FeatureContext& operator=(const FeatureContext&)=delete;
+    const LV2_Feature* const* data()const noexcept{return pointers_.data();}
+};
+
 struct Api {
     platform::RuntimeLibrary lib{"lilv",{"liblilv-0.so.0"}};
 #define HDSP_LILV(name) decltype(&::lilv_##name) name=lib.required<decltype(&::lilv_##name)>("lilv_" #name)
@@ -24,10 +94,10 @@ struct Api {
     HDSP_LILV(plugins_begin);HDSP_LILV(plugins_next);HDSP_LILV(plugins_is_end);HDSP_LILV(plugins_get);
     HDSP_LILV(new_uri);HDSP_LILV(new_file_uri);HDSP_LILV(node_free);HDSP_LILV(node_as_string);
     HDSP_LILV(plugin_get_uri);HDSP_LILV(plugin_get_name);HDSP_LILV(plugin_get_bundle_uri);
-    HDSP_LILV(plugin_get_required_features);HDSP_LILV(nodes_size);HDSP_LILV(nodes_free);
+    HDSP_LILV(plugin_get_required_features);HDSP_LILV(nodes_size);HDSP_LILV(nodes_free);HDSP_LILV(nodes_begin);HDSP_LILV(nodes_next);HDSP_LILV(nodes_get);HDSP_LILV(nodes_is_end);HDSP_LILV(node_is_uri);
     HDSP_LILV(plugin_has_feature);HDSP_LILV(plugin_get_value);HDSP_LILV(nodes_contains);HDSP_LILV(plugin_has_latency);HDSP_LILV(plugin_get_num_ports);
     HDSP_LILV(plugin_get_port_ranges_float);HDSP_LILV(plugin_get_port_by_index);
-    HDSP_LILV(port_is_a);HDSP_LILV(port_has_property);HDSP_LILV(port_get_symbol);HDSP_LILV(port_get_name);
+    HDSP_LILV(port_is_a);HDSP_LILV(port_has_property);HDSP_LILV(port_get_symbol);HDSP_LILV(port_get_name);HDSP_LILV(port_get_value);
     HDSP_LILV(plugin_instantiate);HDSP_LILV(instance_free);
 #undef HDSP_LILV
 };
@@ -60,7 +130,7 @@ struct Bundle {
 };
 struct Control {unsigned port;std::string key,name;float lo,hi,initial;bool stepped;};
 struct Layout {
-    std::vector<unsigned> in,out,control_out;
+    std::vector<unsigned> in,out,control_out,freewheel;
     std::vector<Control> controls;
     unsigned ports=0;
 };
@@ -68,11 +138,23 @@ inline bool inspect(Bundle& b,const LilvPlugin* plugin,Layout& out,std::string& 
     auto fail=[&](const char* why){error=why;return false;};
     if(!plugin)return fail("LV2 URI not found in exact bundle");
     auto& a=b.api;
-    auto* required=a.plugin_get_required_features(plugin);
-    bool unsupported=required&&a.nodes_size(required)>0;
-    if(required)a.nodes_free(required);
-    if(unsupported)return fail("Unsupported required LV2 feature");
     auto node=[&](const char* uri){return std::unique_ptr<LilvNode,decltype(a.node_free)>(a.new_uri(b.world,uri),a.node_free);};
+    auto unsupported=[&](LilvNodes* raw,const auto& allowed){
+        auto nodes=std::unique_ptr<LilvNodes,decltype(a.nodes_free)>(raw,a.nodes_free);
+        if(nodes)for(auto it=a.nodes_begin(nodes.get());!a.nodes_is_end(nodes.get(),it);it=a.nodes_next(nodes.get(),it)){
+            auto* value=a.nodes_get(nodes.get(),it);
+            if(!value||!a.node_is_uri(value))return std::string("invalid URI");
+            std::string_view uri=a.node_as_string(value);
+            if(std::find(allowed.begin(),allowed.end(),uri)==allowed.end())return std::string(uri);
+        }
+        return std::string{};
+    };
+    auto feature=unsupported(a.plugin_get_required_features(plugin),supported_features);
+    if(!feature.empty()){error="Unsupported required LV2 feature: "+feature;return false;}
+    auto option=node(LV2_OPTIONS__requiredOption);
+    if(!option)return fail("LV2 metadata allocation failed");
+    auto missing=unsupported(a.plugin_get_value(plugin,option.get()),supported_options);
+    if(!missing.empty()){error="Unsupported required LV2 option: "+missing;return false;}
     auto hard=node(LV2_CORE__hardRTCapable);
     // Some older LV2 plugins (notably SWH) explicitly declare the legacy
     // pluginProperty/hardRtCapable spelling. Treat that as an admission
@@ -89,8 +171,8 @@ inline bool inspect(Bundle& b,const LilvPlugin* plugin,Layout& out,std::string& 
     auto input=node(LV2_CORE__InputPort),output=node(LV2_CORE__OutputPort);
     auto audio=node(LV2_CORE__AudioPort),control=node(LV2_CORE__ControlPort);
     auto integer=node(LV2_CORE__integer),toggle=node(LV2_CORE__toggled),rate=node(LV2_CORE__sampleRate);
-    auto enumeration=node(LV2_CORE__enumeration);
-    if(!input||!output||!audio||!control||!integer||!toggle||!rate||!enumeration)return fail("LV2 metadata allocation failed");
+    auto enumeration=node(LV2_CORE__enumeration),designation=node(LV2_CORE__designation),freewheel=node(LV2_CORE__freeWheeling);
+    if(!input||!output||!audio||!control||!integer||!toggle||!rate||!enumeration||!designation||!freewheel)return fail("LV2 metadata allocation failed");
     Layout next;next.ports=a.plugin_get_num_ports(plugin);
     if(!next.ports||next.ports>256)return fail("Unsupported LV2 port count");
     std::array<float,256> lo{},hi{},def{};
@@ -103,6 +185,10 @@ inline bool inspect(Bundle& b,const LilvPlugin* plugin,Layout& out,std::string& 
         if(in==outp||pcm==scalar)return fail("Unsupported LV2 port type or direction");
         if(pcm){(in?next.in:next.out).push_back(i);continue;}
         if(outp){next.control_out.push_back(i);continue;}
+        auto designated=std::unique_ptr<LilvNodes,decltype(a.nodes_free)>(a.port_get_value(plugin,p,designation.get()),a.nodes_free);
+        if(designated&&a.nodes_contains(designated.get(),freewheel.get())){
+            next.freewheel.push_back(i);continue;
+        }
         if(a.port_has_property(plugin,p,rate.get())||a.port_has_property(plugin,p,enumeration.get()))return fail("Unsupported scaled or enumerated LV2 control");
         bool toggled=a.port_has_property(plugin,p,toggle.get());
         bool stepped=a.port_has_property(plugin,p,integer.get())||toggled;
@@ -120,8 +206,10 @@ inline bool inspect(Bundle& b,const LilvPlugin* plugin,Layout& out,std::string& 
 }
 }
 class Lv2Engine {
-    static constexpr unsigned block=256;
+    static constexpr unsigned block=lv2_live::max_block;
     struct Voice {
+        explicit Voice(unsigned rate):features(rate){}
+        lv2_live::FeatureContext features;
         LilvInstance* instance=nullptr;
         bool activated=false;
         std::array<float,256> values{};
@@ -156,8 +244,8 @@ public:
             if(width!=1&&width!=channels)return fail("LV2 channel layout does not match graph");
             unsigned count=width==1?channels:1;voices_.reserve(count);
             for(unsigned i=0;i<count;++i){
-                auto v=std::make_unique<Voice>();
-                v->instance=bundle_->api.plugin_instantiate(plugin,rate,nullptr);
+                auto v=std::make_unique<Voice>(rate);
+                v->instance=bundle_->api.plugin_instantiate(plugin,rate,v->features.data());
                 if(!v->instance)return fail("LV2 instantiation failed");
                 voices_.push_back(std::move(v));
                 auto& voice=*voices_.back();
@@ -165,6 +253,7 @@ public:
                 if(!descriptor||!descriptor->connect_port||!descriptor->run)return fail("Invalid LV2 native descriptor");
                 for(auto& c:layout_.controls)voice.values[c.port]=c.initial;
                 for(auto& c:layout_.controls)lilv_instance_connect_port(voice.instance,c.port,&voice.values[c.port]);
+                for(auto p:layout_.freewheel)lilv_instance_connect_port(voice.instance,p,&voice.values[p]);
                 for(auto p:layout_.control_out)lilv_instance_connect_port(voice.instance,p,&voice.values[p]);
                 for(unsigned j=0;j<width;++j){
                     lilv_instance_connect_port(voice.instance,layout_.in[j],voice.input[j].data());
