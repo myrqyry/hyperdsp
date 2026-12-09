@@ -106,3 +106,9 @@ c++ -std=c++20 -O2 -Isrc -I"$(pkg-config --variable=includedir libobs)/obs" \
   $(pkg-config --libs libobs) -pthread -o /tmp/hyperdsp-crepe
 xvfb-run -a /tmp/hyperdsp-crepe "$SOUND_MODULE" "$SOUND_DATA" "$CREPE_WORKER" "$CREPE_MODEL"
 ```
+
+## Neural Resonator excitation
+
+Create a HyperDSP MIDI Instrument / Chip Lab source, choose **Impulse exciter (resonator / percussion)**, then add Sound's **lll.sound Neural Resonator** audio filter and select its locally converted model pair. The new engine emits velocity-scaled impulses through the normal OBS source audio path; notes within a processing interval sum up to the amplitude limit. It is an exciter, not a chromatic oscillator. MIDI note-off does not truncate the downstream resonant decay; panic clears pending excitation. Sound owns material inference, polygon editing, and the filter bank. Existing MIDI input, keyboard, instrument gain and OBS filters remain the integration surface.
+
+The real two-module acceptance test exercised velocity 127 and 64 (wet energy approximately 0.01821 and 0.00463) and verified exact dry impulse output. The standalone impulse test and six selected regression cases, including bass/chip OBS, instrument keyboard, composer, and song import, passed. Song Composer engine selection and automated neural material modulation are separate follow-up work.

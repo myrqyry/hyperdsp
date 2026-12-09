@@ -5,6 +5,7 @@
 #include "framework/dsp/fluidsynth_instrument.hpp"
 #include "framework/dsp/chip_instrument.hpp"
 #include "framework/dsp/bass_instrument.hpp"
+#include "framework/dsp/impulse_instrument.hpp"
 #include "framework/dsp/clap_instrument.hpp"
 #include "clap-catalog.hpp"
 #ifdef HYPERDSP_WITH_BUILDER
@@ -109,7 +110,7 @@ struct State{
         std::lock_guard lock(mutex);
         if(revision&&config==c)return;
         config=std::move(c);++revision;queue.panic();audition=false;ready=false;client=port=-1;
-        status=config.engine==clap_engine_id?"Preparing CLAP instrument":config.engine==bass_engine_id?"Preparing Bass Finger":config.engine?"Preparing chip":config.path.empty()?"Select a SoundFont":"Loading SoundFont";cv.notify_all();
+        status=config.engine==impulse_engine_id?"Preparing impulse exciter":config.engine==clap_engine_id?"Preparing CLAP instrument":config.engine==bass_engine_id?"Preparing Bass Finger":config.engine?"Preparing chip":config.path.empty()?"Select a SoundFont":"Loading SoundFont";cv.notify_all();
     }
     bool is_active() const {return obs_source_active(source)&&obs_source_enabled(source)&&!obs_source_removed(source);}
     void activate(bool on){
@@ -168,7 +169,8 @@ struct State{
                 std::string result="Select a SoundFont";
                 bool raw=false;
                 try{
-                    if(change.engine==clap_engine_id){
+                    if(change.engine==impulse_engine_id){engine=std::make_unique<ImpulseInstrument>(change.gain);result="Impulse exciter ready · attach a Neural Resonator filter";}
+                    else if(change.engine==clap_engine_id){
 #ifdef __linux__
                         auto allowed=clap_instrument_allowlist();
                         if(std::find(allowed.begin(),allowed.end(),change.clap_id)==allowed.end())throw std::runtime_error("CLAP instrument missing from local scanned catalog");
@@ -230,7 +232,7 @@ void defaults(obs_data_t* s){obs_data_set_default_int(s,"engine",0);obs_data_set
 void update(void* p,obs_data_t* s){
     Config c;c.path=obs_data_get_string(s,"soundfont");double gain=obs_data_get_double(s,"gain");c.gain=float(std::isfinite(gain)?std::clamp(gain,0.,1.):.3);
     auto selected=obs_data_get_int(s,"engine");
-    c.engine=selected==clap_engine_id?clap_engine_id:selected==bass_engine_id?bass_engine_id:unsigned(std::clamp<int64_t>(selected,0,chip_count));
+    c.engine=selected==impulse_engine_id?impulse_engine_id:selected==clap_engine_id?clap_engine_id:selected==bass_engine_id?bass_engine_id:unsigned(std::clamp<int64_t>(selected,0,chip_count));
     if(c.engine==clap_engine_id)c.clap_id=obs_data_get_string(s,"clap_id");
     if(c.engine==bass_engine_id){
         c.bass_preset=unsigned(std::clamp<int64_t>(obs_data_get_int(s,"bass_preset"),0,bass_presets.size()-1));
@@ -467,6 +469,7 @@ obs_properties_t* properties(void* p){
     obs_property_list_add_int(engine,"SoundFont (FluidSynth)",0);
     for(unsigned i=0;i<chip_count;++i)obs_property_list_add_int(engine,chip_names[i],i+1);
     obs_property_list_add_int(engine,"Bass Finger (procedural electric bass)",bass_engine_id);
+    obs_property_list_add_int(engine,"Impulse exciter (resonator / percussion)",impulse_engine_id);
 #ifdef __linux__
     obs_property_list_add_int(engine,"CLAP synthesizer",clap_engine_id);
     auto* plugin=obs_properties_add_list(instrument,"clap_id","CLAP instrument",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
@@ -501,6 +504,7 @@ obs_properties_t* properties(void* p){
     auto* performance=section(props,"instrument_performance","Performance");
     auto* mono=obs_properties_add_bool(performance,"chip_mono","Monophonic (one note at a time)");
     obs_property_set_long_description(mono,"Last-note priority. Release the newest note to resume an older held note; notes retrigger the chip envelope. Includes percussion. Switching voice mode releases held notes but preserves a healthy ALSA input.");
+    obs_properties_add_text(performance,"impulse_hint","MIDI note-on velocity sets an impulse, not pitch. Add lll.sound Neural Resonator as a filter. Multiple note-ons within one 10 ms render block sum.",OBS_TEXT_INFO);
     obs_properties_add_text(performance,"bass_voice_info","Monophonic · Last-note priority · Legato",OBS_TEXT_INFO);
     obs_properties_add_float_slider(performance,"gain","Synth gain",0,1,.01);
     obs_properties_add_button2(performance,"audition","Audition instrument",[](obs_properties_t*,obs_property_t*,void* p){if(p)static_cast<State*>(p)->action("audition");return false;},p);
@@ -530,18 +534,20 @@ obs_properties_t* properties(void* p){
     show_property(props,"bass_preset",false);
     show_property(props,"chip_mono",false);
     show_property(props,"bass_voice_info",false);
+    show_property(props,"impulse_hint",false);
     obs_property_set_modified_callback(engine,[](obs_properties_t* props,obs_property_t*,obs_data_t* settings){
         while(auto* parent=obs_properties_get_parent(props))props=parent;
         const auto k=obs_data_get_int(settings,"engine");
-        const bool bass=k==bass_engine_id,chip=k>0&&k<=chip_count,clap=k==clap_engine_id;
+        const bool bass=k==bass_engine_id,chip=k>0&&k<=chip_count,clap=k==clap_engine_id,impulse=k==impulse_engine_id;
+        show_property(props,"impulse_hint",impulse);
         for(auto key:{"clap_id","scan_clap","clap_scan_status","reload_clap"})show_property(props,key,clap);
         show_property(props,"bass_preset",bass);
         show_property(props,"bass_voice_info",bass);
         show_property(props,"bass_edit_hint",bass);
         for(auto& panel:bass_panels)show_property(props,panel.key,bass);
         for(auto& f:bass_fields)show_property(props,f.key,bass);
-        show_property(props,"instrument_soundfont",!chip&&!bass&&!clap);
-        for(auto key:{"runtime_location","runtime_download","runtime_folder","runtime_import","soundfont"})show_property(props,key,!chip&&!bass&&!clap);
+        show_property(props,"instrument_soundfont",!chip&&!bass&&!clap&&!impulse);
+        for(auto key:{"runtime_location","runtime_download","runtime_folder","runtime_import","soundfont"})show_property(props,key,!chip&&!bass&&!clap&&!impulse);
         auto* preset=obs_properties_get(props,"chip_preset");
         obs_property_set_visible(preset,chip);
         show_property(props,"chip_mono",chip);

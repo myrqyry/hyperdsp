@@ -30,8 +30,8 @@ int main(int argc,char**argv){
     auto* proc=obs_source_get_proc_handler(source);
     auto* props=obs_source_properties(source);auto* engines=props?obs_properties_get(props,"engine"):nullptr;
     // Keep the platform-specific selector contract in sync with Chip Lab:
-    // SoundFont, 36 chips, Bass Finger, and the Linux-only CLAP entry.
-    bool ok=engines&&obs_property_list_item_count(engines)==38
+    // SoundFont, 36 chips, Bass Finger, Impulse exciter, and the Linux-only CLAP entry.
+    bool ok=engines&&obs_property_list_item_count(engines)==39
 #ifdef __linux__
         +1
 #endif

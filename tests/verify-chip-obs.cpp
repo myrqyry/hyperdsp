@@ -28,7 +28,7 @@ int main(int argc,char**argv){
     obs_set_output_source(1,source);obs_source_inc_active(source);obs_source_set_audio_active(source,true);obs_source_set_audio_mixers(source,1);
     auto* proc=obs_source_get_proc_handler(source);
     auto* props=obs_source_properties(source);auto* engines=props?obs_properties_get(props,"engine"):nullptr;
-    bool ok=engines&&obs_property_list_item_count(engines)==38
+    bool ok=engines&&obs_property_list_item_count(engines)==39
 #ifdef __linux__
         +1
 #endif
