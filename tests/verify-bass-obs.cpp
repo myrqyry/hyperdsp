@@ -29,7 +29,13 @@ int main(int argc,char**argv){
     obs_set_output_source(1,source);obs_source_inc_active(source);obs_source_set_audio_active(source,true);obs_source_set_audio_mixers(source,1);
     auto* proc=obs_source_get_proc_handler(source);
     auto* props=obs_source_properties(source);auto* engines=props?obs_properties_get(props,"engine"):nullptr;
-    bool ok=engines&&obs_property_list_item_count(engines)==38&&obs_properties_get(props,"chip_preset");if(props)obs_properties_destroy(props);
+    // Keep the platform-specific selector contract in sync with Chip Lab:
+    // SoundFont, 36 chips, Bass Finger, and the Linux-only CLAP entry.
+    bool ok=engines&&obs_property_list_item_count(engines)==38
+#ifdef __linux__
+        +1
+#endif
+        &&obs_properties_get(props,"chip_preset");if(props)obs_properties_destroy(props);
     auto midi=[&](int st,int a,int b){calldata_t d;calldata_init(&d);calldata_set_int(&d,"status",st);calldata_set_int(&d,"data1",a);calldata_set_int(&d,"data2",b);bool result=proc_handler_call(proc,"hyperdsp_instrument_midi_v1",&d)&&calldata_bool(&d,"accepted");calldata_free(&d);return result;};
     auto action=[&](const char* id){calldata_t d;calldata_init(&d);calldata_set_string(&d,"id",id);bool result=proc_handler_call(proc,"mqr_source_action_v1",&d)&&calldata_bool(&d,"accepted");calldata_free(&d);return result;};
     auto measure=[&](unsigned ms){Capture c;obs_source_add_audio_capture_callback(source,Capture::callback,&c);std::this_thread::sleep_for(std::chrono::milliseconds(ms));obs_source_remove_audio_capture_callback(source,Capture::callback,&c);if(c.invalid||c.frames==0)ok=false;return std::sqrt(c.energy.load()/std::max(1u,2*c.frames.load()));};
