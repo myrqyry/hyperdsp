@@ -20,7 +20,7 @@ def read(*args):
     return json.loads(result.stdout)
 
 
-assert {p["id"] for p in read("list", bundle)["plugins"]} == {gain, unsupported}
+assert {p["id"] for p in read("list", bundle)["plugins"]} == {gain, unsupported, "urn:hyperdsp:lv2:delay"}
 info = read("inspect", bundle, gain)
 assert info["channels"] == 1 and not info["latency_known"]
 params = {p["key"]: p for p in info["parameters"]}
@@ -31,6 +31,10 @@ assert info["unconnected_ports"] == 1 and info["discarded_cv_outputs"] == 1
 assert "sidechain" not in params and "cv_out" not in params
 assert math.isclose(read("check", bundle, gain, "cv", "-0.5")["output_rms"]/read("check", bundle, gain)["input_rms"], .5, rel_tol=1e-6)
 assert {c["value"]: c["label"] for c in params["mode"]["choices"]} == {-1:"Half", .5:"Normal", 2:"Double"}
+delay = "urn:hyperdsp:lv2:delay"
+assert read("inspect", bundle, delay)["reports_latency"]
+assert read("check", bundle, delay, "delay", "23")["latency_samples"] == 23
+assert run("check", bundle, delay, "drift", "1").returncode != 0
 result = read("check", bundle, gain, "gain", ".5")
 assert result["frames"] == 16384 and result["channels"] == 2
 assert math.isclose(result["output_rms"] / result["input_rms"], .5, rel_tol=1e-6)
@@ -52,9 +56,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert subprocess.run([*scan, bundle], timeout=15).returncode == 0
     original = output.read_bytes()
     entries = json.loads(original)["plugins"]
-    assert len(entries) == 2
+    assert len(entries) == 3
     by_id = {p["id"]: p for p in entries}
     assert by_id[gain]["qualified"] and by_id[gain]["channels"] == 1
+    assert by_id["urn:hyperdsp:lv2:delay"]["latency_known"] and by_id["urn:hyperdsp:lv2:delay"]["latency_samples"] == 17
     assert not by_id[unsupported]["qualified"] and by_id[unsupported]["reason"]
     assert subprocess.run([*scan, str(Path(tmp)/"missing")], timeout=5).returncode != 0
     assert output.read_bytes() == original
@@ -84,5 +89,5 @@ with tempfile.TemporaryDirectory() as tmp:
     assert output.read_bytes() == original
     assert subprocess.run([*scan, bundle, str(broken)], timeout=15).returncode == 0
     catalog = json.loads(output.read_text())
-    assert len(catalog["plugins"]) == 2 and len(catalog["failed"]) == 1
+    assert len(catalog["plugins"]) == 3 and len(catalog["failed"]) == 1
 print("LV2_PROBE_AND_CATALOG_PASS")

@@ -42,13 +42,13 @@ is a crash boundary, not a security sandbox.
   supported. Advertised block lengths are 1–256 frames (nominal 256);
   sample rate is the actual instance rate. Unknown required features or
   options, fixed/power-of-two block requirements, unsupported required port
-  types and latency-reporting plugins are rejected. CV inputs and outputs
+  types are rejected. CV inputs and outputs
   and explicitly optional disconnected ports are supported. Continuous sample-rate-scaled
   controls and named enumerations are supported, but combining sample-rate
   scaling with discrete controls is not supported. Host-designated freewheel inputs are connected
   to zero (live processing semantics, including offline audition) and
   excluded from user controls.
-- Unknown latency (do not use a zero delay assumption for compensation).
+- Explicit latency-reporting control ports are supported; effects without such a port retain unknown latency.
 - Private preallocated input/output buffers, bounded chunks of at most
   256 frames, no audio-path Lilv discovery, allocation or locks in the host.
   Nonfinite input is replaced by silence; nonfinite plugin output latches
@@ -60,7 +60,7 @@ tone at 48 kHz. RMS is evidence of finite processing, not proof of intended
 effect quality, audible output, tail behavior or hard real-time safety.
 Silence is allowed because a gate/delay may legitimately produce no output
 during the bounded test. GUI, state, presets, instruments, event/atom/worker
-support, latency reporting and other operating systems are
+support and other operating systems are
 outside this initial contract.
 
 ## Local verification
@@ -91,8 +91,7 @@ storage persists the numerical settings, not native LV2 state.
 
 Preview and Audition prepare independent approved instances. These are
 tone/PCM comparisons, not a claim of linear response. Unknown external
-latency is indicated in the results, and the fixed-latency budget and
-latency-aligned rack bypass reject graphs/racks containing LV2 nodes.
+latency is indicated in the results. Fixed-latency budgets require known latency. LV2 rack bypass remains excluded, even with a valid report.
 A nonfinite plugin output latches a fault; the affected node becomes
 silent and status identifies the LV2 failure. Apply replaces the failed
 instance. Invalid candidate graphs retain the last accepted graph.
@@ -176,5 +175,32 @@ out_mix=0.75 (input RMS 0.0698807858, output RMS 0.0631355229).
 Some installed CV effects still have inconsistent scaled defaults;
 these are deliberately rejected rather than guessing corrected metadata.
 
-Next: latency reporting, state and instruments. Native plugin UI and
-other platforms remain separate.
+## Reported latency and compensation
+
+Both modern latency designation and legacy reportsLatency metadata are
+accepted on exactly one scalar output port. After applying graph values
+and initial macros, an unpublished instance runs zero frames as specified
+by LV2. Each voice must report the same finite integer delay of 0–16384
+samples. Missing, invalid, excessive, fractional or inconsistent reports
+reject preparation. The reported delay feeds the existing parallel-path
+alignment, fixed output budget and audition alignment. Plugins without
+a report retain the previous unknown-latency policy; no zero assumption.
+Scan records describe only the default settings at 48 kHz; Apply obtains
+a fresh report at the actual rate/settings.
+
+A changed/invalid report during processing latches a fault and silences
+the affected node until Apply; it does not silently resize compensation
+on the audio callback. The accepted graph's latency metadata describes
+the prepared plan, with failure indicated separately. LV2 rack bypass
+remains excluded, and automatic dynamic latency reconfiguration is not
+implemented. This is graph-local compensation, not OBS-wide sync.
+Reported latency is a plugin contract, not independent proof of its
+actual audio delay.
+
+A separate scan of nine installed bundles (10 descriptors) qualified
+AM Pitchshifter (256 samples), DJ EQ mono/stereo (3), Fast Lookahead
+Limiter (240), and fixed Lookahead Limiter (8191). Other descriptors
+failed metadata validation, bounded latency or native dependency loading.
+
+Next: state and instruments, atom/event ports and actual sidechain
+routing. Native plugin UI and other platforms remain separate.

@@ -107,7 +107,10 @@ def details(info):
     aux = {key: info.get(key, 0) for key in ("unconnected_ports", "discarded_cv_outputs")}
     if any(type(v) is not int or not 0 <= v <= 256 for v in aux.values()):
         raise ValueError("invalid auxiliary port count")
-    return {"channels": info["channels"], "parameters": params, "latency_known": False, **aux}
+    reports = info.get("reports_latency", False)
+    if type(reports) is not bool:
+        raise ValueError("invalid latency declaration")
+    return {"channels": info["channels"], "parameters": params, "reports_latency": reports, **aux}
 
 
 def main():
@@ -150,7 +153,11 @@ def main():
                             raise ValueError("invalid PCM RMS")
                     if pcm["input_rms"] <= 0:
                         raise ValueError("invalid input RMS")
-                    entry.update(meta, qualified=True, qualification=pcm)
+                    known = pcm.get("latency_known")
+                    samples = pcm.get("latency_samples")
+                    if type(known) is not bool or known != meta["reports_latency"] or type(samples) is not int or not 0 <= samples <= 16384 or (not known and samples):
+                        raise ValueError("invalid latency qualification")
+                    entry.update(meta, qualified=True, qualification=pcm, latency_known=known, latency_samples=samples)
                 except (ValueError, UnicodeError) as exc:
                     entry["reason"] = str(exc)
                 plugins.append(entry)

@@ -2,3 +2,4 @@
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 <urn:hyperdsp:lv2:gain> a lv2:Plugin ; lv2:binary <fixture.so> ; rdfs:seeAlso <gain.ttl> .
 <urn:hyperdsp:lv2:unsupported> a lv2:Plugin ; lv2:binary <fixture.so> ; rdfs:seeAlso <gain.ttl> .
+<urn:hyperdsp:lv2:delay> a lv2:Plugin ; lv2:binary <fixture.so> ; rdfs:seeAlso <gain.ttl> .

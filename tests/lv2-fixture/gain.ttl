@@ -63,3 +63,20 @@
 <urn:hyperdsp:lv2:unsupported> a lv2:Plugin ;
   doap:name "Unsupported LV2 fixture" ;
   lv2:requiredFeature <http://lv2plug.in/ns/ext/worker#schedule> .
+<urn:hyperdsp:lv2:delay> a lv2:Plugin ;
+  doap:name "HyperDSP LV2 delay fixture" ;
+  lv2:optionalFeature lv2:hardRTCapable ;
+  lv2:port [
+    a lv2:InputPort, lv2:AudioPort ; lv2:index 0 ; lv2:symbol "in" ; lv2:name "In"
+  ], [
+    a lv2:OutputPort, lv2:AudioPort ; lv2:index 1 ; lv2:symbol "out" ; lv2:name "Out"
+  ], [
+    a lv2:InputPort, lv2:ControlPort ; lv2:index 2 ; lv2:symbol "delay" ; lv2:name "Delay" ;
+    lv2:minimum 0 ; lv2:maximum 64 ; lv2:default 17 ; lv2:portProperty lv2:integer
+  ], [
+    a lv2:OutputPort, lv2:ControlPort ; lv2:index 3 ; lv2:symbol "latency" ; lv2:name "Latency" ;
+    lv2:designation lv2:latency
+  ], [
+    a lv2:InputPort, lv2:ControlPort ; lv2:index 4 ; lv2:symbol "drift" ; lv2:name "Drift" ;
+    lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0
+  ] .

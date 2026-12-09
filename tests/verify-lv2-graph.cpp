@@ -63,5 +63,34 @@ int main(int argc,char** argv){
     ok=ok&&!preview_graph(json,48000,2,1000,-12).ok&&!audition_graph(json,48000,2,AuditionSignal::Sine,1000,-12,{}).ok;
     auto fault=raw("fault",1);
     ok=ok&&!preview_graph(fault,48000,2,1000,-12,allowed).ok&&!audition_graph(fault,48000,2,AuditionSignal::Sine,1000,-12,{},allowed).ok;
+    const auto delayId=std::string("lv2:")+argv[1]+"\turn:hyperdsp:lv2:delay";
+    allowed.push_back(delayId);
+    GraphSpec aligned{{{delayId,{{"delay",23}},{{-1,1}}},{"gain",{},{{0,1},{-1,-1}}}},1};
+    auto delayed=PreparedGraph::prepare(aligned,48000,2,error,allowed);
+    if(!delayed){std::fprintf(stderr,"Delay prepare: %s\n",error.c_str());return 6;}
+    ok=ok&&delayed->latency_known()&&delayed->latency()==23;
+    std::array<float,317> dl{},dr{};float* dp[]={dl.data(),dr.data()};
+    for(int k=0;k<3;++k){
+        for(unsigned j=0;j<dl.size();++j){dl[j]=float(std::sin((j+k*317)*.23));dr[j]=-.3f*dl[j];}
+        delayed->process(dp,2,dl.size());
+        for(unsigned j=0;j<dl.size();++j)ok=ok&&std::abs(dl[j])<1e-6&&std::abs(dr[j])<1e-6;
+    }
+    auto* delayDoc=json_loads(json.c_str(),0,nullptr);
+    auto* delayNode=json_array_get(json_object_get(delayDoc,"nodes"),0);
+    json_object_set_new(delayNode,"effect",json_string(delayId.c_str()));
+    json_object_set_new(delayNode,"params",json_pack("{s:i}","delay",23));
+    char* delayBytes=json_dumps(delayDoc,JSON_COMPACT);std::string delayJson=delayBytes;
+    std::free(delayBytes);json_decref(delayDoc);
+    auto alignedAudition=audition_graph(delayJson,48000,2,AuditionSignal::Sine,1000,-12,{},allowed);
+    ok=ok&&alignedAudition.ok&&alignedAudition.latency_known&&alignedAudition.latency==23&&alignedAudition.wet==alignedAudition.dry;
+    GraphSpec changing{{{delayId,{},{{-1,1}}}},0};
+    changing.controls={{"drift","Drift",0,{{0,"drift",0,1}}}};
+    auto dynamic=PreparedGraph::prepare(changing,48000,2,error,allowed);
+    if(!dynamic)return 7;
+    ok=ok&&dynamic->latency_known()&&dynamic->latency()==17&&dynamic->set_controls({{"drift",1}},error);
+    dl.fill(.4f);dr.fill(.2f);dynamic->process(dp,2,317);
+    ok=ok&&dynamic->external_failed();
+    for(unsigned j=0;j<dl.size();++j)ok=ok&&dl[j]==0&&dr[j]==0;
+    std::printf("LV2_LATENCY_PASS=%d delay=%u fault=%d\n",ok,delayed->latency(),dynamic->external_failed());
     std::printf("LV2_GRAPH_PASS=%d preview=%d audition=%d\n",ok,preview.ok,audition.ok);return ok?0:1;
 }

@@ -471,7 +471,7 @@ void graph_status(void* ptr,calldata_t* data){
     auto error=f->error;
     if(auto* format=state?state->graph->external_failure_format():nullptr){
         if(!error.empty())error+="; ";
-        error+=std::string(format)+" processing stopped (error or restart request); affected node is silent. Apply to reinitialize.";
+        error+=std::string(format)+" processing stopped (error, latency change or restart request); affected node is silent. Apply to reinitialize.";
     }
     calldata_set_string(data,"last_error",error.c_str());
     calldata_set_bool(data,"available",true);

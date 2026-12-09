@@ -124,6 +124,26 @@ int main(int argc,char** argv){
     obs_data_set_string(settings,"graph_json",graph(id,1).c_str());obs_source_update(filter,settings);
     auto restored=measure();
     ok=ok&&std::abs(restored[0]-.282843)<.003;
+    const std::string delayId=std::string("lv2:")+argv[3]+"\turn:hyperdsp:lv2:delay";
+    auto checkLatency=[&](int expected,const char* reason){
+        calldata_t d{};calldata_init(&d);
+        bool yes=proc_handler_call(obs_source_get_proc_handler(filter),"hyperdsp_graph_status_v1",&d)&&
+            calldata_bool(&d,"latency_known")&&calldata_int(&d,"latency_samples")==expected&&
+            std::string(calldata_string(&d,"last_error")).find(reason)!=std::string::npos;
+        calldata_free(&d);return yes;
+    };
+    obs_data_set_int(settings,"graph_latency_samples",256);
+    obs_data_set_string(settings,"graph_json",graph(delayId,23,"delay").c_str());obs_source_update(filter,settings);
+    auto delayed=measure();
+    ok=ok&&checkLatency(256,"")&&std::abs(delayed[0]-.282843)<.003;
+    obs_data_set_int(settings,"graph_latency_samples",0);
+    obs_data_set_string(settings,"graph_json",graph(delayId,1,"drift").c_str());obs_source_update(filter,settings);
+    auto drift=measure();
+    ok=ok&&drift[0]<.0001&&checkLatency(17,"LV2 processing stopped");
+    obs_data_set_string(settings,"graph_json",graph(delayId,23,"delay").c_str());obs_source_update(filter,settings);
+    auto recoveredDelay=measure();
+    ok=ok&&checkLatency(23,"")&&std::abs(recoveredDelay[0]-.282843)<.003;
+    std::printf("LV2_LATENCY_OBS budget=%g drift=%g recovered=%g pass=%d\n",delayed[0],drift[0],recoveredDelay[0],ok);
     std::printf("LV2_OBS half=%g gain=%g retained=%g fault=%g recovered=%g budget=%g restored=%g pass=%d\n",
         half[0],gain[0],retained[0],stopped[0],recovered[0],budget[0],restored[0],ok);
     obs_source_dec_active(source);obs_set_output_source(1,nullptr);obs_source_filter_remove(source,filter);

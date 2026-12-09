@@ -13,6 +13,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -143,6 +144,7 @@ struct Layout {
     std::vector<unsigned> in,out,control_out,freewheel,cv_out,unconnected;
     std::vector<Control> controls;
     unsigned ports=0;
+    int latency_port=-1;
 };
 inline bool inspect(Bundle& b,const LilvPlugin* plugin,Layout& out,std::string& error){
     auto fail=[&](const char* why){error=why;return false;};
@@ -177,13 +179,14 @@ inline bool inspect(Bundle& b,const LilvPlugin* plugin,Layout& out,std::string& 
         if(values)a.nodes_free(values);
         if(!legacy)return fail("LV2 effect does not declare hardRTCapable feature");
     }
-    if(a.plugin_has_latency(plugin))return fail("LV2 latency-reporting ports not yet supported");
+
     auto input=node(LV2_CORE__InputPort),output=node(LV2_CORE__OutputPort);
     auto audio=node(LV2_CORE__AudioPort),control=node(LV2_CORE__ControlPort),cv=node(LV2_CORE__CVPort);
     auto sidechain=node(LV2_CORE_PREFIX "isSideChain"),optional=node(LV2_CORE__connectionOptional);
+    auto latency=node(LV2_CORE__latency),reports=node(LV2_CORE__reportsLatency);
     auto integer=node(LV2_CORE__integer),toggle=node(LV2_CORE__toggled),rate=node(LV2_CORE__sampleRate);
     auto enumeration=node(LV2_CORE__enumeration),designation=node(LV2_CORE__designation),freewheel=node(LV2_CORE__freeWheeling);
-    if(!input||!output||!audio||!control||!integer||!toggle||!rate||!enumeration||!designation||!freewheel||!cv||!sidechain||!optional)return fail("LV2 metadata allocation failed");
+    if(!input||!output||!audio||!control||!integer||!toggle||!rate||!enumeration||!designation||!freewheel||!cv||!sidechain||!optional||!latency||!reports)return fail("LV2 metadata allocation failed");
     Layout next;next.ports=a.plugin_get_num_ports(plugin);
     if(!next.ports||next.ports>256)return fail("Unsupported LV2 port count");
     std::array<float,256> lo{},hi{},def{};
@@ -195,6 +198,13 @@ inline bool inspect(Bundle& b,const LilvPlugin* plugin,Layout& out,std::string& 
         const bool pcm=a.port_is_a(plugin,p,audio.get()),scalar=a.port_is_a(plugin,p,control.get());
         const bool voltage=a.port_is_a(plugin,p,cv.get());
         const bool isOptional=a.port_has_property(plugin,p,optional.get());
+        auto designated=std::unique_ptr<LilvNodes,decltype(a.nodes_free)>(a.port_get_value(plugin,p,designation.get()),a.nodes_free);
+        bool reports_latency=a.port_has_property(plugin,p,reports.get())||(designated&&a.nodes_contains(designated.get(),latency.get()));
+        if(reports_latency){
+            if(next.latency_port>=0||!outp||in||!scalar||pcm||voltage||a.port_has_property(plugin,p,sidechain.get()))
+                return fail("Invalid or duplicate LV2 latency port");
+            next.latency_port=int(i);
+        }
         if(in==outp||unsigned(pcm)+unsigned(scalar)+unsigned(voltage)>1)return fail("Unsupported LV2 port type or direction");
         if(a.port_has_property(plugin,p,sidechain.get())){
             if(!isOptional)return fail("Required LV2 sidechain needs explicit routing");
@@ -206,7 +216,6 @@ inline bool inspect(Bundle& b,const LilvPlugin* plugin,Layout& out,std::string& 
         }
         if(pcm){(in?next.in:next.out).push_back(i);continue;}
         if(outp){(voltage?next.cv_out:next.control_out).push_back(i);continue;}
-        auto designated=std::unique_ptr<LilvNodes,decltype(a.nodes_free)>(a.port_get_value(plugin,p,designation.get()),a.nodes_free);
         if(designated&&a.nodes_contains(designated.get(),freewheel.get())){
             if(voltage)return fail("Unsupported CV freewheel designation");
             next.freewheel.push_back(i);continue;
@@ -262,14 +271,16 @@ class Lv2Engine {
     std::unique_ptr<lv2_live::Bundle> bundle_;
     std::vector<std::unique_ptr<Voice>> voices_;
     lv2_live::Layout layout_;
-    unsigned channels_=0,rate_=0;
+    unsigned channels_=0,rate_=0,latency_=0;
+    bool latency_ready_=false;
+    static bool valid_latency(float x){return std::isfinite(x)&&x>=0&&x<=16384&&std::floor(x)==x;}
     std::atomic<bool> failed_{false};
     void clear(){
         for(auto& v:voices_)if(v->instance){
             if(v->activated)lilv_instance_deactivate(v->instance);
             bundle_->api.instance_free(v->instance);
         }
-        voices_.clear();bundle_.reset();layout_={};channels_=0;
+        voices_.clear();bundle_.reset();layout_={};channels_=0;latency_=0;latency_ready_=false;
     }
 public:
     Lv2Engine()=default;
@@ -334,10 +345,30 @@ public:
         return !c.stepped||(!continuous&&std::round(v)==v);
     }
     void set(unsigned i,double v){if(valid(i,v))for(auto& voice:voices_)voice->values[layout_.controls[i].port]=float(v)*(layout_.controls[i].sample_scaled?rate_:1u);}
+    bool latency_known()const noexcept{return latency_ready_&&layout_.latency_port>=0;}
+    unsigned latency()const noexcept{return latency_;}
+    // Only call on an exclusively owned, unpublished prepared instance.
+    // LV2 run(0) updates scalar output ports without consuming audio.
+    bool prepare_latency(std::string& error){
+        if(!bundle_||failed()||latency_ready_){error="Invalid LV2 latency preparation";return false;}
+        if(layout_.latency_port<0){latency_ready_=true;return true;}
+        bool first=true;
+        for(auto& v:voices_){
+            for(auto [port,buffer]:v->cv_inputs)v->cv_buffers[buffer].fill(v->values[port]);
+            auto& value=v->values[unsigned(layout_.latency_port)];
+            value=std::numeric_limits<float>::quiet_NaN();
+            lilv_instance_run(v->instance,0);
+            if(!valid_latency(value)||(!first&&unsigned(value)!=latency_)){
+                error="Invalid, missing or mismatched LV2 latency report";return false;
+            }
+            latency_=unsigned(value);first=false;
+        }
+        latency_ready_=true;return true;
+    }
     bool failed()const noexcept{return failed_.load(std::memory_order_relaxed);}
     void process(float*const* p,unsigned channels,unsigned frames){
         if(!p||channels!=channels_||!channels)return;
-        if(failed()){for(unsigned c=0;c<channels;++c)std::fill_n(p[c],frames,0.f);return;}
+        if(failed()||(layout_.latency_port>=0&&!latency_ready_)){for(unsigned c=0;c<channels;++c)std::fill_n(p[c],frames,0.f);return;}
         const unsigned w=width();
         for(unsigned at=0;at<frames;){
             unsigned n=std::min(block,frames-at);
@@ -349,6 +380,10 @@ public:
                 }
                 for(auto [port,buffer]:v.cv_inputs)std::fill_n(v.cv_buffers[buffer].data(),n,v.values[port]);
                 lilv_instance_run(v.instance,n);
+                if(latency_known()){
+                    const auto reported=v.values[unsigned(layout_.latency_port)];
+                    if(!valid_latency(reported)||unsigned(reported)!=latency_)failed_=true;
+                }
                 for(unsigned c=0;c<w;++c)for(unsigned j=0;j<n;++j){
                     float x=v.output[c][j];if(!std::isfinite(x)){failed_=true;x=0;}
                     p[i*w+c][at+j]=x;

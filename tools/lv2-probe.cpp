@@ -50,7 +50,7 @@ int main(int argc,char** argv){
             lv2_live::Bundle b;if(!b.load(bundle))return fail("Invalid bundle");
             lv2_live::Layout layout;std::string error;
             if(!lv2_live::inspect(b,b.get(id),layout,error))return fail(error);
-            return emit(json_pack("{s:i,s:o,s:b,s:i,s:i}","channels",int(layout.in.size()),"parameters",controls(layout),"latency_known",0,"unconnected_ports",int(layout.unconnected.size()),"discarded_cv_outputs",int(layout.cv_out.size())));
+            return emit(json_pack("{s:i,s:o,s:b,s:i,s:i,s:b}","channels",int(layout.in.size()),"parameters",controls(layout),"latency_known",0,"unconnected_ports",int(layout.unconnected.size()),"discarded_cv_outputs",int(layout.cv_out.size()),"reports_latency",layout.latency_port>=0));
         }
         if(cmd=="check"&&(argc==4||argc==6)){
             unsigned width=0;
@@ -68,6 +68,7 @@ int main(int argc,char** argv){
                 if(pos!=std::strlen(argv[5])||i<0||!e.valid(unsigned(i),v))return fail("Invalid parameter override");
                 e.set(unsigned(i),v);
             }
+            if(!e.prepare_latency(error))return fail(error);
             std::array<std::array<float,256>,8> audio{};std::array<float*,8> p{};
             for(unsigned c=0;c<channels;++c)p[c]=audio[c].data();
             double dry=0,wet=0;
@@ -77,11 +78,11 @@ int main(int argc,char** argv){
                     audio[c][j]=x;dry+=double(x)*x;
                 }
                 e.process(p.data(),channels,256);
-                if(e.failed())return fail("Nonfinite LV2 output");
+                if(e.failed())return fail("LV2 processing fault or changed latency");
                 for(unsigned c=0;c<channels;++c)for(float v:audio[c])wet+=double(v)*v;
             }
-            return emit(json_pack("{s:i,s:i,s:f,s:f}","channels",channels,"frames",16384,
-                "input_rms",std::sqrt(dry/(16384*channels)),"output_rms",std::sqrt(wet/(16384*channels))));
+            return emit(json_pack("{s:i,s:i,s:f,s:f,s:b,s:i}","channels",channels,"frames",16384,
+                "input_rms",std::sqrt(dry/(16384*channels)),"output_rms",std::sqrt(wet/(16384*channels)),"latency_known",e.latency_known(),"latency_samples",int(e.latency())));
         }
         return fail("Invalid command");
     }catch(const std::exception& e){return fail(e.what());}

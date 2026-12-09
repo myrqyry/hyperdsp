@@ -594,7 +594,10 @@ public:
                     auto apply=[e=engine.get(),bindings](const Values& v){for(auto& [index,b]:bindings)e->set(index,b.value(v));};
                     apply(g->values_);n.mapped=true;n.apply=std::move(apply);
                 }
-                n.engine=std::move(engine);g->unknown_latency_=true;
+                if(!engine->prepare_latency(reason))return fail("Cannot prepare LV2 latency: "+reason);
+                own_latency=engine->latency();
+                if(!engine->latency_known())g->unknown_latency_=true;
+                n.engine=std::move(engine);
 #endif
             }else if(spec.effect.starts_with("ladspa:")){
                 if(std::find(allowed.begin(),allowed.end(),spec.effect)==allowed.end())

@@ -163,7 +163,7 @@ inline void append_lv2_effects(std::vector<EffectEntry>& entries,const std::vect
     for(auto& plugin:catalog){
         EffectEntry e;e.id=plugin.effect_id();e.name=plugin.name;e.category="External effects";e.format="lv2";
         e.source="hyperdsp_graph_filter";e.path=plugin.path;e.label=plugin.id;e.channels=int(plugin.channels);
-        e.lv2_parameters=plugin.parameters;e.description="Offline-qualified LV2 effect; latency unknown; revalidated on Apply";
+        e.lv2_parameters=plugin.parameters;e.description="Offline-qualified LV2 effect; "+(plugin.latency_known?std::to_string(plugin.latency_samples)+" samples latency at scan settings/48 kHz":std::string("latency unknown"))+"; revalidated on Apply";
         if(plugin.unconnected_ports)e.description+="; "+std::to_string(plugin.unconnected_ports)+" optional port(s) disconnected";
         if(plugin.discarded_cv_outputs)e.description+="; "+std::to_string(plugin.discarded_cv_outputs)+" CV output(s) not routed";
         std::error_code ec;

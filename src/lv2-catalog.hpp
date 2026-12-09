@@ -10,7 +10,8 @@ struct Lv2ParameterHint {
 };
 struct Lv2CatalogEntry {
     std::string path,id,name;
-    unsigned channels=0,unconnected_ports=0,discarded_cv_outputs=0;
+    unsigned channels=0,unconnected_ports=0,discarded_cv_outputs=0,latency_samples=0;
+    bool latency_known=false;
     std::vector<Lv2ParameterHint> parameters;
     std::string effect_id()const{return "lv2:"+path+"\t"+id;}
 };
@@ -79,6 +80,11 @@ inline std::vector<Lv2CatalogEntry> read_lv2_catalog(const std::string& path){
                     auto dry=obs_data_get_double(pcm,"input_rms"),wet=obs_data_get_double(pcm,"output_rms");
                     valid=valid&&obs_data_get_int(pcm,"frames")==16384&&obs_data_get_int(pcm,"channels")==std::max(2LL,(long long)ch)&&
                         std::isfinite(dry)&&dry>0&&std::isfinite(wet)&&wet>=0&&obs_data_has_user_value(pcm,"output_rms");
+                    e.latency_known=obs_data_get_bool(pcm,"latency_known");
+                    auto latency=obs_data_get_int(pcm,"latency_samples");
+                    valid=valid&&latency>=0&&latency<=16384&&(e.latency_known||latency==0);
+                    if(e.latency_known)valid=valid&&obs_data_has_user_value(pcm,"latency_samples");
+                    e.latency_samples=unsigned(latency);
                     obs_data_release(pcm);
                 }else valid=false;
                 if(valid&&std::none_of(result.begin(),result.end(),[&](auto& x){return x.effect_id()==e.effect_id();}))result.push_back(std::move(e));

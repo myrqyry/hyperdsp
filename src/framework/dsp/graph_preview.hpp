@@ -53,7 +53,7 @@ inline GraphPreview preview_graph(const std::string& raw,unsigned rate,unsigned 
                 }
             }
             graph->process(pointers.data(),channels,count);
-            if(auto* format=graph->external_failure_format()){result.error=std::string(format)+" effect stopped during preview (error or restart request)";return result;}
+            if(auto* format=graph->external_failure_format()){result.error=std::string(format)+" effect stopped during preview (error, latency change or restart request)";return result;}
             for(unsigned j=0;j<count;++j)if(offset+j>=length-window){
                 unsigned i=offset+j-(length-window);float x=buffer[0][j];result.frame.output[i]=x;
                 out_energy+=double(x)*x;peak=std::max(peak,std::abs(double(x)));

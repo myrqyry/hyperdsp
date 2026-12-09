@@ -8,6 +8,7 @@
 #include <cmath>
 #include <new>
 #include <limits>
+#include <array>
 namespace {
 struct Gain {
     float *gain=nullptr,*in=nullptr,*out=nullptr,*meter=nullptr,*fault=nullptr,*freewheel=nullptr,*scaled=nullptr,*mode=nullptr;
@@ -75,5 +76,26 @@ void run(LV2_Handle h,uint32_t n){
 }
 void dispose(LV2_Handle h){delete static_cast<Gain*>(h);}
 const LV2_Descriptor descriptor{"urn:hyperdsp:lv2:gain",create,connect,nullptr,run,nullptr,dispose,nullptr};
+struct Delay {
+    float *in=nullptr,*out=nullptr,*delay=nullptr,*latency=nullptr,*drift=nullptr;
+    std::array<float,65> history{};unsigned cursor=0;
+};
+LV2_Handle delay_create(const LV2_Descriptor*,double,const char*,const LV2_Feature* const*){return new(std::nothrow) Delay;}
+void delay_connect(LV2_Handle h,uint32_t i,void* data){
+    auto& d=*static_cast<Delay*>(h);auto* p=static_cast<float*>(data);
+    switch(i){case 0:d.in=p;break;case 1:d.out=p;break;case 2:d.delay=p;break;case 3:d.latency=p;break;case 4:d.drift=p;break;}
 }
-extern "C" LV2_SYMBOL_EXPORT const LV2_Descriptor* lv2_descriptor(uint32_t index){return index==0?&descriptor:nullptr;}
+void delay_run(LV2_Handle h,uint32_t n){
+    auto& d=*static_cast<Delay*>(h);
+    unsigned samples=unsigned(*d.delay);
+    *d.latency=float(samples)+(n&&*d.drift>.5f?1.f:0.f);
+    for(unsigned j=0;j<n;++j){
+        d.history[d.cursor]=d.in[j];
+        d.out[j]=d.history[(d.cursor+65-samples)%65];
+        d.cursor=(d.cursor+1)%65;
+    }
+}
+void delay_dispose(LV2_Handle h){delete static_cast<Delay*>(h);}
+const LV2_Descriptor delay_descriptor{"urn:hyperdsp:lv2:delay",delay_create,delay_connect,nullptr,delay_run,nullptr,delay_dispose,nullptr};
+}
+extern "C" LV2_SYMBOL_EXPORT const LV2_Descriptor* lv2_descriptor(uint32_t index){return index==0?&descriptor:index==1?&delay_descriptor:nullptr;}

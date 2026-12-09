@@ -96,7 +96,7 @@ inline GraphAudition audition_graph(const std::string& raw,unsigned rate,unsigne
             for(unsigned j=0;j<count;++j)for(unsigned c=0;c<a.channels;++c)
                 buffers[c][j]=offset+j<frames?a.dry[size_t(offset+j)*a.channels+c]:0;
             graph->process(pointers.data(),a.channels,count);
-            if(auto* format=graph->external_failure_format()){a.error=std::string(format)+" effect stopped during audition (error or restart request)";a.wet.clear();return a;}
+            if(auto* format=graph->external_failure_format()){a.error=std::string(format)+" effect stopped during audition (error, latency change or restart request)";a.wet.clear();return a;}
             for(unsigned j=0;j<count;++j)if(offset+j>=a.latency)for(unsigned c=0;c<a.channels;++c){
                 auto v=buffers[c][j];
                 if(!std::isfinite(v)){a.error="Nonfinite audition output";return a;}

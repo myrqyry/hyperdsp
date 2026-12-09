@@ -182,7 +182,7 @@ int main(int argc,char** argv){
                 QTemporaryDir scanDir;
                 auto* scan=builder.findChild<QPushButton*>("scanLv2Effects");
                 auto* reload=builder.findChild<QPushButton*>("reloadEffects");
-                bool scanned=fixtures.size()==1&&scanDir.isValid()&&scan&&reload;
+                bool scanned=fixtures.size()==2&&scanDir.isValid()&&scan&&reload;
                 if(scanned){
                     auto path=scanDir.filePath("catalog.json");
                     qputenv("HYPERDSP_LV2_CATALOG",path.toUtf8());
@@ -192,7 +192,7 @@ int main(int argc,char** argv){
                     scanned=hyperdsp::CatalogScan::status().starts_with("Scan finished")&&QFileInfo::exists(path);
                     reload->click();
                     auto fresh=hyperdsp::read_lv2_catalog();
-                    scanned=scanned&&fresh.size()==1&&fresh[0].effect_id()==fixtures[0].effect_id();
+                    scanned=scanned&&fresh.size()==2&&fresh[0].effect_id()==fixtures[0].effect_id()&&fresh[1].effect_id()==fixtures[1].effect_id();
                     hyperdsp::CatalogScan::stop();
                     qputenv("HYPERDSP_LV2_CATALOG",originalCatalog);
                     if(hadPath)qputenv("LV2_PATH",originalPath);else qunsetenv("LV2_PATH");
