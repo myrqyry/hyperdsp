@@ -86,7 +86,7 @@ inline void add(obs_properties_t* p,std::initializer_list<const char*> targets,c
             return obs_properties_add_float_slider(p,k(f).c_str(),(prefix+title).c_str(),lo,hi,step);
         };
         auto* source=list("source","Source",{"Off","LFO","Input envelope","Bass energy","Mid energy","Treble energy",
-            "Sound category confidence","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak","Audience participation (Synapse)","Music · beat","Music · accent","Music · vocal phrase","Music · lyric emphasis","Music · chorus power","Music · breakdown relief","Music · transition fill","Music · silence tension"});
+            "Sound category / pitch","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak","Audience participation (Synapse)","Music · beat","Music · accent","Music · vocal phrase","Music · lyric emphasis","Music · chorus power","Music · breakdown relief","Music · transition fill","Music · silence tension"});
         auto* target=list("target","Destination",targets);
         auto* amount=obs_properties_add_float(p,k("amount").c_str(),(prefix+"Amount").c_str(),-10000,10000,.01);
         obs_property_set_long_description(amount,amount_description);
@@ -97,9 +97,9 @@ inline void add(obs_properties_t* p,std::initializer_list<const char*> targets,c
         obs_property_set_long_description(attack,"Sidechain/audience/music: time to ramp to a higher signal. Input envelope/bands: detector time constant.");
         obs_property_set_long_description(release,"Sidechain/audience/music: time to ramp to a lower signal. Input envelope/bands: detector time constant.");
         slider("sensitivity","Band sensitivity (dB)",-24,24,.1);
-        auto* sound=obs_properties_add_list(p,k("sound_channel").c_str(),(prefix+"Sound classifier").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
-        obs_property_list_add_string(sound,"Choose Sound classifier","");
-        obs_properties_add_text(p,k("sound_category").c_str(),(prefix+"Sound category (exact label)").c_str(),OBS_TEXT_DEFAULT);
+        auto* sound=obs_properties_add_list(p,k("sound_channel").c_str(),(prefix+"Sound signal").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+        obs_property_list_add_string(sound,"Choose Sound signal","");
+        obs_properties_add_text(p,k("sound_category").c_str(),(prefix+"Sound metric (exact label)").c_str(),OBS_TEXT_DEFAULT);
         auto* sight=obs_properties_add_list(p,k("sight_channel").c_str(),(prefix+"Sight input").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
         obs_property_list_add_string(sight,"Choose Sight input","");
         auto* audio=obs_properties_add_list(p,k("audio_source").c_str(),(prefix+"Sidechain source").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);

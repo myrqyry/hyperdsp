@@ -148,7 +148,7 @@ obs_properties_t* properties(void*){
     obs_parameters::add(p,native_parameters[4]);
     obs_parameters::add(p,native_parameters[5]);
     obs_parameters::add(p,native_parameters[6]);
-    auto* source=list("mod_source","Modulation source",{"Off","LFO","Input envelope","Bass energy (<250 Hz)","Mid energy (250–2500 Hz)","Treble energy (>2500 Hz)","Sound category confidence","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak","Audience participation (Synapse)","Music · beat","Music · accent","Music · vocal phrase","Music · lyric emphasis","Music · chorus power","Music · breakdown relief","Music · transition fill","Music · silence tension"});
+    auto* source=list("mod_source","Modulation source",{"Off","LFO","Input envelope","Bass energy (<250 Hz)","Mid energy (250–2500 Hz)","Treble energy (>2500 Hz)","Sound category / pitch","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak","Audience participation (Synapse)","Music · beat","Music · accent","Music · vocal phrase","Music · lyric emphasis","Music · chorus power","Music · breakdown relief","Music · transition fill","Music · silence tension"});
     list("mod_target","Modulation target",{"Cutoff","Resonance (Q)","EQ gain","Wet / dry","Output amplitude"});
     list("wave_shape","Waveform",{"Sine","Triangle","Square","Saw"});
     slider("lfo_rate","LFO rate",.05,20,.05," Hz");
@@ -157,9 +157,9 @@ obs_properties_t* properties(void*){
     slider("attack_ms","Envelope attack",1,200,1," ms");
     slider("release_ms","Envelope release",10,2000,10," ms");
     slider("band_sensitivity","Band sensitivity",-24,24,.1," dB");
-    auto* channel=obs_properties_add_list(p,"sound_channel","Sound classifier",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
-    obs_property_list_add_string(channel,"Choose Sound classifier","");
-    obs_properties_add_text(p,"sound_category","Sound category (exact label)",OBS_TEXT_DEFAULT);
+    auto* channel=obs_properties_add_list(p,"sound_channel","Sound signal",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+    obs_property_list_add_string(channel,"Choose Sound signal","");
+    obs_properties_add_text(p,"sound_category","Sound metric (exact label)",OBS_TEXT_DEFAULT);
     obs_properties_add_list(p,"sight_channel","Sight input",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
     auto* audio=obs_properties_add_list(p,"audio_source","Sidechain source",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
     obs_property_list_add_string(audio,"Choose audio source","");
@@ -168,7 +168,7 @@ obs_properties_t* properties(void*){
     for(unsigned slot=1;slot<modulation_slots;++slot){
         auto key=[&](const char* field){return extra_key(slot,field);};
         const auto prefix="Route "+std::to_string(slot+1)+" · ";
-        auto* src=list(key("source").c_str(),(prefix+"Source").c_str(),{"Off","LFO","Input envelope","Bass energy","Mid energy","Treble energy","Sound category confidence","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak","Audience participation (Synapse)","Music · beat","Music · accent","Music · vocal phrase","Music · lyric emphasis","Music · chorus power","Music · breakdown relief","Music · transition fill","Music · silence tension"});
+        auto* src=list(key("source").c_str(),(prefix+"Source").c_str(),{"Off","LFO","Input envelope","Bass energy","Mid energy","Treble energy","Sound category / pitch","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak","Audience participation (Synapse)","Music · beat","Music · accent","Music · vocal phrase","Music · lyric emphasis","Music · chorus power","Music · breakdown relief","Music · transition fill","Music · silence tension"});
         list(key("target").c_str(),(prefix+"Destination").c_str(),{"Cutoff","Resonance (Q)","EQ gain","Wet / dry","Output amplitude"});
         list(key("shape").c_str(),(prefix+"Waveform").c_str(),{"Sine","Triangle","Square","Saw"});
         slider(key("rate").c_str(),(prefix+"Rate").c_str(),.05,20,.05," Hz");
@@ -176,9 +176,9 @@ obs_properties_t* properties(void*){
         slider(key("attack").c_str(),(prefix+"Attack").c_str(),1,200,1," ms");
         slider(key("release").c_str(),(prefix+"Release").c_str(),10,2000,10," ms");
         slider(key("sensitivity").c_str(),(prefix+"Sensitivity").c_str(),-24,24,.1," dB");
-        auto* ch=obs_properties_add_list(p,key("sound_channel").c_str(),(prefix+"Sound classifier").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
-        obs_property_list_add_string(ch,"Choose Sound classifier","");
-        obs_properties_add_text(p,key("sound_category").c_str(),(prefix+"Sound category (exact label)").c_str(),OBS_TEXT_DEFAULT);
+        auto* ch=obs_properties_add_list(p,key("sound_channel").c_str(),(prefix+"Sound signal").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+        obs_property_list_add_string(ch,"Choose Sound signal","");
+        obs_properties_add_text(p,key("sound_category").c_str(),(prefix+"Sound metric (exact label)").c_str(),OBS_TEXT_DEFAULT);
         obs_properties_add_list(p,key("sight_channel").c_str(),(prefix+"Sight input").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
         auto* audio=obs_properties_add_list(p,key("audio_source").c_str(),(prefix+"Sidechain source").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
         obs_property_list_add_string(audio,"Choose audio source","");

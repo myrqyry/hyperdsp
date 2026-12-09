@@ -68,3 +68,41 @@ Local main contains remote main; publication remains blocked until
 the vendor findings are explicitly reviewed. Logs, JUnit, original
 dirty patch and rollback checksums are retained in Windows AI-Storage
 wake-probe.Gay4nj/reconcile-2026-12-06.
+
+## CREPE pitch producer (2026-12-09)
+
+The existing source-6 Sound route accepts the optional
+`lll.sound.crepe_pitch` producer via the typed
+`sound_signal_pitch_v1` procedure. Choose **Sound category / pitch**,
+select the CREPE parent/filter UUID, and enter one exact metric:
+
+- `Pitch confidence`: peak model activation in [0,1].
+- `Pitch height`: voiced log-frequency mapped from 32.7 to 2000 Hz
+  into [0,1], clamped at the endpoints.
+- `Pitch voiced`: 1 for voiced, 0 for unvoiced.
+
+Unavailable, disabled, removed, invalid and unknown metrics contribute
+zero. Unvoiced pitch height is zero. The established polling worker and
+atomic snapshots remain in use; no inference, procedure call or model
+ownership enters the DSP callback. No source ID/schema changes or neural
+dependency. Existing YAMNet/Micro VAD category semantics are retained.
+All common Sound pickers expose the available exact metric names.
+
+RED: the actual CREPE producer was excluded and all metric routes
+returned zero. GREEN: the real Sound combined module, actual CPU
+CREPE ONNX weights and HyperDSP's production external polling code
+passed discovery, confidence (0.930877 at 440 Hz), pitch height
+(0.632151), voiced flag, shared subscription identity, invalid metric,
+silence, disable, recovery, expiry and removal. The focused configured
+CTest selection passed all seven cases including fixture prerequisites,
+native OBS, Builder, graph modulation, composer import and existing
+external sharing. The cross-plugin test is a real consumer-worker test;
+it is not a full pitch-driven DSP/audio audition. No automated
+vocoder F0 replacement or shader bindings are implied.
+
+```sh
+c++ -std=c++20 -O2 -Isrc -I"$(pkg-config --variable=includedir libobs)/obs" \
+  tests/verify-crepe-interop.cpp src/interop/external_inputs.cpp \
+  $(pkg-config --libs libobs) -pthread -o /tmp/hyperdsp-crepe
+xvfb-run -a /tmp/hyperdsp-crepe "$SOUND_MODULE" "$SOUND_DATA" "$CREPE_WORKER" "$CREPE_MODEL"
+```

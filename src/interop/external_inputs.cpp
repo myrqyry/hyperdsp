@@ -108,7 +108,7 @@ bool stopping=false;
 bool producer(obs_source_t* s,int source){
     const char* id=s?obs_source_get_unversioned_id(s):nullptr;
     if(!id)return false;
-    if(source==6)return !strcmp(id,"lll.sound.yamnet_classifier_source")||!strcmp(id,"lll.sound.micro_vad");
+    if(source==6)return !strcmp(id,"lll.sound.yamnet_classifier_source")||!strcmp(id,"lll.sound.micro_vad")||!strcmp(id,"lll.sound.crepe_pitch");
     return !strcmp(id,"lll.sight.u2net_filter");
 }
 struct Search{std::string uuid;int source;obs_source_t* ref=nullptr;};
@@ -136,7 +136,17 @@ float read_score(const ExternalSubscription& sub){
     calldata_set_string(&args,"category",sub.category.c_str());
     auto* handler=obs_source_get_proc_handler(ref);
     float score=0;
-    if(handler&&proc_handler_call(handler,"sound_signal_read_v1",&args)){
+    if(handler&&!strcmp(obs_source_get_unversioned_id(ref),"lll.sound.crepe_pitch")){
+        if(proc_handler_call(handler,"sound_signal_pitch_v1",&args)&&calldata_bool(&args,"connected")&&calldata_bool(&args,"available")){
+            const auto hz=calldata_float(&args,"hz"),confidence=calldata_float(&args,"confidence");
+            const bool voiced=calldata_bool(&args,"voiced");
+            if(std::isfinite(hz)&&std::isfinite(confidence)&&hz>=0&&hz<=2100&&confidence>=0&&confidence<=1&&voiced==(hz>0)){
+                if(sub.category=="Pitch confidence")score=float(confidence);
+                else if(sub.category=="Pitch voiced")score=voiced?1.f:0.f;
+                else if(sub.category=="Pitch height"&&voiced)score=float(std::clamp(std::log(hz/32.7)/std::log(2000./32.7),0.,1.));
+            }
+        }
+    }else if(handler&&proc_handler_call(handler,"sound_signal_read_v1",&args)){
         const char* kind=calldata_string(&args,"kind");
         double value=calldata_float(&args,"score");
         if(kind&&!strcmp(kind,"classification")&&calldata_bool(&args,"connected")&&
@@ -326,6 +336,8 @@ void list_filter(obs_source_t* parent,obs_source_t* filter,void* p){
     std::string label=std::string(obs_source_get_name(parent))+" / "+obs_source_get_name(filter);
     if(c.source==6&&!strcmp(obs_source_get_unversioned_id(filter),"lll.sound.micro_vad"))
         label+=" (category: Voice activity)";
+    if(c.source==6&&!strcmp(obs_source_get_unversioned_id(filter),"lll.sound.crepe_pitch"))
+        label+=" (Pitch confidence / Pitch height / Pitch voiced)";
     if(!obs_source_enabled(parent)||!obs_source_enabled(filter))label+=" (disabled)";
     obs_property_list_add_string(c.prop,label.c_str(),key.c_str());
     c.found=c.found||key==c.saved;
@@ -408,10 +420,10 @@ void audio_source_choices(obs_property_t* p,const char* saved){
 }
 void sound_channel_choices(obs_property_t* p,const char* saved){
     if(!p)return;
-    obs_property_list_clear(p);obs_property_list_add_string(p,"Choose Sound classifier","");
+    obs_property_list_clear(p);obs_property_list_add_string(p,"Choose Sound signal","");
     Choices c{p,saved?saved:""};
     obs_enum_sources(list_source,&c);
-    if(!c.saved.empty()&&!c.found)obs_property_list_add_string(p,"Unavailable saved classifier",c.saved.c_str());
+    if(!c.saved.empty()&&!c.found)obs_property_list_add_string(p,"Unavailable saved Sound signal",c.saved.c_str());
 }
 void sight_channel_choices(obs_property_t* p,const char* saved,int source){
     if(!p)return;

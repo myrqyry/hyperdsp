@@ -349,7 +349,7 @@ obs_properties_t* properties(void* p){
     auto* output=obs_properties_add_float_slider(props,"output_db","Output gain",-24.,24.,.1);
     obs_property_float_set_suffix(input," dB");
     obs_property_float_set_suffix(output," dB");
-    const char* sources[]={"Off","LFO","Input envelope","Bass energy","Mid energy","Treble energy","Sound category confidence","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak","Audience participation (Synapse)","Music · beat","Music · accent","Music · vocal phrase","Music · lyric emphasis","Music · chorus power","Music · breakdown relief","Music · transition fill","Music · silence tension"};
+    const char* sources[]={"Off","LFO","Input envelope","Bass energy","Mid energy","Treble energy","Sound category / pitch","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak","Audience participation (Synapse)","Music · beat","Music · accent","Music · vocal phrase","Music · lyric emphasis","Music · chorus power","Music · breakdown relief","Music · transition fill","Music · silence tension"};
     const char* shapes[]={"Sine","Triangle","Square","Saw"};
     for(unsigned slot=0;slot<route_count;++slot){
         const std::string title="Route "+std::to_string(slot+1)+" · ";
@@ -365,9 +365,9 @@ obs_properties_t* properties(void* p){
         obs_properties_add_float_slider(props,field("attack").c_str(),(title+"Attack (ms)").c_str(),1,200,1);
         obs_properties_add_float_slider(props,field("release").c_str(),(title+"Release (ms)").c_str(),10,2000,10);
         obs_properties_add_float_slider(props,field("sensitivity").c_str(),(title+"Sensitivity (dB)").c_str(),-24,24,.1);
-        auto* ch=obs_properties_add_list(props,field("sound_channel").c_str(),(title+"Sound classifier").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
-        obs_property_list_add_string(ch,"Choose Sound classifier","");
-        obs_properties_add_text(props,field("sound_category").c_str(),(title+"Sound category (exact label)").c_str(),OBS_TEXT_DEFAULT);
+        auto* ch=obs_properties_add_list(props,field("sound_channel").c_str(),(title+"Sound signal").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+        obs_property_list_add_string(ch,"Choose Sound signal","");
+        obs_properties_add_text(props,field("sound_category").c_str(),(title+"Sound metric (exact label)").c_str(),OBS_TEXT_DEFAULT);
         obs_properties_add_list(props,field("sight_channel").c_str(),(title+"Sight input").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
         auto* audio=obs_properties_add_list(props,field("audio_source").c_str(),(title+"Sidechain source").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
         obs_property_list_add_string(audio,"Choose audio source","");

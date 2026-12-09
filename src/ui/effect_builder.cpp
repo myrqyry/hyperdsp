@@ -2424,7 +2424,7 @@ void EffectBuilder::removeBinding(){
 }
 namespace {
 constexpr const char* routeSources[]={"","LFO","Input envelope","Bass energy","Mid energy","Treble energy",
-    "Sound category confidence","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak","Audience participation (Synapse)","Music · beat","Music · accent","Music · vocal phrase","Music · lyric emphasis","Music · chorus power","Music · breakdown relief","Music · transition fill","Music · silence tension"};
+    "Sound category / pitch","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak","Audience participation (Synapse)","Music · beat","Music · accent","Music · vocal phrase","Music · lyric emphasis","Music · chorus power","Music · breakdown relief","Music · transition fill","Music · silence tension"};
 QString routeSourceName(int id){return id>=1&&id<=hyperdsp::music_source_last?QString::fromUtf8(routeSources[id]):QString("Unknown source (%1)").arg(id);}
 int channelDomain(int source){return source==6?6:source==7?7:source>=8&&source<=10?8:source==11?11:0;}
 }
@@ -2482,7 +2482,7 @@ QWidget* EffectBuilder::makeRoutePanel(){
     routeRelease_=spin("routeRelease","Release",10,2000,10,1," ms");
     routeSensitivity_=spin("routeSensitivity","Band sensitivity",-24,24,.1,1," dB");
     routeCategory_=new QLineEdit;routeCategory_->setObjectName("routeCategory");routeCategory_->setPlaceholderText("Exact label, e.g. Speech");routeCategory_->setMaxLength(256);
-    field("Sound category",routeCategory_);routeForm_->addWidget(routeDirection_);routeForm_->addStretch(1);
+    field("Sound metric",routeCategory_);routeForm_->addWidget(routeDirection_);routeForm_->addStretch(1);
     scroll->setWidget(content);layout->addWidget(scroll,1);
     auto* hint=new QLabel("Routes add to exposed controls. Missing external signals fall back to the manual value. Apply to activate.");
     hint->setWordWrap(true);layout->addWidget(hint);
