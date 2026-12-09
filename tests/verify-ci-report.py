@@ -7,7 +7,7 @@ expected = (Path(__file__).with_name("ci-test-inventory.txt")).read_text().split
 if "--linux" in sys.argv[3:] or "--macos" in sys.argv[3:]:
     expected += ["speech-process"]
 if "--linux" in sys.argv[3:]:
-    expected += ["clap-graph-catalog", "clap-obs", "clap-midi-obs", "clap-native-midi-obs", "clap-editor"]
+    expected += ["clap-graph-catalog", "clap-obs", "clap-midi-obs", "clap-native-midi-obs", "clap-editor", "lv2-core", "lv2-probe"]
 cases = ET.parse(sys.argv[1]).findall(".//testcase")
 names = [case.get("name") for case in cases]
 if sorted(names) != sorted(expected) or len(cases) < int(sys.argv[2]):

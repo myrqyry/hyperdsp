@@ -373,3 +373,7 @@ external SDK or alternate build required in chip mode. Select the
 synthesis engine and a register-programmed instrument preset in OBS.
 See [Chip Lab](docs/chip-lab.md). All chip modes support an optional monophonic last-note-priority voice mode. Existing scenes remain polyphonic.
 The chip-specific library offers 402 mode/preset combinations, including all OPLL instrument-table selections and original FM, SID, pulse, wavetable and noise patches. Native register overrides include FM operator envelopes and levels, SID filter/ADSR, pulse duty, waveform and noise controls. Successful sound edits preserve the enabled ALSA input port, although held notes are released.
+
+### LV2 qualification (Linux)
+
+An isolated LV2 probe and catalog scanner are available for installed audio/control-port effects via the local Lilv runtime. The native offline host supports independent mono instances and matching multichannel layouts, bounded PCM qualification and explicit compatibility diagnostics. Live graph and Effect Builder integration are not yet enabled. See [LV2 qualification](docs/lv2-qualification.md).

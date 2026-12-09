@@ -6,7 +6,7 @@ engine="${OBS_CI_ENGINE_ROOT:?Missing verified shared engine}"
 [[ "$(git -C "$engine" rev-parse HEAD)" == "${ENGINE_REVISION:?Missing engine revision}" ]]
 if [[ "$TARGET" == linux-x86_64 ]]; then
     if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
-        sudo apt-get install -y --no-install-recommends ladspa-sdk libsamplerate0-dev
+        sudo apt-get install -y --no-install-recommends ladspa-sdk libsamplerate0-dev liblilv-0-0
     fi
     exec python "$engine/scripts/standard_linux.py" "$root"
 fi

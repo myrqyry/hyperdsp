@@ -1,0 +1,2 @@
+# Preserve distribution SDK header bytes.
+include/** -text -whitespace

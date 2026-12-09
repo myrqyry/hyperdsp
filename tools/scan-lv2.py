@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Qualify trusted Linux LV2 bundles in isolated processes."""
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+MAX_OUTPUT = 2 * 1024 * 1024
+
+
+def probe(program, *args):
+    # An exited helper is not automatically proof of valid output. Bound
+    # stdout, stop timed-out processes and their group, then validate JSON.
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        p = subprocess.Popen([str(program), *map(str, args)], stdout=out, stderr=err,
+                             cwd=tempfile.gettempdir(), start_new_session=True)
+        deadline = time.monotonic() + 5
+        try:
+            while p.poll() is None:
+                if time.monotonic() >= deadline:
+                    raise ValueError("probe timeout")
+                if max(os.fstat(out.fileno()).st_size, os.fstat(err.fileno()).st_size) > MAX_OUTPUT:
+                    raise ValueError("probe output limit")
+                time.sleep(.01)
+        finally:
+            if p.poll() is None:
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                p.wait()
+        if p.returncode:
+            err.seek(0)
+            diagnostic = err.read(512).decode("utf-8", "replace").strip()
+            raise ValueError(f"probe exit {p.returncode}: {diagnostic}")
+        out.seek(0)
+        raw = out.read(MAX_OUTPUT + 1)
+        if len(raw) > MAX_OUTPUT:
+            raise ValueError("probe output limit")
+        result = json.loads(raw)
+        if not isinstance(result, dict):
+            raise ValueError("invalid probe result")
+        return result
+
+
+def bundles(roots):
+    result = set()
+    for root in roots:
+        if not root.is_dir():
+            raise ValueError(f"Not a directory: {root}")
+        choices = [root] if root.suffix == ".lv2" else root.iterdir()
+        for p in choices:
+            if p.suffix == ".lv2" and p.is_dir():
+                path = p.resolve(strict=True)
+                if path.suffix == ".lv2" and (path / "manifest.ttl").is_file():
+                    result.add(path)
+                elif root == p:
+                    raise ValueError(f"Missing bundle manifest: {p}")
+    return sorted(result)
+
+
+def default_roots():
+    if "LV2_PATH" in os.environ:
+        return [Path(p).expanduser() for p in os.environ["LV2_PATH"].split(os.pathsep) if p]
+    return [p for p in (Path.home()/".lv2", Path("/usr/local/lib/lv2"),
+                         Path("/usr/lib/lv2"), Path("/usr/lib64/lv2")) if p.is_dir()]
+
+
+def text(value, limit=4096):
+    return isinstance(value, str) and 0 < len(value) <= limit and not any(c in value for c in "\0\t\r\n")
+
+
+def details(info):
+    params = info.get("parameters")
+    if type(info.get("channels")) is not int or not 1 <= info["channels"] <= 8 or not isinstance(params, list) or len(params) > 256:
+        raise ValueError("invalid effect layout")
+    keys = set()
+    for p in params:
+        if not isinstance(p, dict) or not text(p.get("key"), 64) or not text(p.get("name")) or p["key"] in keys:
+            raise ValueError("invalid parameter identity")
+        values = [p.get(k) for k in ("min", "default", "max")]
+        if any(type(v) not in (int, float) or not math.isfinite(v) for v in values) or not values[0] <= values[1] <= values[2] or type(p.get("stepped")) is not bool:
+            raise ValueError("invalid parameter range")
+        keys.add(p["key"])
+    return {"channels": info["channels"], "parameters": params, "latency_known": False}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--probe", type=Path, default=Path(__file__).with_name("hyperdsp-lv2-probe"))
+    parser.add_argument("--output", type=Path, default=Path(os.environ.get("XDG_CONFIG_HOME", Path.home()/".config"))/"obs-studio/plugin_config/hyperdsp/lv2-catalog.json")
+    parser.add_argument("paths", type=Path, nargs="*")
+    args = parser.parse_args()
+    try:
+        executable = args.probe.resolve(strict=True)
+        if not executable.is_file() or not os.access(executable, os.X_OK):
+            raise ValueError("LV2 probe is not executable")
+        paths = bundles(args.paths or default_roots())
+        plugins, failed, completed = [], [], 0
+        for path in paths:
+            try:
+                entries = probe(executable, "list", path).get("plugins")
+                if not isinstance(entries, list) or not entries or len(entries) > 4096:
+                    raise ValueError("invalid descriptor list")
+                ids = set()
+                for e in entries:
+                    if not isinstance(e, dict) or not text(e.get("id")) or not text(e.get("name")) or e["id"] in ids:
+                        raise ValueError("invalid descriptor")
+                    ids.add(e["id"])
+            except (ValueError, UnicodeError) as exc:
+                failed.append({"path": str(path), "reason": str(exc)})
+                continue
+            completed += 1
+            for e in entries:
+                if len(plugins) >= 20000:
+                    raise ValueError("catalog descriptor limit exceeded")
+                entry = dict(path=str(path), id=e["id"], name=e["name"], qualified=False)
+                try:
+                    meta = details(probe(executable, "inspect", path, e["id"]))
+                    pcm = probe(executable, "check", path, e["id"])
+                    if pcm.get("frames") != 16384 or pcm.get("channels") != max(2, meta["channels"]):
+                        raise ValueError("invalid PCM qualification result")
+                    for field in ("input_rms", "output_rms"):
+                        if type(pcm.get(field)) not in (float, int) or not math.isfinite(pcm[field]) or pcm[field] < 0:
+                            raise ValueError("invalid PCM RMS")
+                    if pcm["input_rms"] <= 0:
+                        raise ValueError("invalid input RMS")
+                    entry.update(meta, qualified=True, qualification=pcm)
+                except (ValueError, UnicodeError) as exc:
+                    entry["reason"] = str(exc)
+                plugins.append(entry)
+        if failed and not completed:
+            raise ValueError("all bundle probes failed")
+        output = args.output
+        output.parent.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps({"schema": 1, "plugins": plugins, "failed": failed}, ensure_ascii=True, allow_nan=False, indent=2)
+        if len(payload) > 16 * 1024 * 1024:
+            raise ValueError("catalog size limit exceeded")
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=output.parent, delete=False) as f:
+            pending = Path(f.name)
+            try:
+                f.write(payload + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+            except BaseException:
+                pending.unlink(missing_ok=True)
+                raise
+        try:
+            os.replace(pending, output)
+        finally:
+            pending.unlink(missing_ok=True)
+        print(f"LV2 catalog: {sum(p['qualified'] for p in plugins)}/{len(plugins)} qualified; {len(failed)} failed bundles")
+        return 0
+    except (OSError, ValueError) as exc:
+        print(f"LV2 scan failed: {exc}; existing catalog retained", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

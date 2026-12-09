@@ -215,3 +215,5 @@ The December 1 architecture audit is tracked as a numbered candidate inventory i
 - Portable CLAP headless main-owner mode and mandatory standalone CI qualification are implemented. Production Windows/macOS lifecycle integration still needs cancellation-safe main-thread dispatch, retirement and teardown; macOS bundles remain separate. Linux production continues to use its existing worker.
 
 - Retro Speech uses the non-Qt native POSIX worker for eSpeak, phoneme text and EchoTalk; packaged eSpeak now also builds when the optional Builder is disabled. Windows DSP-only subprocess support and authentic EchoTalk firmware qualification remain pending.
+
+- Linux LV2 offline effect backend, isolated probe and qualified catalog implemented; installed SWH amplifier and representative library scan verified. Next connect qualified identities to the live graph and Builder, then extend the port/feature and latency contract. VST3 remains separate.

@@ -1,0 +1,44 @@
+#include "framework/dsp/lv2_engine.hpp"
+#include <array>
+#include <cstdio>
+#include <cmath>
+using namespace hyperdsp;
+int main(int argc,char** argv){
+    if(argc<3)return 2;
+    const std::string bundle=argv[1],uri=argv[2],key=argc>3?argv[3]:"gain";
+    double value=argc>4?std::stod(argv[4]):.5,expected=argc>5?std::stod(argv[5]):.5;
+    Lv2Engine e;
+    std::string error;
+    if(e.open(bundle,"urn:hyperdsp:nonexistent",48000,2,error))return 3;
+    if(!e.open(bundle,uri,48000,2,error)){std::fprintf(stderr,"%s\n",error.c_str());return 4;}
+    auto index=e.find(key);
+    if(index<0||!e.valid(unsigned(index),value)||e.valid(unsigned(index),NAN)||e.valid(unsigned(index),1e20))return 5;
+    e.set(unsigned(index),value);
+    std::array<float,317> l{},r{};l.fill(.4f);r.fill(-.2f);float* p[]={l.data(),r.data()};
+    e.process(p,2,l.size());
+    for(unsigned j=0;j<l.size();++j)if(std::abs(l[j]-.4*expected)>1e-5||std::abs(r[j]+.2*expected)>1e-5)return 6;
+    if(e.failed())return 7;
+    Lv2Engine other;
+    if(!other.open(bundle,uri,48000,1,error))return 8;
+    l.fill(.4f);r.fill(-.2f);other.process(p,1,317);
+    if(std::abs(l[0]-.4)>1e-5||r[0]!=-.2f)return 9;
+    l.fill(.4f);r.fill(-.2f);e.process(p,2,317);
+    if(std::abs(l[0]-.4*expected)>1e-5)return 10;
+    std::printf("LV2_PCM_PASS=1 gain=%g left=%g right=%g\n",value,l[0],r[0]);
+    if(uri=="urn:hyperdsp:lv2:gain"){
+        Lv2Engine rejected;
+        if(rejected.open(bundle,"urn:hyperdsp:lv2:unsupported",48000,2,error)||error.find("required")==error.npos)return 11;
+        int fault=e.find("fault");
+        if(fault<0||e.valid(fault,.5)||e.valid(fault,1,true))return 12;
+        l.fill(NAN);r.fill(.2f);e.process(p,2,317);
+        if(l[0]!=0||std::abs(r[0]-.1f)>1e-6||e.failed())return 13;
+        e.set(fault,1);e.process(p,2,317);
+        if(!e.failed())return 14;
+        for(unsigned j=0;j<317;++j)if(l[j]!=0||r[j]!=0)return 15;
+        // Fault remains latched until a newly prepared instance replaces it.
+        e.set(fault,0);l.fill(.4f);r.fill(.2f);e.process(p,2,317);
+        if(l[0]!=0||r[0]!=0)return 16;
+        std::printf("LV2_FAULT_PASS=1\n");
+    }
+    return 0;
+}
