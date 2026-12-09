@@ -5,18 +5,7 @@
 #include <vector>
 
 namespace hyperdsp {
-struct ShapePoint {
-    double x,y;
-    bool operator==(const ShapePoint&)const=default;
-};
-enum class ShapeScale {Major,Minor,MajorPentatonic,MinorPentatonic,Dorian,Chromatic,Count};
 inline constexpr std::array<const char*,6> shape_scale_names{"Major","Natural minor","Major pentatonic","Minor pentatonic","Dorian","Chromatic"};
-struct ShapeSettings {
-    int root=60;
-    ShapeScale scale=ShapeScale::Major;
-    int velocity=100,gate=75;
-    bool reverse=false;
-};
 using ShapeRow=std::array<SongStep,song_steps>;
 
 inline std::span<const int> shape_scale(ShapeScale scale){

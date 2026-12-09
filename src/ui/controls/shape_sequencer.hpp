@@ -15,13 +15,6 @@
 #include <functional>
 
 namespace hyperdsp::ui {
-struct ShapeSketch {
-    std::vector<ShapePoint> points;
-    ShapeSettings settings;
-    bool snap=true,pan=false;
-};
-using ShapeSketches=std::array<ShapeSketch,song_tracks>;
-
 class ShapeCanvas final:public QWidget {
     ShapeSketches* sketches_=nullptr;
     unsigned track_=0;
@@ -161,7 +154,8 @@ protected:
 };
 
 class ShapeSequencer final:public QWidget {
-    std::array<ShapeSketches,song_patterns> sketches_{};
+    SongShapes& sketches_;
+    std::function<void()> edited_;
     QComboBox *pattern_,*track_,*scale_;
     QSpinBox *root_,*velocity_,*gate_;
     QCheckBox *reverse_,*snap_,*pan_;
@@ -187,7 +181,7 @@ class ShapeSequencer final:public QWidget {
     }
 public:
     using Write=std::function<void(unsigned,unsigned,const ShapeRow&,std::optional<int>)>;
-    explicit ShapeSequencer(Write write,QWidget* parent=nullptr):QWidget(parent){
+    explicit ShapeSequencer(SongShapes& sketches,Write write,std::function<void()> edited,QWidget* parent=nullptr):QWidget(parent),sketches_(sketches),edited_(std::move(edited)){
         auto* main=new QVBoxLayout(this);main->setContentsMargins(4,4,4,4);
         auto* top=new QHBoxLayout;
         pattern_=new QComboBox;pattern_->setObjectName("songShapePattern");
@@ -212,16 +206,16 @@ public:
         write_=button("songShapeWrite","Write notes to track");side->addWidget(write_);
         side->addStretch();body->addLayout(side);main->addLayout(body,1);
         info_=new QLabel;info_->setWordWrap(true);main->addWidget(info_);
-        auto* help=new QLabel("Click to draw · Drag vertices · Right-click to remove · Shift-drag to move. Sketches are temporary; written notes are saved normally.");help->setWordWrap(true);main->addWidget(help);
+        auto* help=new QLabel("Click to draw · Drag vertices · Right-click to remove · Shift-drag to move. Save preserves sketches; Write notes separately updates the pattern.");help->setWordWrap(true);main->addWidget(help);
         connect(pattern_,&QComboBox::currentIndexChanged,this,[this]{load();});connect(track_,&QComboBox::currentIndexChanged,this,[this]{load();});
-        auto changed=[this]{auto& s=sketch();s.settings={root_->value(),ShapeScale(scale_->currentIndex()),velocity_->value(),gate_->value(),reverse_->isChecked()};s.snap=snap_->isChecked();s.pan=pan_->isChecked();refreshPreview();};
+        auto changed=[this]{auto& s=sketch();s.settings={root_->value(),ShapeScale(scale_->currentIndex()),velocity_->value(),gate_->value(),reverse_->isChecked()};s.snap=snap_->isChecked();s.pan=pan_->isChecked();refreshPreview();edited_();};
         for(auto* spin:{root_,velocity_,gate_})connect(spin,&QSpinBox::valueChanged,this,changed);
         connect(scale_,&QComboBox::currentIndexChanged,this,changed);
         for(auto* box:{reverse_,snap_,pan_})connect(box,&QCheckBox::toggled,this,changed);
-        canvas_->onChange([this]{refreshPreview();});
-        connect(triangle,&QPushButton::clicked,this,[this]{sketch().points={{.25,.25},{.75,.25},{.5,.75}};load();});
-        connect(square,&QPushButton::clicked,this,[this]{sketch().points={{.25,.25},{.75,.25},{.75,.75},{.25,.75}};load();});
-        connect(clear,&QPushButton::clicked,this,[this]{sketch().points.clear();load();});
+        canvas_->onChange([this]{refreshPreview();edited_();});
+        connect(triangle,&QPushButton::clicked,this,[this]{sketch().points={{.25,.25},{.75,.25},{.5,.75}};load();edited_();});
+        connect(square,&QPushButton::clicked,this,[this]{sketch().points={{.25,.25},{.75,.25},{.75,.75},{.25,.75}};load();edited_();});
+        connect(clear,&QPushButton::clicked,this,[this]{sketch().points.clear();load();edited_();});
         connect(write_,&QPushButton::clicked,this,[this,write=std::move(write)]{
             if(!preview_)return;
             std::optional<int> pan;
@@ -232,7 +226,7 @@ public:
         load();
     }
     QComboBox* patternPicker()const{return pattern_;}
-    void resetSketches(){sketches_={};load();}
+    void reloadSketches(){load();}
     void setPlayback(int pat,int step,const Song& saved,bool queued){
         bool matches=!queued&&pat==int(pattern())&&preview_&&saved.patterns[pattern()][track()]==*preview_;
         canvas_->setPlayhead(matches?step:-1);

@@ -36,6 +36,17 @@ int main(){ {
     if(shape_song_row(square,{127,ShapeScale::Major,100,0,false})||
        shape_song_row(square,{60,ShapeScale(99),100,75,false}))return 96;
     Song song;song.patterns[0][0]=*row;
+    Song original=song;
+    song.shapes[0][0]={square,{60,ShapeScale::Major,100,75,true},false,true};
+    song.shapes[7][3].points={{.1,.2}};
+    if(!same_song_layout(original,song)||original.patterns!=song.patterns)return 100;
+    auto invalid=song;invalid.shapes[0][0].points[0].x=2;
+    if(valid_song(invalid)||!encode_song(invalid).empty())return 101;
+    invalid=song;invalid.shapes[0][0].settings.gate=0;
+    if(valid_song(invalid))return 102;
+    Song untouched=original;
+    if(decode_song(R"({"schema":7})",untouched)||untouched!=original)return 103;
+
     for(unsigned t=1;t<song_tracks;++t)song.tracks[t].volume=0;
     Song decoded;if(!decode_song(encode_song(song),decoded)||decoded!=song)return 97;
     SongPlayer player(song,48000),partition(song,48000);player.start(0,true);partition.start(0,true);

@@ -352,6 +352,7 @@ snapshots, not live links. The Shape sequencer tab turns drawn polygons
 into scale-constrained notes and proportional rhythms in a selected one-bar
 pattern lane. Write notes to track, then Save or Play; generated notes
 remain editable in the rack and piano roll and transfer to the composer.
+Save also preserves editable polygon sketches and their controls independently of notes.
 See [Sequencer and Song Composer](docs/song-composer.md).
 
 ### Bass Finger

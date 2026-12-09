@@ -73,6 +73,7 @@ class ComposerDialog final:public QDialog{
     obs_weak_source_t* weak_;
     Song base_,draft_;
     std::optional<decltype(Song::patterns)::value_type> copied_;
+    ShapeSketches copiedShapes_{};
     QPushButton* paste_=nullptr;
     bool syncing_=false;
     ui::StepGrid* grid_;
@@ -210,7 +211,7 @@ class ComposerDialog final:public QDialog{
         syncing_=true;bpm_->setValue(int(draft_.bpm));swing_->setValue(int(draft_.swing));bars_->setValue(int(draft_.bars));
         for(unsigned t=0;t<song_tracks;++t){auto v=draft_.tracks[t];engines_[t]->setCurrentIndex(engines_[t]->findData(v.engine));presets(t);volumes_[t]->setValue(int(v.volume));}
         for(unsigned i=0;i<song_bars;++i)order_[i]->setCurrentIndex(int(draft_.order[i]));
-        syncing_=false;refresh();
+        syncing_=false;if(shape_)shape_->reloadSketches();refresh();
     }
     bool save(){
         if(!valid_song(draft_)){state_->setText("Choose a WAV for every sample track before saving.");return false;}
@@ -317,7 +318,7 @@ class ComposerDialog final:public QDialog{
     void poll(){
         auto* source=obs_weak_source_get_source(weak_);if(!source){close();return;}if(obs_source_removed(source)){obs_source_release(source);close();return;}
         auto current=read(source);bool conflict=current!=base_;
-        if(conflict&&draft_==base_){base_=draft_=current;if(shape_)shape_->resetSketches();sync();conflict=false;}
+        if(conflict&&draft_==base_){base_=draft_=current;sync();conflict=false;}
         calldata_t d;calldata_init(&d);proc_handler_call(obs_source_get_proc_handler(source),"hyperdsp_composer_status_v1",&d);
         bool playing=calldata_bool(&d,"playing");auto pat=calldata_int(&d,"pattern");
         grid_->setPlayhead(playing&&pat==pattern()?int(calldata_int(&d,"step")):-1);
@@ -410,8 +411,8 @@ public:
         auto* copy=button("songCopyPattern","Copy",brush);paste_=button("songPastePattern","Paste",brush);
         paste_->setEnabled(false);copy->setToolTip("Copy the selected pattern, including all four tracks.");
         paste_->setToolTip("Replace the selected draft pattern with the copied pattern. Save or Play to commit.");
-        connect(copy,&QPushButton::clicked,this,[this]{copied_=draft_.patterns[pattern()];paste_->setEnabled(true);});
-        connect(paste_,&QPushButton::clicked,this,[this]{if(copied_){draft_.patterns[pattern()]=*copied_;refresh();}});
+        connect(copy,&QPushButton::clicked,this,[this]{copied_=draft_.patterns[pattern()];copiedShapes_=draft_.shapes[pattern()];paste_->setEnabled(true);});
+        connect(paste_,&QPushButton::clicked,this,[this]{if(copied_){draft_.patterns[pattern()]=*copied_;draft_.shapes[pattern()]=copiedShapes_;if(shape_)shape_->reloadSketches();refresh();}});
         auto* clear=button("songClearPattern","Clear pattern",brush);rackLayout->addLayout(brush);
         auto* rhythm=new QHBoxLayout;
         rhythm->addWidget(new QLabel("Euclidean rhythm"));
@@ -484,11 +485,11 @@ public:
             mixerVolumeLabel_[t]=label;
         }
         mixerLayout->addLayout(strips);mixerLayout->addStretch();tabs->addTab(mixerPage,"Mixer");
-        shape_=new ui::ShapeSequencer([this](unsigned p,unsigned t,const ShapeRow& row,std::optional<int> pan){
+        shape_=new ui::ShapeSequencer(draft_.shapes,[this](unsigned p,unsigned t,const ShapeRow& row,std::optional<int> pan){
             draft_.patterns[p][t]=row;
             if(pan)draft_.tracks[t].pan=*pan;
             refresh();
-        },tabs);
+        },[this]{save_->setEnabled(draft_!=base_&&valid_song(draft_));},tabs);
         tabs->addTab(shape_,"Shape sequencer");
         connect(pattern_,&QComboBox::currentIndexChanged,shape_->patternPicker(),&QComboBox::setCurrentIndex);
         connect(shape_->patternPicker(),&QComboBox::currentIndexChanged,pattern_,&QComboBox::setCurrentIndex);
@@ -508,7 +509,7 @@ public:
 
         grid_->setAction([this](unsigned r,unsigned c,bool on){draft_.patterns[pattern()][r][c]={on?note_->value():-1,velocity_->value()};refresh();});
         connect(pattern_,&QComboBox::currentIndexChanged,this,[this](int){roll_->cancelGesture();refresh();});
-        connect(clear,&QPushButton::clicked,this,[this]{draft_.patterns[pattern()]={};refresh();});
+        connect(clear,&QPushButton::clicked,this,[this]{draft_.patterns[pattern()]={};draft_.shapes[pattern()]={};if(shape_)shape_->reloadSketches();refresh();});
         auto* playlist=new QGroupBox("Song playlist · one pattern per bar");auto* arrangement=new QVBoxLayout(playlist);
         auto* arrangeBar=new QHBoxLayout;bars_=spin("songBars",1,song_bars,4);
         arrangeBar->addWidget(new QLabel("Length (bars)"));arrangeBar->addWidget(bars_);
@@ -567,7 +568,7 @@ public:
                     if(!valid)return;
                     // Import is an explicit draft replacement, not a runtime
                     // dependency. Keep the current arrangement and source ID.
-                    draft_.patterns=incoming.patterns;draft_.tracks=incoming.tracks;draft_.bpm=incoming.bpm;draft_.swing=incoming.swing;sync();
+                    draft_.patterns=incoming.patterns;draft_.shapes=incoming.shapes;draft_.tracks=incoming.tracks;draft_.bpm=incoming.bpm;draft_.swing=incoming.swing;sync();
                 });
                 viewBar->addWidget(new QLabel("Sequencer"));viewBar->addWidget(sources,1);viewBar->addWidget(rescan);viewBar->addWidget(import);viewBar->addWidget(editPatterns);
                 tabs->hide();playPattern->hide();
@@ -596,7 +597,7 @@ public:
             auto* viewer=new ui::SongAnalysisDialog(draft_,this);viewer->show();
         });
         auto* reload=button("songReload","Reload",footer);save_=button("songSave",sequencer?"Save patterns":"Save song",footer);save_->setToolTip("Save note edits live at the next step. Tempo, swing, instrument, chord voice-mode or arrangement changes stop playback.");main->addLayout(footer);
-        connect(reload,&QPushButton::clicked,this,[this]{if(auto* s=obs_weak_source_get_source(weak_)){base_=draft_=read(s);obs_source_release(s);if(shape_)shape_->resetSketches();sync();}});
+        connect(reload,&QPushButton::clicked,this,[this]{if(auto* s=obs_weak_source_get_source(weak_)){base_=draft_=read(s);obs_source_release(s);sync();}});
         connect(save_,&QPushButton::clicked,this,[this]{save();});
         connect(swing_,&QSpinBox::valueChanged,this,[this](int n){if(!syncing_){draft_.swing=unsigned(n);refresh();}});
         connect(bpm_,&QSpinBox::valueChanged,this,[this](int n){if(!syncing_){draft_.bpm=unsigned(n);refresh();}});

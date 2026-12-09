@@ -7,8 +7,38 @@
 #include <string>
 #include <cstdlib>
 #include <optional>
+#include <vector>
 namespace hyperdsp {
 inline constexpr unsigned song_tracks=4,song_patterns=8,song_steps=16,song_bars=32;
+struct ShapePoint{
+    double x,y;
+    bool operator==(const ShapePoint&)const=default;
+};
+enum class ShapeScale {Major,Minor,MajorPentatonic,MinorPentatonic,Dorian,Chromatic,Count};
+struct ShapeSettings{
+    int root=60;
+    ShapeScale scale=ShapeScale::Major;
+    int velocity=100,gate=75;
+    bool reverse=false;
+    bool operator==(const ShapeSettings&)const=default;
+};
+struct ShapeSketch{
+    std::vector<ShapePoint> points;
+    ShapeSettings settings;
+    bool snap=true,pan=false;
+    bool operator==(const ShapeSketch&)const=default;
+};
+using ShapeSketches=std::array<ShapeSketch,song_tracks>;
+using SongShapes=std::array<ShapeSketches,song_patterns>;
+inline bool valid_song_shapes(const SongShapes& shapes){
+    for(const auto& pattern:shapes)for(const auto& sketch:pattern){
+        const auto& s=sketch.settings;
+        if(sketch.points.size()>song_steps||s.root<0||s.root>127||unsigned(s.scale)>=unsigned(ShapeScale::Count)||
+           s.velocity<1||s.velocity>127||s.gate<1||s.gate>100)return false;
+        for(auto p:sketch.points)if(!std::isfinite(p.x)||!std::isfinite(p.y)||p.x<0||p.x>1||p.y<0||p.y>1)return false;
+    }
+    return true;
+}
 inline constexpr unsigned sample_engine_id=1001;
 enum class SongChord:int{Single,Fifth,Major,Minor,Sus2,Sus4,Diminished,Augmented,Count};
 inline constexpr std::array<const char*,8> song_chord_names{"Single","Fifth","Major","Minor","Sus2","Sus4","Diminished","Augmented"};
@@ -96,6 +126,7 @@ struct Song{
     unsigned bpm=120,bars=4,swing=0;
     std::array<SongTrack,song_tracks> tracks{{{17,0,80},{19,0,65},{1,0,65},{bass_engine_id,0,70}}};
     SongPatterns patterns{};
+    SongShapes shapes{};
     std::array<unsigned,song_bars> order{};
     bool operator==(const Song&)const=default;
 };
@@ -126,11 +157,12 @@ inline bool valid_song(const Song& s){
     if(s.bpm<40||s.bpm>300||s.bars<1||s.bars>song_bars||s.swing>100||!valid_song_mix(song_mix(s)))return false;
     for(auto t:s.tracks)if(!song_preset_count(t.engine)||t.preset>=song_preset_count(t.engine)||t.volume>100||!valid_sample_settings(t.sample)||t.sample_path.size()>4096||t.sample_path.find(char(0))!=std::string::npos||(t.engine==sample_engine_id&&!platform::absolute_library_path(t.sample_path)))return false;
     for(auto p:s.order)if(p>=song_patterns)return false;
-    return valid_song_patterns(s.patterns);
+    return valid_song_patterns(s.patterns)&&valid_song_shapes(s.shapes);
 }
 inline std::string encode_song(const Song& s){
     if(!valid_song(s))return {};
-    auto* root=json_object();json_object_set_new(root,"schema",json_integer(6));json_object_set_new(root,"bpm",json_integer(s.bpm));json_object_set_new(root,"bars",json_integer(s.bars));json_object_set_new(root,"swing",json_integer(s.swing));
+    const bool hasShapes=s.shapes!=SongShapes{};
+    auto* root=json_object();json_object_set_new(root,"schema",json_integer(hasShapes?7:6));json_object_set_new(root,"bpm",json_integer(s.bpm));json_object_set_new(root,"bars",json_integer(s.bars));json_object_set_new(root,"swing",json_integer(s.swing));
     auto* tracks=json_array();auto* patterns=json_array();auto* order=json_array();
     json_object_set_new(root,"tracks",tracks);json_object_set_new(root,"patterns",patterns);json_object_set_new(root,"order",order);
     for(auto t:s.tracks){
@@ -145,6 +177,15 @@ inline std::string encode_song(const Song& s){
         for(auto& t:p){auto* row=json_array();json_array_append_new(pattern,row);
             for(auto v:t)json_array_append_new(row,json_pack("[iiii]",v.note,v.velocity,v.length,int(v.chord)));}
     }
+    if(hasShapes){
+        auto* shapes=json_array();json_object_set_new(root,"shapes",shapes);
+        for(unsigned p=0;p<song_patterns;++p)for(unsigned t=0;t<song_tracks;++t){
+            const auto& sketch=s.shapes[p][t];if(sketch==ShapeSketch{})continue;
+            const auto& v=sketch.settings;auto* points=json_array();
+            for(auto point:sketch.points)json_array_append_new(points,json_pack("[ff]",point.x,point.y));
+            json_array_append_new(shapes,json_pack("[iiiiii bbbo]",int(p),int(t),v.root,int(v.scale),v.velocity,v.gate,int(v.reverse),int(sketch.snap),int(sketch.pan),points));
+        }
+    }
     char* bytes=json_dumps(root,JSON_COMPACT|JSON_SORT_KEYS);std::string out=bytes?bytes:"";std::free(bytes);json_decref(root);return out;
 }
 inline bool decode_song(std::string_view bytes,Song& result){
@@ -155,7 +196,7 @@ inline bool decode_song(std::string_view bytes,Song& result){
     auto integer=[](json_t* v,int lo,int hi,int& out){if(!json_is_integer(v))return false;auto n=json_integer_value(v);if(n<lo||n>hi)return false;out=int(n);return true;};
     auto array=[](json_t* v,unsigned n){return json_is_array(v)&&json_array_size(v)==n;};
     Song candidate;int n=0,schema=0;
-    if(!integer(json_object_get(root,"schema"),1,6,schema)||!integer(json_object_get(root,"bpm"),40,300,n))return false;
+    if(!integer(json_object_get(root,"schema"),1,7,schema)||!integer(json_object_get(root,"bpm"),40,300,n))return false;
     candidate.bpm=unsigned(n);if(!integer(json_object_get(root,"bars"),1,song_bars,n))return false;candidate.bars=unsigned(n);
     if(schema>=4){if(!integer(json_object_get(root,"swing"),0,100,n))return false;candidate.swing=unsigned(n);}
     auto* tracks=json_object_get(root,"tracks");auto* patterns=json_object_get(root,"patterns");auto* order=json_object_get(root,"order");
@@ -191,6 +232,28 @@ inline bool decode_song(std::string_view bytes,Song& result){
                 if(schema>=3&&!integer(json_array_get(cell,2),1,64,len))return false;
                 if(schema>=4&&!integer(json_array_get(cell,3),0,int(SongChord::Count)-1,chord))return false;
                 candidate.patterns[p][t][i]={note,vel,len,SongChord(chord)};
+            }
+        }
+    }
+    if(schema==7){
+        auto* shapes=json_object_get(root,"shapes");
+        if(!json_is_array(shapes)||json_array_size(shapes)>song_patterns*song_tracks)return false;
+        std::array<std::array<bool,song_tracks>,song_patterns> seen{};
+        for(size_t i=0;i<json_array_size(shapes);++i){
+            auto* sketch=json_array_get(shapes,i);int p,t,scale;
+            if(!array(sketch,10)||!integer(json_array_get(sketch,0),0,song_patterns-1,p)||
+               !integer(json_array_get(sketch,1),0,song_tracks-1,t)||seen[p][t])return false;
+            seen[p][t]=true;auto& out=candidate.shapes[p][t];auto& v=out.settings;
+            if(!integer(json_array_get(sketch,2),0,127,v.root)||!integer(json_array_get(sketch,3),0,int(ShapeScale::Count)-1,scale)||
+               !integer(json_array_get(sketch,4),1,127,v.velocity)||!integer(json_array_get(sketch,5),1,100,v.gate))return false;
+            for(int j=6;j<9;++j)if(!json_is_boolean(json_array_get(sketch,j)))return false;
+            v.scale=ShapeScale(scale);v.reverse=json_is_true(json_array_get(sketch,6));
+            out.snap=json_is_true(json_array_get(sketch,7));out.pan=json_is_true(json_array_get(sketch,8));
+            auto* points=json_array_get(sketch,9);if(!json_is_array(points)||json_array_size(points)>song_steps)return false;
+            for(size_t j=0;j<json_array_size(points);++j){
+                auto* point=json_array_get(points,j);
+                if(!array(point,2)||!json_is_number(json_array_get(point,0))||!json_is_number(json_array_get(point,1)))return false;
+                out.points.push_back({json_number_value(json_array_get(point,0)),json_number_value(json_array_get(point,1))});
             }
         }
     }

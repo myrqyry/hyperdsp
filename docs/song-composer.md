@@ -89,11 +89,16 @@ imported into the composer, and exported as MIDI/WAV. Clear sketch
 clears only geometry, not previously written notes.
 
 This is a geometric *pattern generator*, not a separate audio engine.
-Geometry is session-local per pattern/track; Reload, external source
-replacement or closing the editor discards sketches. Written notes are
-persistent in the unchanged schema-6 song format. Independent arbitrary
-loop lengths, overlapping onsets per lane, curved paths, live geometry
-modulation, and persistent editable shapes remain future work. The
+Geometry and controls are saved per pattern/track, including incomplete
+sketches. Save persists them even without Write notes. Reload restores
+the saved sketch; copy/paste and sequencer import carry it along with
+the notes. Clear pattern removes both; Clear sketch leaves the notes.
+Editing a sketch alone does not regenerate notes or interrupt playback.
+Songs with non-default sketches use schema 7; otherwise schema 6 is
+emitted, and schemas 1–6 remain readable. Older builds cannot read schema
+7, so preserve the original project if rolling back. Independent arbitrary
+loop lengths, overlapping onsets per lane, curved paths and live geometry
+modulation remain future work. The
 algorithm is independently implemented, inspired by
 [Shape Your Music](https://github.com/ejarzo/Shape-Your-Music); no upstream
 source code, dependencies or samples are imported.
@@ -104,7 +109,7 @@ MIDI export and actual instrument PCM. The dedicated shape-obs fixture
 draws and moves a polygon with real Qt mouse events, verifies draft-only
 replacement and pan, switches patterns/tracks, and captures generated
 audio from the actual HyperDSP Sequencer source with other tracks muted.
-The existing composer-obs integration also passed on Linux. The offscreen
+The geometry persistence regression checks Save without writing notes, Reload and schema validation; the existing composer-obs integration also passed on Linux. The offscreen
 Qt editor layout was visually inspected. Native embedded OBS Properties
 and physical listening were not separately requalified for this change.
 
@@ -119,7 +124,7 @@ timing. The UI polls transport state rather than driving the clock.
 A scheduling overrun beyond two blocks stops playback and reanchors
 timestamps rather than playing a burst of overdue notes.
 
-The bounded schema-6 JSON song setting (with schema-1 through 5 backward
+The bounded schema-6/7 JSON song setting (with schema-1 through 5 backward
 reading) stores tempo, track engine,
 preset, mixer level, pan, mute, solo and local WAV path, 8 x 4 x 16 pitch/velocity/length/chord cells, and the 32-bar
 pattern order. Malformed updates leave the previously accepted song
@@ -519,7 +524,7 @@ private OBS C++ headers or source changes. This host-layout
 integration is qualified against the installed Linux OBS version,
 not all future OBS/Qt versions.
 
-No song schema change. Both source types share the deterministic
+Both source types share the deterministic
 player and existing serialization. Sequencer exposes the
 play_pattern action (loop pattern 1) and stop_song; the existing
 composer play_song action is unchanged.

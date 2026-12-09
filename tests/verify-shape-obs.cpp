@@ -67,8 +67,12 @@ int main(int argc,char** argv){
             ok=page!=nullptr;
             if(page)tabs->setCurrentWidget(page);
             events.qWait(40);pattern->setCurrentIndex(2);track->setCurrentIndex(0);
-            square->click();ok=ok&&write->isEnabled();
-            write->click();ok=ok&&read()==initial;
+            square->click();ok=ok&&write->isEnabled()&&save->isEnabled();
+            save->click();auto sketchOnly=read();
+            ok=ok&&sketchOnly.patterns==initial.patterns&&sketchOnly.shapes[2][0].points.size()==4;
+            auto* reload=dialog->findChild<QPushButton*>("songReload");
+            clear->click();ok=ok&&!write->isEnabled();reload->click();ok=ok&&write->isEnabled();
+            write->click();ok=ok&&read()==sketchOnly;
             auto* rack=dialog->findChild<QComboBox*>("songPattern");
             ok=ok&&rack&&rack->currentIndex()==2;
             save->click();auto generated=read();
@@ -80,7 +84,7 @@ int main(int argc,char** argv){
             pattern->setCurrentIndex(2);ok=ok&&write->isEnabled();
             reverse->setChecked(true);write->click();
             save->click();auto reversed=read();
-            ok=ok&&reversed.patterns[2][0][4].note==57;
+            ok=ok&&reversed.patterns[2][0][4].note==57&&reversed.shapes[2][0].settings.reverse;
             clear->click();ok=ok&&!write->isEnabled()&&read()==reversed;
             // Draw a fresh polygon using actual canvas mouse events.
             const auto size=canvas->size();const int side=std::min(size.width()-24,size.height()-58);
@@ -107,7 +111,7 @@ int main(int argc,char** argv){
             Capture capture;obs_source_add_audio_capture_callback(source,Capture::callback,&capture);
             events.qWait(850);obs_source_remove_audio_capture_callback(source,Capture::callback,&capture);
             auto drawn=read();unsigned hits=0;for(auto step:drawn.patterns[2][0])hits+=step.note>=0;
-            ok=ok&&hits==3&&drawn.tracks[0].pan==-50&&capture.frames>0&&capture.energy>0&&std::isfinite(capture.energy.load());
+            ok=ok&&hits==3&&drawn.shapes[2][0].points.size()==3&&drawn.shapes[2][0].pan&&drawn.tracks[0].pan==-50&&capture.frames>0&&capture.energy>0&&std::isfinite(capture.energy.load());
             stop->click();
             std::printf("SHAPE_OBS generated=%d mouse_vertices=%u pan=%d audio_frames=%u energy=%g\n",ok,hits,drawn.tracks[0].pan,capture.frames.load(),capture.energy.load());
         }
