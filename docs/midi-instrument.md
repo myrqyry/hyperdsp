@@ -103,3 +103,32 @@ Select **Bass Finger (procedural electric bass)** in the same source. The
 shared worker, MIDI input, source procedures and audition/panic controls
 remain unchanged. See [Bass Finger](bass-finger.md) for the six presets,
 parameters, MIDI semantics and limitations.
+
+## CLAP synthesizers (Linux)
+
+Choose **CLAP synthesizer** in the Engine dropdown, then select a compatible
+instrument from the catalog. Use **Scan CLAP** and **Reload instruments**
+to refresh the local list. Only scanned path/descriptor identities are
+admitted; a missing or incompatible selection stops preparation and reports
+an error. Retry instrument reopens the configured backend without changing
+the source settings. The source currently uses the plugin's default patch;
+the sequencer/composer Patch editor and preset library remain separate.
+
+The same worker, MIDI queue, keyboard, audition/panic actions, source
+procedure and optional ALSA port are reused. Plugins exposing MIDI 1
+receive channel-voice MIDI (notes, velocity, CC, pressure, program and
+pitch bend); their individual interpretation is plugin-defined. Native
+CLAP-only note inputs receive note-on/off and reject unsupported controller
+messages at the source procedure boundary. No SysEx, MIDI 2, plugin note
+output, external recording into song patterns or sample-offset scheduling
+is added. Host panic clears pending events, calls reset and queues explicit
+held-note releases, sustain-off, all-notes-off and all-sounds-off for MIDI
+plugins, or a wildcard CLAP note choke for native note ports. This fixes
+plugins such as Nekobi whose reset alone did not clear held audio. Sound
+edits preserve an already-open ALSA subscription. Processing errors stop
+the backend and report Retry rather than continuing a faulty instance.
+
+The existing supported instrument layout remains zero audio inputs, one
+mono/stereo output bus, one compatible note port and zero reported
+latency. Native code runs inside OBS, not a sandbox. See
+[CLAP qualification](clap-qualification.md).

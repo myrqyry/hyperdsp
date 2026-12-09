@@ -40,7 +40,7 @@ inline bool valid_song_shapes(const SongShapes& shapes){
     }
     return true;
 }
-inline constexpr unsigned sample_engine_id=1001,clap_engine_id=1002;
+inline constexpr unsigned sample_engine_id=1001;
 enum class SongChord:int{Single,Fifth,Major,Minor,Sus2,Sus4,Diminished,Augmented,Count};
 inline constexpr std::array<const char*,8> song_chord_names{"Single","Fifth","Major","Minor","Sus2","Sus4","Diminished","Augmented"};
 inline constexpr std::array<std::array<int,3>,8> song_chord_intervals{{{0,-1,-1},{0,7,-1},{0,4,7},{0,3,7},{0,2,7},{0,5,7},{0,3,6},{0,4,8}}};

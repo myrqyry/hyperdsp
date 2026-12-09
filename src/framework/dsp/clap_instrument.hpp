@@ -4,6 +4,7 @@
 #include <map>
 #include <cstdint>
 namespace hyperdsp {
+inline constexpr unsigned clap_engine_id=1002;
 using ClapPatch=std::map<uint32_t,double>;
 }
 #ifdef __linux__
@@ -12,10 +13,10 @@ class ClapInstrument final:public Instrument {
     ClapEngine engine_;
     float gain_;
 public:
-    ClapInstrument(const std::string& identity,unsigned rate,float gain,const ClapPatch& patch={},const ClapState& state={}):gain_(gain){
+    ClapInstrument(const std::string& identity,unsigned rate,float gain,const ClapPatch& patch={},const ClapState& state={},bool rawMidi=false):gain_(gain){
         auto sep=identity.find('\t');
         if(!identity.starts_with("clap:")||sep==std::string::npos||
-           !engine_.open(identity.substr(5,sep-5),identity.substr(sep+1),rate,2,true,state))
+           !engine_.open(identity.substr(5,sep-5),identity.substr(sep+1),rate,2,true,state,rawMidi))
             throw std::runtime_error("Cannot prepare mono/stereo CLAP instrument (requires zero latency and supported note port)");
         for(auto [id,value]:patch){
             int index=engine_.find("param_"+std::to_string(id));
@@ -30,6 +31,7 @@ public:
         if(!render(left.data(),right.data(),1))return {};
         return engine_.snapshot();
     }
+    bool raw_midi()const{return engine_.raw_midi();}
     bool midi(MidiMessage m)override{return m.valid()&&engine_.note(m.status,m.data1,m.data2);}
     void panic()override{engine_.panic();}
     bool healthy()const override{return !engine_.failed();}

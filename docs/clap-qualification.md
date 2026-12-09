@@ -53,7 +53,7 @@ Preview and Audition tests passed on Linux.
 
 Remaining: Windows and macOS live lifecycle dispatch, macOS bundles,
 effect graph opaque-state integration, live GUI state capture, native GUI
-embedding, external MIDI-source routing, nonzero-latency synths, dynamic
+embedding, live-source patch editing, nonzero-latency synths, dynamic
 ports/restart, per-plugin real-time qualification and graceful crash
 isolation. The unified CLI still reports native/LADSPA effects; the CLAP catalog is available via the separate tools and in Effect Builder. No production module was installed by this qualification.
 
@@ -64,3 +64,16 @@ Reusable named instrument presets are atomically saved as local UUID JSON files.
 Native instrument state: save and load use bounded streams on the lifecycle owner, with load before activation and save only on a separate, exclusively owned draft instance. State is hex encoded, at most 64 KiB per instrument; the song JSON reader is capped at 1 MiB. A native snapshot replaces numeric overrides, with schema 10 and preset schema 2 only when needed. Invalid state prevents preparation rather than silently falling back. The fixture checks state restoration audio equivalence, bad-state rejection and size limits. Live effect graph state and live native GUI capture remain future work.
 
 Native-state verification on Linux: all eleven focused tests passed; the installed Nekobi synth also passed capture, named native preset save/load, song save/reload and playback of a shape-generated pattern, with 40,800 captured OBS audio frames. This is not a cross-platform or full-suite qualification.
+
+External MIDI integration: the existing MIDI Instrument / Chip Lab source
+now admits cataloged CLAP synths and reuses its worker, ALSA endpoint,
+keyboard, source procedure and panic/audition actions. Raw MIDI-capable
+plugins receive channel-voice events; native-note-only instruments accept
+notes. The real ALSA fixture verified controller-driven gain, MIDI audio,
+endpoint preservation during gain edits and missing-plugin recovery.
+Installed Nekobi initially failed reset/panic silence; explicit held-note
+releases and channel panic messages corrected it. The mono fixture
+deliberately leaves notes held during reset to preserve that regression.
+See [MIDI Instrument](midi-instrument.md#clap-synthesizers-linux).
+
+Linux qualification: all 17 focused tests passed, including both live MIDI dialects, existing Chip Lab and keyboard, composition and effect graph paths. Installed Nekobi passed the ALSA/OBS test with note RMS 0.0745671, panic RMS 0, recovered RMS 0.0372835 and retained endpoint across gain change. Synthetic ALSA sender only; physical controller, full suite and other platforms remain unqualified.

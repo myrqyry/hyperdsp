@@ -5,6 +5,8 @@
 #include "framework/dsp/fluidsynth_instrument.hpp"
 #include "framework/dsp/chip_instrument.hpp"
 #include "framework/dsp/bass_instrument.hpp"
+#include "framework/dsp/clap_instrument.hpp"
+#include "clap-catalog.hpp"
 #ifdef HYPERDSP_WITH_BUILDER
 #include "ui/instrument_keyboard.hpp"
 #endif
@@ -21,7 +23,7 @@ namespace {
 using namespace hyperdsp;
 using Clock=std::chrono::steady_clock;
 struct Config{
-    std::string path;
+    std::string path,clap_id;
     float gain=.3f;
     unsigned rate=48000,engine=0,chip_preset=0;
     bool alsa=false,chip_mono=false;
@@ -96,7 +98,7 @@ struct State{
     std::condition_variable cv;
     Config config;
     uint64_t revision=0;
-    bool closing=false,ready=false,audition=false;
+    bool closing=false,ready=false,audition=false,raw_midi=false;
     int client=-1,port=-1;
     std::string status="Select a SoundFont";
     MidiQueue queue;
@@ -107,7 +109,7 @@ struct State{
         std::lock_guard lock(mutex);
         if(revision&&config==c)return;
         config=std::move(c);++revision;queue.panic();audition=false;ready=false;client=port=-1;
-        status=config.engine==bass_engine_id?"Preparing Bass Finger":config.engine?"Preparing chip":config.path.empty()?"Select a SoundFont":"Loading SoundFont";cv.notify_all();
+        status=config.engine==clap_engine_id?"Preparing CLAP instrument":config.engine==bass_engine_id?"Preparing Bass Finger":config.engine?"Preparing chip":config.path.empty()?"Select a SoundFont":"Loading SoundFont";cv.notify_all();
     }
     bool is_active() const {return obs_source_active(source)&&obs_source_enabled(source)&&!obs_source_removed(source);}
     void activate(bool on){
@@ -115,10 +117,12 @@ struct State{
     }
     bool midi(MidiMessage message){
         std::lock_guard lock(mutex);
+        if(config.engine==clap_engine_id&&!raw_midi&&(message.status&0xf0)!=0x80&&(message.status&0xf0)!=0x90)return false;
         return ready&&is_active()&&!closing&&queue.push(message);
     }
     bool action(std::string_view id){
         std::lock_guard lock(mutex);
+        if(id=="retry"&&!closing){++revision;ready=false;status="Preparing instrument";queue.panic();cv.notify_all();return true;}
         if(id=="panic"){queue.panic();audition=false;return true;}
         if(id!="audition"||!ready||!is_active()||closing)return false;
         audition=true;return true;
@@ -156,14 +160,25 @@ struct State{
                 }
             }
             if(generation){
-                engine.reset();audition_remaining=0;was_active=false;
+                engine.reset();events.panic();audition_remaining=0;was_active=false;
                 // Keep a successfully opened ALSA endpoint across sound
                 // edits: replacing the synth must not drop subscriptions.
                 if(!change.alsa)input.reset();
                 if(input){MidiQueue ignored;input->drain(ignored);}
                 std::string result="Select a SoundFont";
+                bool raw=false;
                 try{
-                    if(change.engine==bass_engine_id){
+                    if(change.engine==clap_engine_id){
+#ifdef __linux__
+                        auto allowed=clap_instrument_allowlist();
+                        if(std::find(allowed.begin(),allowed.end(),change.clap_id)==allowed.end())throw std::runtime_error("CLAP instrument missing from local scanned catalog");
+                        auto synth=std::make_unique<ClapInstrument>(change.clap_id,change.rate,change.gain,ClapPatch{},ClapState{},true);
+                        raw=synth->raw_midi();engine=std::move(synth);
+                        result=raw?"CLAP instrument ready (MIDI channel voice)":"CLAP instrument ready (notes only)";
+#else
+                        throw std::runtime_error("CLAP instrument hosting requires Linux");
+#endif
+                    }else if(change.engine==bass_engine_id){
                         engine=std::make_unique<BassInstrument>(change.rate,change.gain,change.bass_preset,change.bass_settings);
                         result="Bass Finger ready";
                     }else if(change.engine){
@@ -179,7 +194,7 @@ struct State{
                 }catch(const std::exception& e){result=e.what();engine.reset();input.reset();}
                 cfg=std::move(change);applied=generation;
                 std::lock_guard lock(mutex);
-                if(revision==generation){ready=bool(engine);status=std::move(result);client=input?input->client():-1;port=input?input->port():-1;}
+                if(revision==generation){ready=bool(engine);raw_midi=raw;status=std::move(result);client=input?input->client():-1;port=input?input->port():-1;}
                 continue;
             }
             if(!engine||!playing)continue;
@@ -196,6 +211,12 @@ struct State{
             if(start_note){engine->midi({0x80,60,0});engine->midi({0x90,60,100});audition_remaining=40;}
             if(audition_remaining&&!--audition_remaining)engine->midi({0x80,60,0});
             if(!engine->render(l.data(),r.data(),frames)){l.fill(0);r.fill(0);}
+            if(!engine->healthy()){
+                engine.reset();events.panic();
+                std::lock_guard lock(mutex);
+                if(revision==applied){ready=false;queue.panic();status="CLAP processing stopped; Retry instrument to recover";}
+                continue;
+            }
             for(unsigned i=0;i<frames;++i){l[i]=std::isfinite(l[i])?std::clamp(l[i],-1.f,1.f):0;r[i]=std::isfinite(r[i])?std::clamp(r[i],-1.f,1.f):0;}
             obs_source_audio audio{};audio.data[0]=reinterpret_cast<uint8_t*>(l.data());audio.data[1]=reinterpret_cast<uint8_t*>(r.data());
             audio.frames=frames;audio.speakers=SPEAKERS_STEREO;audio.format=AUDIO_FORMAT_FLOAT_PLANAR;audio.samples_per_sec=cfg.rate;audio.timestamp=timestamp;
@@ -209,7 +230,8 @@ void defaults(obs_data_t* s){obs_data_set_default_int(s,"engine",0);obs_data_set
 void update(void* p,obs_data_t* s){
     Config c;c.path=obs_data_get_string(s,"soundfont");double gain=obs_data_get_double(s,"gain");c.gain=float(std::isfinite(gain)?std::clamp(gain,0.,1.):.3);
     auto selected=obs_data_get_int(s,"engine");
-    c.engine=selected==bass_engine_id?bass_engine_id:unsigned(std::clamp<int64_t>(selected,0,chip_count));
+    c.engine=selected==clap_engine_id?clap_engine_id:selected==bass_engine_id?bass_engine_id:unsigned(std::clamp<int64_t>(selected,0,chip_count));
+    if(c.engine==clap_engine_id)c.clap_id=obs_data_get_string(s,"clap_id");
     if(c.engine==bass_engine_id){
         c.bass_preset=unsigned(std::clamp<int64_t>(obs_data_get_int(s,"bass_preset"),0,bass_presets.size()-1));
         for(auto& f:bass_fields){
@@ -239,7 +261,7 @@ void midi(void* p,calldata_t* d){
     bool ok=a>=0x80&&a<0xf0&&b>=0&&b<128&&c>=0&&c<128;
     calldata_set_bool(d,"accepted",ok&&static_cast<State*>(p)->midi({unsigned(a),unsigned(b),unsigned(c)}));
 }
-void discover(void*,calldata_t* d){calldata_set_string(d,"json",R"([{"id":"audition","label":"Audition instrument"},{"id":"panic","label":"All sounds off"}])");}
+void discover(void*,calldata_t* d){calldata_set_string(d,"json",R"([{"id":"audition","label":"Audition instrument"},{"id":"panic","label":"All sounds off"},{"id":"retry","label":"Retry instrument"}])");}
 void action(void* p,calldata_t* d){const auto* id=calldata_string(d,"id");calldata_set_bool(d,"accepted",id&&static_cast<State*>(p)->action(id));}
 void* create(obs_data_t* s,obs_source_t* source){
     try{
@@ -413,6 +435,29 @@ obs_properties_t* properties(void* p){
     obs_property_list_add_int(engine,"SoundFont (FluidSynth)",0);
     for(unsigned i=0;i<chip_count;++i)obs_property_list_add_int(engine,chip_names[i],i+1);
     obs_property_list_add_int(engine,"Bass Finger (procedural electric bass)",bass_engine_id);
+#ifdef __linux__
+    obs_property_list_add_int(engine,"CLAP synthesizer",clap_engine_id);
+    auto* plugin=obs_properties_add_list(instrument,"clap_id","CLAP instrument",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+    obs_property_list_add_string(plugin,"Select a scanned instrument","");
+    for(const auto& e:read_clap_catalog())if(e.inspected&&e.instrument&&(e.channels==1||e.channels==2))
+        obs_property_list_add_string(plugin,e.name.c_str(),e.effect_id().c_str());
+    if(p){
+        auto& state=*static_cast<State*>(p);std::lock_guard lock(state.mutex);
+        auto id=state.config.clap_id;
+        if(!id.empty()){
+            bool found=false;
+            for(size_t i=0;i<obs_property_list_item_count(plugin);++i)found|=id==obs_property_list_item_string(plugin,i);
+            if(!found){auto index=obs_property_list_add_string(plugin,"Missing CLAP instrument",id.c_str());obs_property_list_item_disable(plugin,index,true);}
+        }
+    }
+    obs_properties_add_button2(instrument,"scan_clap","Scan CLAP",[](obs_properties_t*,obs_property_t*,void*){
+        CatalogScan::start_clap();return true;
+    },nullptr);
+    obs_properties_add_text(instrument,"clap_scan_status",CatalogScan::status().c_str(),OBS_TEXT_INFO);
+    obs_properties_add_button2(instrument,"reload_clap","Reload instruments",[](obs_properties_t*,obs_property_t*,void*){return true;},nullptr);
+    for(auto key:{"clap_id","scan_clap","clap_scan_status","reload_clap"})show_property(props,key,false);
+#endif
+
     auto* preset=obs_properties_add_list(instrument,"chip_preset","Preset",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
     obs_property_set_long_description(preset,"Chip-specific instrument library. MIDI Program Change selects subsequent notes per channel. Manual register overrides take priority.");
     auto* bass_preset=obs_properties_add_list(instrument,"bass_preset","Preset",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
@@ -447,6 +492,7 @@ obs_properties_t* properties(void* p){
         std::string status=s.status;if(s.client>=0)status+=" | ALSA "+std::to_string(s.client)+":"+std::to_string(s.port);
         obs_properties_add_text(connection,"status",status.c_str(),OBS_TEXT_INFO);
     }
+    obs_properties_add_button2(connection,"retry_instrument","Retry instrument",[](obs_properties_t*,obs_property_t*,void* p){if(p)static_cast<State*>(p)->action("retry");return false;},p);
     obs_properties_add_button2(connection,"refresh","Refresh status",[](obs_properties_t*,obs_property_t*,void*){return true;},p);
     add_chip_controls(props);
     add_bass_controls(props);
@@ -457,14 +503,15 @@ obs_properties_t* properties(void* p){
     obs_property_set_modified_callback(engine,[](obs_properties_t* props,obs_property_t*,obs_data_t* settings){
         while(auto* parent=obs_properties_get_parent(props))props=parent;
         const auto k=obs_data_get_int(settings,"engine");
-        const bool bass=k==bass_engine_id,chip=k>0&&k<=chip_count;
+        const bool bass=k==bass_engine_id,chip=k>0&&k<=chip_count,clap=k==clap_engine_id;
+        for(auto key:{"clap_id","scan_clap","clap_scan_status","reload_clap"})show_property(props,key,clap);
         show_property(props,"bass_preset",bass);
         show_property(props,"bass_voice_info",bass);
         show_property(props,"bass_edit_hint",bass);
         for(auto& panel:bass_panels)show_property(props,panel.key,bass);
         for(auto& f:bass_fields)show_property(props,f.key,bass);
-        show_property(props,"instrument_soundfont",!chip&&!bass);
-        for(auto key:{"runtime_location","runtime_download","runtime_folder","runtime_import","soundfont"})show_property(props,key,!chip&&!bass);
+        show_property(props,"instrument_soundfont",!chip&&!bass&&!clap);
+        for(auto key:{"runtime_location","runtime_download","runtime_folder","runtime_import","soundfont"})show_property(props,key,!chip&&!bass&&!clap);
         auto* preset=obs_properties_get(props,"chip_preset");
         obs_property_set_visible(preset,chip);
         show_property(props,"chip_mono",chip);

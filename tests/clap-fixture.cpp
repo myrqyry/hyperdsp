@@ -47,7 +47,9 @@ static bool activate(const clap_plugin_t* p,double,uint32_t lo,uint32_t hi){if(l
 static void deactivate(const clap_plugin_t* p){self(p).active=false;}
 static bool start(const clap_plugin_t* p){auto& g=self(p);return g.processing=g.active&&g.thread_check->is_audio_thread(g.host);}
 static void stop(const clap_plugin_t* p){self(p).processing=false;}
-static void reset(const clap_plugin_t* p){std::fill_n(self(p).held,128,false);}
+// The mono MIDI fixture deliberately leaves voices held on reset to
+// exercise explicit host note-off recovery for nonconforming plugins.
+static void reset(const clap_plugin_t* p){if(!self(p).mono)std::fill_n(self(p).held,128,false);}
 static clap_process_status process(const clap_plugin_t* p,const clap_process_t* data){
     auto& g=self(p);if(!g.processing||!g.thread_check->is_audio_thread(g.host)||data->audio_inputs_count!=(g.synth?0u:1u)||data->audio_outputs_count!=1)return CLAP_PROCESS_ERROR;
     for(uint32_t i=0;i<data->in_events->size(data->in_events);++i){
@@ -57,6 +59,7 @@ static clap_process_status process(const clap_plugin_t* p,const clap_process_t* 
             if(e->data[1]<128){
                 if((e->data[0]&0xf0)==0x90)g.held[e->data[1]]=e->data[2]>0;
                 if((e->data[0]&0xf0)==0x80)g.held[e->data[1]]=false;
+                if((e->data[0]&0xf0)==0xb0&&e->data[1]==7)g.gain=e->data[2]/127.;
             }
         }
         if(g.synth&&h->space_id==CLAP_CORE_EVENT_SPACE_ID&&h->size==sizeof(clap_event_note_t)){

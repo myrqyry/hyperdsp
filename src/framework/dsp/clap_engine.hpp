@@ -112,6 +112,12 @@ class ClapEngine {
     struct NoteEvent {clap_event_note_t note{};clap_event_midi_t midi{};};
     std::array<NoteEvent,512> notes_{};
     unsigned note_count_=0;
+    // Some MIDI plugins do not clear held voices on reset. Send explicit
+    // releases for delivered note-ons, then all-sounds-off / sustain-off.
+    std::array<std::array<bool,128>,16> held_{};
+    std::array<clap_event_midi_t,16*(128+3)> panic_midi_{};
+    clap_event_note_t choke_{};
+    unsigned panic_count_=0;
     int64_t time_=0;
     static ClapEngine& self(const clap_host_t* h){return *static_cast<ClapEngine*>(h->host_data);}
     static const void* extension(const clap_host_t*,const char* id){
@@ -130,10 +136,12 @@ class ClapEngine {
     std::array<unsigned,max_params> indexes_{};
     unsigned event_count_=0;
     clap_input_events_t input_events_{this,
-        [](const clap_input_events_t* e){return static_cast<ClapEngine*>(e->ctx)->event_count_+static_cast<ClapEngine*>(e->ctx)->note_count_;},
+        [](const clap_input_events_t* e){return static_cast<ClapEngine*>(e->ctx)->event_count_+static_cast<ClapEngine*>(e->ctx)->panic_count_+static_cast<ClapEngine*>(e->ctx)->note_count_;},
         [](const clap_input_events_t* e,uint32_t i)->const clap_event_header_t*{
             auto& s=*static_cast<ClapEngine*>(e->ctx);if(i<s.event_count_)return &s.pending_[s.indexes_[i]].header;
-            i-=s.event_count_;if(i>=s.note_count_)return nullptr;
+            i-=s.event_count_;
+            if(i<s.panic_count_)return s.raw_midi()?&s.panic_midi_[i].header:&s.choke_.header;
+            i-=s.panic_count_;if(i>=s.note_count_)return nullptr;
             return s.note_dialect_==CLAP_NOTE_DIALECT_CLAP?&s.notes_[i].note.header:&s.notes_[i].midi.header;
         }};
     clap_output_events_t output_events_{nullptr,[](const clap_output_events_t*,const clap_event_header_t* e){return e&&e->size>=sizeof(clap_event_header_t);}};
@@ -167,7 +175,7 @@ public:
     ClapEngine(const ClapEngine&)=delete;
     ClapEngine& operator=(const ClapEngine&)=delete;
     ~ClapEngine(){if(opened_)clap_live::Service::instance().call([this]{close();});}
-    bool open(const std::string& file,const std::string& id,unsigned rate,unsigned channels,bool instrument=false,const ClapState& state={}){
+    bool open(const std::string& file,const std::string& id,unsigned rate,unsigned channels,bool instrument=false,const ClapState& state={},bool rawMidi=false){
         if((state&&state->size()>clap_state_limit)||opened_||!platform::absolute_library_path(file)||id.empty()||channels<1||channels>8)return false;
         opened_=true;channels_=channels;instrument_=instrument;
         return clap_live::Service::instance().call([&,this]{
@@ -205,7 +213,8 @@ public:
                 clap_note_port_info_t info{};
                 if(!plugin_->reset||!notes||!notes->count||!notes->get||
                     notes->count(plugin_,true)!=1||!notes->get(plugin_,0,true,&info))return false;
-                note_dialect_=(info.supported_dialects&CLAP_NOTE_DIALECT_CLAP)?CLAP_NOTE_DIALECT_CLAP:
+                note_dialect_=rawMidi&&(info.supported_dialects&CLAP_NOTE_DIALECT_MIDI)?CLAP_NOTE_DIALECT_MIDI:
+                    (info.supported_dialects&CLAP_NOTE_DIALECT_CLAP)?CLAP_NOTE_DIALECT_CLAP:
                     (info.supported_dialects&CLAP_NOTE_DIALECT_MIDI)?CLAP_NOTE_DIALECT_MIDI:0;
                 if(!note_dialect_)return false;
             }
@@ -278,8 +287,10 @@ public:
         e.param_id=parameters[index].id;e.cookie=nullptr;e.note_id=-1;e.port_index=-1;e.channel=-1;e.key=-1;e.value=value;
         dirty_[index]=true;
     }
+    bool raw_midi()const{return note_dialect_==CLAP_NOTE_DIALECT_MIDI;}
     bool note(unsigned status,unsigned key,unsigned velocity){
-        if(!instrument_||failed()||key>127||velocity>127||((status&0xf0)!=0x90&&(status&0xf0)!=0x80))return false;
+        if(!instrument_||failed()||key>127||velocity>127||status<0x80||status>=0xf0)return false;
+        if(!raw_midi()&&(status&0xf0)!=0x90&&(status&0xf0)!=0x80)return false;
         if(note_count_==notes_.size()){panic();failed_.store(true,std::memory_order_release);return false;}
         auto& e=notes_[note_count_++];
         bool on=(status&0xf0)==0x90&&velocity!=0;
@@ -291,7 +302,24 @@ public:
     }
     void panic(){
         note_count_=0;
-        if(instrument_&&processing_&&!failed()){AudioScope scope(this);plugin_->reset(plugin_);}
+        if(!instrument_||!processing_||failed())return;
+        {AudioScope scope(this);plugin_->reset(plugin_);}
+        panic_count_=0;
+        if(raw_midi()){
+            auto add=[this](unsigned status,unsigned key){
+                auto& e=panic_midi_[panic_count_++];e={};
+                e.header={sizeof(clap_event_midi_t),0,CLAP_CORE_EVENT_SPACE_ID,CLAP_EVENT_MIDI,0};
+                e.port_index=0;e.data[0]=uint8_t(status);e.data[1]=uint8_t(key);
+            };
+            for(unsigned ch=0;ch<16;++ch){
+                add(0xb0|ch,64);
+                for(unsigned key=0;key<128;++key)if(held_[ch][key])add(0x80|ch,key);
+                add(0xb0|ch,123);add(0xb0|ch,120);
+            }
+        }else{
+            choke_={};choke_.header={sizeof(clap_event_note_t),0,CLAP_CORE_EVENT_SPACE_ID,CLAP_EVENT_NOTE_CHOKE,0};
+            choke_.note_id=-1;choke_.port_index=0;choke_.channel=-1;choke_.key=-1;panic_count_=1;
+        }
     }
     void process(float*const* audio,unsigned channels,unsigned frames){
         if(!frames||channels!=channels_||frames>block)return;
@@ -305,7 +333,15 @@ public:
         clap_process_t data{time_,frames,nullptr,instrument_?nullptr:&ib,&ob,instrument_?0u:1u,1,&input_events_,&output_events_};
         clap_process_status status;
         {AudioScope scope(this);status=plugin_->process(plugin_,&data);}
-        note_count_=0;time_+=frames;
+        if(raw_midi()){
+            if(panic_count_)for(auto& channel:held_)channel.fill(false);
+            for(unsigned i=0;i<note_count_;++i){
+                const auto& e=notes_[i].midi;auto& channel=held_[e.data[0]&15];
+                if((e.data[0]&0xf0)==0x90)channel[e.data[1]]=e.data[2]!=0;
+                else if((e.data[0]&0xf0)==0x80)channel[e.data[1]]=false;
+            }
+        }
+        panic_count_=0;note_count_=0;time_+=frames;
         if(status<CLAP_PROCESS_CONTINUE||status>CLAP_PROCESS_SLEEP||failed_.load(std::memory_order_acquire)){
             failed_.store(true,std::memory_order_release);silence();return;
         }
