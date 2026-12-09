@@ -308,7 +308,7 @@ Removing the old Mic DSP implementation from Sound still requires coordinated sc
 
 ## Direction
 
-An OBS DSP host with optional Faust and Csound programmable filters and native audio plugin hosting (LADSPA and initial Linux CLAP effects and sequenced instruments implemented; other platforms and LV2 hosting pending). JSFX integration needs a license compatibility review before linking YSFX (Apache-2.0) to the inherited GPL-2.0 code. Separate [DPF exports](exports/dpf/README.md) expose the Time engine in LADSPA, LV2, CLAP and VST3 formats; export does not imply hosting support. The optional [RtAudio audition tool](docs/rtaudio.md) reuses convolution outside OBS. See [the development roadmap](docs/roadmap.md) for the agreed broader direction and current implementation boundary.
+An OBS DSP host with optional Faust and Csound programmable filters and native audio plugin hosting (LADSPA and initial Linux CLAP effects and sequenced instruments, and LV2 effect graph nodes implemented; other platforms and LV2 instruments pending). JSFX integration needs a license compatibility review before linking YSFX (Apache-2.0) to the inherited GPL-2.0 code. Separate [DPF exports](exports/dpf/README.md) expose the Time engine in LADSPA, LV2, CLAP and VST3 formats; export does not imply hosting support. The optional [RtAudio audition tool](docs/rtaudio.md) reuses convolution outside OBS. See [the development roadmap](docs/roadmap.md) for the agreed broader direction and current implementation boundary.
 
 ## Provenance
 
@@ -376,4 +376,4 @@ The chip-specific library offers 402 mode/preset combinations, including all OPL
 
 ### LV2 qualification (Linux)
 
-An isolated LV2 probe and catalog scanner are available for installed audio/control-port effects via the local Lilv runtime. The native offline host supports independent mono instances and matching multichannel layouts, bounded PCM qualification and explicit compatibility diagnostics. Live graph and Effect Builder integration are not yet enabled. See [LV2 qualification](docs/lv2-qualification.md).
+Open **Effect Builder → Effects → Scan LV2**, then **Reload** after qualification completes. Search for qualified effects, add a compatible node, edit its generated controls, and Apply. The Linux host uses your installed Lilv runtime, independent mono instances or matching multichannel layouts, and exact catalog-approved bundle/URI identities. Continuous controls can be bound to macros; direct parameter edits require Apply. Preview and A/B Audition use fresh instances. LV2 latency remains unknown: fixed output latency and latency-aligned rack bypass are unavailable for these nodes. Unsupported extensions, instruments, plugin GUIs and native state are not yet supported. Only trust native plugins you intend to run inside OBS. See [LV2 qualification](docs/lv2-qualification.md).

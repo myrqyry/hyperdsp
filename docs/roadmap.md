@@ -216,4 +216,4 @@ The December 1 architecture audit is tracked as a numbered candidate inventory i
 
 - Retro Speech uses the non-Qt native POSIX worker for eSpeak, phoneme text and EchoTalk; packaged eSpeak now also builds when the optional Builder is disabled. Windows DSP-only subprocess support and authentic EchoTalk firmware qualification remain pending.
 
-- Linux LV2 offline effect backend, isolated probe and qualified catalog implemented; installed SWH amplifier and representative library scan verified. Next connect qualified identities to the live graph and Builder, then extend the port/feature and latency contract. VST3 remains separate.
+- Linux LV2 offline backend, qualified catalog, live Graph filter, Effect Builder, macro controls, Preview and Audition implemented. Actual SWH amplifier PCM and fault/recovery/latency policy verified. Next extend required-feature support, port and latency contract, native state/instruments/UI. VST3 remains separate.

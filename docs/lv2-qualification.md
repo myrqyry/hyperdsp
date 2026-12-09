@@ -1,7 +1,7 @@
 # LV2 qualification
 
-HyperDSP's initial Linux LV2 host is an offline qualification backend,
-not yet an OBS Effect Builder node or live filter. It loads the installed
+HyperDSP's initial Linux LV2 host supports qualified effects in the OBS
+Effect Builder and live Graph filter, as well as offline qualification. It loads the installed
 Lilv ABI (liblilv-0.so.0) dynamically through the existing trusted runtime
 loader. The ISC public headers are vendored with provenance; neither Lilv
 nor any third-party plugin implementation is redistributed. A missing
@@ -67,6 +67,34 @@ were rejected with reasons. The full installed library was not scanned.
 The four focused LV2/CLAP tests and staged helper/catalog verification
 passed, and the Linux CI inventory has 112 configured tests.
 
-Next: connect a qualified local catalog to PreparedGraph, then validate
-the real libobs filter, Effect Builder parameter UI, Preview/Audition,
-and failure/latency policy before exposing LV2 as a live effect format.
+## Effect Builder and live graph
+
+Use **Effects → Scan LV2**, then **Reload** when scanning finishes. The
+library only exposes entries with a valid qualification record, and marks
+incompatible channel layouts or missing bundles unavailable. Search by
+name or LV2, add a node, and edit controls using the generated inspector.
+The graph saves the exact bundle and plugin URI (lv2: followed by the
+absolute bundle path, TAB, and URI). Graph preparation revalidates the
+layout, controls, and identity against the locally qualified catalog;
+an imported graph cannot authorize an arbitrary plugin. Direct parameter
+edits remain draft-only until Apply. Continuous input controls are
+bindable to macros; discrete controls are not. Existing graph/preset
+storage persists the numerical settings, not native LV2 state.
+
+Preview and Audition prepare independent approved instances. These are
+tone/PCM comparisons, not a claim of linear response. Unknown external
+latency is indicated in the results, and the fixed-latency budget and
+latency-aligned rack bypass reject graphs/racks containing LV2 nodes.
+A nonfinite plugin output latches a fault; the affected node becomes
+silent and status identifies the LV2 failure. Apply replaces the failed
+instance. Invalid candidate graphs retain the last accepted graph.
+The live plugin is trusted native code in the OBS process, not a
+crash-sandboxed plugin. Qualification does not prove real-time safety.
+
+The scanner's current probe inherits its scanner process group, so
+OBS shutdown can stop both. A per-probe deadline kills the direct
+helper. This is process ownership, not containment of arbitrary code.
+
+Next: extend the required-feature/port contract, including bounded block
+size, options and URID mapping, then latency reporting, state and
+instruments. Native plugin UI and other platforms remain separate.

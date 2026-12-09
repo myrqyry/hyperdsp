@@ -1,6 +1,6 @@
 #pragma once
 #include "ladspa-catalog.hpp"
-#include "clap-catalog.hpp"
+#include "lv2-catalog.hpp"
 #include <span>
 #include <set>
 namespace hyperdsp {
@@ -117,6 +117,7 @@ struct EffectEntry {
     std::vector<ControlHint> controls;
     bool controls_complete=false;
     std::vector<ClapParameterHint> clap_parameters;
+    std::vector<Lv2ParameterHint> lv2_parameters;
 };
 // Metadata-only inventory. No native libraries opened by this function.
 inline std::vector<EffectEntry> effect_library(const Catalog& catalog,unsigned channels){
@@ -157,6 +158,17 @@ inline void append_clap_effects(std::vector<EffectEntry>& entries,const std::vec
 #else
     (void)entries;(void)catalog;(void)channels;
 #endif
+}
+inline void append_lv2_effects(std::vector<EffectEntry>& entries,const std::vector<Lv2CatalogEntry>& catalog,unsigned channels){
+    for(auto& plugin:catalog){
+        EffectEntry e;e.id=plugin.effect_id();e.name=plugin.name;e.category="External effects";e.format="lv2";
+        e.source="hyperdsp_graph_filter";e.path=plugin.path;e.label=plugin.id;e.channels=int(plugin.channels);
+        e.lv2_parameters=plugin.parameters;e.description="Offline-qualified LV2 effect; latency unknown; revalidated on Apply";
+        std::error_code ec;
+        e.compatible=channels>=1&&channels<=8&&(plugin.channels==1||plugin.channels==channels)&&
+            std::filesystem::is_regular_file(platform::native_path(e.path)/"manifest.ttl",ec);
+        entries.push_back(std::move(e));
+    }
 }
 inline std::vector<EffectEntry> search_effects(const std::vector<EffectEntry>& entries,const std::string& query,const std::string& format=""){
     std::vector<EffectEntry> result;

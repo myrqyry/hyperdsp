@@ -1,5 +1,5 @@
 #include "ladspa-catalog.hpp"
-#include "clap-catalog.hpp"
+#include "lv2-catalog.hpp"
 #include "platform/scan_process.hpp"
 #include <mutex>
 namespace hyperdsp {
@@ -13,7 +13,9 @@ void reap(){
     else if(result==platform::ScanResult::failed)state="Scan failed. Previous catalog preserved if available; see OBS log.";
 }
 }
-static std::string start_scan(bool clap){
+enum class ScanFormat {ladspa,clap,lv2};
+static std::string start_scan(ScanFormat format){
+    const bool clap=format==ScanFormat::clap,lv2=format==ScanFormat::lv2;
     std::lock_guard lock(mutex);reap();
     if(child.poll()==platform::ScanResult::running)return state;
     namespace fs=std::filesystem;
@@ -23,8 +25,8 @@ static std::string start_scan(bool clap){
     // Build tree: adjacent tools. OBS33: module-root/tools.
     // Legacy OBS: plugin-root/bin/64bit/module.so and plugin-root/tools.
     std::error_code ec;
-    const char* script_name=clap?"scan-clap.py":"scan-ladspa.py";
-    const char* probe_name=clap?
+    const char* script_name=lv2?"scan-lv2.py":clap?"scan-clap.py":"scan-ladspa.py";
+    const char* probe_name=lv2?"hyperdsp-lv2-probe":clap?
 #ifdef _WIN32
         "hyperdsp-clap-probe.exe"
 #else
@@ -41,7 +43,7 @@ static std::string start_scan(bool clap){
     if(!complete(tools)&&base.filename()=="MacOS"&&base.parent_path().filename()=="Contents")
         tools=base.parent_path()/"Resources"/"tools";
     const auto script=tools/script_name,probe=tools/probe_name;
-    auto output=clap?clap_catalog_path():catalog_path();
+    auto output=lv2?lv2_catalog_path():clap?clap_catalog_path():catalog_path();
     if(output.empty()||!fs::is_regular_file(script,ec)||!fs::is_regular_file(probe,ec))
         return state="Scanner files missing; install HyperDSP with its tools.";
 #ifdef _WIN32
@@ -53,10 +55,11 @@ static std::string start_scan(bool clap){
     if(clap)args.push_back("--inspect");
     int rc=child.start(python,std::move(args));
     if(rc){blog(LOG_WARNING,"[HyperDSP] External effect scanner launch failed: %d",rc);return state="Could not start scanner (Python 3 required).";}
-    return state=clap?"Scanning installed CLAP effects. Click Reload catalog when ready.":"Scanning installed effects. Click Reload catalog when ready.";
+    return state=lv2?"Qualifying installed LV2 effects. Click Reload catalog when ready.":clap?"Scanning installed CLAP effects. Click Reload catalog when ready.":"Scanning installed effects. Click Reload catalog when ready.";
 }
-std::string CatalogScan::start(){return start_scan(false);}
-std::string CatalogScan::start_clap(){return start_scan(true);}
+std::string CatalogScan::start(){return start_scan(ScanFormat::ladspa);}
+std::string CatalogScan::start_clap(){return start_scan(ScanFormat::clap);}
+std::string CatalogScan::start_lv2(){return start_scan(ScanFormat::lv2);}
 std::string CatalogScan::status(){std::lock_guard lock(mutex);reap();return state;}
 void CatalogScan::stop(){
     std::lock_guard lock(mutex);reap();

@@ -26,7 +26,7 @@ template<size_t N> inline void choice_parameter(obs_data_array_t* items,const ch
 }
 inline void graph_metadata(obs_data_t* item,const hyperdsp::EffectEntry& e,unsigned rate){
     using namespace hyperdsp;
-    const bool supported=e.format=="native"||e.format=="ladspa"||e.format=="clap";
+    const bool supported=e.format=="native"||e.format=="ladspa"||e.format=="clap"||e.format=="lv2";
     obs_data_set_bool(item,"latency_known",e.format=="native");
     obs_data_set_bool(item,"graph_supported",supported);
     if(!supported)return;
@@ -39,6 +39,9 @@ inline void graph_metadata(obs_data_t* item,const hyperdsp::EffectEntry& e,unsig
             number_parameter(params,k.c_str(),p.name.c_str(),p.min,p.max,stepped?1:std::max(.000001,(p.max-p.min)/1000),p.initial,"",
                              !stepped&&(p.flags&CLAP_PARAM_IS_AUTOMATABLE));
         }
+    }else if(e.format=="lv2"){
+        for(auto& p:e.lv2_parameters)
+            number_parameter(params,p.key.c_str(),p.name.c_str(),p.min,p.max,p.stepped?1:std::max(.000001,(p.max-p.min)/1000),p.initial,"",!p.stepped);
     }else if(e.format=="ladspa"){
         obs_data_set_bool(item,"controls_complete",e.controls_complete);
         number_parameter(params,"mix","Wet / dry",0,1,.01,1,"");

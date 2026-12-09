@@ -1,6 +1,6 @@
 #pragma once
 #include "framework/dsp/graph_audition.hpp"
-#include "clap-catalog.hpp"
+#include "lv2-catalog.hpp"
 #include <obs-module.h>
 #include <QWidget>
 #include <QComboBox>
@@ -104,7 +104,8 @@ class AuditionPanel final:public QWidget {
             else{
                 auto frames=result_.dry.size()/result_.channels;
                 QString text=QString("Ready · %1 s · %2 kHz · %3 ch").arg(double(frames)/result_.rate,0,'f',2).arg(result_.rate/1000.,0,'g',5).arg(result_.channels);
-                if(result_.latency)text+=" · latency aligned";
+                if(!result_.latency_known)text+=" · external latency unknown";
+                else if(result_.latency)text+=" · latency aligned";
                 if(result_.external_routes)text+=" · external signals zero";
                 if(result_.timeline_tempo)text+=" · manual delay fallback (isolated audition)";
                 if(result_.truncated)text+=" · first 8 s";
@@ -134,7 +135,7 @@ class AuditionPanel final:public QWidget {
                     bytes.assign(data.begin(),data.end());
                 }
                 return audition_graph(raw,rate,channels,AuditionSignal(kind),hz,db,bytes,
-                    raw.find("clap:")!=std::string::npos?clap_effect_allowlist():std::vector<std::string>{});
+                    draft_external_allowlist(raw));
             });
         }catch(const std::exception& e){status_->setText("Error: "+QString::fromUtf8(e.what()));}
         buttons();

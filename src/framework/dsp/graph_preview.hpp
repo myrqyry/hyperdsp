@@ -7,7 +7,7 @@
 namespace hyperdsp {
 struct PreviewPoint {double hz,db;};
 struct GraphPreview {
-    bool ok=false,linear=false,tail_warning=false,external_routes=false,timeline_tempo=false;
+    bool ok=false,linear=false,tail_warning=false,external_routes=false,timeline_tempo=false,latency_known=true;
     std::string error;
     unsigned rate=0,latency=0;
     double frequency=0,level_db=0,input_rms_db=0,output_rms_db=0,output_peak_db=0;
@@ -34,7 +34,7 @@ inline GraphPreview preview_graph(const std::string& raw,unsigned rate,unsigned 
         auto graph=PreparedGraph::prepare(spec,rate,channels,result.error,allowed);
         if(!graph)return result;
         result.timeline_tempo=graph->uses_timeline_tempo();
-        result.rate=rate;result.frequency=hz;result.level_db=level_db;result.latency=graph->latency();
+        result.rate=rate;result.frequency=hz;result.level_db=level_db;result.latency=graph->latency();result.latency_known=graph->latency_known();
         constexpr unsigned block=256;
         std::array<std::array<float,block>,8> buffer{};
         std::array<float*,8> pointers{};
@@ -53,7 +53,7 @@ inline GraphPreview preview_graph(const std::string& raw,unsigned rate,unsigned 
                 }
             }
             graph->process(pointers.data(),channels,count);
-            if(graph->external_failed()){result.error="CLAP effect stopped during preview (error or restart request)";return result;}
+            if(auto* format=graph->external_failure_format()){result.error=std::string(format)+" effect stopped during preview (error or restart request)";return result;}
             for(unsigned j=0;j<count;++j)if(offset+j>=length-window){
                 unsigned i=offset+j-(length-window);float x=buffer[0][j];result.frame.output[i]=x;
                 out_energy+=double(x)*x;peak=std::max(peak,std::abs(double(x)));

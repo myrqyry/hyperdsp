@@ -5,6 +5,7 @@
 #include "engines/mic_dsp_engine.hpp"
 #include "ladspa_engine.hpp"
 #include "clap_engine.hpp"
+#include "lv2_engine.hpp"
 #include <memory>
 #include <variant>
 #include <functional>
@@ -38,7 +39,7 @@ inline bool resolve_rack_bypass(const GraphSpec& s,std::vector<RackBypassPlan>& 
         std::set<int> inputs,outputs;unsigned entering=0;
         for(int i=0;i<count;++i){
             if(has(i)){
-                if(s.nodes[i].effect.starts_with("ladspa:"))return fail("Rack bypass requires known effect latency (LADSPA is unsupported)");
+                if(s.nodes[i].effect.starts_with("ladspa:")||s.nodes[i].effect.starts_with("lv2:"))return fail("Rack bypass requires known effect latency (LADSPA/LV2 are unsupported)");
                 if(i==s.output)outputs.insert(i);
             }
             for(const auto& edge:s.nodes[i].inputs){
@@ -156,6 +157,9 @@ private:
         std::variant<GainNode,std::unique_ptr<Amp>,std::unique_ptr<Pedal>,std::unique_ptr<Color>,std::unique_ptr<Spectral>,std::unique_ptr<NativeFilter>,std::unique_ptr<Dynamics>,std::unique_ptr<Multiband>,std::unique_ptr<Stereo>,std::unique_ptr<Transient>,std::unique_ptr<BandTransient>,std::unique_ptr<DynamicEq>,std::unique_ptr<TimeEffect>,std::unique_ptr<Space>,std::unique_ptr<Formant>,std::unique_ptr<MicNode>,std::unique_ptr<LadspaEngine>
 #ifdef HYPERDSP_CLAP_ENGINE_AVAILABLE
         ,std::unique_ptr<ClapEngine>
+#endif
+#ifdef __linux__
+        ,std::unique_ptr<Lv2Engine>
 #endif
         > engine{GainNode{}};
         std::function<void(const Values&)> apply;
@@ -326,12 +330,16 @@ public:
     unsigned latency()const{return latency_;}
     bool latency_known()const{return !unknown_latency_;}
     // Only the immutable variant and the engine's atomic fault flag are read.
-    bool external_failed()const{
+    const char* external_failure_format()const{
 #ifdef HYPERDSP_CLAP_ENGINE_AVAILABLE
-        for(auto& n:nodes_)if(auto* e=std::get_if<std::unique_ptr<ClapEngine>>(&n.engine);!n.bypassed&&e&&(*e)->failed())return true;
+        for(auto& n:nodes_)if(auto* e=std::get_if<std::unique_ptr<ClapEngine>>(&n.engine);!n.bypassed&&e&&(*e)->failed())return "CLAP";
 #endif
-        return false;
+#ifdef __linux__
+        for(auto& n:nodes_)if(auto* e=std::get_if<std::unique_ptr<Lv2Engine>>(&n.engine);!n.bypassed&&e&&(*e)->failed())return "LV2";
+#endif
+        return nullptr;
     }
+    bool external_failed()const{return external_failure_format()!=nullptr;}
     static std::unique_ptr<PreparedGraph> prepare(const GraphSpec& s,unsigned rate,unsigned channels,std::string& error,const std::vector<std::string>& allowed={},const Parameters& overrides={}){
         error.clear();
         auto fail=[&](std::string why)->std::unique_ptr<PreparedGraph>{error=std::move(why);return nullptr;};
@@ -380,7 +388,7 @@ public:
         unsigned edges=0;
         for(int i=0;i<count;++i){
             auto& n=s.nodes[i];
-            if(n.inputs.empty()||n.inputs.size()>8||n.params.size()>((n.effect.starts_with("ladspa:")||n.effect.starts_with("clap:"))?259:24))return fail("Invalid node input or parameter count");
+            if(n.inputs.empty()||n.inputs.size()>8||n.params.size()>((n.effect.starts_with("ladspa:")||n.effect.starts_with("clap:")||n.effect.starts_with("lv2:"))?259:24))return fail("Invalid node input or parameter count");
             if(n.clap_state&&(!n.effect.starts_with("clap:")||!n.params.empty()||n.clap_state->size()>graph_clap_state_limit))return fail("Invalid CLAP native state");
             edges+=n.inputs.size();if(edges>32)return fail("At most 32 edges");
             for(auto& e:n.inputs)if(e.source<-1||e.source>=count||!std::isfinite(e.weight)||std::abs(e.weight)>4)return fail("Invalid edge");
@@ -562,6 +570,31 @@ public:
                     apply(g->values_);n.mapped=true;n.apply=std::move(apply);
                 }
                 own_latency=engine->latency();n.engine=std::move(engine);
+#endif
+#ifdef __linux__
+            }else if(spec.effect.starts_with("lv2:")){
+                if(std::find(allowed.begin(),allowed.end(),spec.effect)==allowed.end())return fail("LV2 effect not in the local qualified catalog");
+                auto id=spec.effect.substr(4);auto sep=id.find('\t');
+                if(sep==std::string::npos||id.find('\t',sep+1)!=std::string::npos)return fail("Invalid LV2 identity");
+                auto engine=std::make_unique<Lv2Engine>();
+                std::string reason;
+                if(!engine->open(id.substr(0,sep),id.substr(sep+1),rate,channels,reason))return fail("Cannot prepare LV2 effect: "+reason);
+                for(auto& [key,value]:spec.params){
+                    int index=engine->find(key);
+                    if(index<0||!engine->valid(unsigned(index),value))return fail("Invalid LV2 parameter: "+key);
+                    engine->set(unsigned(index),value);
+                }
+                std::vector<std::pair<unsigned,Mapping>> bindings;
+                for(auto& b:mappings[i]){
+                    int index=engine->find(b.key);
+                    if(index<0||!engine->valid(unsigned(index),b.lo,true)||!engine->valid(unsigned(index),b.hi,true))return fail("Invalid LV2 macro: "+b.key);
+                    bindings.emplace_back(unsigned(index),b);
+                }
+                if(!bindings.empty()){
+                    auto apply=[e=engine.get(),bindings](const Values& v){for(auto& [index,b]:bindings)e->set(index,b.value(v));};
+                    apply(g->values_);n.mapped=true;n.apply=std::move(apply);
+                }
+                n.engine=std::move(engine);g->unknown_latency_=true;
 #endif
             }else if(spec.effect.starts_with("ladspa:")){
                 if(std::find(allowed.begin(),allowed.end(),spec.effect)==allowed.end())

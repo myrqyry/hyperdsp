@@ -956,6 +956,7 @@ class PreviewPanel final:public QWidget {
             QString detail=QString("Ch 1 RMS: %1 → %2 dBFS · peak %3 dBFS · %4 samples known latency")
                 .arg(result_.input_rms_db,0,'f',1).arg(result_.output_rms_db,0,'f',1).arg(result_.output_peak_db,0,'f',1).arg(result_.latency);
             if(result_.tail_warning)detail+=" · IR tail may be truncated";
+            if(!result_.latency_known)detail+=" · additional external latency unknown";
             if(result_.external_routes)detail+=" · external modulation held at zero";
             if(result_.timeline_tempo)detail+=" · manual delay fallback (isolated preview)";
             detail_->setText(detail);return;
@@ -972,7 +973,7 @@ class PreviewPanel final:public QWidget {
         try{
             future_=std::async(std::launch::async,[raw=captured_.toStdString(),rate=rate_,channels=channels_,hz=frequency_,level=level_db_]{
                 return preview_graph(raw,rate,channels,hz,level,
-                    raw.find("clap:")!=std::string::npos?clap_effect_allowlist():std::vector<std::string>{});
+                    draft_external_allowlist(raw));
             });
         }catch(const std::exception& e){run_->setEnabled(true);status_->setText("Error: "+QString::fromUtf8(e.what()));}
     }
@@ -1297,6 +1298,9 @@ EffectBuilder::EffectBuilder(QWidget* parent,QString storagePath,QString bundled
     auto* scanButtons=new QHBoxLayout;scanButtons->addWidget(scan);
 #ifdef __linux__
     auto* scanClap=button("Scan CLAP","scanClapEffects",this);scanButtons->addWidget(scanClap);
+    auto* scanLv2=button("Scan LV2","scanLv2Effects",this);scanButtons->addWidget(scanLv2);
+    scanLv2->setToolTip("Qualify installed LV2 effects in isolated processes");
+    connect(scanLv2,&QPushButton::clicked,this,[this]{message(qs(CatalogScan::start_lv2()));});
     scanClap->setToolTip("Inspect installed CLAP effects in isolated processes");
     connect(scanClap,&QPushButton::clicked,this,[this]{message(qs(CatalogScan::start_clap()));});
 #endif
@@ -1920,6 +1924,7 @@ QJsonArray EffectBuilder::inventory()const{
     QJsonArray out;
     auto entries=effect_library(read_catalog(),channels);
     append_clap_effects(entries,read_clap_catalog(),channels);
+    append_lv2_effects(entries,read_lv2_catalog(),channels);
     for(auto& e:entries){
         auto* item=obs_data_create();obs_data_set_string(item,"id",e.id.c_str());obs_data_set_string(item,"name",e.name.c_str());
         obs_data_set_string(item,"category",e.category.c_str());obs_data_set_string(item,"format",e.format.c_str());

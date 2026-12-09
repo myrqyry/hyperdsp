@@ -1,7 +1,7 @@
 #include <obs-module.h>
 #include <jansson.h>
 #include "ladspa-catalog.hpp"
-#include "clap-catalog.hpp"
+#include "lv2-catalog.hpp"
 #include "interop/external_inputs.hpp"
 #include "interop/timeline_tempo.hpp"
 #include "framework/dsp/graph_json.hpp"
@@ -132,7 +132,7 @@ struct Source {
     }
     bool prepare_patch(const std::string& raw,unsigned rate,unsigned channels,unsigned budget,
                        PreparedGraph::ParameterSnapshot& next,std::string& why)const{
-        if(accepted_state&&accepted_state->graph->external_failed()){why="CLAP processing failed; Apply to reinitialize the graph";return false;}
+        if(accepted_state)if(auto* format=accepted_state->graph->external_failure_format()){why=std::string(format)+" processing failed; Apply to reinitialize the graph";return false;}
         if(!accepted_state||accepted_state->rate!=rate||accepted_state->channels!=channels||accepted_state->budget!=budget){
             why="Audio format or latency budget changed; Apply required";return false;
         }
@@ -198,6 +198,8 @@ Candidate prepare(const std::string& raw,unsigned rate,unsigned channels,obs_dat
 #ifdef __linux__
         if(std::any_of(spec.nodes.begin(),spec.nodes.end(),[](auto& n){return n.effect.starts_with("clap:");}))
             for(auto& id:clap_effect_allowlist())allowed.push_back(std::move(id));
+        if(std::any_of(spec.nodes.begin(),spec.nodes.end(),[](auto& n){return n.effect.starts_with("lv2:");}))
+            for(auto& id:lv2_effect_allowlist())allowed.push_back(std::move(id));
 #endif
         if(recovered&&recovered->size()!=spec.controls.size()){
             error="Recovery control set does not match graph";return candidate;
@@ -467,9 +469,9 @@ void graph_status(void* ptr,calldata_t* data){
     calldata_set_int(data,"latency_samples",state?state->latency():0);
     calldata_set_string(data,"accepted_graph",f->accepted.c_str());
     auto error=f->error;
-    if(state&&state->graph->external_failed()){
+    if(auto* format=state?state->graph->external_failure_format():nullptr){
         if(!error.empty())error+="; ";
-        error+="CLAP processing stopped (error or restart request); affected node is silent. Apply to reinitialize.";
+        error+=std::string(format)+" processing stopped (error or restart request); affected node is silent. Apply to reinitialize.";
     }
     calldata_set_string(data,"last_error",error.c_str());
     calldata_set_bool(data,"available",true);
@@ -575,8 +577,8 @@ obs_properties_t* properties(void* p){
     auto* cross=obs_properties_add_int_slider(props,"graph_crossfade_ms","Graph crossfade (ms)",0,10000,10);
     obs_property_set_long_description(cross,"Crossfade structural graph changes with equal known latency. Requires two graphs temporarily. Zero replaces immediately.");
     auto* budget=obs_properties_add_int(props,"graph_latency_samples","Fixed output latency (samples, 0 = native)",0,16384,1);
-    obs_property_set_long_description(budget,"Set before performance. Pads native graph output to this latency so different known-latency graphs can crossfade. Changing this setting resets the graph and changes its delay; LADSPA latency is unknown.");
-    std::string status="All native effects, gain and explicitly scanned trusted LADSPA nodes. External latency is unknown. Invalid edits retain the active graph. Scene saves preserve its last accepted definition and base controls for recovery.";
+    obs_property_set_long_description(budget,"Set before performance. Pads native graph output to this latency so different known-latency graphs can crossfade. Changing this setting resets the graph and changes its delay; LADSPA/LV2 latency is unknown.");
+    std::string status="Native effects, gain and locally cataloged trusted LADSPA, CLAP and LV2 nodes. External latency is unknown. Invalid edits retain the active graph. Scene saves preserve its last accepted definition and base controls for recovery.";
     if(p){
         auto* f=static_cast<Source*>(p);
         std::vector<GraphControl> controls;
@@ -595,7 +597,7 @@ obs_properties_t* properties(void* p){
             if(has_graph){
                 const auto& graph=*f->accepted_state->graph;
                 controls=graph.controls();latency=f->accepted_state->latency();rate=f->accepted_state->rate;latency_known=graph.latency_known();
-                if(graph.external_failed()){if(!error.empty())error+="; ";error+="CLAP processing stopped; affected node is silent. Apply in Effect Builder to reinitialize.";}
+                if(auto* format=graph.external_failure_format()){if(!error.empty())error+="; ";error+=std::string(format)+" processing stopped; affected node is silent. Apply in Effect Builder to reinitialize.";}
             }
         }
         if(has_graph){
@@ -623,7 +625,7 @@ obs_properties_t* properties(void* p){
             char delay[100];
             std::snprintf(delay,sizeof delay," Accepted graph latency: %.1f ms (%u samples).",rate?1000.*latency/rate:0.,latency);
             status+=delay;
-            if(!latency_known)status+=" Additional LADSPA latency is unknown and uncompensated.";
+            if(!latency_known)status+=" Additional LADSPA/LV2 latency is unknown and uncompensated.";
         }else status+=" No accepted graph; audio passes through.";
         if(!error.empty())status+=" Last filter error: "+error;
     }

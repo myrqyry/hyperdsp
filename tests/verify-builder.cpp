@@ -1,6 +1,7 @@
 #include <QProcess>
 #include "ui/effect_builder.hpp"
 #include "ui/builder_graph_edit.hpp"
+#include "lv2-catalog.hpp"
 #include <QApplication>
 #include <QComboBox>
 #include <QCheckBox>
@@ -169,6 +170,77 @@ int main(int argc,char** argv){
                 if(!clap)return 10;
                 builder.setDraft(original);
                 widget_events.mouseClick(apply,Qt::LeftButton);
+            }
+#endif
+#ifdef __linux__
+            if(std::getenv("HYPERDSP_LV2_CATALOG")){
+                auto original=builder.draft();
+                const auto originalCatalog=qgetenv("HYPERDSP_LV2_CATALOG");
+                const bool hadPath=qEnvironmentVariableIsSet("LV2_PATH");
+                const auto originalPath=qgetenv("LV2_PATH");
+                auto fixtures=hyperdsp::read_lv2_catalog();
+                QTemporaryDir scanDir;
+                auto* scan=builder.findChild<QPushButton*>("scanLv2Effects");
+                auto* reload=builder.findChild<QPushButton*>("reloadEffects");
+                bool scanned=fixtures.size()==1&&scanDir.isValid()&&scan&&reload;
+                if(scanned){
+                    auto path=scanDir.filePath("catalog.json");
+                    qputenv("HYPERDSP_LV2_CATALOG",path.toUtf8());
+                    qputenv("LV2_PATH",QByteArray::fromStdString(fixtures[0].path));
+                    scan->click();
+                    for(int i=0;i<250&&hyperdsp::CatalogScan::status().starts_with("Qualifying");++i)widget_events.qWait(20);
+                    scanned=hyperdsp::CatalogScan::status().starts_with("Scan finished")&&QFileInfo::exists(path);
+                    reload->click();
+                    auto fresh=hyperdsp::read_lv2_catalog();
+                    scanned=scanned&&fresh.size()==1&&fresh[0].effect_id()==fixtures[0].effect_id();
+                    hyperdsp::CatalogScan::stop();
+                    qputenv("HYPERDSP_LV2_CATALOG",originalCatalog);
+                    if(hadPath)qputenv("LV2_PATH",originalPath);else qunsetenv("LV2_PATH");
+                }
+                std::printf("BUILDER_LV2_SCAN_PASS=%d\n",scanned);
+                search->setText("HyperDSP LV2 gain");QApplication::processEvents();
+                bool lv2=scanned&&library->count()==1;
+                auto* before=obs_source_get_settings(filter);
+                std::string acceptedBefore=obs_data_get_string(before,"graph_json");obs_data_release(before);
+                if(lv2){
+                    library->setCurrentRow(0);widget_events.mouseClick(add,Qt::LeftButton);
+                    auto* value=builder.findChild<QDoubleSpinBox*>("param_gain");
+                    auto* fault=builder.findChild<QDoubleSpinBox*>("param_fault");
+                    lv2=value&&fault&&value->minimum()==0&&value->maximum()==2&&fault->decimals()==0;
+                    if(value)value->setValue(.5);
+                    auto nodes=builder.draft().value("nodes").toArray();
+                    lv2=lv2&&nodes.size()==1&&nodes[0].toObject().value("params").toObject().value("gain").toDouble()==.5;
+                    auto showPanel=[](QWidget* w){
+                        for(auto* page=w;page;page=page->parentWidget()){
+                            auto* stack=page->parentWidget();auto* tabs=stack?qobject_cast<QTabWidget*>(stack->parentWidget()):nullptr;
+                            if(tabs&&tabs->indexOf(page)>=0){tabs->setCurrentWidget(page);return true;}
+                        }
+                        return false;
+                    };
+                    auto* preview=builder.findChild<QPushButton*>("runPreview");
+                    auto* previewStatus=builder.findChild<QLabel*>("previewStatus");
+                    auto* audition=builder.findChild<QPushButton*>("renderAudition");
+                    auto* auditionStatus=builder.findChild<QLabel*>("auditionStatus");
+                    auto* signal=builder.findChild<QComboBox*>("auditionSignal");
+                    if(preview&&previewStatus&&audition&&auditionStatus&&signal&&showPanel(preview)){
+                        preview->click();
+                        for(int i=0;i<150&&!preview->isEnabled();++i)widget_events.qWait(20);
+                        lv2=lv2&&preview->isEnabled()&&previewStatus->text().startsWith("Tone");
+                        showPanel(audition);signal->setCurrentIndex(0);audition->click();
+                        for(int i=0;i<150&&!audition->isEnabled();++i)widget_events.qWait(20);
+                        lv2=lv2&&audition->isEnabled()&&auditionStatus->text().startsWith("Ready")&&auditionStatus->text().contains("latency unknown");
+                        auto* unchanged=obs_source_get_settings(filter);
+                        lv2=lv2&&acceptedBefore==obs_data_get_string(unchanged,"graph_json");obs_data_release(unchanged);
+                        showPanel(library);
+                    }else lv2=false;
+                    widget_events.mouseClick(apply,Qt::LeftButton);
+                    auto* applied=obs_source_get_settings(filter);
+                    lv2=lv2&&std::string(obs_data_get_string(applied,"graph_json")).find("urn:hyperdsp:lv2:gain")!=std::string::npos;
+                    obs_data_release(applied);
+                }
+                std::printf("BUILDER_LV2_PASS=%d\n",lv2);
+                if(!lv2)return 11;
+                builder.setDraft(original);widget_events.mouseClick(apply,Qt::LeftButton);
             }
 #endif
             // Production catalog metadata supplies named note choices and

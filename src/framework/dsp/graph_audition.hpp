@@ -7,7 +7,7 @@
 namespace hyperdsp {
 enum class AuditionSignal { Sine, Pink, Sweep, File };
 struct GraphAudition {
-    bool ok=false,external_routes=false,truncated=false,timeline_tempo=false;
+    bool ok=false,external_routes=false,truncated=false,timeline_tempo=false,latency_known=true;
     unsigned rate=0,channels=0,latency=0;
     std::string error;
     std::vector<float> dry,wet;
@@ -84,7 +84,7 @@ inline GraphAudition audition_graph(const std::string& raw,unsigned rate,unsigne
         auto graph=PreparedGraph::prepare(spec,a.rate,a.channels,a.error,allowed);
         if(!graph)return a;
         a.timeline_tempo=graph->uses_timeline_tempo();
-        a.latency=graph->latency();
+        a.latency=graph->latency();a.latency_known=graph->latency_known();
         unsigned frames=unsigned(a.dry.size()/a.channels);
         a.wet.resize(a.dry.size());
         constexpr unsigned block=256;
@@ -96,7 +96,7 @@ inline GraphAudition audition_graph(const std::string& raw,unsigned rate,unsigne
             for(unsigned j=0;j<count;++j)for(unsigned c=0;c<a.channels;++c)
                 buffers[c][j]=offset+j<frames?a.dry[size_t(offset+j)*a.channels+c]:0;
             graph->process(pointers.data(),a.channels,count);
-            if(graph->external_failed()){a.error="CLAP effect stopped during audition (error or restart request)";a.wet.clear();return a;}
+            if(auto* format=graph->external_failure_format()){a.error=std::string(format)+" effect stopped during audition (error or restart request)";a.wet.clear();return a;}
             for(unsigned j=0;j<count;++j)if(offset+j>=a.latency)for(unsigned c=0;c<a.channels;++c){
                 auto v=buffers[c][j];
                 if(!std::isfinite(v)){a.error="Nonfinite audition output";return a;}

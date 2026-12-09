@@ -5,7 +5,6 @@ import json
 import math
 import os
 from pathlib import Path
-import signal
 import subprocess
 import sys
 import tempfile
@@ -16,10 +15,10 @@ MAX_OUTPUT = 2 * 1024 * 1024
 
 def probe(program, *args):
     # An exited helper is not automatically proof of valid output. Bound
-    # stdout, stop timed-out processes and their group, then validate JSON.
+    # stdout, stop timed-out probes, then validate JSON.
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         p = subprocess.Popen([str(program), *map(str, args)], stdout=out, stderr=err,
-                             cwd=tempfile.gettempdir(), start_new_session=True)
+                             cwd=tempfile.gettempdir())
         deadline = time.monotonic() + 5
         try:
             while p.poll() is None:
@@ -31,7 +30,7 @@ def probe(program, *args):
         finally:
             if p.poll() is None:
                 try:
-                    os.killpg(p.pid, signal.SIGKILL)
+                    p.kill()
                 except ProcessLookupError:
                     pass
                 p.wait()
