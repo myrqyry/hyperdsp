@@ -1,6 +1,7 @@
-// Explicit output only. No default device, device settings change, OBS
+// Explicit input and output only. No default device, device settings change, OBS
 // audio output, file decode, network, or allocation in the PCM callback.
 #include "miniaudio.h"
+#include "native-capture-queue.hpp"
 #include <jansson.h>
 #include <algorithm>
 #include <atomic>
@@ -62,10 +63,10 @@ struct Context {
         if(ma_context_init(&backend,1,&config,&value)!=MA_SUCCESS)throw std::runtime_error("Native audio backend unavailable");
     }
     ~Context(){ma_context_uninit(&value);}
-    std::vector<ma_device_info> outputs(){
+    std::vector<ma_device_info> devices(bool capture=false){
         ma_device_info* info=nullptr;ma_uint32 count=0;
-        if(ma_context_get_devices(&value,&info,&count,nullptr,nullptr)!=MA_SUCCESS||count>1024)
-            throw std::runtime_error("Output enumeration failed");
+        if((capture?ma_context_get_devices(&value,nullptr,nullptr,&info,&count):ma_context_get_devices(&value,&info,&count,nullptr,nullptr))!=MA_SUCCESS||count>1024)
+            throw std::runtime_error("Device enumeration failed");
         if(!count)return {};
         return {info,info+count};
     }
@@ -114,8 +115,8 @@ void read_pcm(Pcm& pcm,unsigned rate,unsigned channels){
     }
     pcm.drain=rate/4;
 }
-void list(){
-    Context c;auto items=c.outputs();
+void list(bool capture=false){
+    Context c;auto items=c.devices(capture);
     std::unique_ptr<json_t,decltype(&json_decref)> array(json_array(),json_decref);
     if(!array)throw std::bad_alloc();
     std::vector<std::string> seen;
@@ -132,7 +133,7 @@ void list(){
 void play(const std::string& id,unsigned rate,unsigned channels){
     if(id.empty()||id.size()>1024)throw std::invalid_argument("Select an explicit output device");
     Pcm pcm;read_pcm(pcm,rate,channels);
-    Context c;auto items=c.outputs();
+    Context c;auto items=c.devices();
     auto it=std::find_if(items.begin(),items.end(),[&](const auto& d){return identity(d.id)==id;});
     if(it==items.end())throw std::runtime_error("Selected output is unavailable; refresh devices");
     auto config=ma_device_config_init(ma_device_type_playback);
@@ -157,7 +158,64 @@ void play(const std::string& id,unsigned rate,unsigned channels){
     bool ok=pcm.finished.load(std::memory_order_acquire)&&!pcm.failed.load(std::memory_order_acquire);
     if(ma_device_stop(&device)!=MA_SUCCESS||!ok)throw std::runtime_error("Playback stopped before completion or output changed");
 }
+struct Capture {
+    NativeCaptureQueue queue;
+    std::atomic<bool> failed{false};
+    static void callback(ma_device* d,void*,const void* in,ma_uint32 frames){
+        static_cast<Capture*>(d->pUserData)->queue.push(static_cast<const int16_t*>(in),frames);
+    }
+    static void notify(const ma_device_notification* n){
+        if(n->type==ma_device_notification_type_rerouted||
+           n->type==ma_device_notification_type_interruption_began||
+           n->type==ma_device_notification_type_stopped)
+            static_cast<Capture*>(n->pDevice->pUserData)->failed.store(true,std::memory_order_release);
+    }
+};
+bool write_u32(uint32_t x){
+    unsigned char b[4]={static_cast<unsigned char>(x),static_cast<unsigned char>(x>>8),static_cast<unsigned char>(x>>16),static_cast<unsigned char>(x>>24)};
+    return std::fwrite(b,1,4,stdout)==4;
+}
+void capture(const std::string& id){
+    if(id.empty()||id.size()>1024)throw std::invalid_argument("Select an explicit input device");
+    Context c;auto items=c.devices(true);
+    auto it=std::find_if(items.begin(),items.end(),[&](const auto& d){return identity(d.id)==id;});
+    if(it==items.end())throw std::runtime_error("Selected input is unavailable; refresh devices");
+    Capture state;
+    auto config=ma_device_config_init(ma_device_type_capture);
+    config.capture.pDeviceID=&it->id;config.capture.format=ma_format_s16;
+    config.capture.channels=1;config.sampleRate=16000;
+    config.periodSizeInMilliseconds=20;config.periods=3;
+    config.wasapi.noAutoStreamRouting=MA_TRUE;
+    config.coreaudio.allowNominalSampleRateChange=MA_FALSE;
+    config.pulse.pStreamNameCapture="MQR isolated PCM capture";
+    config.dataCallback=Capture::callback;config.notificationCallback=Capture::notify;config.pUserData=&state;
+    ma_device device{};
+    if(ma_device_init(&c.value,&config,&device)!=MA_SUCCESS)throw std::runtime_error("Cannot open selected input");
+    struct Guard{ma_device* d;~Guard(){ma_device_uninit(d);}} guard{&device};
+    ma_device_info actual{};
+    if(ma_device_get_info(&device,ma_device_type_capture,&actual)!=MA_SUCCESS||identity(actual.id)!=id)
+        throw std::runtime_error("Selected input identity could not be confirmed");
+    if(ma_device_start(&device)!=MA_SUCCESS)throw std::runtime_error("Cannot start selected input");
+    if(std::fwrite("MQRPCM1\n",1,8,stdout)!=8||std::fflush(stdout))throw std::runtime_error("Capture transport closed");
+    std::array<unsigned char,NativeCaptureQueue::block_samples*2> bytes{};
+    while(!state.failed.load(std::memory_order_acquire)&&ma_device_get_state(&device)==ma_device_state_started){
+        if(const auto* b=state.queue.front()){
+            for(unsigned i=0;i<b->count;++i){const auto x=uint16_t(b->pcm[i]);bytes[i*2]=static_cast<unsigned char>(x);bytes[i*2+1]=static_cast<unsigned char>(x>>8);}
+            if(!write_u32(b->count*2)||!write_u32(b->gap)||std::fwrite(bytes.data(),1,b->count*2,stdout)!=b->count*2||std::fflush(stdout))
+                throw std::runtime_error("Capture transport closed");
+            state.queue.pop();
+        }else std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    throw std::runtime_error("Capture interrupted or input changed");
+}
 bool self_test(){
+    NativeCaptureQueue q;
+    int16_t v=7;
+    for(unsigned i=0;i<NativeCaptureQueue::slots-1;++i)q.push(&v,1);
+    q.push(&v,1);
+    for(unsigned i=0;i<NativeCaptureQueue::slots-1;++i){auto b=q.front();if(!b||b->count!=1||b->gap||b->pcm[0]!=7)return false;q.pop();}
+    if(q.front())return false;
+    q.push(&v,1);if(!q.front()||q.front()->gap!=1)return false;q.pop();
     Pcm p;p.channels=2;p.data={1,2,3,4,5,6};p.drain=3;
     int16_t out[4]{};
     p.fill(out,2);if(out[0]!=1||out[1]!=2||out[2]!=3||out[3]!=4||p.finished)return false;
@@ -170,12 +228,15 @@ bool self_test(){
 int main(int argc,char** argv){
 #ifdef _WIN32
     _setmode(_fileno(stdin),_O_BINARY);
+    _setmode(_fileno(stdout),_O_BINARY);
 #endif
     try{
         if(argc==2&&std::string(argv[1])=="--self-test")return self_test()?0:1;
         if(argc==2&&std::string(argv[1])=="--version"){std::cout<<ma_version_string()<<"\n";return 0;}
         if(argc==2&&std::string(argv[1])=="--list"){list();return 0;}
+        if(argc==2&&std::string(argv[1])=="--list-inputs"){list(true);return 0;}
+        if(argc==3&&std::string(argv[1])=="--capture"){capture(argv[2]);return 0;}
         if(argc==5&&std::string(argv[1])=="--play"){play(argv[2],number(argv[3],8000,192000),number(argv[4],1,2));return 0;}
-        throw std::invalid_argument("Usage: --list | --play DEVICE RATE CHANNELS < PCM16LE | --self-test");
+        throw std::invalid_argument("Usage: --list | --list-inputs | --play DEVICE RATE CHANNELS < PCM16LE | --capture DEVICE | --self-test | --version");
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }
