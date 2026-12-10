@@ -237,5 +237,5 @@ def verify_archive(root, work, build, archive, version, env):
 
 
 def source_export(root, archive, public_name):
-    sdk.run('git', '-C', root, 'archive', '--format=tar.gz', '--prefix=' + public_name + '/',
+    sdk.run('git', '-C', root, '-c', 'core.autocrlf=false', '-c', 'core.eol=lf', 'archive', '--format=tar.gz', '--prefix=' + public_name + '/',
             '-o', archive, 'HEAD', '--', '.', ':!.meristem', ':!.agents', ':!AGENTS.md', ':!ACTIVE_WORK.md')
