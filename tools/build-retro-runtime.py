@@ -32,6 +32,15 @@ def patch_compat_headers(source):
             "#define HYPERDSP_ESPEAK_HAS_INCLUDE_NEXT(h) 0\n"
             "#endif\n"
             f"#if HYPERDSP_ESPEAK_HAS_INCLUDE_NEXT(<{name}.h>)", 1)
+        if name == "endian":
+            # On Darwin use the SDK's byte-order API, not a potentially
+            # incompatible endian.h discovered by Clang's include search.
+            for condition in ("#if HYPERDSP_ESPEAK_HAS_INCLUDE_NEXT(<endian.h>)",
+                              "#elif __has_include(<sys/endian.h>)"):
+                if contents.count(condition) != 1:
+                    raise SystemExit("Unexpected upstream endian selection")
+                directive, expression = condition.split(" ", 1)
+                contents = contents.replace(condition, directive + " !defined(__APPLE__) && " + expression, 1)
         before, end = contents.rsplit("#endif", 1)
         header.write_text(before + "#undef HYPERDSP_ESPEAK_HAS_INCLUDE_NEXT\n#endif" + end)
 

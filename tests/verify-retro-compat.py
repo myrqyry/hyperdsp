@@ -39,4 +39,17 @@ with tempfile.TemporaryDirectory() as directory:
 #endif
 int main(void){struct option o;return sizeof(o)==0;}
 """, "-U__has_include_next", "-I" + str(fallback.parent))
+    # Apple must select its SDK byte-order shim even if another include
+    # directory advertises a non-SDK endian.h.
+    apple = work / "apple-sdk"
+    (apple / "libkern").mkdir(parents=True)
+    (apple / "libkern/OSByteOrder.h").write_text(
+        "#define APPLE_BYTE_ORDER_PRESENT 1\n#define OSSwapHostToBigInt16(x) (x)\n")
+    (apple / "endian.h").write_text("#error Wrong non-SDK endian header\n")
+    compile("""#include <endian.h>
+#ifndef APPLE_BYTE_ORDER_PRESENT
+#error Apple byte order shim not selected
+#endif
+int main(void){return htobe16(1)!=1;}
+""", "-nostdinc", "-D__APPLE__=1", "-I" + str(apple))
 print("RETRO_COMPAT_PASS")
