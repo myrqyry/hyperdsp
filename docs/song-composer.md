@@ -114,8 +114,7 @@ and physical listening were not separately requalified for this change.
 
 ## CLAP instruments (Linux)
 
-In the Channel rack, click **Scan CLAP**, then **Reload instruments**
-after the scan finishes. Select a synth marked CLAP in the instrument
+In the Channel rack, click **Scan CLAP**. The dedicated scan status and instrument list refresh automatically on completion; **Reload instruments** remains available. Select a synth marked CLAP in the instrument
 dropdown. Scan discovery/inspection uses subprocesses; only cataloged
 instrument identities are admitted to playback and offline WAV rendering.
 The current backend accepts no audio inputs, one mono or stereo output
@@ -136,7 +135,7 @@ MIDI export retains notes and a descriptive track name. WAV export uses
 a fresh instance of the same approved synth with its saved numeric patch or native snapshot.
 
 Use the track **Patch** button to open a searchable native editor. Older
-catalogs need Scan CLAP and Reload instruments to expose writable parameters.
+catalogs need a fresh Scan CLAP to expose writable parameters.
 The editor exposes up to the first 256 non-hidden, writable parameters, with
 plain numeric ranges and stepped values. Individual Reset and Reset defaults
 remove overrides, restoring the plugin defaults. Apply to draft does not

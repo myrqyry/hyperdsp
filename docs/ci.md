@@ -15,6 +15,11 @@ in a fresh process. Source is exported from HEAD without `AGENTS.md` or
 
 ## Current qualification
 
+### Cold-start UX checkpoint (2026-12-10)
+
+Linux Release build at `f5d3d5c`: **119/119 configured CTest cases passed** (100.05 seconds). The optional isolated native OBS frontend probe (`tests/verify-cold-start-frontend.sh build/hyperdsp.so`) passed all ten checks with zero reported OBS memory leaks, including actual Graph filter button dispatch, exact UUID selection, unchanged live graph, Bass Finger default, and CLAP scan-driven dropdown population without implicit selection. The probe uses a disposable profile, virtual display and fixture CLAP library. These are local Linux results, not a new hosted-matrix qualification or physical listening test; optional external runtimes not configured in this build remain unqualified.
+
+
 The expanded inventory has a [local Linux Release checkpoint](sound-interop.md#mainline-reconciliation-and-installed-acceptance-2026-12-06): 84/84 at `7b794b9` with concurrent working-tree changes included. That checkpoint does not qualify the expanded inventory on the hosted matrix. The earlier eight-target pass at `9026c97` (59 cases per target) is recorded under [post-merge repeatability corrections](#post-merge-repeatability-corrections). CI artifacts may expire; use the package for your OBS version and architecture. The isolated audition panel does not provide native Windows or macOS device playback.
 
 ## PR #2 qualification checkpoint

@@ -4,7 +4,7 @@ Use **HyperDSP MIDI Instrument / Chip Lab** and select **Bass Finger
 (procedural electric bass)**. This is the AUDIO_DSP BassFingerVoice
 from the existing pinned MIT dependency, not a SoundFont or hardware
 emulator. The stable engine ID is 1000, outside the current chip IDs.
-Existing saved chip engines and presets remain unchanged.
+Existing explicit saved chip engines and presets remain unchanged. Bass Finger is the default for new MIDI Instrument sources. Enable Show advanced preset overrides to reveal the groups below; labels show the selected recipe values without materializing overrides.
 
 Six original recipe presets: Finger Bass, Round Sub, Pick Attack,
 Warm Motown, Driven Bass and Soft Fretless. Names describe intended

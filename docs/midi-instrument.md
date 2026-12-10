@@ -1,4 +1,4 @@
-# HyperDSP MIDI Instrument (SoundFont)
+# HyperDSP MIDI Instrument / Chip Lab
 
 Native OBS audio source, separate from Retro Speech, Retro Space
 and filters. The first backend is the real FluidSynth 2.x library. The
@@ -9,7 +9,7 @@ without adding ROM dependencies to existing effects.
 
 ## Runtime setup
 
-The source is always included in HyperDSP. Install FluidSynth 2.x separately
+The source is always included in HyperDSP. New sources default to built-in Bass Finger, requiring no external bank or runtime. For the optional SoundFont engine, install FluidSynth 2.x separately
 using the instructions in [Runtime setup](runtime-setup.md). On Linux, ALSA
 input is available when the build has the system ALSA development SDK.
 No SoundFonts, ROMs or runtime libraries are bundled.
@@ -25,8 +25,8 @@ These flags select additional tests, not different product features.
 
 ## Use
 
-Add **HyperDSP MIDI Instrument (SoundFont)** to an active OBS scene.
-Select a trusted local SF2/SF3 bank; the worker loads it with a 512 MiB
+Add **HyperDSP MIDI Instrument / Chip Lab** to an active OBS scene.
+For SoundFont playback, select the SoundFont engine and a trusted local SF2/SF3 bank; the worker loads it with a 512 MiB
 file-size cap, 16 MIDI channels, 128 voices, stereo output and one
 FluidSynth CPU core. Supported host sample rates are 8–96 kHz. The
 Audition button plays middle C on the current channel-1 program for
@@ -107,8 +107,7 @@ parameters, MIDI semantics and limitations.
 ## CLAP synthesizers (Linux)
 
 Choose **CLAP synthesizer** in the Engine dropdown, then select a compatible
-instrument from the catalog. Use **Scan CLAP** and **Reload instruments**
-to refresh the local list. Only scanned path/descriptor identities are
+instrument from the catalog. Use **Scan CLAP**; the local list refreshes automatically on completion. **Reload instruments** remains available for manual refresh. Only scanned path/descriptor identities are
 admitted; a missing or incompatible selection stops preparation and reports
 an error. Retry instrument reopens the configured backend without changing
 the source settings. The source currently uses the plugin's default patch;

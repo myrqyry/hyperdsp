@@ -2,7 +2,7 @@
 
 Built into the existing **HyperDSP MIDI Instrument / Chip Lab** source.
 Choose a synthesis engine in its OBS properties. Existing saved source ID
-`hyperdsp_midi_instrument` and default SoundFont behavior are unchanged.
+`hyperdsp_midi_instrument` and explicit saved engine selections are unchanged. New sources default to Bass Finger; SoundFont remains an explicit option. Advanced register overrides are hidden by default unless saved overrides exist. Showing them does not change the sound; labels identify preset values or factory-recipe inheritance.
 The thirty-six selectable chip engines and clock variants need no external runtime, ROM, network or SoundFont.
 
 | Engine | Hardware model / exposed section | Native output rate | Voices |

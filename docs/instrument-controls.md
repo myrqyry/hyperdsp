@@ -1,6 +1,6 @@
 # Reusable instrument controls
 
-The optional native Qt frontend exposes **Play keyboard** in the
+The optional native Qt frontend exposes **Play / edit instrument** in the
 instrument Performance section. It opens one modeless dialog per
 instrument source, with two octaves, velocity, start octave, and MIDI
 channel. It sends actual note-on/off to the existing
@@ -157,3 +157,7 @@ new modulation engine.
 
 Full local Linux CTest 92/92; installed native editor/audio fixture
 passed. Rollback retained; existing speech assets preserved.
+
+## Keyboard editing (2026-12-10)
+
+Tab moves focus normally. In editable curve canvases, comma/period selects a handle and arrow keys move it by 1/16 of the normalized range. In wave memory, Left/Right selects a sample and Up/Down changes its value. FM diagrams use arrows to cycle operators. Sampler trim uses comma/period to select the start or end marker, Left/Right for 0.1% increments and Shift+Left/Right for 1%. Focus indicators identify the selected control. Exact adjacent numeric fields and draft Apply/Save boundaries remain available.

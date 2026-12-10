@@ -77,7 +77,7 @@ passed, and the Linux CI inventory has 112 configured tests.
 
 ## Effect Builder and live graph
 
-Use **Effects → Scan LV2**, then **Reload** when scanning finishes. The
+Use **Effects → Scan LV2**; the catalog refreshes automatically when scanning finishes. The
 library only exposes entries with a valid qualification record, and marks
 incompatible channel layouts or missing bundles unavailable. Search by
 name or LV2, add a node, and edit controls using the generated inspector.

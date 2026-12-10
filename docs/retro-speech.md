@@ -9,7 +9,7 @@ Add Retro Speech as an audio source, enter text, select a historical engine,
 adjust its voice parameters, and speak or replay. Expose every supported
 engine control in native theme-aware properties; provide useful defaults
 without hiding advanced settings. Prefer explicit Speak/Stop/Replay and
-optional repeat behavior rather than speaking on every property edit.
+optional repeat behavior rather than speaking on every property edit. New sources include starter text; speech still requires an explicit action. Engine-specific controls hide when irrelevant, and worker status changes refresh the open properties panel.
 The resulting audio can use ordinary OBS routing, HyperDSP filters,
 sidechains and graph effects. Timeline-triggered announcements and text
 inputs are follow-up integration opportunities.
