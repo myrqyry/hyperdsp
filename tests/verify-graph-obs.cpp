@@ -108,7 +108,13 @@ int main(int argc,char**argv){
     std::printf("GRAPH_MIXED left=%g right=%g pass=%d\n",chain[0],chain[1],mixed_ok);
 
     obs_data_set_string(settings,"graph_json",parallel);obs_source_update(filter,settings);auto b=measure();
+    std::atomic<unsigned> refreshes{0};
+    auto refresh=[](void* p,calldata_t*){++*static_cast<std::atomic<unsigned>*>(p);};
+    auto* signals=obs_source_get_signal_handler(filter);
+    signal_handler_connect(signals,"update_properties",refresh,&refreshes);
     obs_data_set_string(settings,"graph_json",invalid);obs_source_update(filter,settings);auto c=measure();
+    controls=controls&&refreshes>0;
+    signal_handler_disconnect(signals,"update_properties",refresh,&refreshes);
     props=obs_source_properties(filter);
     auto* warning=props?obs_properties_get(props,"graph_error"):nullptr;
     controls=controls&&warning&&obs_property_visible(warning)&&obs_property_get_type(warning)==OBS_PROPERTY_TEXT;

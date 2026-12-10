@@ -270,12 +270,18 @@ void update(void* ptr,obs_data_t* settings){
     const unsigned rate=ai.samples_per_sec,channels=get_audio_channels(ai.speakers);
     const std::string raw=obs_data_get_string(settings,"graph_json");
     const bool has_active=bool(f->accepted_state);
+    const auto old_error=f->error;
+    auto finish=[&](bool structural=false){
+        const bool refresh=structural||old_error!=f->error;
+        control.unlock();
+        if(refresh&&f->source&&!obs_source_removed(f->source))obs_source_update_properties(f->source);
+    };
     if(has_active&&f->accepted==raw&&f->accepted_state->rate==rate&&f->accepted_state->channels==channels&&f->accepted_state->budget==latency_budget(settings)){
         auto values=control_values(settings,f->accepted_state->graph->controls());
         try{
             if(!f->update_controls(values,fade_samples(settings,"graph_transition_ms",rate)))blog(LOG_WARNING,"[HyperDSP Graph] Rejected control values: %s",f->error.c_str());
-        }catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP Graph] Control preparation failed: %s",e.what());}
-        return;
+        }catch(const std::exception& e){f->error=e.what();blog(LOG_WARNING,"[HyperDSP Graph] Control preparation failed: %s",e.what());}
+        finish();return;
     }
     std::string accepted=raw,error;
     PreparedGraph::ParameterSnapshot parameters;
@@ -284,8 +290,8 @@ void update(void* ptr,obs_data_t* settings){
             if(!f->publish_patch(raw,parameters,control_values(settings,f->accepted_state->graph->controls()),
                                   fade_samples(settings,"graph_transition_ms",rate)))
                 blog(LOG_WARNING,"[HyperDSP Graph] Parameter patch rejected: %s",f->error.c_str());
-        }catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP Graph] Parameter patch failed: %s",e.what());}
-        return;
+        }catch(const std::exception& e){f->error=e.what();blog(LOG_WARNING,"[HyperDSP Graph] Parameter patch failed: %s",e.what());}
+        finish();return;
     }
     auto next=prepare(raw,rate,channels,settings,error);
     bool recovered=false;int saved_budget=-1;
@@ -307,15 +313,14 @@ void update(void* ptr,obs_data_t* settings){
     }
     if(!next.graph){
         f->error=error;
-        blog(LOG_WARNING,"[HyperDSP Graph] Rejected graph: %s",error.c_str());return;
+        blog(LOG_WARNING,"[HyperDSP Graph] Rejected graph: %s",error.c_str());finish();return;
     }
     for(auto& c:next.graph->controls())obs_data_set_default_double(settings,control_key(c).c_str(),c.initial);
     bool refresh=has_active&&f->accepted!=accepted;
     try{f->accept(std::move(next.graph),std::move(next.external),rate,channels,std::move(accepted),std::move(error),settings,recovered?saved_budget:-1);}
-    catch(const std::exception& e){f->error=e.what();blog(LOG_WARNING,"[HyperDSP Graph] Publication failed: %s",e.what());return;}
+    catch(const std::exception& e){f->error=e.what();blog(LOG_WARNING,"[HyperDSP Graph] Publication failed: %s",e.what());finish();return;}
     if(recovered)blog(LOG_WARNING,"[HyperDSP Graph] Recovered last saved accepted graph; draft left unchanged");
-    control.unlock();
-    if(refresh&&f->source)obs_source_update_properties(f->source);
+    finish(refresh);
 }
 // Explicit builder transaction: prepare once, publish only on success.
 void builder_apply(void* ptr,calldata_t* data){
