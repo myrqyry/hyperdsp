@@ -192,7 +192,7 @@ inline std::string encode_song(const Song& s){
         if(hasClap)json_array_append_new(track,json_string(t.clap_id.c_str()));
         if(hasPatch||hasState){
             auto* params=json_array();
-            for(auto [id,value]:t.clap_params)json_array_append_new(params,json_pack("[If]",json_int_t(id),value));
+            for(auto [id,value]:t.clap_params)json_array_append_new(params,json_pack("[If]",static_cast<json_int_t>(id),value));
             json_array_append_new(track,params);
         }
         if(hasState)json_array_append_new(track,t.clap_state?json_string(encode_clap_state(*t.clap_state).c_str()):json_null());

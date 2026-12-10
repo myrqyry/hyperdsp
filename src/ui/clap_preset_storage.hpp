@@ -76,7 +76,7 @@ public:
         if(!doc){error="Cannot encode preset";return {};}
         if(state)json_object_set_new(doc,"state",json_string(encode_clap_state(*state).c_str()));
         auto* params=json_object_get(doc,"params");
-        for(auto [id,v]:patch)json_array_append_new(params,json_pack("[If]",json_int_t(id),v));
+        for(auto [id,v]:patch)json_array_append_new(params,json_pack("[If]",static_cast<json_int_t>(id),v));
         char* raw=json_dumps(doc,JSON_COMPACT);json_decref(doc);
         QByteArray bytes=raw?QByteArray(raw):QByteArray();std::free(raw);
         if(bytes.isEmpty()||bytes.size()>limit||!QDir().mkpath(root_)){error="Cannot create preset storage";return {};}

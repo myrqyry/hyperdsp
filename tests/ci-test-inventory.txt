@@ -49,6 +49,7 @@ graph-obs
 graph-presets
 graph-preview
 graph-recovery
+impulse-instrument
 instrument-keyboard
 ladspa-catalog-scan
 ladspa-graph
@@ -61,6 +62,7 @@ modulation
 modulation-matrix
 multiband
 multiband-obs
+native-capture-contract
 native-filter
 native-obs
 opus-44100-obs
@@ -85,6 +87,8 @@ retro-speech-obs
 runtime-missing-obs
 scan-process
 shape-obs
+song-import-obs
+song-midi-import
 space
 space-obs
 spectral

@@ -1607,7 +1607,7 @@ QWidget* EffectBuilder::makeRackPanel(){
         auto next=draft_;auto active=next.value("bypass_racks").toArray();
         auto members=rack_members_json(groups_[i].members);
         bool enabling=false;
-        for(int j=0;j<active.size();++j)if(active[j]==members){active.removeAt(j);enabling=true;break;}
+        for(int j=0;j<active.size();++j)if(active.at(j).toArray()==members){active.removeAt(j);enabling=true;break;}
         if(!enabling)active.append(members);
         if(active.isEmpty())next.remove("bypass_racks");else next["bypass_racks"]=active;
         if(!enabling){
