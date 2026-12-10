@@ -12,14 +12,14 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    uses: myrqyry/obs-plugin-ci/.github/workflows/build.yml@47121f8857ca9eab8db5e9476fc0821f98cfeb73
+    uses: myrqyry/obs-plugin-ci/.github/workflows/build.yml@0745c676928b1d0a049d76f57735d6e07f4a56b3
     with:
       module: hyperdsp
       profile: full
       driver: caller
-      engine-revision: 47121f8857ca9eab8db5e9476fc0821f98cfeb73
+      engine-revision: 0745c676928b1d0a049d76f57735d6e07f4a56b3
       retry-safe-engine-artifacts: true
       retry-safe-artifacts: true
       verify-source-payload: true
-      minimum-tests: 94
+      minimum-tests: 108
       source-package: true

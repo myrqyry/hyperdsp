@@ -3,9 +3,9 @@
 The [workflow](../.github/workflows/ci.yml) pins the shared obs-plugin-ci
 engine for SDK provisioning, builds, CTest and archive tooling.
 Full profile: OBS 32.2.0 and 33.0.3 on Linux x86-64, Windows x64, macOS Intel and macOS Apple Silicon.
-The [caller](../.github/scripts/ci-native.py) requires the exact
+The [caller](../.github/scripts/ci-native.py) requires the
 [exact test inventory](../tests/ci-test-inventory.txt); the JUnit gate rejects
-missing, extra, skipped or failed tests. Qt Builder, Clock Sync and the
+missing, extra, skipped or failed tests. The shared caller preflight checks exact configured names before compiling the plugin; expected inventories are 119 Linux, 108 Windows and 109 macOS. Execution and the independent JUnit gate still verify all required results. Qt Builder, Clock Sync and the
 LADSPA amplifier fixture are required. The package checks cover the
 staged native module and installed scanner/CLI, bundled speech renderer
 and data, graph presets and license notices. Linux exercises the

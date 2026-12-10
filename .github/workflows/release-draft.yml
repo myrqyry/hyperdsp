@@ -23,7 +23,7 @@ on:
         description: Original build's immutable shared CI revision
         required: true
         type: string
-        default: 47121f8857ca9eab8db5e9476fc0821f98cfeb73
+        default: 0745c676928b1d0a049d76f57735d6e07f4a56b3
       redistribution-reviewed:
         description: I have reviewed redistribution rights and want a draft pre-release
         required: true

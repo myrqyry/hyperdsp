@@ -5,6 +5,7 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 engine="${OBS_CI_ENGINE_ROOT:?Missing verified shared engine}"
 [[ "$(git -C "$engine" rev-parse HEAD)" == "${ENGINE_REVISION:?Missing engine revision}" ]]
 OBS_CI_SCRIPTS="$engine/scripts" python "$root/tests/test-release-source.py"
+OBS_CI_SCRIPTS="$engine/scripts" python "$root/tests/test-ci-inventory.py"
 if [[ "$TARGET" == linux-x86_64 ]]; then
     if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
         sudo apt-get install -y --no-install-recommends ladspa-sdk libsamplerate0-dev liblilv-0-0

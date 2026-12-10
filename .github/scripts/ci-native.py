@@ -20,6 +20,19 @@ DEPS = (
 )
 
 
+def test_inventory(root, target, version):
+    required = (root / 'tests/ci-test-inventory.txt').read_text().splitlines()
+    if target == 'linux-x86_64' or target.startswith('macos-'):
+        required.append('speech-process')
+    if target == 'linux-x86_64':
+        required += ['clap-graph-catalog', 'clap-obs', 'clap-midi-obs',
+                     'clap-native-midi-obs', 'clap-editor', 'lv2-core', 'lv2-probe',
+                     'lv2-graph', 'lv2-graph-catalog', 'lv2-obs']
+    elif target != 'windows-x64' and not target.startswith('macos-'):
+        raise ValueError('Unsupported HyperDSP test target')
+    return required
+
+
 def configure(root, work, target, version):
     if target == 'linux-x86_64':
         prefix = Path(os.environ.get('OBS_CI_LOCAL_SDK') or work / 'obs-sdk/sdk')
@@ -104,12 +117,10 @@ def stage(root, installed, stage_root, target, version):
         sdk.run(sys.executable, '-c',
                 'import ctypes,sys; ctypes.WinDLL(sys.argv[1], winmode=8); print("HYPERDSP_DLL_LOAD_PASS", flush=True)',
                 module_dir / 'hyperdsp.dll', env=env)
-    required = (root / 'tests/ci-test-inventory.txt').read_text().splitlines()
-    extra = []
-    if target.startswith('macos'):
-        required.append('speech-process')
-        extra.append('--macos')
-    native_ctest.run(build, work / 'ctest-evidence', 'RelWithDebInfo', len(required), required=required, env=env)
+    required = test_inventory(root, target, version)
+    extra = ['--macos'] if target.startswith('macos') else []
+    native_ctest.run(build, work / 'ctest-evidence', 'RelWithDebInfo', len(required),
+                     required=required, exact_required=True, env=env)
     sdk.run(sys.executable, root / 'tests/verify-ci-report.py', work / 'ctest-evidence/ctest.xml', str(len(required)), *extra)
     binary, data, notice = caller.layout(stage_root, MODULE, target, version)
     suffix = '.exe' if target == 'windows-x64' else ''
@@ -210,10 +221,13 @@ def stage(root, installed, stage_root, target, version):
 def linux_test(root, work, build, binary, prefix, env, minimum, config):
     if not Path('/usr/lib/ladspa/amp.so').is_file():
         raise ValueError('Missing required LADSPA amplifier fixture')
-    required = (root / 'tests/ci-test-inventory.txt').read_text().splitlines()
+    base = root / 'tests/ci-test-inventory.txt'
+    required = test_inventory(root, 'linux-x86_64', None)
+    extras = required[len(base.read_text().splitlines()):]
     sdk.run('xvfb-run', '-a', sys.executable, Path(native_ctest.__file__), 'run',
             '--build', build, '--output', work / 'ctest-evidence', '--config', config,
-            '--minimum-tests', max(minimum, len(required)+11), env=env)
+            '--minimum-tests', max(minimum, len(required)), '--required-file', base,
+            *(arg for name in extras for arg in ('--extra-test', name)), env=env)
     sdk.run(sys.executable, root / 'tests/verify-ci-report.py', work / 'ctest-evidence/ctest.xml', str(minimum), '--linux')
 
 
