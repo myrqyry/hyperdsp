@@ -3,6 +3,8 @@
 #include <QDialog>
 #include <QPainter>
 #include <QMouseEvent>
+#include <QKeyEvent>
+#include <QFocusEvent>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QFormLayout>
@@ -23,7 +25,7 @@ using SampleOverview=std::array<std::array<float,2>,512>;
 class SampleWaveform final:public QWidget{
     SampleOverview overview_{};
     bool ready_=false,failed_=false;
-    int start_=0,end_=1000,marker_=0;
+    int start_=0,end_=1000,marker_=0,selected_=1;
     std::function<void(bool,int)> edit_;
     QRectF plot()const{return QRectF(rect()).adjusted(12,8,-12,-8);}
     void moveMarker(QPointF p){
@@ -34,14 +36,27 @@ class SampleWaveform final:public QWidget{
 public:
     explicit SampleWaveform(QWidget* parent=nullptr):QWidget(parent){
         setMinimumHeight(140);setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Expanding);
-        setAccessibleName("Sample waveform. Drag the start and end trim markers.");
-        setToolTip("Drag either trim marker. The numeric controls provide exact positions.");
+        setAccessibleName("Sample waveform. Comma or period selects trim marker, Left/Right adjusts.");
+        setToolTip("Drag trim markers or use comma/period to select and Left/Right to move by 0.1%. Shift moves by 1%.");
     }
     void setOverview(const SampleOverview& data){overview_=data;ready_=true;update();}
     void setFailed(){failed_=true;update();}
     void setRange(int a,int b){start_=a;end_=b;update();}
-    void setEdit(std::function<void(bool,int)> f){edit_=std::move(f);}
+    void setEdit(std::function<void(bool,int)> f){edit_=std::move(f);setFocusPolicy(edit_?Qt::StrongFocus:Qt::NoFocus);}
 protected:
+    void focusInEvent(QFocusEvent* e)override{QWidget::focusInEvent(e);update();}
+    void focusOutEvent(QFocusEvent* e)override{QWidget::focusOutEvent(e);update();}
+    void keyPressEvent(QKeyEvent* e)override{
+        if(!edit_){QWidget::keyPressEvent(e);return;}
+        if(e->key()==Qt::Key_Comma||e->key()==Qt::Key_Period){selected_=3-selected_;update();}
+        else if(e->key()==Qt::Key_Left||e->key()==Qt::Key_Right){
+            const int step=(e->modifiers()&Qt::ShiftModifier)?10:1;
+            const int delta=e->key()==Qt::Key_Left?-step:step;
+            if(selected_==1)edit_(true,std::clamp(start_+delta,0,end_-1));
+            else edit_(false,std::clamp(end_+delta,start_+1,1000));
+        }else{QWidget::keyPressEvent(e);return;}
+        e->accept();
+    }
     void paintEvent(QPaintEvent*)override{
         QPainter p(this);auto pal=palette();auto r=plot();
         p.fillRect(rect(),pal.base());
@@ -63,11 +78,16 @@ protected:
         p.setBrush(accent);p.setPen(Qt::NoPen);
         p.drawPolygon(QPolygonF{{x(start_),r.top()},{x(start_)+9,r.top()},{x(start_),r.top()+9}});
         p.drawPolygon(QPolygonF{{x(end_),r.top()},{x(end_)-9,r.top()},{x(end_),r.top()+9}});
+        if(hasFocus()){
+            p.setPen(QPen(pal.text().color(),1.5,Qt::DashLine));
+            const double pos=x(selected_==1?start_:end_);
+            p.drawLine(QPointF(pos+2,r.top()),QPointF(pos+2,r.bottom()));
+        }
     }
     void mousePressEvent(QMouseEvent* e)override{
         if(e->button()!=Qt::LeftButton)return;
         auto r=plot();double v=(e->position().x()-r.left())*1000/r.width();
-        marker_=std::abs(v-start_)<=std::abs(v-end_)?1:2;moveMarker(e->position());e->accept();
+        marker_=std::abs(v-start_)<=std::abs(v-end_)?1:2;selected_=marker_;moveMarker(e->position());e->accept();
     }
     void mouseMoveEvent(QMouseEvent* e)override{if(marker_&&(e->buttons()&Qt::LeftButton))moveMarker(e->position());}
     void mouseReleaseEvent(QMouseEvent* e)override{if(e->button()==Qt::LeftButton)marker_=0;}

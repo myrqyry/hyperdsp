@@ -41,6 +41,13 @@ int main(int argc,char**argv){
     // appropriate range (OPL versus four-operator rates).
     struct Expected{unsigned engine;const char* key;int max;};
     const Expected settings_checks[]={{1,"chip_fmfeedback",7},{1,"chip_op4attack",31},{3,"chip_op2attack",15},{16,"chip_ssgnoise",31},{17,"chip_snnoise",7},{18,"chip_duty",3},{19,"chip_gbnoiseshift",15},{20,"chip_wave",3},{21,"chip_sidpulse",4095},{22,"chip_sidcutoff",2047},{25,"chip_wave",3},{27,"chip_op2multiple",15},{31,"chip_op4release",15},{32,"chip_vrcsaw",63},{33,"chip_pokeydistortion",15},{34,"chip_wave",3},{35,"chip_fmelevel",15},{36,"chip_tiamode",15}};
+    obs_data_set_int(s,"engine",21);obs_data_set_int(s,"chip_preset",4);
+    auto* presetProps=obs_source_properties(source);obs_properties_apply_settings(presetProps,s);
+    auto* pulse=obs_properties_get(presetProps,"chip_sidpulse");
+    ok=ok&&pulse&&std::string(obs_property_description(pulse)).find("512")!=std::string::npos;
+    obs_data_set_int(s,"chip_preset",5);obs_property_modified(obs_properties_get(presetProps,"chip_preset"),s);
+    ok=ok&&std::string(obs_property_description(pulse)).find("3000")!=std::string::npos;
+    obs_properties_destroy(presetProps);obs_data_set_int(s,"chip_preset",0);
     auto check_properties=[&](unsigned engine){
         obs_data_set_int(s,"engine",engine);
         auto* p=obs_source_properties(source);obs_properties_apply_settings(p,s);

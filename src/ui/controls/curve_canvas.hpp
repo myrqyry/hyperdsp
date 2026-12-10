@@ -3,6 +3,8 @@
 #include <QWidget>
 #include <QPainter>
 #include <QMouseEvent>
+#include <QKeyEvent>
+#include <QFocusEvent>
 #include <QHideEvent>
 #include <QLineF>
 #include <QPainterPath>
@@ -16,7 +18,8 @@ class CurveCanvas final : public QWidget {
 	QVector<QPointF> points_;
 	QVector<int> handles_;
 	std::function<void(int, QPointF)> edit_;
-	int dragged_ = -1;
+	int dragged_ = -1, selected_ = -1;
+	bool validHandle(int i)const{return i>=0&&i<points_.size()&&handles_.contains(i);}
 	QRectF plot() const { return QRectF(rect()).adjusted(14, 12, -14, -16); }
 
 public:
@@ -40,13 +43,16 @@ public:
 		}
 		points_ = std::move(points);
 		handles_ = std::move(handles);
+		if(!validHandle(selected_)){selected_=-1;for(int i:handles_)if(validHandle(i)){selected_=i;break;}}
 		update();
 	}
 	const QVector<QPointF> &points() const { return points_; }
 	void setEdit(std::function<void(int, QPointF)> edit)
 	{
-		edit_ = std::move(edit);
-		dragged_ = -1;
+        edit_ = std::move(edit);
+        setFocusPolicy(edit_?Qt::StrongFocus:Qt::NoFocus);
+        if(edit_)setToolTip("Drag handles or use comma/period to select and arrows to move. Exact values are in the adjacent controls.");
+        dragged_ = -1;
 	}
 	QPointF mapPoint(QPointF p) const
 	{
@@ -55,7 +61,26 @@ public:
 	}
 
 protected:
-	void paintEvent(QPaintEvent *) override
+    void focusInEvent(QFocusEvent* e) override{QWidget::focusInEvent(e);update();}
+    void focusOutEvent(QFocusEvent* e) override{QWidget::focusOutEvent(e);update();}
+    void keyPressEvent(QKeyEvent* e) override{
+        if(!edit_||!validHandle(selected_)){QWidget::keyPressEvent(e);return;}
+        const int key=e->key();
+        if(key==Qt::Key_Comma||key==Qt::Key_Period){
+            const int count=int(handles_.size()),index=int(handles_.indexOf(selected_));
+            for(int n=1;n<=count;++n){const int next=handles_[(index+(key==Qt::Key_Period?n:count-n))%count];if(validHandle(next)){selected_=next;break;}}
+            update();
+        }else{
+            double dx=0,dy=0;
+            if(key==Qt::Key_Left)dx=-1./16;else if(key==Qt::Key_Right)dx=1./16;
+            else if(key==Qt::Key_Down)dy=-1./16;else if(key==Qt::Key_Up)dy=1./16;
+            else{QWidget::keyPressEvent(e);return;}
+            const auto point=points_[selected_];
+            edit_(selected_,{std::clamp(point.x()+dx,0.,1.),std::clamp(point.y()+dy,0.,1.)});
+        }
+        e->accept();
+    }
+    void paintEvent(QPaintEvent *) override
 	{
 		QPainter p(this);
 		p.setRenderHint(QPainter::Antialiasing);
@@ -86,7 +111,8 @@ protected:
 			if (i >= 0 && i < points_.size()) {
 				p.setBrush(pal.button());
 				p.setPen(QPen(pal.highlight().color(), i == dragged_ ? 2.5 : 1.5));
-				p.drawEllipse(mapPoint(points_[i]), 4.5, 4.5);
+                p.drawEllipse(mapPoint(points_[i]), 4.5, 4.5);
+                if(hasFocus()&&i==selected_){p.setBrush(Qt::NoBrush);p.setPen(QPen(pal.highlight().color(),2));p.drawEllipse(mapPoint(points_[i]),8,8);}
 			}
 	}
 	void mousePressEvent(QMouseEvent *e) override
@@ -103,6 +129,7 @@ protected:
 				}
 			}
 		if (dragged_ >= 0) {
+			selected_=dragged_;
 			e->accept();
 			update();
 		}

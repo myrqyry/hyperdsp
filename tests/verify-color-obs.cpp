@@ -84,7 +84,7 @@ int main(int argc,char**argv){
     auto* filter=obs_source_create("hyperdsp_color_filter","color",settings,nullptr);
     if(!source||!filter)return 6;
     auto* props=obs_source_properties(filter);
-    bool controls=props&&obs_property_list_item_count(obs_properties_get(props,"mode"))==7&&
+    bool controls=std::string(obs_source_get_display_name("hyperdsp_color_filter")).find("Distortion / Bitcrusher")!=std::string::npos&&props&&obs_property_list_item_count(obs_properties_get(props,"mode"))==7&&
         obs_properties_get(props,"oversample")&&obs_properties_get(props,"route4_source")&&obs_properties_get(props,"modulation_routes");
     if(props)obs_properties_destroy(props);
     obs_source_filter_add(source,filter);obs_set_output_source(1,source);

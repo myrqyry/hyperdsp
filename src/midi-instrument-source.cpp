@@ -15,6 +15,7 @@
 #include <alsa/asoundlib.h>
 #endif
 #include <atomic>
+#include <cstdio>
 #include <condition_variable>
 #include <chrono>
 #include <mutex>
@@ -582,10 +583,34 @@ obs_properties_t* properties(void* p){
             if(obs_data_get_int(settings,"chip_preset")>=int64_t(bank.size()))obs_data_set_int(settings,"chip_preset",0);
         }
         update_chip_controls(props,k,expanded);
+        if(bass){
+            const auto index=std::clamp<int64_t>(obs_data_get_int(settings,"bass_preset"),0,bass_presets.size()-1);
+            const auto& recipe=bass_presets[index].settings;
+            for(auto& f:bass_fields){
+                char value[32];std::snprintf(value,sizeof(value),"%.4g",double(recipe.*f.member));
+                const auto label=std::string(f.label)+" (preset "+value+")";
+                obs_property_set_description(obs_properties_get(props,f.key),label.c_str());
+            }
+        }
+        if(chip){
+            const auto kind=ChipKind(k-1);const auto bank=chip_presets(kind);
+            const auto index=std::clamp<int64_t>(obs_data_get_int(settings,"chip_preset"),0,bank.size()-1);
+            const auto& recipe=bank[index];
+            for(unsigned i=0;i<unsigned(ChipSetting::Count);++i){
+                const auto field=ChipSetting(i);const int max=chip_setting_max(kind,field);
+                if(max<0)continue;
+                const int value=recipe.registers.values[i];
+                const std::string hint=value<0?"factory recipe":chip_choice(field)?choice_label(kind,field,std::min(value,max)):std::to_string(std::min(value,max));
+                const auto label=std::string(chip_label(i))+" (preset: "+hint+")";
+                obs_property_set_description(obs_properties_get(props,chip_setting_specs[i].key),label.c_str());
+            }
+        }
         return true;
     };
     obs_property_set_modified_callback(engine,visibility);
     obs_property_set_modified_callback(overrides,visibility);
+    obs_property_set_modified_callback(preset,visibility);
+    obs_property_set_modified_callback(bass_preset,visibility);
     return props;
 }
 }

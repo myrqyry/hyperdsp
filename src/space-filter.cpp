@@ -38,7 +38,7 @@ void update(void* ptr,obs_data_t* s){
 }
 void* create(obs_data_t* s,obs_source_t*){auto f=std::make_unique<Source>();update(f.get(),s);return f.release();}
 void destroy(void* p){delete static_cast<Source*>(p);}
-const char* name(void*){return "HyperDSP Space";}
+const char* name(void*){return "HyperDSP Space (Phaser / Reverb)";}
 bool visibility(obs_properties_t* p,obs_property_t* prop,obs_data_t* s){
     while(auto* parent=obs_properties_get_parent(p))p=parent;
     auto mode=obs_data_get_int(s,"mode");

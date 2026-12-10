@@ -47,7 +47,11 @@ int main(int argc,char**argv){
     auto* mono=obs_properties_get(props,"chip_mono");
     ok=ok&&mono&&!obs_property_visible(mono)&&presets&&obs_property_visible(presets)&&obs_property_list_item_count(presets)==6&&tone&&!obs_property_visible(tone)&&chip&&!obs_property_visible(chip);
     obs_data_set_bool(s,"show_register_overrides",true);obs_properties_apply_settings(props,s);
-    ok=ok&&obs_property_visible(tone);
+    ok=ok&&obs_property_visible(tone)&&std::string(obs_property_description(tone)).find("0.38")!=std::string::npos;
+    obs_data_set_int(s,"bass_preset",1);
+    obs_property_modified(presets,s);
+    ok=ok&&std::string(obs_property_description(tone)).find("0.12")!=std::string::npos;
+    obs_data_set_int(s,"bass_preset",0);
     obs_data_set_bool(s,"show_register_overrides",false);obs_data_set_double(s,"bass_tone",0.25);
     obs_properties_apply_settings(props,s);
     ok=ok&&!obs_property_visible(tone)&&obs_data_get_double(s,"bass_tone")==.25;

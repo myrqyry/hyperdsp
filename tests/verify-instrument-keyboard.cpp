@@ -103,7 +103,9 @@ int main(int argc,char** argv){
             events.mousePress(env,Qt::LeftButton,Qt::NoModifier,pos);
             events.mouseMove(env,env->mapPoint(QPointF(.25,1)).toPoint());
             events.mouseRelease(env,Qt::LeftButton,Qt::NoModifier,env->mapPoint(QPointF(.25,1)).toPoint());
-            ok=ok&&ar->value()<=2&&read("chip_op3attack")==-1;
+            ok=ok&&ar->value()<=2&&read("chip_op3attack")==-1&&env->focusPolicy()==Qt::StrongFocus;
+            events.keyClick(env,Qt::Key_Left);ok=ok&&ar->value()>2&&read("chip_op3attack")==-1;
+            events.keyClick(env,Qt::Key_Right);ok=ok&&ar->value()<=2;
             apply->click();ok=ok&&read("chip_op3level")==23&&read("chip_op2level")==-1&&read("chip_op3attack")<=2&&read("chip_fmfeedback")==4;
             level->setValue(41);auto* external=obs_data_create();obs_data_set_int(external,"chip_op3level",17);
             obs_source_update(source,external);obs_data_release(external);
@@ -159,7 +161,9 @@ int main(int argc,char** argv){
         auto readWave=[&](const char* key){auto* s=obs_source_get_settings(source);std::string v=obs_data_get_string(s,key);obs_data_release(s);return v;};
         ok=ok&&waveCanvas&&waveCanvas->isVisible()&&flat&&factory&&sample&&sample->maximum()==15;
         if(waveCanvas&&flat&&factory&&sample&&apply&&reload){
-            flat->click();ok=ok&&readWave("chip_custom_gb").empty();
+            flat->click();ok=ok&&readWave("chip_custom_gb").empty()&&waveCanvas->focusPolicy()==Qt::StrongFocus;
+            events.keyClick(waveCanvas,Qt::Key_Up);ok=ok&&sample->value()==8&&readWave("chip_custom_gb").empty();
+            events.keyClick(waveCanvas,Qt::Key_Down);ok=ok&&sample->value()==7;
             apply->click();ok=ok&&readWave("chip_custom_gb")==[](){std::string out;for(int i=0;i<32;++i)out+="07";return out;}();
             events.qWait(250);auto* key=dialog->findChild<QPushButton*>("pianoKey0");
             events.mousePress(key,Qt::LeftButton);events.qWait(250);double silent=measure(350);events.mouseRelease(key,Qt::LeftButton);

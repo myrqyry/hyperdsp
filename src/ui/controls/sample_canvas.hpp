@@ -4,6 +4,8 @@
 #include <QWidget>
 #include <QPainter>
 #include <QMouseEvent>
+#include <QKeyEvent>
+#include <QFocusEvent>
 #include <QHideEvent>
 #include <QVector>
 #include <functional>
@@ -13,7 +15,7 @@ namespace hyperdsp::ui {
 class SampleCanvas final:public QWidget{
     QVector<unsigned> samples_;
     unsigned max_=15;
-    int last_=-1;unsigned lastValue_=0;
+    int last_=-1,selected_=0;unsigned lastValue_=0;
     std::function<void(int,unsigned)> edit_;
     QRectF plot()const{return QRectF(rect()).adjusted(14,12,-14,-12);}
     void drawAt(QPointF point){
@@ -27,7 +29,7 @@ class SampleCanvas final:public QWidget{
             for(int i=last_+step;i!=index;i+=step)
                 edit_(i,unsigned(std::lround(lastValue_+(double(value)-lastValue_)*double(i-last_)/(index-last_))));
         }
-        edit_(index,value);last_=index;lastValue_=value;
+        selected_=index;edit_(index,value);last_=index;lastValue_=value;
     }
 public:
     explicit SampleCanvas(QWidget* parent=nullptr):QWidget(parent){
@@ -38,10 +40,27 @@ public:
     void setSamples(QVector<unsigned> data,unsigned max){
         if(data.size()>1024||!max)return;
         for(auto& v:data)v=std::min(v,max);
-        samples_=std::move(data);max_=max;update();
+        samples_=std::move(data);max_=max;selected_=samples_.isEmpty()?0:std::clamp(selected_,0,int(samples_.size())-1);update();
     }
-    void setEdit(std::function<void(int,unsigned)> callback){edit_=std::move(callback);last_=-1;}
+    void setEdit(std::function<void(int,unsigned)> callback){
+        edit_=std::move(callback);last_=-1;setFocusPolicy(edit_?Qt::StrongFocus:Qt::NoFocus);
+        if(edit_)setToolTip("Draw with the mouse, Left/Right select a sample, Up/Down adjust its value. Exact numeric controls are below.");
+    }
 protected:
+    void focusInEvent(QFocusEvent* e)override{QWidget::focusInEvent(e);update();}
+    void focusOutEvent(QFocusEvent* e)override{QWidget::focusOutEvent(e);update();}
+    void keyPressEvent(QKeyEvent* e)override{
+        if(!edit_||samples_.isEmpty()){QWidget::keyPressEvent(e);return;}
+        if(e->key()==Qt::Key_Left)selected_=std::max(0,selected_-1);
+        else if(e->key()==Qt::Key_Right)selected_=std::min(int(samples_.size())-1,selected_+1);
+        else if(e->key()==Qt::Key_Up||e->key()==Qt::Key_Down){
+            auto value=samples_[selected_];
+            if(e->key()==Qt::Key_Up&&value<max_)++value;
+            else if(e->key()==Qt::Key_Down&&value>0)--value;
+            edit_(selected_,value);
+        }else{QWidget::keyPressEvent(e);return;}
+        update();e->accept();
+    }
     void paintEvent(QPaintEvent*)override{
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
         auto pal=palette();auto r=plot();
@@ -53,6 +72,10 @@ protected:
         for(int i=0;i<samples_.size();++i){
             double y=r.bottom()-r.height()*samples_[i]/max_;
             p.drawRect(QRectF(r.left()+i*w,y,std::max(1.,w-1),std::max(1.,r.bottom()-y)));
+        }
+        if(hasFocus()){
+            p.setPen(QPen(pal.text().color(),1.5));p.setBrush(Qt::NoBrush);
+            p.drawRect(QRectF(r.left()+selected_*w,r.top(),std::max(1.,w-1),r.height()));
         }
     }
     void mousePressEvent(QMouseEvent* e)override{

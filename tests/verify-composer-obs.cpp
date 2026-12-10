@@ -343,6 +343,10 @@ int main(int argc,char** argv){
         events.mouseMove(wave,QPoint(12+(wave->width()-24)/4,wave->height()/2));
         events.mouseRelease(wave,Qt::LeftButton,Qt::NoModifier,QPoint(12+(wave->width()-24)/4,wave->height()/2));
         ok=start->value()>=24&&start->value()<=26&&start->decimals()==1&&start->singleStep()==.1&&start->suffix()==" %"&&ok;
+        auto oldTrim=start->value();
+        ok=ok&&wave->focusPolicy()==Qt::StrongFocus;
+        events.keyClick(wave,Qt::Key_Right);ok=ok&&std::abs(start->value()-oldTrim-.1)<.0001;
+        events.keyClick(wave,Qt::Key_Period);events.keyClick(wave,Qt::Key_Left);ok=ok&&std::abs(end->value()-99.9)<.0001;
         start->setValue(10);end->setValue(90);pitch->setChecked(true);reverse->setChecked(true);tune->setValue(0);
         auto before=read();apply->click();events.qWait(50);
         ok=read()==before&&ok; // editor Apply changes the draft, not the source
