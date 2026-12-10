@@ -1,6 +1,7 @@
 #include <obs.h>
 #include <obs-module.h>
 #include <chrono>
+#include <atomic>
 #include <thread>
 #include <filesystem>
 #include <cstdio>
@@ -43,11 +44,18 @@ int main(int argc,char** argv){
     if(ok){
         obs_data_set_string(settings,"catalog_search","amplifier mono");
         obs_property_modified(search,settings);
+        std::atomic<unsigned> updates{0};
+        auto callback=[](void* p,calldata_t*){++*static_cast<std::atomic<unsigned>*>(p);};
+        auto* signals=obs_source_get_signal_handler(filter);
+        signal_handler_connect(signals,"update_properties",callback,&updates);
         obs_property_button_clicked(scan,nullptr);
         ok=ok&&std::string(obs_property_description(reload)).find("scan running")!=std::string::npos;
-        for(int i=0;i<100&&!fs::exists(output);++i)std::this_thread::sleep_for(std::chrono::milliseconds(50));
-        obs_property_button_clicked(reload,nullptr);
-        ok=ok&&fs::exists(output)&&obs_property_list_item_count(list)==2;
+        for(int i=0;i<100&&!updates;++i)std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        signal_handler_disconnect(signals,"update_properties",callback,&updates);
+        obs_properties_destroy(props);props=obs_source_properties(filter);
+        obs_properties_apply_settings(props,settings);
+        search=obs_properties_get(props,"catalog_search");list=obs_properties_get(props,"catalog_effect");
+        ok=ok&&updates>0&&fs::exists(output)&&obs_property_list_item_count(list)==2;
         const char* selected=ok?obs_property_list_item_string(list,1):nullptr;
         ok=ok&&selected&&std::string(selected).ends_with("\tamp_mono");
         obs_data_set_string(settings,"catalog_search","amplifier stereo");

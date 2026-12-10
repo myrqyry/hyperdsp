@@ -1371,7 +1371,7 @@ EffectBuilder::EffectBuilder(QWidget* parent,QString storagePath,QString bundled
 
     connect(tabs,&QTabWidget::currentChanged,this,[this](int index){if(index==3)refreshRoutes();});
     split->addWidget(tabs);split->setStretchFactor(0,1);split->setStretchFactor(1,1);root->addWidget(split,1);
-    status_=new QLabel;status_->setTextFormat(Qt::PlainText);status_->setWordWrap(true);root->addWidget(status_);
+    status_=new QLabel;status_->setObjectName("builderStatus");status_->setTextFormat(Qt::PlainText);status_->setWordWrap(true);root->addWidget(status_);
     connect(refresh,&QPushButton::clicked,this,[this]{refreshTargets();});
     connect(load,&QPushButton::clicked,this,[this]{loadTarget();});
     connect(search_,&QLineEdit::textChanged,this,[this]{refreshLibrary();});
@@ -1416,9 +1416,16 @@ EffectBuilder::EffectBuilder(QWidget* parent,QString storagePath,QString bundled
     message("Select a Graph filter or use Attach graph. Edits are drafts until Apply.");
     recoverAtStartup();refreshPresets();
     autosave_.setInterval(500);connect(&autosave_,&QTimer::timeout,this,[this]{saveRecovery();});autosave_.start();
+    catalogRevision_=CatalogScan::snapshot().revision;
     targetRefresh_.setInterval(1000);
     connect(&targetRefresh_,&QTimer::timeout,this,[this]{
-        if(isVisible()&&!target_->view()->isVisible()){refreshTargets();refreshAppliedStatus();}
+        if(isVisible()&&!target_->view()->isVisible()){
+            refreshTargets();refreshAppliedStatus();
+            auto scan=CatalogScan::snapshot();
+            if(catalogRevision_!=scan.revision){
+                catalogRevision_=scan.revision;inventory_=inventory();refreshLibrary();inspect();refreshMacros();message(qs(scan.status),scan.status.starts_with("Scan failed"));
+            }
+        }
     });
     targetRefresh_.start();
 }

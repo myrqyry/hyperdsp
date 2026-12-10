@@ -482,11 +482,12 @@ obs_properties_t* properties(void* p){
     obs_property_list_add_int(engine,"CLAP synthesizer (requires scanned plug-in)",clap_engine_id);
     auto* plugin=obs_properties_add_list(instrument,"clap_id","CLAP instrument",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
     populate_clap_instruments(plugin,static_cast<State*>(p));
-    obs_properties_add_button2(instrument,"scan_clap","Scan CLAP",[](obs_properties_t* props,obs_property_t*,void*){
-        auto msg=CatalogScan::start_clap();
+    obs_properties_add_button2(instrument,"scan_clap","Scan CLAP",[](obs_properties_t* props,obs_property_t*,void* raw){
+        auto* s=static_cast<State*>(raw);
+        auto msg=CatalogScan::start_clap(s?s->source:nullptr);
         if(auto* status=obs_properties_get(root_properties(props),"clap_scan_status"))obs_property_set_description(status,msg.c_str());
         return true;
-    },nullptr);
+    },p);
     obs_properties_add_text(instrument,"clap_scan_status",CatalogScan::status().c_str(),OBS_TEXT_INFO);
     obs_properties_add_button2(instrument,"reload_clap","Reload instruments",[](obs_properties_t* props,obs_property_t*,void* raw){
         auto* root=root_properties(props);

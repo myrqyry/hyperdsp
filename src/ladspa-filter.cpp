@@ -250,8 +250,10 @@ bool browse(obs_properties_t* props,obs_property_t*,obs_data_t* settings){
     browser->current=std::string(obs_data_get_string(settings,"library"))+"	"+obs_data_get_string(settings,"label");
     return fill_results(props,*browser);
 }
-bool start_scan(obs_properties_t* props,obs_property_t*,void*){
-    auto message=hyperdsp::CatalogScan::start();
+bool start_scan(obs_properties_t* props,obs_property_t*,void* raw){
+    auto* f=static_cast<Filter*>(raw);
+    auto message=hyperdsp::CatalogScan::start(f?f->source:nullptr);
+    if(auto* status=obs_properties_get(props,"catalog_status"))obs_property_set_description(status,message.c_str());
     auto* button=obs_properties_get(props,"catalog_reload");
     if(button){
         obs_property_set_long_description(button,message.c_str());
@@ -262,6 +264,7 @@ bool start_scan(obs_properties_t* props,obs_property_t*,void*){
 bool reload_catalog(obs_properties_t* props,obs_property_t*,void*){
     auto* browser=static_cast<CatalogBrowser*>(obs_properties_get_param(props));if(!browser)return false;
     auto status=hyperdsp::CatalogScan::status();
+    if(auto* info=obs_properties_get(props,"catalog_status"))obs_property_set_description(info,status.c_str());
     browser->entries=hyperdsp::read_catalog();fill_categories(props,*browser);fill_results(props,*browser);
     auto* button=obs_properties_get(props,"catalog_reload");
     if(button){
@@ -314,10 +317,12 @@ obs_properties_t* properties(void* p){
     auto* props=obs_properties_create();
     auto* browser=new CatalogBrowser;
     obs_properties_set_param(props,browser,[](void* v){delete static_cast<CatalogBrowser*>(v);});
-    auto* scan=obs_properties_add_button2(props,"catalog_scan","Scan installed effects",start_scan,nullptr);
+    auto* scan=obs_properties_add_button2(props,"catalog_scan","Scan installed effects",start_scan,p);
     obs_property_set_long_description(scan,"Explicitly probe installed LADSPA libraries in separate processes. Only scan trusted locations; this is not a security sandbox.");
     auto* reload=obs_properties_add_button2(props,"catalog_reload","Reload catalog",reload_catalog,nullptr);
     obs_property_set_long_description(reload,hyperdsp::CatalogScan::status().c_str());
+    auto* status=obs_properties_add_text(props,"catalog_status",hyperdsp::CatalogScan::status().c_str(),OBS_TEXT_INFO);
+    obs_property_text_set_info_word_wrap(status,true);
     auto* guide=obs_properties_add_text(props,"catalog_sources","Find more effects",OBS_TEXT_INFO);
     obs_property_text_set_info_word_wrap(guide,true);
     auto* collections=obs_properties_create();

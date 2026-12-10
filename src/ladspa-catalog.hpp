@@ -45,9 +45,11 @@ inline bool catalog_matches(const CatalogEntry& e,const std::string& query){
         platform::utf8_path(platform::native_path(e.path).filename())+" "+(e.channels==1?"mono":"stereo")+" ladspa",query);
 }
 struct CatalogScan {
-    static std::string start();
-    static std::string start_clap();
+    struct Snapshot {uint64_t revision;bool running;std::string status;};
+    static std::string start(obs_source_t* source=nullptr);
+    static std::string start_clap(obs_source_t* source=nullptr);
     static std::string start_lv2();
+    static Snapshot snapshot();
     static std::string status();
     static void stop();
 };

@@ -20,6 +20,7 @@
 #include <QPointer>
 #include <QThread>
 #include <QTimer>
+#include <QAbstractItemView>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QGridLayout>
@@ -182,6 +183,8 @@ class ComposerDialog final:public QDialog{
     }
 
     QTimer timer_;
+    QLabel* catalogStatus_=nullptr;
+    uint64_t catalogRevision_=0;
     static Song read(obs_source_t* source){
         Song result;auto* s=obs_source_get_settings(source);decode_song(obs_data_get_string(s,"song"),result);obs_data_release(s);return result;
     }
@@ -342,6 +345,14 @@ class ComposerDialog final:public QDialog{
         calldata_free(&d);obs_source_release(source);if(!ok)state_->setText("Source must be active and enabled.");
     }
     void poll(){
+        if(catalogStatus_&&isVisible()){
+            auto scan=CatalogScan::snapshot();
+            bool choosing=false;for(auto* engine:engines_)choosing|=engine&&engine->view()->isVisible();
+            if(scan.revision!=catalogRevision_&&!choosing){
+                catalogRevision_=scan.revision;for(unsigned t=0;t<song_tracks;++t)populateClap(t);refresh();
+            }
+            if(catalogStatus_->text()!=QString::fromStdString(scan.status))catalogStatus_->setText(QString::fromStdString(scan.status));
+        }
         auto* source=obs_weak_source_get_source(weak_);if(!source){close();return;}if(obs_source_removed(source)){obs_source_release(source);close();return;}
         auto current=read(source);bool conflict=current!=base_;
         if(conflict&&draft_==base_){base_=draft_=current;sync();conflict=false;}
@@ -452,8 +463,10 @@ public:
         rackLayout->addLayout(instruments);
 #ifdef __linux__
         auto* clapRow=new QHBoxLayout;auto* scan=button("songScanClap","Scan CLAP",clapRow);auto* reloadClap=button("songReloadClap","Reload instruments",clapRow);clapRow->addStretch();rackLayout->addLayout(clapRow);
-        connect(scan,&QPushButton::clicked,this,[this]{state_->setText(QString::fromStdString(CatalogScan::start_clap()));});
-        connect(reloadClap,&QPushButton::clicked,this,[this]{for(unsigned t=0;t<song_tracks;++t)populateClap(t);refresh();state_->setText(QString::fromStdString(CatalogScan::status()));});
+        catalogStatus_=new QLabel(QString::fromStdString(CatalogScan::status()));catalogStatus_->setObjectName("songClapScanStatus");catalogStatus_->setWordWrap(true);rackLayout->addWidget(catalogStatus_);
+        catalogRevision_=CatalogScan::snapshot().revision;
+        connect(scan,&QPushButton::clicked,this,[this]{catalogStatus_->setText(QString::fromStdString(CatalogScan::start_clap()));});
+        connect(reloadClap,&QPushButton::clicked,this,[this]{for(unsigned t=0;t<song_tracks;++t)populateClap(t);refresh();catalogStatus_->setText(QString::fromStdString(CatalogScan::status()));});
 #endif
         auto* brush=new QHBoxLayout;
         pattern_=new QComboBox;pattern_->setObjectName("songPattern");for(unsigned i=0;i<song_patterns;++i)pattern_->addItem(QString("Pattern %1").arg(i+1));

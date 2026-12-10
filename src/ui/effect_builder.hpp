@@ -115,6 +115,7 @@ private:
     bool statusError_=false,themeRefreshPending_=false;
     void scheduleThemeRefresh();
     QTimer targetRefresh_;
+    uint64_t catalogRevision_=0;
     void refreshTargets();
     void attachGraph(const QString& parentId);
     void refreshLibrary();

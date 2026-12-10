@@ -201,7 +201,9 @@ int main(int argc,char** argv){
                     scan->click();
                     for(int i=0;i<250&&hyperdsp::CatalogScan::status().starts_with("Qualifying");++i)widget_events.qWait(20);
                     scanned=hyperdsp::CatalogScan::status().starts_with("Scan finished")&&QFileInfo::exists(path);
-                    reload->click();
+                    auto* catalogStatus=builder.findChild<QLabel*>("builderStatus");
+                    for(int i=0;i<100&&catalogStatus&&!catalogStatus->text().contains("Catalog updated");++i)widget_events.qWait(20);
+                    scanned=scanned&&catalogStatus&&catalogStatus->text().contains("Catalog updated")&&builder.draft()==original;
                     auto fresh=hyperdsp::read_lv2_catalog();
                     scanned=scanned&&fresh.size()==2&&fresh[0].effect_id()==fixtures[0].effect_id()&&fresh[1].effect_id()==fixtures[1].effect_id();
                     hyperdsp::CatalogScan::stop();
@@ -931,6 +933,12 @@ int main(int argc,char** argv){
                 widget_events.mouseClick(renderAudition,Qt::LeftButton);
                 for(int i=0;i<150&&!renderAudition->isEnabled();++i)widget_events.qWait(20);
                 auditioned=auditionStatus->text().startsWith("Ready")&&!dry->isEnabled()&&!wet->isEnabled();
+                // Once explicitly rendered, draft edits regenerate isolated A/B without playing.
+                auto changed=draft;auto nodes=changed.value("nodes").toArray();auto node=nodes[0].toObject();auto params=node["params"].toObject();params["gain_db"]=-12;node["params"]=params;nodes[0]=node;changed["nodes"]=nodes;
+                builder.setDraft(changed);widget_events.qWait(120);
+                auditioned=auditioned&&!dry->isEnabled()&&!wet->isEnabled()&&!stop->isEnabled();
+                for(int i=0;i<150&&!auditionStatus->text().startsWith("Ready");++i)widget_events.qWait(20);
+                auditioned=auditioned&&auditionStatus->text().startsWith("Ready")&&!stop->isEnabled();
                 // Missing or stale output identities must fail closed, never
                 // fall through to the system default. No physical device opened.
                 auto* refreshDevices=builder.findChild<QPushButton*>("refreshAuditionDevices");
@@ -1005,7 +1013,9 @@ int main(int argc,char** argv){
                 if(qEnvironmentVariableIsSet("HYPERDSP_BUILDER_SCREENSHOT"))
                     builder.grab().save(qEnvironmentVariable("HYPERDSP_BUILDER_SCREENSHOT")+".audition.png");
                 draft["output"]=9;builder.setDraft(draft);widget_events.qWait(150);
-                auditioned=auditioned&&!dry->isEnabled()&&!wet->isEnabled()&&auditionStatus->text().contains("changed");
+                auditioned=auditioned&&!dry->isEnabled()&&!wet->isEnabled()&&!stop->isEnabled();
+                for(int i=0;i<150&&!auditionStatus->text().startsWith("Error");++i)widget_events.qWait(20);
+                auditioned=auditioned&&auditionStatus->text().startsWith("Error");
                 data=obs_source_get_settings(filter);auditioned=auditioned&&accepted==obs_data_get_string(data,"graph_json");obs_data_release(data);
             }
             std::printf("BUILDER_AUDITION_PASS=%d\n",auditioned);ok=ok&&auditioned;

@@ -43,6 +43,16 @@ class AuditionPanel final:public QWidget {
     double hz_=0,db_=0;
     unsigned rate_=0,channels_=0;
     bool ready_=false,stopping_=false,playbackTimedOut_=false;
+    bool autoRender_=false,rerenderPending_=false;
+    QByteArray observed_;
+    std::chrono::steady_clock::time_point rerenderAt_;
+    QByteArray signature()const{
+        obs_audio_info ai{};
+        if(signal_->currentIndex()!=int(AuditionSignal::File))obs_get_audio_info(&ai);
+        QJsonArray parts{QString::fromUtf8(draft_()),signal_->currentIndex(),frequency_->value(),level_->value(),path_,
+                         int(ai.samples_per_sec),int(get_audio_channels(ai.speakers))};
+        return QJsonDocument(parts).toJson(QJsonDocument::Compact);
+    }
     static QString playbackHelper(){
         const auto* binary=obs_get_module_binary_path(obs_current_module());
         if(!binary)return {};
@@ -93,13 +103,21 @@ class AuditionPanel final:public QWidget {
     }
     void invalidate(){
         if(!ready_)return;
-        stopPlayback();ready_=false;result_={};status_->setText("Draft or signal changed — render again.");buttons();
+        stopPlayback();ready_=false;result_={};status_->setText("Draft or signal changed — refreshing isolated A/B…");buttons();
     }
     void poll(){
+        if(autoRender_){
+            auto current=signature();
+            if(current!=observed_){
+                observed_=std::move(current);rerenderPending_=true;
+                rerenderAt_=std::chrono::steady_clock::now()+std::chrono::milliseconds(300);
+                invalidate();
+            }
+        }
         if(future_.valid()&&future_.wait_for(std::chrono::seconds(0))==std::future_status::ready){
             try{result_=future_.get();}catch(const std::exception& e){result_={};result_.error=e.what();}
             ready_=result_.ok&&matches();
-            if(!matches())status_->setText("Draft or signal changed — render again.");
+            if(!matches())status_->setText("Draft or signal changed — refreshing isolated A/B…");
             else if(!result_.ok)status_->setText("Error: "+QString::fromStdString(result_.error));
             else{
                 auto frames=result_.dry.size()/result_.channels;
@@ -115,9 +133,12 @@ class AuditionPanel final:public QWidget {
             buttons();
         }
         if(ready_&&!matches())invalidate();
+        if(autoRender_&&rerenderPending_&&isVisible()&&!future_.valid()&&playback_.state()==QProcess::NotRunning&&
+            std::chrono::steady_clock::now()>=rerenderAt_)render();
     }
     void render(){
         if(future_.valid()||playback_.state()!=QProcess::NotRunning)return;
+        autoRender_=true;rerenderPending_=false;observed_=signature();
         captured_=draft_();capturedPath_=path_;kind_=signal_->currentIndex();hz_=frequency_->value();db_=level_->value();
         obs_audio_info ai{};
         if(kind_!=int(AuditionSignal::File)&&!obs_get_audio_info(&ai)){status_->setText("Error: OBS audio format unavailable");return;}
@@ -189,7 +210,7 @@ public:
         auto* transport=new QHBoxLayout;
         auto make=[&](const char* label,const char* name){auto* b=new QPushButton(label);b->setObjectName(name);transport->addWidget(b);return b;};
         render_=make("Render","renderAudition");dry_=make("A · Dry","playDry");wet_=make("B · Wet","playWet");stop_=make("Stop","stopAudition");root->addLayout(transport);
-        status_=new QLabel("Render the draft, then select a playback device.");status_->setObjectName("auditionStatus");status_->setWordWrap(true);status_->setTextFormat(Qt::PlainText);root->addWidget(status_);
+        status_=new QLabel("Render the draft once to enable automatic refresh. Select a playback device to listen.");status_->setObjectName("auditionStatus");status_->setWordWrap(true);status_->setTextFormat(Qt::PlainText);root->addWidget(status_);
         auto* warning=new QLabel("Preview bypasses the OBS mixer. Desktop audio capture can still record the selected device. Use an uncaptured output. Both versions share a −12 dBFS digital peak ceiling; start quiet. Scanned CLAP effects run trusted code inside OBS on a separate draft instance (Linux).");
         warning->setWordWrap(true);root->addWidget(warning);
         auto updateSignal=[=,this]{

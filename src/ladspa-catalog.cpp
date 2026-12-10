@@ -2,22 +2,58 @@
 #include "lv2-catalog.hpp"
 #include "platform/scan_process.hpp"
 #include <mutex>
+#include <thread>
+#include <condition_variable>
+#include <chrono>
 namespace hyperdsp {
+enum class ScanFormat {ladspa,clap,lv2};
 namespace {
 std::mutex mutex;
+std::condition_variable cv;
 platform::ScanProcess child;
 std::string state="Ready to scan trusted installed effects.";
-void reap(){
-    auto result=child.poll();
-    if(result==platform::ScanResult::success)state="Scan finished. Reload catalog to see results.";
-    else if(result==platform::ScanResult::failed)state="Scan failed. Previous catalog preserved if available; see OBS log.";
+uint64_t revision=0;
+bool running=false;
+ScanFormat activeFormat=ScanFormat::ladspa;
+std::vector<obs_weak_source_t*> watchers;
+std::jthread monitor;
+void watch(obs_source_t* source){
+    if(!source)return;
+    auto* weak=obs_source_get_weak_source(source);
+    if(!weak)return;
+    if(std::find(watchers.begin(),watchers.end(),weak)!=watchers.end())obs_weak_source_release(weak);
+    else watchers.push_back(weak);
+}
+void monitor_scans(std::stop_token stop){
+    using namespace std::chrono_literals;
+    std::unique_lock lock(mutex);
+    while(!stop.stop_requested()){
+        cv.wait_for(lock,100ms,[&]{return stop.stop_requested()||running;});
+        if(stop.stop_requested())break;
+        if(!running)continue;
+        auto result=child.poll();
+        if(result==platform::ScanResult::running){
+            cv.wait_for(lock,100ms,[&]{return stop.stop_requested();});continue;
+        }
+        running=false;++revision;
+        state=result==platform::ScanResult::success?"Scan finished. Catalog updated.":"Scan failed. Previous catalog preserved if available; see OBS log.";
+        auto notify=std::move(watchers);watchers.clear();
+        lock.unlock();
+        for(auto* weak:notify){
+            if(auto* source=obs_weak_source_get_source(weak)){
+                if(!obs_source_removed(source))obs_source_update_properties(source);
+                obs_source_release(source);
+            }
+            obs_weak_source_release(weak);
+        }
+        lock.lock();
+    }
 }
 }
-enum class ScanFormat {ladspa,clap,lv2};
-static std::string start_scan(ScanFormat format){
+static std::string start_scan(ScanFormat format,obs_source_t* source=nullptr){
     const bool clap=format==ScanFormat::clap,lv2=format==ScanFormat::lv2;
-    std::lock_guard lock(mutex);reap();
-    if(child.poll()==platform::ScanResult::running)return state;
+    std::lock_guard lock(mutex);
+    if(running){if(format==activeFormat)watch(source);return state;}
     namespace fs=std::filesystem;
     const char* binary=obs_get_module_binary_path(obs_current_module());
     if(!binary)return state="Scanner location unavailable.";
@@ -55,14 +91,25 @@ static std::string start_scan(ScanFormat format){
     if(clap)args.push_back("--inspect");
     int rc=child.start(python,std::move(args));
     if(rc){blog(LOG_WARNING,"[HyperDSP] External effect scanner launch failed: %d",rc);return state="Could not start scanner (Python 3 required).";}
-    return state=lv2?"Qualifying installed LV2 effects. Click Reload catalog when ready.":clap?"Scanning installed CLAP effects. Click Reload catalog when ready.":"Scanning installed effects. Click Reload catalog when ready.";
+    running=true;activeFormat=format;watch(source);
+    if(!monitor.joinable()){
+        try{monitor=std::jthread(monitor_scans);}
+        catch(...){child.stop();running=false;for(auto* weak:watchers)obs_weak_source_release(weak);watchers.clear();return state="Could not start scan monitor.";}
+    }
+    cv.notify_all();
+    return state=lv2?"Qualifying installed LV2 effects.":clap?"Scanning installed CLAP effects.":"Scanning installed effects.";
 }
-std::string CatalogScan::start(){return start_scan(ScanFormat::ladspa);}
-std::string CatalogScan::start_clap(){return start_scan(ScanFormat::clap);}
+std::string CatalogScan::start(obs_source_t* source){return start_scan(ScanFormat::ladspa,source);}
+std::string CatalogScan::start_clap(obs_source_t* source){return start_scan(ScanFormat::clap,source);}
 std::string CatalogScan::start_lv2(){return start_scan(ScanFormat::lv2);}
-std::string CatalogScan::status(){std::lock_guard lock(mutex);reap();return state;}
+CatalogScan::Snapshot CatalogScan::snapshot(){std::lock_guard lock(mutex);return {revision,running,state};}
+std::string CatalogScan::status(){return snapshot().status;}
 void CatalogScan::stop(){
-    std::lock_guard lock(mutex);reap();
+    if(monitor.joinable()){monitor.request_stop();cv.notify_all();monitor.join();}
+    std::lock_guard lock(mutex);
     child.stop();
+    if(running){running=false;++revision;state="Scan stopped.";}
+    for(auto* weak:watchers)obs_weak_source_release(weak);
+    watchers.clear();
 }
 }
