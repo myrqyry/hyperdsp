@@ -115,8 +115,14 @@ int main(int argc,char** argv){
     std::this_thread::sleep_for(100ms);CHECK(c.frames==0); // never speak on load
     // Default package has neither historical helper nor proprietary disk.
     obs_data_set_string(d,"engine","echo_ii");obs_source_update(s,d);
+    std::atomic<unsigned> refreshes{0};
+    auto refresh=[](void* p,calldata_t*){++*static_cast<std::atomic<unsigned>*>(p);};
+    auto* signals=obs_source_get_signal_handler(s);
+    signal_handler_connect(signals,"update_properties",refresh,&refreshes);
     CHECK(click(s,"speak"));
     CHECK(wait_for([&]{return status(s)=="Echo II helper unavailable"||status(s)=="Echo II Textalker disk required";}));
+    CHECK(wait_for([&]{return refreshes>0;}));
+    signal_handler_disconnect(signals,"update_properties",refresh,&refreshes);
     CHECK(c.frames==0);
     obs_data_set_string(d,"engine","sam");obs_source_update(s,d);
     CHECK(!action(s,"replay")&&!action(s,"unknown"));

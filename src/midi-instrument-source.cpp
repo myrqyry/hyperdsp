@@ -195,8 +195,12 @@ struct State{
                     if(input){MidiQueue ignored;input->drain(ignored);}
                 }catch(const std::exception& e){result=e.what();engine.reset();input.reset();}
                 cfg=std::move(change);applied=generation;
-                std::lock_guard lock(mutex);
-                if(revision==generation){ready=bool(engine);raw_midi=raw;status=std::move(result);client=input?input->client():-1;port=input?input->port():-1;}
+                bool refresh=false;
+                {
+                    std::lock_guard lock(mutex);
+                    if(!closing&&revision==generation){ready=bool(engine);raw_midi=raw;status=std::move(result);client=input?input->client():-1;port=input?input->port():-1;refresh=true;}
+                }
+                if(refresh&&!obs_source_removed(source))obs_source_update_properties(source);
                 continue;
             }
             if(!engine||!playing)continue;
@@ -215,8 +219,12 @@ struct State{
             if(!engine->render(l.data(),r.data(),frames)){l.fill(0);r.fill(0);}
             if(!engine->healthy()){
                 engine.reset();events.panic();
-                std::lock_guard lock(mutex);
-                if(revision==applied){ready=false;queue.panic();status="CLAP processing stopped; Retry instrument to recover";}
+                bool refresh=false;
+                {
+                    std::lock_guard lock(mutex);
+                    if(!closing&&revision==applied){ready=false;queue.panic();status="CLAP processing stopped; Retry instrument to recover";refresh=true;}
+                }
+                if(refresh&&!obs_source_removed(source))obs_source_update_properties(source);
                 continue;
             }
             for(unsigned i=0;i<frames;++i){l[i]=std::isfinite(l[i])?std::clamp(l[i],-1.f,1.f):0;r[i]=std::isfinite(r[i])?std::clamp(r[i],-1.f,1.f):0;}

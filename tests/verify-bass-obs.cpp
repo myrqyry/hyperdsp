@@ -61,6 +61,14 @@ int main(int argc,char**argv){
             calldata_free(&d);if(ready)return true;std::this_thread::sleep_for(10ms);}
         return false;
     };
+    std::atomic<unsigned> refreshes{0};
+    auto refresh=[](void* p,calldata_t*){++*static_cast<std::atomic<unsigned>*>(p);};
+    auto* signals=obs_source_get_signal_handler(source);
+    signal_handler_connect(signals,"update_properties",refresh,&refreshes);
+    ok=wait_ready()&&action("retry")&&wait_ready()&&ok;
+    for(unsigned i=0;i<100&&!refreshes;++i)std::this_thread::sleep_for(10ms);
+    ok=ok&&refreshes>0;
+    signal_handler_disconnect(signals,"update_properties",refresh,&refreshes);
     for(unsigned p=0;p<6;++p){
         obs_data_set_int(s,"bass_preset",p);obs_source_update(source,s);
         bool ready=wait_ready();bool admitted=ready&&midi(0x90,45,110);

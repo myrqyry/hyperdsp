@@ -81,6 +81,7 @@ void* create(obs_data_t* s,obs_source_t*){
 void destroy(void* ptr){delete static_cast<NativeSource*>(ptr);}
 const char* name(void*){return "HyperDSP Filter";}
 bool visibility(obs_properties_t* p,obs_property_t*,obs_data_t* s){
+    while(auto* parent=obs_properties_get_parent(p))p=parent;
     const auto mode=obs_data_get_int(s,"mode");
     const auto source=obs_data_get_int(s,"mod_source");
     auto show=[&](const char* k,bool yes){if(auto* prop=obs_properties_get(p,k))obs_property_set_visible(prop,yes);};
@@ -148,6 +149,8 @@ obs_properties_t* properties(void*){
     obs_parameters::add(p,native_parameters[4]);
     obs_parameters::add(p,native_parameters[5]);
     obs_parameters::add(p,native_parameters[6]);
+    auto* root=p;p=obs_properties_create();
+    obs_properties_add_group(root,"modulation_routes","Modulation & sidechain routes",OBS_GROUP_NORMAL,p);
     auto* source=list("mod_source","Modulation source",{"Off","LFO","Input envelope","Bass energy (<250 Hz)","Mid energy (250–2500 Hz)","Treble energy (>2500 Hz)","Sound category / pitch","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak","Audience participation (Synapse)","Music · beat","Music · accent","Music · vocal phrase","Music · lyric emphasis","Music · chorus power","Music · breakdown relief","Music · transition fill","Music · silence tension"});
     list("mod_target","Modulation target",{"Cutoff","Resonance (Q)","EQ gain","Wet / dry","Output amplitude"});
     list("wave_shape","Waveform",{"Sine","Triangle","Square","Saw"});
@@ -187,7 +190,7 @@ obs_properties_t* properties(void*){
     }
     obs_property_set_modified_callback(mode,visibility);
     obs_property_set_modified_callback(source,visibility);
-    return p;
+    return root;
 }
 obs_audio_data* process(void* ptr,obs_audio_data* audio){
     auto* f=static_cast<NativeSource*>(ptr);

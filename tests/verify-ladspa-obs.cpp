@@ -88,6 +88,9 @@ int main(int argc,char**argv) {
     if(!source||!filter)return 6;
     auto* props=obs_source_properties(filter);
     bool prop_ok=props && obs_properties_get(props,"port_0") && obs_properties_get(props,"mix") && obs_properties_get(props,"input_db") && obs_properties_get(props,"output_db") && obs_properties_get(props,"lfo_target") && obs_properties_get(props,"lfo_rate") && obs_properties_get(props,"lfo_depth");
+    prop_ok=prop_ok&&obs_properties_get(props,"modulation_routes")&&obs_properties_get(props,"legacy_lfo");
+    obs_properties_apply_settings(props,settings);
+    prop_ok=prop_ok&&!obs_property_visible(obs_properties_get(props,"lfo_rate"));
     auto* browser=props?obs_properties_get(props,"catalog_effect"):nullptr;
     auto* search=props?obs_properties_get(props,"catalog_search"):nullptr;
     auto* category=props?obs_properties_get(props,"catalog_category"):nullptr;

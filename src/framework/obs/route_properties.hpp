@@ -56,6 +56,7 @@ inline void update_flow(obs_property_t* flow,bool active,const std::string& from
     obs_property_set_description(flow,text.c_str());
 }
 inline bool visibility(obs_properties_t* p,obs_property_t*,obs_data_t* s){
+    while(auto* parent=obs_properties_get_parent(p))p=parent;
     for(unsigned i=0;i<modulation_slots;++i){
         auto k=[&](const char* f){return key(i,f);};
         auto src=obs_data_get_int(s,k("source").c_str());
@@ -74,7 +75,9 @@ inline bool visibility(obs_properties_t* p,obs_property_t*,obs_data_t* s){
     }
     return true;
 }
-inline void add(obs_properties_t* p,std::initializer_list<const char*> targets,const char* amount_description){
+inline void add(obs_properties_t* root,std::initializer_list<const char*> targets,const char* amount_description){
+    auto* p=obs_properties_create();
+    obs_properties_add_group(root,"modulation_routes","Modulation & sidechain routes",OBS_GROUP_NORMAL,p);
     for(unsigned i=0;i<modulation_slots;++i){
         auto k=[&](const char* f){return key(i,f);};
         auto prefix="Route "+std::to_string(i+1)+" · ";

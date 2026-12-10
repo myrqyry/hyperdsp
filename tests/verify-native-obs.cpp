@@ -88,7 +88,7 @@ int main(int argc,char**argv){
     bool controls=props&&obs_property_list_item_count(obs_properties_get(props,"mode"))==10 &&
         obs_properties_get(props,"frequency")&&obs_properties_get(props,"q")&&
         obs_properties_get(props,"stages")&&obs_properties_get(props,"alignment")&&obs_properties_get(props,"mod_source")&&
-        obs_properties_get(props,"mod_target")&&obs_properties_get(props,"band_sensitivity")&&obs_properties_get(props,"mix");
+        obs_properties_get(props,"modulation_routes")&&obs_properties_get(props,"mod_target")&&obs_properties_get(props,"band_sensitivity")&&obs_properties_get(props,"mix");
     if(props)obs_properties_destroy(props);
     obs_source_filter_add(source,filter);
     obs_set_output_source(1,source);

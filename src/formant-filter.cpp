@@ -41,6 +41,7 @@ void* create(obs_data_t* s,obs_source_t*){auto f=std::make_unique<Source>();upda
 void destroy(void* p){delete static_cast<Source*>(p);}
 const char* name(void*){return "HyperDSP Formant";}
 bool visibility(obs_properties_t* p,obs_property_t* prop,obs_data_t* s){
+    while(auto* parent=obs_properties_get_parent(p))p=parent;
     auto mode=obs_data_get_int(s,"mode");
     auto show=[&](const char* key,bool visible){obs_property_set_visible(obs_properties_get(p,key),visible);};
     for(auto k:{"from","to","morph"})show(k,mode==1);

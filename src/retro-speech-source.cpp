@@ -179,8 +179,12 @@ struct State {
     const char* status="Ready";
     bool current(uint64_t g)const{return generation.load(std::memory_order_acquire)==g;}
     void report(uint64_t g,const char* value){
-        std::lock_guard lock(mutex);
-        if(current(g))status=value;
+        bool changed=false;
+        {
+            std::lock_guard lock(mutex);
+            if(!closing&&current(g)&&std::string_view(status)!=value){status=value;changed=true;}
+        }
+        if(changed&&!obs_source_removed(source))obs_source_update_properties(source);
     }
     bool stop(){
         std::lock_guard lock(mutex);

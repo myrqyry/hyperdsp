@@ -290,6 +290,7 @@ bool manual_modified(obs_properties_t* props,obs_property_t* prop,obs_data_t* se
     browse(props,prop,settings);return modified(props,prop,settings);
 }
 bool reactive_visibility(obs_properties_t* props,obs_property_t*,obs_data_t* settings){
+    while(auto* parent=obs_properties_get_parent(props))props=parent;
     for(unsigned slot=0;slot<route_count;++slot){
         const auto source=obs_data_get_int(settings,route_key(slot,"source").c_str());
         auto show=[&](const char* field,bool yes){if(auto* p=obs_properties_get(props,route_key(slot,field).c_str()))obs_property_set_visible(p,yes);};
@@ -349,39 +350,48 @@ obs_properties_t* properties(void* p){
     auto* output=obs_properties_add_float_slider(props,"output_db","Output gain",-24.,24.,.1);
     obs_property_float_set_suffix(input," dB");
     obs_property_float_set_suffix(output," dB");
+    auto* routes=obs_properties_create();
+    obs_properties_add_group(props,"modulation_routes","Modulation & sidechain routes",OBS_GROUP_NORMAL,routes);
     const char* sources[]={"Off","LFO","Input envelope","Bass energy","Mid energy","Treble energy","Sound category / pitch","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak","Audience participation (Synapse)","Music · beat","Music · accent","Music · vocal phrase","Music · lyric emphasis","Music · chorus power","Music · breakdown relief","Music · transition fill","Music · silence tension"};
     const char* shapes[]={"Sine","Triangle","Square","Saw"};
     for(unsigned slot=0;slot<route_count;++slot){
         const std::string title="Route "+std::to_string(slot+1)+" · ";
         auto field=[&](const char* name){return route_key(slot,name);};
-        auto* reactive=obs_properties_add_list(props,field("source").c_str(),(title+"Source").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+        auto* reactive=obs_properties_add_list(routes,field("source").c_str(),(title+"Source").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
         for(int i=0;i<=hyperdsp::music_source_last;++i)obs_property_list_add_int(reactive,sources[i],i);
-        obs_properties_add_list(props,field("target").c_str(),(title+"Destination").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
-        auto* amount=obs_properties_add_float(props,field("amount").c_str(),(title+"Amount").c_str(),-10000,10000,.01);
+        obs_properties_add_list(routes,field("target").c_str(),(title+"Destination").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+        auto* amount=obs_properties_add_float(routes,field("amount").c_str(),(title+"Amount").c_str(),-10000,10000,.01);
         obs_property_set_long_description(amount,"Signed parameter units. Mix/output amount is bounded to ±1. Contributions to the same destination are summed before clamping.");
-        auto* shape=obs_properties_add_list(props,field("shape").c_str(),(title+"Waveform").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+        auto* shape=obs_properties_add_list(routes,field("shape").c_str(),(title+"Waveform").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
         for(int i=0;i<4;++i)obs_property_list_add_int(shape,shapes[i],i);
-        obs_properties_add_float_slider(props,field("rate").c_str(),(title+"Rate (Hz)").c_str(),.05,20,.05);
-        obs_properties_add_float_slider(props,field("attack").c_str(),(title+"Attack (ms)").c_str(),1,200,1);
-        obs_properties_add_float_slider(props,field("release").c_str(),(title+"Release (ms)").c_str(),10,2000,10);
-        obs_properties_add_float_slider(props,field("sensitivity").c_str(),(title+"Sensitivity (dB)").c_str(),-24,24,.1);
-        auto* ch=obs_properties_add_list(props,field("sound_channel").c_str(),(title+"Sound signal").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+        obs_properties_add_float_slider(routes,field("rate").c_str(),(title+"Rate (Hz)").c_str(),.05,20,.05);
+        obs_properties_add_float_slider(routes,field("attack").c_str(),(title+"Attack (ms)").c_str(),1,200,1);
+        obs_properties_add_float_slider(routes,field("release").c_str(),(title+"Release (ms)").c_str(),10,2000,10);
+        obs_properties_add_float_slider(routes,field("sensitivity").c_str(),(title+"Sensitivity (dB)").c_str(),-24,24,.1);
+        auto* ch=obs_properties_add_list(routes,field("sound_channel").c_str(),(title+"Sound signal").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
         obs_property_list_add_string(ch,"Choose Sound signal","");
-        obs_properties_add_text(props,field("sound_category").c_str(),(title+"Sound metric (exact label)").c_str(),OBS_TEXT_DEFAULT);
-        obs_properties_add_list(props,field("sight_channel").c_str(),(title+"Sight input").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
-        auto* audio=obs_properties_add_list(props,field("audio_source").c_str(),(title+"Sidechain source").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+        obs_properties_add_text(routes,field("sound_category").c_str(),(title+"Sound metric (exact label)").c_str(),OBS_TEXT_DEFAULT);
+        obs_properties_add_list(routes,field("sight_channel").c_str(),(title+"Sight input").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+        auto* audio=obs_properties_add_list(routes,field("audio_source").c_str(),(title+"Sidechain source").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
         obs_property_list_add_string(audio,"Choose audio source","");
-        hyperdsp::obs_routes::add_flow(props,field("flow"));
-        for(auto* prop:{reactive,obs_properties_get(props,field("target").c_str()),amount,audio})obs_property_set_modified_callback(prop,reactive_visibility);
+        hyperdsp::obs_routes::add_flow(routes,field("flow"));
+        for(auto* prop:{reactive,obs_properties_get(routes,field("target").c_str()),amount,audio})obs_property_set_modified_callback(prop,reactive_visibility);
     }
     fill_targets(props,nullptr);
-    auto* lfo=obs_properties_add_list(props,"lfo_target","LFO target",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+    auto* legacy=obs_properties_create();
+    obs_properties_add_group(props,"legacy_lfo","Legacy LFO (existing scenes)",OBS_GROUP_NORMAL,legacy);
+    auto* lfo=obs_properties_add_list(legacy,"lfo_target","LFO target",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
     obs_property_list_add_int(lfo,"Off",0);
     obs_property_list_add_int(lfo,"Wet / dry",1);
     obs_property_list_add_int(lfo,"Output amplitude (tremolo)",2);
-    auto* rate=obs_properties_add_float_slider(props,"lfo_rate","LFO rate",.05,20.,.05);
+    auto* rate=obs_properties_add_float_slider(legacy,"lfo_rate","LFO rate",.05,20.,.05);
     obs_property_float_set_suffix(rate," Hz");
-    auto* depth=obs_properties_add_float_slider(props,"lfo_depth","LFO depth",0.,1.,.01);
+    auto* depth=obs_properties_add_float_slider(legacy,"lfo_depth","LFO depth",0.,1.,.01);
+    obs_property_set_modified_callback(lfo,[](obs_properties_t* p,obs_property_t*,obs_data_t* s){
+        const bool enabled=obs_data_get_int(s,"lfo_target")!=0;
+        obs_property_set_visible(obs_properties_get(p,"lfo_rate"),enabled);
+        obs_property_set_visible(obs_properties_get(p,"lfo_depth"),enabled);return true;
+    });
     obs_property_set_long_description(depth,"Sine modulation, shared phase across channels. Wet/dry is clamped to 0–1; amplitude modulation multiplies the output by 1 + depth × sine.");
     obs_property_set_long_description(wet,"0 = dry, 1 = wet. Input and output gain remain active with a valid effect; missing effects bypass unmodified. No latency compensation.");
     obs_property_set_modified_callback(path,manual_modified);
