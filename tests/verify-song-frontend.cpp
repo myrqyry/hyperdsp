@@ -20,6 +20,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QDoubleSpinBox>
 #include <QComboBox>
 OBS_DECLARE_MODULE()
 static obs_source_t* source=nullptr;
@@ -71,7 +72,7 @@ static void run(){
             auto* sampler=editor->findChild<QDialog*>("songSamplerEditor");
             check("inline_sampler",sampler&&!sampler->isWindow()&&sampler->isVisible()&&sampler->findChild<QLabel*>("songSampleInfo")->text().contains("seconds"));
             if(sampler){
-                sampler->findChild<QSpinBox*>("songSampleStart")->setValue(100);
+                sampler->findChild<QDoubleSpinBox*>("songSampleStart")->setValue(10);
                 host->grab().save(QString::fromLocal8Bit(qgetenv("VISUAL_EVIDENCE"))+"/native-sequencer-sampler.png");
                 sampler->findChild<QPushButton*>("songSampleApply")->click();
             }

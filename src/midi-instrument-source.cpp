@@ -228,7 +228,7 @@ struct State{
         }
     }
 };
-void defaults(obs_data_t* s){obs_data_set_default_int(s,"engine",bass_engine_id);obs_data_set_default_int(s,"chip_preset",0);obs_data_set_default_bool(s,"chip_mono",false);obs_data_set_default_double(s,"gain",.3);obs_data_set_default_bool(s,"alsa_midi",false);for(const auto& spec:chip_setting_specs)obs_data_set_default_int(s,spec.key,-1);obs_data_set_default_int(s,"bass_preset",0);for(auto& f:bass_fields)obs_data_set_default_double(s,f.key,-1);}
+void defaults(obs_data_t* s){obs_data_set_default_int(s,"engine",bass_engine_id);obs_data_set_default_int(s,"chip_preset",0);obs_data_set_default_bool(s,"show_register_overrides",false);obs_data_set_default_bool(s,"chip_mono",false);obs_data_set_default_double(s,"gain",.3);obs_data_set_default_bool(s,"alsa_midi",false);for(const auto& spec:chip_setting_specs)obs_data_set_default_int(s,spec.key,-1);obs_data_set_default_int(s,"bass_preset",0);for(auto& f:bass_fields)obs_data_set_default_double(s,f.key,-1);}
 void update(void* p,obs_data_t* s){
     Config c;c.path=obs_data_get_string(s,"soundfont");double gain=obs_data_get_double(s,"gain");c.gain=float(std::isfinite(gain)?std::clamp(gain,0.,1.):.3);
     auto selected=obs_data_get_int(s,"engine");
@@ -365,7 +365,7 @@ std::string choice_label(ChipKind kind,ChipSetting f,int v){
     default:return std::to_string(v);
     }
 }
-void update_chip_controls(obs_properties_t* props,int64_t engine){
+void update_chip_controls(obs_properties_t* props,int64_t engine,bool expanded=false){
     bool any[std::size(chip_panels)]{};
     for(unsigned f=0;f<unsigned(ChipSetting::Count);++f){
         const auto& spec=chip_setting_specs[f];
@@ -373,7 +373,7 @@ void update_chip_controls(obs_properties_t* props,int64_t engine){
         int max=engine>0&&engine<=chip_count?chip_setting_max(ChipKind(engine-1),field):-1;
         auto* prop=obs_properties_get(props,spec.key);
         if(!prop)continue;
-        obs_property_set_visible(prop,max>=0);
+        obs_property_set_visible(prop,max>=0&&expanded);
         if(max>=0){
             if(chip_choice(field)){
                 obs_property_list_clear(prop);
@@ -383,9 +383,9 @@ void update_chip_controls(obs_properties_t* props,int64_t engine){
             any[control_group(f)]=true;
         }
     }
-    for(unsigned i=0;i<std::size(chip_panels);++i)show_property(props,chip_panels[i].key,any[i]);
+    for(unsigned i=0;i<std::size(chip_panels);++i)show_property(props,chip_panels[i].key,any[i]&&expanded);
     show_property(props,"chip_edit_hint",engine>0&&engine<=chip_count);
-    show_property(props,"chip_opll_hint",engine>0&&engine<=chip_count&&chip_opll(ChipKind(engine-1)));
+    show_property(props,"chip_opll_hint",expanded&&engine>0&&engine<=chip_count&&chip_opll(ChipKind(engine-1)));
 }
 void add_chip_controls(obs_properties_t* props){
     obs_properties_t* groups[std::size(chip_panels)];
@@ -495,6 +495,9 @@ obs_properties_t* properties(void* p){
     auto* bass_preset=obs_properties_add_list(instrument,"bass_preset","Preset",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
     for(unsigned i=0;i<bass_presets.size();++i)obs_property_list_add_int(bass_preset,bass_presets[i].name,i);
     obs_property_set_long_description(bass_preset,"MIDI Program Change selects subsequent notes; overlapping notes use legato.");
+    auto* overrides=obs_properties_add_bool(instrument,"show_register_overrides","Show advanced preset overrides");
+    obs_property_set_long_description(overrides,"Presentation only. Hiding controls does not clear existing register overrides. Use Play / edit instrument for a visual editor with named Preset values.");
+    obs_properties_add_text(instrument,"overrides_active","Saved register overrides remain active even when hidden.",OBS_TEXT_INFO);
     obs_properties_add_text(instrument,"chip_edit_hint","Use preset / -1 inherits the sound. Sound edits release held notes.",OBS_TEXT_INFO);
     obs_properties_add_text(instrument,"chip_opll_hint","Operator edits affect the shared user instrument only.",OBS_TEXT_INFO);
     obs_properties_add_text(instrument,"bass_edit_hint","-1 inherits the preset. Sound edits release held notes.",OBS_TEXT_INFO);
@@ -535,17 +538,29 @@ obs_properties_t* properties(void* p){
     show_property(props,"chip_mono",false);
     show_property(props,"bass_voice_info",false);
     show_property(props,"impulse_hint",false);
-    obs_property_set_modified_callback(engine,[](obs_properties_t* props,obs_property_t*,obs_data_t* settings){
+    auto visibility=[](obs_properties_t* props,obs_property_t*,obs_data_t* settings){
+        bool hasOverrides=false;
         while(auto* parent=obs_properties_get_parent(props))props=parent;
         const auto k=obs_data_get_int(settings,"engine");
         const bool bass=k==bass_engine_id,chip=k>0&&k<=chip_count,clap=k==clap_engine_id,impulse=k==impulse_engine_id;
         show_property(props,"impulse_hint",impulse);
         for(auto key:{"clap_id","scan_clap","clap_scan_status","reload_clap"})show_property(props,key,clap);
+        if(bass)for(auto& f:bass_fields)hasOverrides|=obs_data_has_user_value(settings,f.key)&&obs_data_get_double(settings,f.key)>=0;
+        if(chip)for(unsigned i=0;i<unsigned(ChipSetting::Count);++i){
+            auto& f=chip_setting_specs[i];
+            if(chip_setting_max(ChipKind(k-1),ChipSetting(i))>=0)
+                hasOverrides|=obs_data_has_user_value(settings,f.key)&&obs_data_get_int(settings,f.key)>=0;
+        }
+        if(!obs_data_has_user_value(settings,"show_register_overrides"))
+            obs_data_set_default_bool(settings,"show_register_overrides",hasOverrides);
+        const bool expanded=obs_data_get_bool(settings,"show_register_overrides");
+        show_property(props,"show_register_overrides",chip||bass);
+        show_property(props,"overrides_active",hasOverrides&&!expanded);
         show_property(props,"bass_preset",bass);
         show_property(props,"bass_voice_info",bass);
         show_property(props,"bass_edit_hint",bass);
-        for(auto& panel:bass_panels)show_property(props,panel.key,bass);
-        for(auto& f:bass_fields)show_property(props,f.key,bass);
+        for(auto& panel:bass_panels)show_property(props,panel.key,bass&&expanded);
+        for(auto& f:bass_fields)show_property(props,f.key,bass&&expanded);
         show_property(props,"instrument_soundfont",!chip&&!bass&&!clap&&!impulse);
         for(auto key:{"runtime_location","runtime_download","runtime_folder","runtime_import","soundfont"})show_property(props,key,!chip&&!bass&&!clap&&!impulse);
         auto* preset=obs_properties_get(props,"chip_preset");
@@ -557,9 +572,11 @@ obs_properties_t* properties(void* p){
             for(unsigned i=0;i<bank.size();++i)obs_property_list_add_int(preset,bank[i].name,i);
             if(obs_data_get_int(settings,"chip_preset")>=int64_t(bank.size()))obs_data_set_int(settings,"chip_preset",0);
         }
-        update_chip_controls(props,k);
+        update_chip_controls(props,k,expanded);
         return true;
-    });
+    };
+    obs_property_set_modified_callback(engine,visibility);
+    obs_property_set_modified_callback(overrides,visibility);
     return props;
 }
 }

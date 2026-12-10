@@ -45,7 +45,15 @@ int main(int argc,char**argv){
     auto* presets=obs_properties_get(props,"bass_preset");
     auto* tone=obs_properties_get(props,"bass_tone");auto* chip=obs_properties_get(props,"chip_preset");
     auto* mono=obs_properties_get(props,"chip_mono");
-    ok=ok&&mono&&!obs_property_visible(mono)&&presets&&obs_property_visible(presets)&&obs_property_list_item_count(presets)==6&&tone&&obs_property_visible(tone)&&chip&&!obs_property_visible(chip);
+    ok=ok&&mono&&!obs_property_visible(mono)&&presets&&obs_property_visible(presets)&&obs_property_list_item_count(presets)==6&&tone&&!obs_property_visible(tone)&&chip&&!obs_property_visible(chip);
+    obs_data_set_bool(s,"show_register_overrides",true);obs_properties_apply_settings(props,s);
+    ok=ok&&obs_property_visible(tone);
+    obs_data_set_bool(s,"show_register_overrides",false);obs_data_set_double(s,"bass_tone",0.25);
+    obs_properties_apply_settings(props,s);
+    ok=ok&&!obs_property_visible(tone)&&obs_data_get_double(s,"bass_tone")==.25;
+    obs_data_unset_user_value(s,"show_register_overrides");obs_properties_apply_settings(props,s);
+    ok=ok&&obs_property_visible(tone)&&obs_data_get_double(s,"bass_tone")==.25;
+    obs_data_unset_user_value(s,"bass_tone");
     obs_properties_destroy(props);
     auto wait_ready=[&](){
         for(unsigned i=0;i<200;++i){calldata_t d;calldata_init(&d);proc_handler_call(proc,"hyperdsp_instrument_status_v1",&d);

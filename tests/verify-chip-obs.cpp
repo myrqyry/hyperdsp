@@ -23,7 +23,7 @@ int main(int argc,char**argv){
     obs_audio_info ai{};ai.samples_per_sec=48000;ai.speakers=SPEAKERS_STEREO;
     if(!obs_reset_audio(&ai))return 2;
     obs_module_t* module=nullptr;if(obs_open_module(&module,argv[1],argv[2])!=MODULE_SUCCESS||!obs_init_module(module))return 3;
-    auto* s=obs_data_create();obs_data_set_int(s,"engine",1);obs_data_set_double(s,"gain",.6);
+    auto* s=obs_data_create();obs_data_set_int(s,"engine",1);obs_data_set_bool(s,"show_register_overrides",true);obs_data_set_double(s,"gain",.6);
     auto* source=obs_source_create("hyperdsp_midi_instrument","Chip Lab test",s,nullptr);if(!source)return 4;
     obs_set_output_source(1,source);obs_source_inc_active(source);obs_source_set_audio_active(source,true);obs_source_set_audio_mixers(source,1);
     auto* proc=obs_source_get_proc_handler(source);

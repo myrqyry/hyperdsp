@@ -74,6 +74,16 @@ int main(int argc,char** argv){
             ok=page!=nullptr;
             if(page)tabs->setCurrentWidget(page);
             events.qWait(40);pattern->setCurrentIndex(2);track->setCurrentIndex(0);
+            canvas->setFocus();
+            ok=ok&&canvas->focusPolicy()==Qt::StrongFocus;
+            events.keyClick(canvas,Qt::Key_Insert);events.keyClick(canvas,Qt::Key_Left);
+            events.keyClick(canvas,Qt::Key_Up);
+            events.keyClick(canvas,Qt::Key_Insert);events.keyClick(canvas,Qt::Key_Right);
+            events.keyClick(canvas,Qt::Key_Up);
+            events.keyClick(canvas,Qt::Key_Insert);events.keyClick(canvas,Qt::Key_Down);
+            ok=ok&&write->isEnabled();
+            events.keyClick(canvas,Qt::Key_Delete);ok=ok&&!write->isEnabled();
+            clear->click();
             square->click();ok=ok&&write->isEnabled()&&save->isEnabled();
             save->click();auto sketchOnly=read();
             ok=ok&&sketchOnly.patterns==initial.patterns&&sketchOnly.shapes[2][0].points.size()==4;

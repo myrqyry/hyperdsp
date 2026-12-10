@@ -132,6 +132,7 @@ class InstrumentVisuals final:public QGroupBox{
             for(int i=0;i<4;++i)nodes.push_back({positions[std::clamp(a,0,7)][i],QString::number(i+1)});
             nodes.push_back({{1,.5},"Out"});edges=routes[std::clamp(a,0,7)];
         }
+        diagram_->setSelectableCount(two?2:4);
         diagram_->setGraph(std::move(nodes),std::move(edges));
         diagram_->setSelection(logicalOperator_);
         diagram_->setAccessibleName(QString("FM algorithm %1 routing, logical operator order").arg(a));

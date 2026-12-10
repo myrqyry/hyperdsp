@@ -6,6 +6,8 @@
 #include <QLineF>
 #include <QPolygonF>
 #include <QMouseEvent>
+#include <QKeyEvent>
+#include <QFocusEvent>
 #include <functional>
 #include <algorithm>
 #include <cmath>
@@ -25,11 +27,29 @@ public:
     }
     void setBottomInset(int pixels){bottomInset_=std::clamp(pixels,18,48);update();}
     void setSelection(int i){selected_=i;update();}
-    void setNodeAction(std::function<void(int)> action){action_=std::move(action);}
+    void setSelectableCount(int count){selectable_=count;}
+    void setNodeAction(std::function<void(int)> action,int selectable=-1){
+        action_=std::move(action);selectable_=selectable;
+        setFocusPolicy(action_?Qt::StrongFocus:Qt::NoFocus);
+        if(action_)setAccessibleName("Signal diagram: arrow keys select operator");
+    }
 
 protected:
+    void focusInEvent(QFocusEvent* e)override{QWidget::focusInEvent(e);update();}
+    void focusOutEvent(QFocusEvent* e)override{QWidget::focusOutEvent(e);update();}
+    void keyPressEvent(QKeyEvent* e)override{
+        const int count=selectable_<0?int(nodes_.size()):std::min(selectable_,int(nodes_.size()));
+        if(action_&&count>0){
+            int step=0;
+            if(e->key()==Qt::Key_Right||e->key()==Qt::Key_Down)step=1;
+            else if(e->key()==Qt::Key_Left||e->key()==Qt::Key_Up)step=-1;
+            if(step){const int index=selected_<0||selected_>=count?(step>0?0:count-1):(selected_+step+count)%count;action_(index);e->accept();return;}
+        }
+        QWidget::keyPressEvent(e);
+    }
     void mousePressEvent(QMouseEvent* e)override{
-        if(e->button()==Qt::LeftButton&&action_)for(int i=0;i<nodes_.size();++i)
+        const int count=selectable_<0?int(nodes_.size()):std::min(selectable_,int(nodes_.size()));
+        if(e->button()==Qt::LeftButton&&action_)for(int i=0;i<count;++i)
             if(QRectF(nodeCenter(i)-QPointF(19,11),QSizeF(38,22)).contains(e->position())){
                 action_(i);e->accept();return;
             }
@@ -51,10 +71,11 @@ protected:
             auto c=center(i);QRectF box(c-QPointF(19,11),QSizeF(38,22));
             p.setPen(i==selected_?pal.highlight().color():pal.mid().color());p.setBrush(i==selected_?pal.highlight():pal.button());p.drawRoundedRect(box,4,4);
             p.setPen(i==selected_?pal.highlightedText().color():pal.buttonText().color());p.drawText(box,Qt::AlignCenter,nodes_[i].label);
+            if(hasFocus()&&i==selected_){p.setBrush(Qt::NoBrush);p.setPen(QPen(pal.highlight().color(),2));p.drawRoundedRect(box.adjusted(-3,-3,3,3),5,5);}
         }
     }
 private:
     QVector<Node> nodes_;QVector<Edge> edges_;
-    int selected_=-1,bottomInset_=18;std::function<void(int)> action_;
+    int selected_=-1,bottomInset_=18,selectable_=-1;std::function<void(int)> action_;
 };
 }

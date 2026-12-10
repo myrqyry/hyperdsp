@@ -3,6 +3,7 @@
 #include <QDialog>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QDoubleSpinBox>
 #include <QComboBox>
 #include <QPointer>
 #include <QTemporaryDir>
@@ -329,8 +330,8 @@ int main(int argc,char** argv){
         auto* wave=editor->findChild<QWidget*>("songSampleWaveform");
         auto* info=editor->findChild<QLabel*>("songSampleInfo");
         auto* pitch=editor->findChild<QCheckBox*>("songSamplePitched");
-        auto* start=editor->findChild<QSpinBox*>("songSampleStart");
-        auto* end=editor->findChild<QSpinBox*>("songSampleEnd");
+        auto* start=editor->findChild<QDoubleSpinBox*>("songSampleStart");
+        auto* end=editor->findChild<QDoubleSpinBox*>("songSampleEnd");
         auto* reverse=editor->findChild<QCheckBox*>("songSampleReverse");
         auto* tune=editor->findChild<QSpinBox*>("songSampleTune");
         auto* apply=editor->findChild<QPushButton*>("songSampleApply");
@@ -341,8 +342,8 @@ int main(int argc,char** argv){
         events.mousePress(wave,Qt::LeftButton,Qt::NoModifier,QPoint(12,wave->height()/2));
         events.mouseMove(wave,QPoint(12+(wave->width()-24)/4,wave->height()/2));
         events.mouseRelease(wave,Qt::LeftButton,Qt::NoModifier,QPoint(12+(wave->width()-24)/4,wave->height()/2));
-        ok=start->value()>=240&&start->value()<=260&&ok;
-        start->setValue(100);end->setValue(900);pitch->setChecked(true);reverse->setChecked(true);tune->setValue(0);
+        ok=start->value()>=24&&start->value()<=26&&start->decimals()==1&&start->singleStep()==.1&&start->suffix()==" %"&&ok;
+        start->setValue(10);end->setValue(90);pitch->setChecked(true);reverse->setChecked(true);tune->setValue(0);
         auto before=read();apply->click();events.qWait(50);
         ok=read()==before&&ok; // editor Apply changes the draft, not the source
         btn("songSave")->click();auto shaped=read().tracks[0].sample;

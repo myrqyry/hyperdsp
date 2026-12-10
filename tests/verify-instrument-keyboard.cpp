@@ -94,7 +94,9 @@ int main(int argc,char** argv){
             ok=ok&&op->count()==4&&ar->maximum()==31&&level->maximum()==127;
             // OPN/OPM logical node 2 maps to physical register slot 3.
             events.mouseClick(routing,Qt::LeftButton,Qt::NoModifier,routing->nodeCenter(1).toPoint());
-            ok=ok&&op->currentData().toInt()==2;
+            ok=ok&&op->currentData().toInt()==2&&routing->focusPolicy()==Qt::StrongFocus;
+            events.keyClick(routing,Qt::Key_Right);ok=ok&&op->currentIndex()==2;
+            events.keyClick(routing,Qt::Key_Left);ok=ok&&op->currentData().toInt()==2;
             level->setValue(23);fb->setValue(4);
             ok=ok&&read("chip_op3level")==-1&&read("chip_fmfeedback")==-1;
             auto pos=env->mapPoint(env->points().at(1)).toPoint();
@@ -109,7 +111,7 @@ int main(int argc,char** argv){
             auto* opl=obs_data_create();obs_data_set_int(opl,"engine",3);obs_source_update(source,opl);obs_data_release(opl);
             events.qWait(200);
             ok=ok&&op->count()==2&&level->maximum()==63&&ar->maximum()==15;
-            op->setCurrentIndex(1);level->setValue(63);apply->click();ok=ok&&read("chip_op2level")==63;
+            op->setCurrentIndex(1);events.keyClick(routing,Qt::Key_Right);ok=ok&&op->currentIndex()==0;events.keyClick(routing,Qt::Key_Left);ok=ok&&op->currentIndex()==1;level->setValue(63);apply->click();ok=ok&&read("chip_op2level")==63;
             // Restore default overrides before the existing playback checks.
             auto* clear=obs_data_create();for(auto k:{"chip_op2level","chip_op3level","chip_op3attack","chip_fmfeedback"})obs_data_set_int(clear,k,-1);
             obs_source_update(source,clear);obs_data_release(clear);

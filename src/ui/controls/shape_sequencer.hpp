@@ -3,6 +3,8 @@
 #include <QWidget>
 #include <QPainter>
 #include <QMouseEvent>
+#include <QKeyEvent>
+#include <QFocusEvent>
 #include <QHideEvent>
 #include <QBoxLayout>
 #include <QFormLayout>
@@ -18,7 +20,7 @@ namespace hyperdsp::ui {
 class ShapeCanvas final:public QWidget {
     ShapeSketches* sketches_=nullptr;
     unsigned track_=0;
-    int drag_=-1,playhead_=-1;
+    int drag_=-1,playhead_=-1,selectedVertex_=-1;
     bool translate_=false;
     QPointF origin_;
     std::vector<ShapePoint> before_;
@@ -47,13 +49,13 @@ class ShapeCanvas final:public QWidget {
     void notify(){playhead_=-1;if(changed_)changed_();update();}
 public:
     explicit ShapeCanvas(QWidget* parent=nullptr):QWidget(parent){
-        setObjectName("songShapeCanvas");setMinimumSize(240,240);
+        setObjectName("songShapeCanvas");setMinimumSize(240,240);setFocusPolicy(Qt::StrongFocus);
         setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Expanding);
-        setAccessibleName("Shape canvas: click to add vertices, drag handles, right click to remove, Shift-drag to move the polygon");
-        setToolTip("Click to add a vertex. Drag a handle to reshape. Right-click a handle to remove it. Shift-drag moves the selected polygon.");
+        setAccessibleName("Shape canvas: Insert adds, Delete removes, comma and period select, arrow keys move vertices, Shift-arrows move polygon");
+        setToolTip("Click / Insert: add · drag / arrows: move · right-click / Delete: remove · comma/period: select · Shift-drag / Shift-arrows: move polygon.");
     }
     QSize sizeHint()const override{return {480,420};}
-    void bind(ShapeSketches* sketches,unsigned track){drag_=-1;translate_=false;sketches_=sketches;track_=track;playhead_=-1;update();}
+    void bind(ShapeSketches* sketches,unsigned track){drag_=-1;translate_=false;sketches_=sketches;track_=track;playhead_=-1;selectedVertex_=-1;update();}
     void onChange(std::function<void()> f){changed_=std::move(f);}
     void setPreview(std::optional<ShapeRow> preview){preview_=std::move(preview);update();}
     void setPlayhead(int step){if(playhead_!=step){playhead_=step;update();}}
@@ -91,7 +93,11 @@ protected:
                 for(int i=0;i<poly.size();++i){
                     p.setPen(QPen(line,1.5));p.setBrush(i==0?line:pal.base().color());
                     p.drawEllipse(poly[i],selected?5.5:3,selected?5.5:3);
-                    if(selected){p.setPen(pal.text().color());p.drawText(poly[i]+QPointF(8,-6),QString::number(i+1));}
+                    if(selected){
+                        p.setPen(pal.text().color());p.drawText(poly[i]+QPointF(8,-6),QString::number(i+1));
+                        const int original=sketch.settings.reverse&&i>0?int(poly.size())-i:i;
+                        if(hasFocus()&&original==selectedVertex_){p.setBrush(Qt::NoBrush);p.setPen(QPen(pal.highlight().color(),2));p.drawEllipse(poly[i],10,10);}
+                    }
                 }
             };
             for(unsigned t=0;t<song_tracks;++t)if(t!=track_)draw(t);
@@ -127,14 +133,45 @@ protected:
             if(int(i)==playhead_){p.setBrush(Qt::NoBrush);p.setPen(QPen(pal.highlight().color(),2));p.drawRoundedRect(box,3,3);}
         }
     }
+    void focusInEvent(QFocusEvent* e)override{QWidget::focusInEvent(e);update();}
+    void focusOutEvent(QFocusEvent* e)override{QWidget::focusOutEvent(e);update();}
+    void keyPressEvent(QKeyEvent* e)override{
+        if(!sketches_){QWidget::keyPressEvent(e);return;}
+        auto& pts=(*sketches_)[track_].points;
+        auto select=[&]{if(!pts.empty())selectedVertex_=std::clamp(selectedVertex_,0,int(pts.size())-1);else selectedVertex_=-1;};
+        select();
+        const auto key=e->key();
+        if(key==Qt::Key_Insert||key==Qt::Key_Space){
+            if(pts.size()<song_steps){pts.push_back({.5,.5});selectedVertex_=int(pts.size())-1;notify();}
+        }else if(key==Qt::Key_Delete||key==Qt::Key_Backspace){
+            if(selectedVertex_>=0){pts.erase(pts.begin()+selectedVertex_);select();notify();}
+        }else if(key==Qt::Key_Comma||key==Qt::Key_Period){
+            if(!pts.empty()){const int n=int(pts.size());selectedVertex_=(selectedVertex_+(key==Qt::Key_Comma?n-1:1))%n;update();}
+        }else if(key==Qt::Key_Left||key==Qt::Key_Right||key==Qt::Key_Up||key==Qt::Key_Down){
+            if(selectedVertex_>=0){
+                double dx=(key==Qt::Key_Left?-1.:key==Qt::Key_Right?1.:0.)/16.;
+                double dy=(key==Qt::Key_Up?-1.:key==Qt::Key_Down?1.:0.)/16.;
+                if(e->modifiers()&Qt::ShiftModifier){
+                    double loX=1,loY=1,hiX=0,hiY=0;
+                    for(auto p:pts){loX=std::min(loX,p.x);hiX=std::max(hiX,p.x);loY=std::min(loY,p.y);hiY=std::max(hiY,p.y);}
+                    dx=std::clamp(dx,-loX,1-hiX);dy=std::clamp(dy,-loY,1-hiY);
+                    for(auto& p:pts){p.x+=dx;p.y+=dy;}
+                }else{
+                    auto& p=pts[selectedVertex_];p.x=std::clamp(p.x+dx,0.,1.);p.y=std::clamp(p.y+dy,0.,1.);
+                }
+                notify();
+            }
+        }else{QWidget::keyPressEvent(e);return;}
+        e->accept();
+    }
     void mousePressEvent(QMouseEvent* e)override{
         if(!sketches_||!field().contains(e->position()))return;
         auto& sketch=(*sketches_)[track_];auto& pts=sketch.points;int i=hit(e->position());
-        if(e->button()==Qt::RightButton){if(i>=0){pts.erase(pts.begin()+i);notify();}return;}
+        if(e->button()==Qt::RightButton){if(i>=0){pts.erase(pts.begin()+i);selectedVertex_=-1;notify();}return;}
         if(e->button()!=Qt::LeftButton)return;
         if(e->modifiers()&Qt::ShiftModifier){if(!pts.empty()){translate_=true;origin_=e->position();before_=pts;}return;}
-        if(i>=0){drag_=i;return;}
-        if(pts.size()<song_steps){pts.push_back(model(e->position(),sketch.snap));notify();}
+        if(i>=0){drag_=i;selectedVertex_=i;update();return;}
+        if(pts.size()<song_steps){pts.push_back(model(e->position(),sketch.snap));selectedVertex_=int(pts.size())-1;notify();}
     }
     void mouseMoveEvent(QMouseEvent* e)override{
         if(!sketches_||!(e->buttons()&Qt::LeftButton))return;
@@ -206,7 +243,7 @@ public:
         write_=button("songShapeWrite","Write notes to track");side->addWidget(write_);
         side->addStretch();body->addLayout(side);main->addLayout(body,1);
         info_=new QLabel;info_->setWordWrap(true);main->addWidget(info_);
-        auto* help=new QLabel("Click to draw · Drag vertices · Right-click to remove · Shift-drag to move. Save preserves sketches; Write notes separately updates the pattern.");help->setWordWrap(true);main->addWidget(help);
+        auto* help=new QLabel("Click / Insert to add · Drag / arrows to move · Right-click / Delete to remove · Comma/period to select · Shift-drag / Shift-arrows to move polygon. Save preserves sketches; Write notes separately updates the pattern.");help->setWordWrap(true);main->addWidget(help);
         connect(pattern_,&QComboBox::currentIndexChanged,this,[this]{load();});connect(track_,&QComboBox::currentIndexChanged,this,[this]{load();});
         auto changed=[this]{auto& s=sketch();s.settings={root_->value(),ShapeScale(scale_->currentIndex()),velocity_->value(),gate_->value(),reverse_->isChecked()};s.snap=snap_->isChecked();s.pan=pan_->isChecked();refreshPreview();edited_();};
         for(auto* spin:{root_,velocity_,gate_})connect(spin,&QSpinBox::valueChanged,this,changed);

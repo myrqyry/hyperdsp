@@ -9,6 +9,7 @@
 #include <QGroupBox>
 #include <QLabel>
 #include <QSpinBox>
+#include <QDoubleSpinBox>
 #include <QCheckBox>
 #include <QPushButton>
 #include <QTimer>
@@ -81,18 +82,20 @@ class SongSamplerDialog final:public QDialog{
     QTimer timer_;
     SampleWaveform* wave_;
     QLabel* info_;
-    QSpinBox *start_,*end_,*root_,*tune_,*attack_,*decay_,*sustain_,*release_;
+    QDoubleSpinBox *start_,*end_;
+    QSpinBox *root_,*tune_,*attack_,*decay_,*sustain_,*release_;
     QCheckBox *pitched_,*reverse_,*loop_,*gated_;
     QPushButton* apply_;
     std::function<bool(const SampleSettings&)> commit_;
     SampleSettings settings()const{
-        SampleSettings s;s.start=start_->value();s.end=end_->value();s.root=root_->value();s.tune=tune_->value();
+        SampleSettings s;s.start=int(std::lround(start_->value()*10));s.end=int(std::lround(end_->value()*10));s.root=root_->value();s.tune=tune_->value();
         s.attack=attack_->value();s.decay=decay_->value();s.sustain=sustain_->value();s.release=release_->value();
         s.pitched=pitched_->isChecked();s.reverse=reverse_->isChecked();s.loop=loop_->isChecked();s.gated=gated_->isChecked();return s;
     }
     void sync(){
-        {QSignalBlocker a(start_),b(end_);start_->setMaximum(end_->value()-1);end_->setMinimum(start_->value()+1);}
-        wave_->setRange(start_->value(),end_->value());
+        const int a=int(std::lround(start_->value()*10)),b=int(std::lround(end_->value()*10));
+        {QSignalBlocker blockStart(start_),blockEnd(end_);start_->setMaximum((b-1)/10.);end_->setMinimum((a+1)/10.);}
+        wave_->setRange(a,b);
         root_->setEnabled(pitched_->isChecked());loop_->setEnabled(gated_->isChecked());release_->setEnabled(gated_->isChecked());
         if(!gated_->isChecked()){QSignalBlocker b(loop_);loop_->setChecked(false);}
         apply_->setEnabled(valid_sample_settings(settings()));
@@ -111,12 +114,15 @@ public:
         auto check=[](const char* id,const char* title,bool v){auto* w=new QCheckBox(title);w->setObjectName(id);w->setChecked(v);return w;};
         auto* controls=new QHBoxLayout;
         auto* playback=new QGroupBox("Playback");auto* p=new QFormLayout(playback);
-        start_=spin("songSampleStart",0,999,s.start," ‰");end_=spin("songSampleEnd",1,1000,s.end," ‰");
+        auto trim=[](const char* id,double min,double max,int value){
+            auto* w=new QDoubleSpinBox;w->setObjectName(id);w->setDecimals(1);w->setSingleStep(.1);w->setRange(min,max);w->setValue(value/10.);w->setSuffix(" %");return w;
+        };
+        start_=trim("songSampleStart",0,99.9,s.start);end_=trim("songSampleEnd",.1,100,s.end);
         root_=spin("songSampleRoot",0,127,s.root);tune_=spin("songSampleTune",-24,24,s.tune," st");
         pitched_=check("songSamplePitched","Follow piano roll pitch",s.pitched);
         reverse_=check("songSampleReverse","Reverse",s.reverse);gated_=check("songSampleGated","Follow note length",s.gated);
         loop_=check("songSampleLoop","Loop trimmed region",s.loop);
-        p->addRow("Start (0–1000)",start_);p->addRow("End (0–1000)",end_);p->addRow("Root MIDI note",root_);p->addRow("Transpose",tune_);
+        p->addRow("Start",start_);p->addRow("End",end_);p->addRow("Root MIDI note",root_);p->addRow("Transpose",tune_);
         p->addRow(pitched_);p->addRow(reverse_);p->addRow(gated_);p->addRow(loop_);
         controls->addWidget(playback,1);
         auto* env=new QGroupBox("Amplitude envelope");auto* e=new QFormLayout(env);
@@ -127,11 +133,12 @@ public:
         controls->addWidget(env,1);main->addLayout(controls);
         auto* footer=new QHBoxLayout;auto* reset=new QPushButton("Reset");auto* cancel=new QPushButton("Cancel");apply_=new QPushButton("Apply to draft");apply_->setObjectName("songSampleApply");
         footer->addWidget(reset);footer->addStretch();footer->addWidget(cancel);footer->addWidget(apply_);main->addLayout(footer);
-        for(auto* w:{start_,end_,root_,tune_,attack_,decay_,sustain_,release_})connect(w,&QSpinBox::valueChanged,this,[this](int){sync();});
+        for(auto* w:{start_,end_})connect(w,&QDoubleSpinBox::valueChanged,this,[this](double){sync();});
+        for(auto* w:{root_,tune_,attack_,decay_,sustain_,release_})connect(w,&QSpinBox::valueChanged,this,[this](int){sync();});
         for(auto* w:{pitched_,reverse_,gated_,loop_})connect(w,&QCheckBox::toggled,this,[this](bool){sync();});
-        wave_->setEdit([this](bool start,int v){if(start)start_->setValue(v);else end_->setValue(v);});
+        wave_->setEdit([this](bool start,int v){if(start)start_->setValue(v/10.);else end_->setValue(v/10.);});
         connect(reset,&QPushButton::clicked,this,[this]{
-            start_->setValue(0);end_->setValue(1000);root_->setValue(60);tune_->setValue(0);
+            start_->setValue(0);end_->setValue(100);root_->setValue(60);tune_->setValue(0);
             attack_->setValue(0);decay_->setValue(0);sustain_->setValue(100);release_->setValue(0);
             pitched_->setChecked(false);reverse_->setChecked(false);gated_->setChecked(false);loop_->setChecked(false);sync();
         });
