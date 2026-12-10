@@ -99,10 +99,12 @@ int main(int argc,char**argv) {
     if(!source||!filter)return 6;
     obs_properties_t* props=obs_get_source_properties("hyperdsp_mic_filter");
     obs_property_t* preset=props ? obs_properties_get(props,"mic_type") : nullptr;
-    const bool properties_ok=props && preset &&
+    auto* defaultSettings=obs_get_source_defaults("hyperdsp_mic_filter");
+    const bool properties_ok=obs_data_get_int(defaultSettings,"mic_type")==1 && props && preset &&
         obs_property_list_item_count(preset)==7 &&
         !obs_properties_get(props,"model_path") &&
         !obs_properties_get(props,"backend");
+    obs_data_release(defaultSettings);
     if(props) obs_properties_destroy(props);
     obs_source_filter_add(source,filter);
     obs_set_output_source(1,source);

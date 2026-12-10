@@ -24,18 +24,19 @@ int main(int argc,char**argv){
     obs_audio_info ai{};ai.samples_per_sec=48000;ai.speakers=SPEAKERS_STEREO;
     if(!obs_reset_audio(&ai))return 2;
     obs_module_t* module=nullptr;if(obs_open_module(&module,argv[1],argv[2])!=MODULE_SUCCESS||!obs_init_module(module))return 3;
-    auto* s=obs_data_create();obs_data_set_int(s,"engine",1000);obs_data_set_double(s,"gain",.6);
+    auto* s=obs_data_create();obs_data_set_double(s,"gain",.6);
     auto* source=obs_source_create("hyperdsp_midi_instrument","Bass Finger test",s,nullptr);if(!source)return 4;
     obs_set_output_source(1,source);obs_source_inc_active(source);obs_source_set_audio_active(source,true);obs_source_set_audio_mixers(source,1);
     auto* proc=obs_source_get_proc_handler(source);
     auto* props=obs_source_properties(source);auto* engines=props?obs_properties_get(props,"engine"):nullptr;
     // Keep the platform-specific selector contract in sync with Chip Lab:
     // SoundFont, 36 chips, Bass Finger, Impulse exciter, and the Linux-only CLAP entry.
-    bool ok=engines&&obs_property_list_item_count(engines)==39
+    auto* actual=obs_source_get_settings(source);
+    bool ok=obs_data_get_int(actual,"engine")==1000&&engines&&obs_property_list_item_int(engines,0)==1000&&obs_property_list_item_count(engines)==39
 #ifdef __linux__
         +1
 #endif
-        &&obs_properties_get(props,"chip_preset");if(props)obs_properties_destroy(props);
+        &&obs_properties_get(props,"chip_preset");if(props)obs_properties_destroy(props);obs_data_release(actual);
     auto midi=[&](int st,int a,int b){calldata_t d;calldata_init(&d);calldata_set_int(&d,"status",st);calldata_set_int(&d,"data1",a);calldata_set_int(&d,"data2",b);bool result=proc_handler_call(proc,"hyperdsp_instrument_midi_v1",&d)&&calldata_bool(&d,"accepted");calldata_free(&d);return result;};
     auto action=[&](const char* id){calldata_t d;calldata_init(&d);calldata_set_string(&d,"id",id);bool result=proc_handler_call(proc,"mqr_source_action_v1",&d)&&calldata_bool(&d,"accepted");calldata_free(&d);return result;};
     auto measure=[&](unsigned ms){Capture c;obs_source_add_audio_capture_callback(source,Capture::callback,&c);std::this_thread::sleep_for(std::chrono::milliseconds(ms));obs_source_remove_audio_capture_callback(source,Capture::callback,&c);if(c.invalid||c.frames==0)ok=false;return std::sqrt(c.energy.load()/std::max(1u,2*c.frames.load()));};

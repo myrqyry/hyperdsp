@@ -47,6 +47,17 @@ int main(int argc,char** argv){
     bool ok=props;
     for(auto key:{"bands","low","high","width","shift","attack","release","carrier","pitch","noise","sensitivity","wet","output_db","pitch_mode","root","scale","tuning","glide","correction","harmony1_interval","harmony2_interval","harmony1_level","harmony2_level","vibrato_rate","vibrato_depth","harmony_mode","harmony1_steps","harmony2_steps","consonants","consonant_threshold","consonant_attack","consonant_release"})
         ok=ok&&obs_properties_get(props,key);
+    auto* defaults=obs_get_source_defaults("hyperdsp_vocoder_filter");
+    auto visible=[&](const char* key){auto* prop=obs_properties_get(props,key);return prop&&obs_property_visible(prop);};
+    obs_properties_apply_settings(props,defaults);
+    ok=ok&&!visible("root")&&!visible("custom_notes")&&visible("pitch")&&!visible("harmony1_steps");
+    obs_data_set_int(defaults,"harmony_mode",1);obs_properties_apply_settings(props,defaults);
+    ok=ok&&visible("root")&&visible("harmony1_steps")&&!visible("harmony1_interval");
+    obs_data_set_int(defaults,"pitch_mode",2);obs_data_set_int(defaults,"scale",5);obs_properties_apply_settings(props,defaults);
+    ok=ok&&visible("custom_notes")&&!visible("root")&&visible("correction");
+    obs_data_set_int(defaults,"carrier",3);obs_properties_apply_settings(props,defaults);
+    ok=ok&&!visible("pitch_mode")&&!visible("custom_notes")&&!visible("harmony1_level");
+    obs_data_release(defaults);
     if(props)obs_properties_destroy(props);
     obs_source_filter_add(source,filter);
     obs_set_output_source(1,source);obs_source_inc_active(source);obs_source_set_audio_active(source,true);

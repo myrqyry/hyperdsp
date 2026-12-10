@@ -87,7 +87,13 @@ obs_properties_t* properties(void* ptr){
     if(auto* f=static_cast<Source*>(ptr)){
         std::lock_guard lock(f->control);
         if(!f->error.empty()){
-            auto* message=obs_properties_add_text(p,"error","Rejected script; previous accepted processor retained",OBS_TEXT_INFO);
+            auto detail=f->error.substr(0,512);
+            for(auto& ch:detail)if(ch=='<'||ch=='>')ch=' ';
+            if(f->error.size()>512)detail+=" … (full detail in OBS log)";
+            const auto text="Rejected script; previous accepted processor retained (if available): "+detail;
+            auto* message=obs_properties_add_text(p,"error",text.c_str(),OBS_TEXT_INFO);
+            obs_property_text_set_info_word_wrap(message,true);
+            obs_property_text_set_info_type(message,OBS_TEXT_INFO_WARNING);
             obs_property_set_long_description(message,f->error.c_str());
         }
         if(f->accepted.engine)for(unsigned i=0;i<f->accepted.engine->controls().size();++i){

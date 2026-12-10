@@ -33,7 +33,7 @@ int main(int argc,char** argv){
         if(std::strcmp(id,"hyperdsp_faust_filter")==0||std::strcmp(id,"hyperdsp_csound_filter")==0){
             auto file=root/(std::strcmp(id,"hyperdsp_faust_filter")==0?"gain.dsp":"gain.csd");
             obs_data_set_bool(settings,"trusted",true);obs_data_set_string(settings,"path",file.string().c_str());
-        }else if(std::strcmp(id,"hyperdsp_midi_instrument")==0)obs_data_set_string(settings,"soundfont",(root/"test.sf2").string().c_str());
+        }else if(std::strcmp(id,"hyperdsp_midi_instrument")==0){obs_data_set_int(settings,"engine",0);obs_data_set_string(settings,"soundfont",(root/"test.sf2").string().c_str());}
         auto* source=obs_source_create_private(id,id,settings);obs_data_release(settings);
         if(!source){ok=false;continue;}
         auto* props=obs_source_properties(source);
@@ -47,7 +47,7 @@ int main(int argc,char** argv){
         }
         if(std::strcmp(id,"hyperdsp_faust_filter")==0||std::strcmp(id,"hyperdsp_csound_filter")==0){
             auto* error=props?obs_properties_get(props,"error"):nullptr;
-            if(!error||!obs_property_long_description(error)||!std::strstr(obs_property_long_description(error),"Runtime missing"))ok=false;
+            if(!error||!obs_property_description(error)||!std::strstr(obs_property_description(error),"Runtime missing"))ok=false;
         }
         if(std::strcmp(id,"hyperdsp_midi_instrument")==0){
             bool missing=false;

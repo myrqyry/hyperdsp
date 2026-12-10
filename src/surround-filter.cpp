@@ -100,7 +100,7 @@ obs_properties_t* properties(void* ptr){
     obs_property_list_add_int(m,"Immersive upmix (FL/FR input)",2);
     obs_property_list_add_int(m,"Direct speaker trim (existing channels)",3);
     obs_property_set_modified_callback(m,visibility);
-    obs_properties_add_text(p,"notice","5.1 / 7.1 master output only. Upmix explicitly replaces existing center, LFE and rear/side content from FL/FR; use Direct for native surround. Stereo-safe fold assumes -3 dB center/rear/side and excludes LFE; unity trims required. No limiter. Default output trim is -3 dB.",OBS_TEXT_INFO);
+    obs_properties_add_text(p,"notice","Starts in Bypass to preserve existing surround channels. Choose Stereo-safe upmix for a stereo input, or Direct speaker trim for native surround. 5.1 / 7.1 master output only. Upmix explicitly replaces existing center, LFE and rear/side content from FL/FR; use Direct for native surround. Stereo-safe fold assumes -3 dB center/rear/side and excludes LFE; unity trims required. No limiter. Default output trim is -3 dB.",OBS_TEXT_INFO);
     for(auto& c:controls){auto* v=obs_properties_add_float_slider(p,c.key,c.label,c.lo,c.hi,c.step);if(*c.suffix)obs_property_float_set_suffix(v,c.suffix);}
     for(unsigned i=0;i<8;++i){auto* g=obs_properties_add_float_slider(p,gain_keys[i],labels[i],-60,12,.1);obs_property_float_set_suffix(g," dB");}
     auto text=description(static_cast<Source*>(ptr));obs_properties_add_text(p,"meter",text.c_str(),OBS_TEXT_INFO);

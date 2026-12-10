@@ -12,6 +12,9 @@
 #include "framework/dsp/graph_transition.hpp"
 #include <cstring>
 #include <cstdio>
+#ifdef HYPERDSP_WITH_BUILDER
+#include "ui/effect_builder.hpp"
+#endif
 namespace {
 using namespace hyperdsp;
 constexpr const char* empty_graph=R"({"schema":1,"nodes":[],"output":-1})";
@@ -571,12 +574,22 @@ void invoke_action(void* ptr,calldata_t* data){
 }
 obs_properties_t* properties(void* p){
     auto* props=obs_properties_create();
-    auto* json=obs_properties_add_text(props,"graph_json","Effect graph (schema 1)",OBS_TEXT_MULTILINE);
-    auto* transition=obs_properties_add_int_slider(props,"graph_transition_ms","Control transition (ms)",0,10000,10);
+#ifdef HYPERDSP_WITH_BUILDER
+    if(p)obs_properties_add_button2(props,"open_effect_builder","Open Effect Builder",[](obs_properties_t*,obs_property_t*,void* raw){
+        auto* f=static_cast<Source*>(raw);
+        if(f)hyperdsp::show_effect_builder(f->source);
+        return false;
+    },p);
+#endif
+    auto* summary=obs_properties_add_text(props,"graph_summary","Empty graph passes audio through. Use Effect Builder to add effects.",OBS_TEXT_INFO);
+    obs_property_text_set_info_word_wrap(summary,true);
+    auto* advanced=obs_properties_create();
+    auto* json=obs_properties_add_text(advanced,"graph_json","Effect graph (schema 1)",OBS_TEXT_MULTILINE);
+    auto* transition=obs_properties_add_int_slider(advanced,"graph_transition_ms","Control transition (ms)",0,10000,10);
     obs_property_set_long_description(transition,"Fade exposed controls in the current graph over this many audio milliseconds. Zero retains existing engine smoothing.");
-    auto* cross=obs_properties_add_int_slider(props,"graph_crossfade_ms","Graph crossfade (ms)",0,10000,10);
+    auto* cross=obs_properties_add_int_slider(advanced,"graph_crossfade_ms","Graph crossfade (ms)",0,10000,10);
     obs_property_set_long_description(cross,"Crossfade structural graph changes with equal known latency. Requires two graphs temporarily. Zero replaces immediately.");
-    auto* budget=obs_properties_add_int(props,"graph_latency_samples","Fixed output latency (samples, 0 = native)",0,16384,1);
+    auto* budget=obs_properties_add_int(advanced,"graph_latency_samples","Fixed output latency (samples, 0 = native)",0,16384,1);
     obs_property_set_long_description(budget,"Set before performance. Pads native graph output to this latency so different known-latency graphs can crossfade. Changing this setting resets the graph and changes its delay; LADSPA/LV2 latency is unknown.");
     std::string status="Native effects, gain and locally cataloged trusted LADSPA, CLAP and LV2 nodes. External latency is unknown. Invalid edits retain the active graph. Scene saves preserve its last accepted definition and base controls for recovery.";
     if(p){
@@ -589,16 +602,31 @@ obs_properties_t* properties(void* p){
             for(unsigned i=0;i<2;++i){std::string raw,error;Parameters values;preset_valid[i]=read_recovery(settings,raw,values,error,preset_keys[i]);}
             obs_data_release(settings);
         }
-        unsigned latency=0,rate=0;
+        unsigned latency=0,rate=0,nodes=0;
         std::string error;
         {
             std::lock_guard lock(f->control);
             has_graph=bool(f->accepted_state);error=f->error;
             if(has_graph){
                 const auto& graph=*f->accepted_state->graph;
-                controls=graph.controls();latency=f->accepted_state->latency();rate=f->accepted_state->rate;latency_known=graph.latency_known();
+                controls=graph.controls();latency=f->accepted_state->latency();
+                auto root=std::unique_ptr<json_t,decltype(&json_decref)>(json_loads(f->accepted.c_str(),0,nullptr),json_decref);
+                if(root)nodes=unsigned(json_array_size(json_object_get(root.get(),"nodes")));rate=f->accepted_state->rate;latency_known=graph.latency_known();
                 if(auto* format=graph.external_failure_format()){if(!error.empty())error+="; ";error+=std::string(format)+" processing stopped; affected node is silent. Apply in Effect Builder to reinitialize.";}
             }
+        }
+        if(has_graph){
+            const auto text="Active graph: "+std::to_string(nodes)+" effect nodes"+(nodes?"":" (bypass)")+
+                ". Latency: "+std::to_string(latency)+" samples"+(latency_known?".": " (external latency unknown).");
+            obs_property_set_description(summary,text.c_str());
+        }else obs_property_set_description(summary,"No accepted graph; audio passes through.");
+        if(!error.empty()){
+            auto detail=error.substr(0,512);for(auto& ch:detail)if(ch=='<'||ch=='>')ch=' ';
+            if(error.size()>512)detail+=" … (full detail in OBS log)";
+            const auto text="Graph error: "+detail;
+            auto* warning=obs_properties_add_text(props,"graph_error",text.c_str(),OBS_TEXT_INFO);
+            obs_property_text_set_info_word_wrap(warning,true);
+            obs_property_text_set_info_type(warning,OBS_TEXT_INFO_WARNING);
         }
         if(has_graph){
             auto* restore=obs_properties_add_button2(props,"restore_working_graph","Restore working graph",restore_working_graph,f);
@@ -629,7 +657,8 @@ obs_properties_t* properties(void* p){
         }else status+=" No accepted graph; audio passes through.";
         if(!error.empty())status+=" Last filter error: "+error;
     }
-    obs_property_set_long_description(json,status.c_str());return props;
+    obs_property_set_long_description(json,status.c_str());
+    obs_properties_add_group(props,"graph_advanced","Advanced · Graph JSON & transitions",OBS_GROUP_NORMAL,advanced);return props;
 }
 obs_audio_data* process(void* ptr,obs_audio_data* audio){
     auto* f=static_cast<Source*>(ptr);if(!f||!audio)return audio;

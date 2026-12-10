@@ -48,7 +48,7 @@ constexpr Parameter params[]={
     {"consonant_release","Consonant release",&VocoderSettings::consonant_release,5,200,1," ms"},
     {"noise","Carrier noise blend",&VocoderSettings::noise,0,1,.01,""},
     {"sensitivity","Envelope sensitivity",&VocoderSettings::sensitivity,.1,16,.1," ×"},
-    {"wet","Vocoder mix",&VocoderSettings::wet,0,1,.01,""},
+    {"wet","Wet / dry",&VocoderSettings::wet,0,1,.01,""},
     {"output_db","Wet output gain",&VocoderSettings::output_db,-24,12,.5," dB"}
 };
 void defaults(obs_data_t* d){
@@ -140,6 +140,20 @@ bool open_pitch(obs_properties_t*,obs_property_t*,void* ptr){
     return false;
 }
 #endif
+bool mode_visibility(obs_properties_t* p,obs_property_t*,obs_data_t* d){
+    const bool pitched=obs_data_get_int(d,"carrier")!=3;
+    const auto mode=obs_data_get_int(d,"pitch_mode"),scale=obs_data_get_int(d,"scale");
+    const bool steps=obs_data_get_int(d,"harmony_mode")==1,scaleUsed=pitched&&(mode==2||steps);
+    auto show=[&](const char* key,bool visible){if(auto* v=obs_properties_get(p,key))obs_property_set_visible(v,visible);};
+    for(auto key:{"pitch_mode","harmony_mode","harmony1_level","harmony2_level","vibrato_rate","vibrato_depth","pitch_status","refresh_pitch","open_pitch","noise"})show(key,pitched);
+    show("pitch",pitched); // initial/fallback pitch also used by tracking modes
+    show("glide",pitched&&mode!=0);show("correction",pitched&&mode==2);
+    show("scale",scaleUsed);show("root",scaleUsed&&scale!=5);show("custom_notes",scaleUsed&&scale==5);
+    show("tuning",scaleUsed);
+    for(auto key:{"harmony1_steps","harmony2_steps"})show(key,pitched&&steps);
+    for(auto key:{"harmony1_interval","harmony2_interval"})show(key,pitched&&!steps);
+    return true;
+}
 obs_properties_t* properties(void* ptr){
     auto* p=obs_properties_create();
     auto* note=obs_properties_add_text(p,"flow","Voice (this source) → Analysis bands → Internal carrier → Vocoded voice",OBS_TEXT_INFO);
@@ -176,6 +190,8 @@ obs_properties_t* properties(void* ptr){
         auto* prop=obs_properties_add_float_slider(p,spec.key,spec.label,spec.min,spec.max,spec.step);
         if(*spec.suffix)obs_property_float_set_suffix(prop,spec.suffix);
     }
+    for(auto key:{"carrier","pitch_mode","scale","harmony_mode"})
+        obs_property_set_modified_callback(obs_properties_get(p,key),mode_visibility);
     return p;
 }
 obs_audio_data* process(void* ptr,obs_audio_data* audio){

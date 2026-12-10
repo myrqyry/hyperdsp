@@ -3,6 +3,7 @@
 #include "clap_editor_job.hpp"
 #include "filter_analysis.hpp"
 #include <QDialog>
+#include <QDockWidget>
 #include <QThread>
 #include "audition_panel.hpp"
 #include "effect-metadata.hpp"
@@ -1892,6 +1893,22 @@ void EffectBuilder::refreshTargets(){
     if(target_->currentData()!=old)emit target_->currentIndexChanged(target_->currentIndex());
     else updateRouteFlow();
 }
+bool EffectBuilder::selectFilter(obs_source* source){
+    if(!source||obs_source_removed(source))return false;
+    auto* parent=obs_filter_get_parent(source);
+    if(!parent)return false;
+    const QStringList ids{QString::fromUtf8(obs_source_get_uuid(parent)),QString::fromUtf8(obs_source_get_uuid(source))};
+    disarmLiveEdit();
+    refreshTargets();
+    const auto index=target_->findData(ids);
+    if(index<0){
+        requireExplicitTarget_=true;target_->setCurrentIndex(-1);
+        message("Graph filter is not attached to an available audio source.",true);return false;
+    }
+    target_->setCurrentIndex(index);
+    message("Filter selected. Load target to edit its accepted graph, or Apply your current draft explicitly.");
+    return true;
+}
 void EffectBuilder::attachGraph(const QString& parentId){
     using Ref=std::unique_ptr<obs_source_t,decltype(&obs_source_release)>;
     Ref parent(obs_get_source_by_uuid(parentId.toUtf8().constData()),obs_source_release);
@@ -2794,6 +2811,16 @@ void frontend_event(enum obs_frontend_event event,void*){
         obs_frontend_remove_dock("hyperdsp.effect_builder");if(dock)delete dock.data();dock=nullptr;
     }
 }
+}
+bool show_effect_builder(obs_source* source){
+    auto* app=qobject_cast<QApplication*>(QCoreApplication::instance());
+    if(!source||!app||QThread::currentThread()!=app->thread()||!dock)return false;
+    const bool selected=dock->selectFilter(source);
+    for(auto* w=dock->parentWidget();w;w=w->parentWidget())if(auto* host=qobject_cast<QDockWidget*>(w)){
+        host->show();host->raise();host->activateWindow();break;
+    }
+    dock->show();dock->raise();
+    return selected;
 }
 void show_filter_analysis(obs_source_t* source){
     auto* app=qobject_cast<QApplication*>(QCoreApplication::instance());

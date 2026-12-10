@@ -181,7 +181,8 @@ obs_properties_t* properties(void* data){
     obs_property_set_long_description(dred,"Experimental speech recovery with three future packets; enables deep concealment, even with the conventional decoder selected. Adds 40 ms beyond the chosen synchronous/worker mode.");
     auto* bwe=obs_properties_add_bool(p,"bwe","Experimental neural bandwidth extension");
     obs_property_set_long_description(bwe,"For eligible SILK wideband speech, including the Conventional selection (BWE only). Does not restore exact lost frequencies.");
-    obs_properties_add_float_slider(p,"mix","Wet / delayed dry",0.,1.,.01);
+    auto* mix=obs_properties_add_float_slider(p,"mix","Wet / dry",0.,1.,.01);
+    obs_property_set_long_description(mix,"Blends the codec return with latency-aligned delayed dry audio.");
     return p;
 }
 void publish(Source& f,const OpusLabStats& s,unsigned latency){

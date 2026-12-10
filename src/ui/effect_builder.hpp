@@ -9,6 +9,7 @@
 #include "builder_storage.hpp"
 #include <QTimer>
 #include <QStringList>
+struct obs_source;
 class QCheckBox;class QPainterPath;class QVBoxLayout;class QDoubleSpinBox;class QPushButton;class QComboBox;class QLineEdit;class QListWidget;class QGraphicsView;class QGraphicsScene;class QLabel;class QFormLayout;class QTableWidget;class QScrollArea;
 namespace hyperdsp {
 class EffectBuilder final:public QWidget {
@@ -18,6 +19,7 @@ public:
     QJsonObject draft()const{return draft_;}
     void setDraft(const QJsonObject&);
     void refreshTheme();
+    bool selectFilter(obs_source* source);
 protected:
     void changeEvent(QEvent*) override;
 private:
@@ -138,6 +140,7 @@ private:
     QJsonObject metadata(const QString&)const;
     void message(const QString&,bool error=false);
 };
+bool show_effect_builder(obs_source* source);
 void register_effect_builder();
 void unregister_effect_builder();
 }

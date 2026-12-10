@@ -101,7 +101,7 @@ struct State{
     uint64_t revision=0;
     bool closing=false,ready=false,audition=false,raw_midi=false;
     int client=-1,port=-1;
-    std::string status="Select a SoundFont";
+    std::string status="Preparing instrument";
     MidiQueue queue;
     std::thread worker;
     explicit State(obs_source_t* s):source(s){}
@@ -228,7 +228,7 @@ struct State{
         }
     }
 };
-void defaults(obs_data_t* s){obs_data_set_default_int(s,"engine",0);obs_data_set_default_int(s,"chip_preset",0);obs_data_set_default_bool(s,"chip_mono",false);obs_data_set_default_double(s,"gain",.3);obs_data_set_default_bool(s,"alsa_midi",false);for(const auto& spec:chip_setting_specs)obs_data_set_default_int(s,spec.key,-1);obs_data_set_default_int(s,"bass_preset",0);for(auto& f:bass_fields)obs_data_set_default_double(s,f.key,-1);}
+void defaults(obs_data_t* s){obs_data_set_default_int(s,"engine",bass_engine_id);obs_data_set_default_int(s,"chip_preset",0);obs_data_set_default_bool(s,"chip_mono",false);obs_data_set_default_double(s,"gain",.3);obs_data_set_default_bool(s,"alsa_midi",false);for(const auto& spec:chip_setting_specs)obs_data_set_default_int(s,spec.key,-1);obs_data_set_default_int(s,"bass_preset",0);for(auto& f:bass_fields)obs_data_set_default_double(s,f.key,-1);}
 void update(void* p,obs_data_t* s){
     Config c;c.path=obs_data_get_string(s,"soundfont");double gain=obs_data_get_double(s,"gain");c.gain=float(std::isfinite(gain)?std::clamp(gain,0.,1.):.3);
     auto selected=obs_data_get_int(s,"engine");
@@ -466,12 +466,12 @@ obs_properties_t* properties(void* p){
     auto* props=obs_properties_create();
     auto* instrument=section(props,"instrument_selection","Instrument");
     auto* engine=obs_properties_add_list(instrument,"engine","Engine",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
-    obs_property_list_add_int(engine,"SoundFont (FluidSynth)",0);
+    obs_property_list_add_int(engine,"Bass Finger (built-in electric bass)",bass_engine_id);
     for(unsigned i=0;i<chip_count;++i)obs_property_list_add_int(engine,chip_names[i],i+1);
-    obs_property_list_add_int(engine,"Bass Finger (procedural electric bass)",bass_engine_id);
     obs_property_list_add_int(engine,"Impulse exciter (resonator / percussion)",impulse_engine_id);
+    obs_property_list_add_int(engine,"SoundFont (requires FluidSynth + instrument bank)",0);
 #ifdef __linux__
-    obs_property_list_add_int(engine,"CLAP synthesizer",clap_engine_id);
+    obs_property_list_add_int(engine,"CLAP synthesizer (requires scanned plug-in)",clap_engine_id);
     auto* plugin=obs_properties_add_list(instrument,"clap_id","CLAP instrument",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
     populate_clap_instruments(plugin,static_cast<State*>(p));
     obs_properties_add_button2(instrument,"scan_clap","Scan CLAP",[](obs_properties_t* props,obs_property_t*,void*){

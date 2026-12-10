@@ -75,6 +75,17 @@ int main(int argc,char** argv){
         auto* graph=builder.findChild<QGraphicsView*>("graph");
         ok=target&&search&&library&&add&&apply&&graph&&target->count()==1;
         if(ok){
+            auto* other=obs_source_create_private("hyperdsp_graph_filter","Second graph",nullptr);
+            obs_source_filter_add(source,other);
+            const auto old=builder.draft();
+            ok=builder.selectFilter(other)&&target->currentData().toStringList().value(1)==QString::fromUtf8(obs_source_get_uuid(other))&&builder.draft()==old;
+            ok=builder.selectFilter(filter)&&target->currentData().toStringList().value(1)==QString::fromUtf8(obs_source_get_uuid(filter))&&ok;
+            obs_source_filter_remove(source,other);obs_source_release(other);
+            builder.selectFilter(filter);
+            auto* props=obs_source_properties(filter);
+            auto* first=obs_properties_first(props);
+            ok=ok&&first&&std::string(obs_property_name(first))=="open_effect_builder";
+            obs_properties_destroy(props);
 #ifdef __linux__
             if(std::getenv("HYPERDSP_CLAP_CATALOG")){
                 auto original=builder.draft();

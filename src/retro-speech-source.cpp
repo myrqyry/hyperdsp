@@ -617,7 +617,7 @@ void defaults(obs_data_t* d){
 #else
     obs_data_set_default_string(d,"engine","sam");
 #endif
-    obs_data_set_default_string(d,"text","");
+    obs_data_set_default_string(d,"text","Hello from HyperDSP.");
     obs_data_set_default_string(d,"lpc_frames","");
     obs_data_set_default_string(d,"tract_geometry","illustrative");
     obs_data_set_default_bool(d,"tract_radiation",false);
@@ -689,6 +689,26 @@ bool stop(obs_properties_t* props,obs_property_t* prop,void* p){
     if(!p)return false;
     static_cast<State*>(p)->stop();return refresh(props,prop,p);
 }
+bool speech_visibility(obs_properties_t* props,obs_property_t*,obs_data_t* d){
+    const auto r=read_request(d);
+    const bool sam=r.engine==0,echo=r.engine==12,manual=r.engine==8||r.engine==10;
+    const bool tract=r.engine==10||r.engine==11,espeak=(r.engine>=1&&r.engine<=7)||r.engine==9;
+    auto show=[&](const char* key,bool visible){if(auto* p=obs_properties_get(props,key))obs_property_set_visible(p,visible);};
+    for(auto suffix:{"runtime_location","runtime_import","runtime_download","runtime_folder"}){
+        show((std::string("sam_")+suffix).c_str(),sam);show((std::string("echo_")+suffix).c_str(),echo);
+    }
+    show("lpc_frames",r.engine==8);show("tract_score",r.engine==10);
+    show("tract_geometry",tract);show("tract_voice",tract);show("tract_expression",r.engine==11);
+    show("espeak_range",espeak);show("espeak_gap",espeak);
+    show("sequence_mode",!manual||r.sequence_mode);
+    show("sequence",!manual&&r.sequence_mode);show("text",!manual&&!r.sequence_mode);
+    show("pitch",!manual);show("speed",!manual);
+    show("mouth",sam);show("throat",sam);
+    // Expose incompatible saved flags until cleared; worker retains strict validation.
+    show("sing",sam||r.sing);show("phonetic",sam||r.phonetic);
+    show("speech_mode_conflict",(!sam&&(r.sing||r.phonetic))||(manual&&r.sequence_mode));
+    return true;
+}
 obs_properties_t* properties(void* p){
     auto* props=obs_properties_create();
     auto* engine=obs_properties_add_list(props,"engine","Voice engine",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
@@ -743,11 +763,14 @@ obs_properties_t* properties(void* p){
     obs_property_set_long_description(sequence,"One phrase per line (up to 8). @voice PITCH SPEED MOUTH THROAT changes voice settings for following phrases. @pause MILLISECONDS inserts silence. @tempo BPM sets 40–300 BPM; @rest TICKS inserts sixteenth-note rests; @repeat N retriggers the next phrase (1–8). The whole sequence must render within 20 seconds.");
 
     obs_properties_add_int_slider(props,"pitch","Pitch",1,255,1);
-    obs_properties_add_int_slider(props,"speed","Speed (higher = slower)",1,255,1);
+    obs_properties_add_int_slider(props,"speed","Speech duration / slowness",1,255,1);
     obs_properties_add_int_slider(props,"mouth","Mouth",1,255,1);
     obs_properties_add_int_slider(props,"throat","Throat",1,255,1);
     obs_properties_add_bool(props,"sing","Singing mode");
     obs_properties_add_bool(props,"phonetic","Phonetic input");
+    auto* conflict=obs_properties_add_text(props,"speech_mode_conflict","Turn off incompatible singing, phonetic input or sequence mode shown above before speaking with this engine.",OBS_TEXT_INFO);
+    obs_property_text_set_info_word_wrap(conflict,true);
+    obs_property_text_set_info_type(conflict,OBS_TEXT_INFO_WARNING);
     obs_properties_add_int_slider(props,"dac_bits","DAC resolution",2,16,1);
     obs_properties_add_int_slider(props,"sample_hold","Sample hold",1,16,1);
     obs_properties_add_float_slider(props,"volume","Playback volume",0,1,.01);
@@ -763,6 +786,8 @@ obs_properties_t* properties(void* p){
     obs_properties_add_button2(props,"stop","Stop",stop,p);
     obs_properties_add_button2(props,"replay","Replay last successful render",replay,p);
     obs_properties_add_button2(props,"refresh_status","Refresh status",refresh,p);
+    for(auto key:{"engine","sequence_mode","sing","phonetic"})
+        obs_property_set_modified_callback(obs_properties_get(props,key),speech_visibility);
     return props;
 }
 void status(void* p,calldata_t* d){

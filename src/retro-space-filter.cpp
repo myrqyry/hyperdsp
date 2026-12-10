@@ -21,7 +21,7 @@ struct FloatParam{const char* key;const char* name;float RetroSpaceSettings::*me
 constexpr FloatParam floats[]={
     {"reverb_send","Reverb input send",&RetroSpaceSettings::reverb_send,0,1,.01f},
     {"chorus_send","Chorus input send",&RetroSpaceSettings::chorus_send,0,1,.01f},
-    {"mix","Wet return mix",&RetroSpaceSettings::mix,0,1,.01f},
+    {"mix","Wet / dry",&RetroSpaceSettings::mix,0,1,.01f},
     {"input_db","Input gain (dB)",&RetroSpaceSettings::input_db,-24,24,.1f},
     {"output_db","Output gain (dB)",&RetroSpaceSettings::output_db,-24,24,.1f}};
 RetroSpaceSettings read(obs_data_t* s){

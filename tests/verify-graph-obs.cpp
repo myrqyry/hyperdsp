@@ -90,7 +90,7 @@ int main(int argc,char**argv){
     auto* filter=obs_source_create("hyperdsp_graph_filter","graph",settings,nullptr);
     if(!source||!filter)return 6;
     auto* props=obs_source_properties(filter);
-    bool controls=props&&obs_properties_get(props,"graph_json");
+    bool controls=props&&obs_properties_get(props,"graph_json")&&obs_properties_get(props,"graph_summary")&&obs_properties_get(props,"graph_advanced");
     if(props)obs_properties_destroy(props);
     obs_source_filter_add(source,filter);obs_set_output_source(1,source);
     obs_source_set_audio_mixers(source,1);obs_source_inc_active(source);obs_source_set_audio_active(source,true);
@@ -109,6 +109,10 @@ int main(int argc,char**argv){
 
     obs_data_set_string(settings,"graph_json",parallel);obs_source_update(filter,settings);auto b=measure();
     obs_data_set_string(settings,"graph_json",invalid);obs_source_update(filter,settings);auto c=measure();
+    props=obs_source_properties(filter);
+    auto* warning=props?obs_properties_get(props,"graph_error"):nullptr;
+    controls=controls&&warning&&obs_property_visible(warning)&&obs_property_get_type(warning)==OBS_PROPERTY_TEXT;
+    if(props)obs_properties_destroy(props);
     obs_data_set_string(settings,"graph_json",R"({"schema":1,"nodes":[{"effect":"gain","params":{"gain_db":99},"inputs":[{"source":-1,"weight":1}]}],"output":0})");obs_source_update(filter,settings);auto d=measure();
     obs_data_set_string(settings,"graph_json",R"({"schema":1,"schema":1,"nodes":[],"output":-1})");obs_source_update(filter,settings);auto duplicate=measure();
     obs_data_set_string(settings,"graph_json",R"({"schema":1,"nodes":[42],"output":0})");obs_source_update(filter,settings);auto malformed=measure();

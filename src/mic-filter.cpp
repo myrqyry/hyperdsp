@@ -26,7 +26,7 @@ struct MicFilter {
 const char* get_name(void*) { return "HyperDSP Microphone DSP"; }
 
 void defaults(obs_data_t* settings) {
-    obs_data_set_default_int(settings, "mic_type", 0);
+    obs_data_set_default_int(settings, "mic_type", 1);
     hyperdsp::obs_parameters::defaults(settings,hyperdsp::MicSettings{},hyperdsp::mic_parameters);
 }
 

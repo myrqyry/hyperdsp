@@ -93,6 +93,18 @@ int main(int argc,char** argv){
     for(size_t i=0;i<obs_property_list_item_count(engineList);++i)
         echoListed|=std::string(obs_property_list_item_string(engineList,i))=="echo_ii";
     CHECK(echoListed);
+    auto* cold=obs_get_source_defaults("hyperdsp_retro_speech");
+    CHECK(std::string(obs_data_get_string(cold,"text"))=="Hello from HyperDSP.");
+    auto visible=[&](const char* key){auto* v=obs_properties_get(p,key);return v&&obs_property_visible(v);};
+    obs_data_set_string(cold,"engine","klatt1");obs_properties_apply_settings(p,cold);
+    CHECK(visible("text")&&visible("espeak_range")&&!visible("mouth")&&!visible("sam_runtime_location")&&!visible("lpc_frames")&&!visible("tract_voice")&&!visible("sequence"));
+    obs_data_set_bool(cold,"sequence_mode",true);obs_properties_apply_settings(p,cold);
+    CHECK(visible("sequence")&&!visible("text"));
+    obs_data_set_string(cold,"engine","tms5220_lpc");obs_properties_apply_settings(p,cold);
+    CHECK(visible("lpc_frames")&&!visible("sequence")&&!visible("text")&&visible("speech_mode_conflict"));
+    obs_data_set_bool(cold,"sequence_mode",false);obs_data_set_string(cold,"engine","sam");obs_properties_apply_settings(p,cold);
+    CHECK(visible("mouth")&&visible("sam_runtime_location")&&!visible("speech_mode_conflict")&&!visible("echo_runtime_location"));
+    obs_data_release(cold);
     obs_properties_destroy(p);
     CHECK(actions(s).find("speak")!=std::string::npos);
     CHECK(!action(s,"speak")&&!action(s,"replay")&&!action(s,"unknown"));
