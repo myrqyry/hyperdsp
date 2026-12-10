@@ -4,14 +4,13 @@ The [workflow](../.github/workflows/ci.yml) pins the shared obs-plugin-ci
 engine for SDK provisioning, builds, CTest and archive tooling.
 Full profile: OBS 32.2.0 and 33.0.3 on Linux x86-64, Windows x64, macOS Intel and macOS Apple Silicon.
 The [caller](../.github/scripts/ci-native.py) requires the exact
-[84-case inventory](../tests/ci-test-inventory.txt); the JUnit gate rejects
+[exact test inventory](../tests/ci-test-inventory.txt); the JUnit gate rejects
 missing, extra, skipped or failed tests. Qt Builder, Clock Sync and the
 LADSPA amplifier fixture are required. The package checks cover the
 staged native module and installed scanner/CLI, bundled speech renderer
 and data, graph presets and license notices. Linux exercises the
 extracted archive; Windows checks SDK DLL staging and loads the module
-in a fresh process. Source is exported from HEAD without `AGENTS.md` or
-`.meristem/`; the manifest verifies the binary archive payload.
+in a fresh process. Source is exported from HEAD without agent guidance and workspace continuity files; the manifest verifies the binary archive payload.
 
 ## Current qualification
 
@@ -263,3 +262,7 @@ structural edits, one metadata read, zero errors. Full Linux suite
 is needed to establish repeatability on the previously failing host.
 
 Native follow-up: [run 46092205201](https://github.com/myrqyry/hyperdsp/actions/runs/46092205201) passed all eight platform/OBS combinations at commit 9026c97, including both previously failing Apple Silicon jobs. This qualifies the fixture corrections, not subsequent local sidechain development.
+
+## Release candidates
+
+The shared **Audit release candidate** action rechecks exact successful CI artifacts with read-only permissions. **Prepare release draft** creates a draft pre-release only after explicit redistribution review of the selected build and its dependencies. Neither action automatically publishes a release.
