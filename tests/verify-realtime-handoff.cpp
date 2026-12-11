@@ -43,6 +43,7 @@ int main(){
         });
         while(!ready.load())std::this_thread::yield();
         handoff.publish(make(2));handoff.publish(make(3));
+        handoff.publish(nullptr); // HyperDSP null publication must retain the pending packet.
         if(destroyed.load()!=1)ok=false; // only superseded pending state
         advance=true;
         while(!adopted.load())std::this_thread::yield();

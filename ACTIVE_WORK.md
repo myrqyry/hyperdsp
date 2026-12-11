@@ -17,3 +17,16 @@ Fourth slice: scanner completion monitored in a single owned thread, weak initia
 Fifth slice: functional menu hints for Color, Space and Time; selected Bass Finger recipe values and explicit Chip Lab register recipe values in advanced labels (implicit hardware recipes labeled as such, never materialized); keyboard support for editable curve, wavetable and waveform trim canvases with focus indicators and ordinary Tab navigation. Five targeted tests failed before implementation; expanded suite 7/7 passed (45.26s). Logs /tmp/hyperdsp-final-ux-{red,green}.log. Remaining: full suite, isolated frontend, scanner lifecycle edge cases and live graph warning refresh verification.
 
 Final qualification: graph warning changes now notify open OBS properties after releasing the control mutex; regression reproduced against the previous implementation and passes rebuilt. Full configured Linux build and CTest: 119/119 passed (100.05s), /tmp/hyperdsp-cold-full.log. Optional isolated OBS frontend probe in tests/verify-cold-start-frontend.sh, run with build/hyperdsp.so: 10/10 checks passed, zero reported memory leaks, evidence /tmp/hyperdsp-cold-frontend.zRW4bX. Native filter button opens the registered dock, selects exact graph UUID, preserves live graph; built-in Bass Finger default verified; real CLAP scan populates the initiating properties dialog without selecting an instrument. Initial CLAP UI probe was ambiguous because both dock and native dialog have a Scan CLAP button; restricting to the named native properties dialog resolved the test failure. No live install, restart, or push. Surround remains bypass by design; implicit chip factory recipes are not materialized as overrides. Physical listening, Windows/macOS, and unconfigured optional runtimes remain unqualified. Audit walkthrough's broader telemetry refresh is a separate follow-up beyond completion/status and warning notifications implemented here.
+
+## 2026-12-11 — Shared realtime handoff
+
+Replaced the local pointer-tagged implementation with a compatibility alias
+to the starter's independently implemented three-slot owning mailbox.
+Pinned the exact GPL-2.0-or-later header and preserved null-as-no-op.
+Existing 50,000-object concurrency/lifetime regression extended to cover
+null publication; normal, ASan+UBSan (with leak detection), and TSan runs
+passed with zero wrong-thread destruction. Full configured Linux module
+rebuilt; selected native probes including graph, LADSPA graph, vocoder,
+clock sync and convolution passed 7/7 including catalog fixture setup.
+No full 119-test rerun, physical audio qualification, installation, push
+or hosted CI run. Source provenance verified via the starter pin tool.
