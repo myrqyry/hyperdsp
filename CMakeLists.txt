@@ -734,6 +734,15 @@ if(BUILD_TESTING)
     target_include_directories(verify-chip-instrument PRIVATE src)
     target_link_libraries(verify-chip-instrument PRIVATE hyperdsp_ymfm)
     add_test(NAME chip-instrument COMMAND verify-chip-instrument)
+    # These exhaustive test drivers hold multiple complete song/instrument
+    # fixtures by value. Without stack-slot reuse, chip-instrument needs
+    # over 2 MiB and composer nearly 1 MiB before nested calls. Match the
+    # conventional Linux test stack rather than the MSVC 1 MiB default.
+    # This affects test executables only, not OBS or the DSP plugin.
+    if(MSVC)
+        target_link_options(verify-composer PRIVATE /STACK:8388608)
+        target_link_options(verify-chip-instrument PRIVATE /STACK:8388608)
+    endif()
     add_executable(verify-chip-obs tests/verify-chip-obs.cpp)
     target_include_directories(verify-chip-obs PRIVATE "${OBS_INCLUDE_DIR}")
     target_link_libraries(verify-chip-obs PRIVATE "${OBS_LIBRARY}" Threads::Threads)
