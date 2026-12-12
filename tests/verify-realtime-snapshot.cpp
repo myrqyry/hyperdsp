@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <thread>
 #include <cstdint>
+#include <stdexcept>
 using hyperdsp::RealtimeSnapshot;
 struct Frame {
     uint64_t sequence=0;
@@ -16,6 +17,19 @@ int main(){
     std::atomic<bool> ok{true};
     if(snapshot.visit([](const Frame&){return true;}))ok=false;
     if(!snapshot.publish(make(1)))ok=false;
+    if(snapshot.visit([](const Frame&){return false;}))ok=false;
+    {
+        RealtimeSnapshot<Frame> exceptional;
+        for(unsigned i=1;i<=12;++i){
+            if(!exceptional.publish(make(i)))ok=false;
+            if(exceptional.visit([](const Frame&){return false;}))ok=false;
+            try{
+                exceptional.visit([](const Frame&)->bool{throw std::runtime_error("visitor");});
+                ok=false;
+            }catch(const std::runtime_error&){}
+        }
+        if(!exceptional.visit([](const Frame& f){return f.sequence==12&&coherent(f);}))ok=false;
+    }
     std::atomic<bool> pin1{false},pin2{false},release{false};
     auto hold=[&](unsigned expected,std::atomic<bool>& pinned){
         if(!snapshot.visit([&](const Frame& f){

@@ -3,6 +3,10 @@
     "realtime-handoff.hpp": {
       "commit": "2999d1ae60e5e741fd6cf522bfcf4af1fb7fdd20",
       "sha256": "4da6545a4e2c5e09c234d43fe45d9d8fd95c75e090cd104b9d1fe068a4a71f02"
+    },
+    "realtime-snapshot.hpp": {
+      "commit": "139d3efa51519bcfa6c351262713a916e8bdf407",
+      "sha256": "f1a7811182f484c44dd39c27f946f667fc0c798beb6446503b06f511cd0f4bd8"
     }
   },
   "repository": "https://github.com/myrqyry/obs-plugin",

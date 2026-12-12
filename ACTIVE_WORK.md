@@ -30,3 +30,18 @@ rebuilt; selected native probes including graph, LADSPA graph, vocoder,
 clock sync and convolution passed 7/7 including catalog fixture setup.
 No full 119-test rerun, physical audio qualification, installation, push
 or hosted CI run. Source provenance verified via the starter pin tool.
+
+## 2026-12-11 — Shared realtime telemetry snapshots
+
+Replaced duplicate pinned-slot implementation with a compatibility wrapper
+over the starter's RealtimeSnapshot::visit_if predicate API. Existing visitor
+copy semantics, false-on-rejection and exception propagation are retained;
+the starter's strict noexcept visit/read retain lease-success semantics.
+All four current snapshot payload types satisfy the starter's stricter
+default-construction constraint in the actual configured module build.
+Extended the legacy test before migration to exercise rejection and
+exception pin cleanup; old and new versions passed. 100,000-publication,
+four-reader coherence regression passed normally, ASan+UBSan with leak
+detection, and TSan. Rebuilt configured module; six targeted CTests passed
+(snapshot, vocoder, surround 2/6/8 channels, graph monitor).
+No full-suite rerun, hosted qualification, installation or push.
