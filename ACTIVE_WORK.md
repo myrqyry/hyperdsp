@@ -194,3 +194,10 @@ cross-platform native addon qualification or full plugin rerun.
 Build scripts, tests and pinned package receipts documented in
 tools/formula-bindings/README.md. Local artifacts on Windows
 meristem-cache/formula-bindings.vJlVUK/qualified.
+
+## 2026-12-11 — Ranked enhancement catalog, E-31 Convolution
+
+- New user-supplied 100-candidate HyperDSP catalog is distinct from December 1 audit. Track its ranked top ten and three-wave dependency order in docs/enhancement-backlog.md; current source takes precedence over audit assertions.
+- First Wave 1 slice: Convolution uses two audio-owned LinearRamp instances for wet/dry and linear output gain, 10 ms at prepared sample rate, shared clock across channels. Fresh prepare starts at first requested values. Numeric updates preserve IR history and existing structural crossfade/bypass; unchanged targets retain channel-outer fast path. No new dependency or audio allocation in ramp implementation.
+- RED core and actual libobs numerical ramp tests failed on old processor (32000 Hz error .199375; native mix .199583/gain .299375). GREEN core 32/48/96 kHz with 1/73/1024-frame partitions (max error 2.29105e-6), actual OBS wet/dry and gain ramps (errors 1.3411e-6 and 3.06964e-6). All three convolution tests passed including existing matrix/IR crossfade/WAV validation. Full configured build and CTest 120/120, 186.04 s. Evidence /tmp/hyperdsp-e31-convolution-{red-build,red,green-build,green,full-build,full-tests}.log.
+- Partial E-31 checkpoint only: Pedal and RetroSpace next, then continuous external plugin controls. LADSPA already smooths mix/trims; raw ports remain the gap. RetroSpace character transition fade already exists. No physical listening, new callback timing/allocation benchmark, cross-platform runtime, install or push. Root disk remains low (~1.5 GiB).

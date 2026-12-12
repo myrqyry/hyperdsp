@@ -1,0 +1,30 @@
+# HyperDSP — December 11 ranked enhancement catalog
+
+Source: user-supplied 100-candidate HyperDSP enhancement report (December 11, 2026). This is a separate catalog from the December 1 architecture audit; IDs are local to this catalog. Reconcile against current implementation and existing roadmap before coding. Preserve audio-thread ownership, bounded allocations and latency contracts; do not trust imported executable paths or scripts. The report's efficiency estimates are hypotheses, not measurements.
+
+## Wave 1 — Foundations
+
+| ID | Scope | Checkpoint / remaining work |
+| --- | --- | --- |
+| E-31 | Continuous parameter smoothing | Convolution wet/dry and output gain implemented with 10 ms sample-clock ramps, retained IR history and settled fast path. Pedal, RetroSpace and Faust/Csound/LADSPA/LV2 adapters remain to reconcile. LADSPA already has MixModulator for wet/dry and trims; raw control ports are the gap. RetroSpace already has character-change fades. Discrete/structural parameters must not be ramped. |
+| E-02 | External graph live parameter patches | Current graph parameter snapshot excludes external nodes, and Builder live-edit eligibility remains native-only. Preserve plugin instances, state, macro precedence and latency constraints. |
+| E-21 | Control-rate coefficient decimation | Pending. Existing DerivedScalar caching and block invariance must be retained; benchmark before approximation, compare reference output. |
+| E-03 | Non-destructive Chip Lab register editing | Current source resets the engine and panics on any configuration revision. Separate structural resets from sound revisions and verify held notes. |
+
+## Wave 2 — Core differentiators
+
+| ID | Scope | Guardrail |
+| --- | --- | --- |
+| E-42 | M/S and LR4 crossover graph utility nodes | Verify stereo and parallel reconstruction; shared crossover controls. |
+| E-41 | Native graph parity: Convolution, RetroSpace, Vocoder, Faust, Csound | Start with asset-free/IR cases; explicit trust for programmable effects, no audio-thread compilation. |
+| E-61 | Musical transport for CLAP/LFO/Pedal/Composer | Current reader reduces the versioned transport to BPM and timestamp. Preserve stale fallback; no hardware clock claim. |
+| E-53 | Native incremental external plugin scanner | Current orchestration uses Python scripts. Preserve out-of-process probe isolation, bounded traversal, atomic cache, full rescan. |
+
+## Wave 3 — Compounding versatility
+
+| ID | Scope | Guardrail |
+| --- | --- | --- |
+| E-43 | Internal node taps, direct parameter modulation, up to 16 graph routes | Validate target schema, bound state, document control delay for feedback. |
+| E-01 | External audio carrier for Vocoder | Bounded PCM tap, safe lifecycle, explicit format/underrun policy and own-parent rejection. |
+
+Remaining 90 candidates are exploratory; the user-supplied catalog is the reference for their scope. No automatic publication, installation, or expansion into unranked work.

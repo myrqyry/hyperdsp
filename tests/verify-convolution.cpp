@@ -56,6 +56,32 @@ int main(){
         matrix_error=std::max({matrix_error,std::abs(left[i]-l),std::abs(right[i]-r)});
     }
     if(matrix_error>3e-5)return 10;
+    // Start at the requested value on a fresh engine; live targets ramp
+    // for exactly 10 ms and share the same sample clock across channels.
+    auto render_ramp=[](unsigned rate,unsigned partition){
+        Convolution processor;processor.prepare(rate,2,{{.5f}});
+        float a=.4f,b=.2f;float* warm[]={&a,&b};processor.process(warm,2,1,0,1);
+        const unsigned steps=rate/100,frames=steps*2;
+        std::vector<float> l(frames,.4f),r(frames,.2f);
+        for(unsigned i=0;i<frames;){
+            unsigned count=std::min({partition,frames-i,i<steps?steps-i:frames-i});
+            float* q[]={l.data()+i,r.data()+i};
+            processor.process(q,2,count,1,i<steps?1.f:.25f);
+            i+=count;
+        }
+        double error=std::max(std::abs(a-.4f),std::abs(b-.2f));
+        for(unsigned i=0;i<frames;++i){
+            const float expected=i<steps?.4f-.2f*float(i+1)/steps:.2f*(1-.75f*float(i-steps+1)/steps);
+            error=std::max({error,double(std::abs(l[i]-expected)),double(std::abs(r[i]-.5f*expected))});
+        }
+        return std::pair{std::move(l),error};
+    };
+    for(unsigned rate:{32000u,48000u,96000u}){
+        const auto one=render_ramp(rate,1),block=render_ramp(rate,73),large=render_ramp(rate,1024);
+        std::printf("CONVOLUTION_RAMP rate=%u error=%g,%g,%g\n",rate,one.second,block.second,large.second);
+        if(std::max({one.second,block.second,large.second})>1e-5)return 11;
+        for(unsigned i=0;i<one.first.size();++i)if(std::abs(one.first[i]-block.first[i])>1e-6||std::abs(one.first[i]-large.first[i])>1e-6)return 12;
+    }
     std::printf("CONVOLUTION_MATRIX direct-reference max-error=%g\n",matrix_error);
     std::printf("CONVOLUTION direct-reference max-error=%g\n",err);
 }

@@ -164,7 +164,33 @@ int main(int argc,char**argv){
     obs_source_update(filter,settings);auto retry=measure();
     bool fade_ok=rejected&&fade.count==fade.data.size()&&fade_error<1e-5&&std::abs(retry[0]-wet[0])<.003;
     std::printf("CONVOLUTION_OBS_FADE samples=%u max_error=%g pass=%d\n",fade.count,fade_error,fade_ok);
-    bool ok=fade_ok&&controls&&std::abs(stereo[0]-.127279)<.003&&std::abs(stereo[1]-.155563)<.003&&std::abs(normalized[0]-.282843)<.003&&std::abs(reloaded[0]-.0707107)<.003&&std::abs(restored[0]-wet[0])<.003&&std::abs(wet[0]-.141421)<.003&&std::abs(wet[1]-.0565685)<.003&&
+    // Numeric-only edit on the accepted half-gain IR: constant PCM exposes
+    // the first-sample discontinuity and exact settling, not just RMS.
+    auto numeric_capture=[&](double mix,double db){
+        FadeCapture c;
+        obs_data_set_double(settings,"mix",mix);obs_data_set_double(settings,"gain_db",db);
+        obs_source_update(filter,settings);
+        obs_source_add_audio_capture_callback(source,FadeCapture::receive,&c);
+        const auto start=os_gettime_ns();const auto wall=std::chrono::steady_clock::now();
+        for(unsigned k=0;k<10;++k){
+            std::array<float,480> l{},r{};l.fill(.4f);r.fill(.2f);
+            obs_source_audio a{};a.data[0]=reinterpret_cast<uint8_t*>(l.data());a.data[1]=reinterpret_cast<uint8_t*>(r.data());
+            a.frames=480;a.samples_per_sec=48000;a.speakers=SPEAKERS_STEREO;a.format=AUDIO_FORMAT_FLOAT_PLANAR;
+            a.timestamp=start+k*10000000ULL;obs_source_output_audio(source,&a);
+            std::this_thread::sleep_until(wall+std::chrono::milliseconds(10*(k+1)));
+        }
+        obs_source_remove_audio_capture_callback(source,FadeCapture::receive,&c);return c;
+    };
+    const auto mix_capture=numeric_capture(0,0),gain_capture=numeric_capture(0,-12.041199826559248);
+    auto ramp_error=[](const FadeCapture &c,float from,float to){
+        if(c.count!=c.data.size())return 1.;
+        double e=0;
+        for(unsigned i=0;i<c.count;++i)e=std::max(e,double(std::abs(c.data[i]-(from+(to-from)*std::min(1.f,float(i+1)/480)))));
+        return e;
+    };
+    const auto mix_error=ramp_error(mix_capture,.2f,.4f),gain_error=ramp_error(gain_capture,.4f,.1f);
+    std::printf("CONVOLUTION_OBS_NUMERIC_RAMP mix_error=%g gain_error=%g\n",mix_error,gain_error);
+    bool ok=mix_error<1e-5&&gain_error<1e-5&&fade_ok&&controls&&std::abs(stereo[0]-.127279)<.003&&std::abs(stereo[1]-.155563)<.003&&std::abs(normalized[0]-.282843)<.003&&std::abs(reloaded[0]-.0707107)<.003&&std::abs(restored[0]-wet[0])<.003&&std::abs(wet[0]-.141421)<.003&&std::abs(wet[1]-.0565685)<.003&&
         std::abs(retained[0]-wet[0])<.003&&std::abs(dry[0]-.282843)<.003&&std::abs(empty[0]-dry[0])<.003;
     std::printf("CONVOLUTION_OBS_CONTROLS normalized=%g reload=%g restored=%g\n",normalized[0],reloaded[0],restored[0]);
     std::printf("CONVOLUTION_OBS wet=%g,%g retained=%g dry=%g empty=%g pass=%d\n",wet[0],wet[1],retained[0],dry[0],empty[0],ok);

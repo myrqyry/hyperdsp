@@ -1,5 +1,6 @@
 #pragma once
 #include "TwoStageFFTConvolver.h"
+#include "modulation.hpp"
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -15,6 +16,12 @@ class Convolution {
     std::array<float,chunk> cross_{};
     unsigned channels_=0;
     bool matrix_=false;
+    // Audio-owned numeric targets. Structural prepare resets the first
+    // value; subsequent edits preserve IR history and share one sample
+    // clock across all channels.
+    LinearRamp mix_,gain_;
+    unsigned ramp_samples_=480;
+    bool mix_initialized_=false;
 public:
     static constexpr unsigned max_seconds=4;
     void prepare(unsigned rate,unsigned channels,const std::vector<std::vector<float>>& ir,bool matrix=false,unsigned predelay_ms=0){
@@ -42,11 +49,17 @@ public:
             next.push_back(std::move(engine));
         }
         engines_.swap(next);channels_=channels;matrix_=matrix;
+        ramp_samples_=rate/100;mix_initialized_=false;
     }
     void process(float* const* planes,unsigned channels,unsigned frames,float mix,float gain) noexcept {
         mix=std::isfinite(mix)?std::clamp(mix,0.f,1.f):0.f;
         gain=std::isfinite(gain)?std::clamp(gain,0.f,4.f):1.f;
-        if(!planes||channels!=channels_)return;
+        if(!planes||!frames||!channels_||channels!=channels_)return;
+        if(!mix_initialized_){
+            mix_.reset(mix);gain_.reset(gain);mix_initialized_=true;
+        }else{
+            mix_.set(mix,ramp_samples_);gain_.set(gain,ramp_samples_);
+        }
         for(unsigned i=0;i<frames;){
             const unsigned count=std::min(chunk,frames-i);
             for(unsigned c=0;c<channels;++c)
@@ -65,12 +78,24 @@ public:
                 for(unsigned c=0;c<channels;++c)
                     engines_[c]->process(dry_[c].data(),wet_[c].data(),count);
             }
-            for(unsigned c=0;c<channels;++c)if(auto* p=planes[c])
+            if(mix_.current()==mix&&gain_.current()==gain){
+                // Preserve the settled channel-outer processing path.
+                for(unsigned c=0;c<channels;++c)if(auto* p=planes[c])
+                    for(unsigned j=0;j<count;++j){
+                        if(mix==0&&gain==1&&std::isfinite(p[i+j]))continue;
+                        const float v=gain*((1-mix)*dry_[c][j]+mix*wet_[c][j]);
+                        p[i+j]=std::isfinite(v)?v:0.f;
+                    }
+            }else{
                 for(unsigned j=0;j<count;++j){
-                    if(mix==0&&gain==1&&std::isfinite(p[i+j]))continue;
-                    const float v=gain*((1-mix)*dry_[c][j]+mix*wet_[c][j]);
-                    p[i+j]=std::isfinite(v)?v:0.f;
+                    const float m=mix_.next(),g=gain_.next();
+                    for(unsigned c=0;c<channels;++c)if(auto* p=planes[c]){
+                        if(m==0&&g==1&&std::isfinite(p[i+j]))continue;
+                        const float v=g*((1-m)*dry_[c][j]+m*wet_[c][j]);
+                        p[i+j]=std::isfinite(v)?v:0.f;
+                    }
                 }
+            }
             i+=count;
         }
     }

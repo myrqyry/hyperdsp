@@ -32,8 +32,11 @@ parallel only during the transition; its remaining tail is faded, not
 retained indefinitely. The new response begins with empty history. A
 second structural edit during a pending transition is rejected; retry
 after completion or select zero for immediate replacement. The old
-engine is reclaimed by the existing non-audio release worker. Use Reload impulse response to reread an edited file at the same path. Invalid paths log a warning. Wet/dry and gain
-are block-boundary changes, not sample-smoothed. This is a linear filter,
+engine is reclaimed by the existing non-audio release worker. Use Reload impulse response to reread an edited file at the same path. Invalid paths log a warning. Wet/dry and output gain
+are sample-smoothed over 10 ms on the existing engine, with one shared
+clock for all channels. A freshly prepared engine starts at the initial
+requested values; later numeric changes do not reset its IR history.
+The settled path retains its original channel-outer processing. This is a linear filter,
 not a limiter. Do not infer real-time deadline safety for all IR lengths
 from numerical tests. See [the measured convolution timing matrix](realtime-profiling.md#convolution-partition-scheduling--2026-12-05).
 
