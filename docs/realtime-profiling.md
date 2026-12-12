@@ -478,3 +478,60 @@ across all three qualities, variable/max packets, nonfinite inputs, drift
 and discontinuity. The serialized outputs matched byte-for-byte (SHA-256
 3e4d8e220b7ad21d40eddfcec08402c5a3c706163bcae2bbda765fc1404664a6).
 No claim about physical-device underruns or other DSP paths.
+
+## Statistical modulation benchmark (nanobench pilot, 2026-12-11)
+
+The existing checksum/mean benchmark and actual libobs callback profiling
+remain unchanged. For microbenchmark statistics use the new opt-in
+development-only target (same Release configuration):
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DHYPERDSP_BUILD_BENCHMARKS=ON
+cmake --build build --target hyperdsp-benchmark-modulation-statistical
+build/hyperdsp-benchmark-modulation-statistical
+build/hyperdsp-benchmark-modulation-statistical --json > modulation-bench.json
+```
+
+The eight workloads are the existing 480-frame, 48 kHz peak follower
+(2/8 channels, 1/2/4 routes) and LFO (1/4 routes) configurations.
+They exercise the production ModulationMatrix directly, with a
+deterministic synthetic signal and state carried across blocks.
+A separate 32-block warm-up checks finite, nonzero output. Nanobench
+adds its own warm-up, 31 epochs and at least 64 blocks per epoch.
+The checksum is consumed to prevent dead-code elimination. Hardware
+counters are disabled for portability. JSON includes raw epoch
+measurements, iterations, median elapsed seconds per block and median
+absolute percentage error (MdAPE, dispersion of epoch measurements,
+not a confidence interval). The human-readable report uses microseconds.
+This is a microbenchmark, not an OBS callback/deadline, physical audio
+or allocation audit; use the existing callback benchmark for those.
+
+Nanobench v4.3.9 (MIT, exact commit and file hashes in
+third_party/nanobench/PROVENANCE.md) is vendored unmodified. Only the
+opt-in benchmark compiles it; no production plugin dependency, network
+fetch on build, packaging change, or automatic timing threshold.
+
+Initial local Release run on Ryzen 7 7700/Linux Mint, eight workloads,
+31 epochs each; the CMake-built executable's JSON was parsed and
+checked for all expected unique workload names, finite positive
+elapsed times and iteration counts. Median us/block and MdAPE:
+
+| Workload | Median us | MdAPE |
+|---|---:|---:|
+| peak_2_1 | 2.424 | 1.84% |
+| peak_2_2 | 3.445 | 1.24% |
+| peak_2_4 | 5.543 | 1.02% |
+| peak_8_1 | 3.041 | 0.61% |
+| peak_8_2 | 5.003 | 0.45% |
+| peak_8_4 | 9.248 | 0.19% |
+| lfo_1 | 3.587 | 0.45% |
+| lfo_4 | 6.286 | 0.22% |
+
+These measurements are a baseline, not evidence of acceleration
+or a universal CPU budget. Human-readable output and invalid-option
+refusal verified; graph-modulation, modulation-matrix and modulation
+CTest checks passed 3/3. Full suite not rerun because production
+code is unchanged. Raw local evidence is in the Windows-mounted
+meristem-cache/nanobench-pilot.WhfCUs directory. No install or push.
+This pilot is a candidate for shared development tooling, not yet
+adopted across the other Loam repositories.

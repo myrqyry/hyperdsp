@@ -82,3 +82,18 @@ external-sharing test. External sharing, real graph sidechain, LADSPA
 catalog setup and LADSPA graph tests passed 4/4; actual graph sidechain
 level matched expected 0.0538946, source expired and fallback 0.0178462.
 No full suite, hosted CI or installation.
+
+## 2026-12-11 — Awesome C++ nanobench pilot
+
+Pinned MIT nanobench v4.3.9 header/license as a dev-only dependency;
+new opt-in statistical modulation benchmark alongside existing
+mean/checksum and actual libobs callback benchmarks. Eight existing
+peak/LFO workloads, 31 epochs, raw JSON or table, finite active
+output guard. CMake Release build and JSON shape/iteration checks
+passed; three modulation CTests passed. No runtime code changes,
+installation, push, full suite or performance improvement claim.
+See docs/realtime-profiling.md. Raw receipts on Windows-mounted
+meristem-cache/nanobench-pilot.WhfCUs. Consider reuse in canonical
+shared starter/dev tooling after a second independent consumer
+demonstrates a common benchmark contract; do not replace existing
+queues, parsers or audio implementations without specific evidence.
