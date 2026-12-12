@@ -176,3 +176,21 @@ queues, parsers or audio implementations without specific evidence.
   reverified. Machine-specific receipts and backup location kept locally.
 - Physical listening, actual host theme visual audit and cross-platform
   qualification remain outstanding. No push.
+
+## 2026-12-11 — Native/JavaScript formula bindings pilot
+
+nbind's architecture informed this experiment, not its legacy
+NAN/asm.js implementation. Standalone tools/formula-bindings
+reuses the production compile_formula_curve and pinned TinyExpr
+without modifying the OBS module or normal build. Linux Node-API
+v8 addon and WASI reactor with typed-array copies, bounded input
+and no host I/O. Local extracted Clang 18 WASI package toolchain,
+no system installation. Same native addon qualified on Node
+20/22/24/26; actual Chromium 12 valid / 14 invalid cases, 3072
+native-vs-WASM samples max difference 0, non-string and ownership
+checks passed. Existing production formula CTest passed.
+No HyperShader or browser product integration, publication, install,
+cross-platform native addon qualification or full plugin rerun.
+Build scripts, tests and pinned package receipts documented in
+tools/formula-bindings/README.md. Local artifacts on Windows
+meristem-cache/formula-bindings.vJlVUK/qualified.
