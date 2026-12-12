@@ -11,6 +11,7 @@
 #include <chrono>
 #include <thread>
 #include <array>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 
@@ -55,8 +56,8 @@ static void stream(obs_source_t* source, int rounds, double hz) {
     for (int k=0;k<rounds;++k) {
         for (unsigned i=0;i<FRAMES;++i) {
             const float phase=float((uint64_t(k)*FRAMES+i)*6.283185307179586*hz/48000.0);
-            l[i]=.4f*std::sin(phase);
-            r[i]=.16f*std::sin(phase);
+            l[i]=hz==0?.4f:.4f*std::sin(phase);
+            r[i]=hz==0?.16f:.16f*std::sin(phase);
         }
         obs_source_audio audio{};
         audio.data[0]=reinterpret_cast<uint8_t*>(l.data());
@@ -121,11 +122,33 @@ i1 0 3600
         return std::array<double,2>{std::sqrt(stats.sum_l.load()/std::max<uint64_t>(1,stats.samples.load())),std::sqrt(stats.sum_r.load()/std::max<uint64_t>(1,stats.samples.load()))};
     };
     auto initial=measure();
-    obs_data_set_double(settings,key.c_str(),1.5);obs_source_update(filter,settings);auto raised=measure();
+    stream(source,10,0);
+    struct RampCapture {
+        std::array<float,4800> l{},r{};unsigned count=0;
+        static void receive(void* ptr,obs_source_t*,const audio_data* data,bool){
+            auto& c=*static_cast<RampCapture*>(ptr);
+            auto* l=reinterpret_cast<const float*>(data->data[0]);auto* r=reinterpret_cast<const float*>(data->data[1]);
+            if(l&&r)for(unsigned i=0;i<data->frames&&c.count<c.l.size();++i){c.l[c.count]=l[i];c.r[c.count++]=r[i];}
+        }
+    } ramp;
+    obs_data_set_double(settings,key.c_str(),1.5);obs_source_update(filter,settings);
+    obs_source_add_audio_capture_callback(source,RampCapture::receive,&ramp);
+    stream(source,10,0);
+    obs_source_remove_audio_capture_callback(source,RampCapture::receive,&ramp);
+    double error=0;
+    constexpr unsigned delay=32,quantum=32;
+    for(unsigned i=0;i<ramp.count;++i){
+        const unsigned elapsed=i<delay?0:(i-delay)/quantum*quantum;
+        const float gain=.5f+std::min(1.f,float(elapsed)/480);
+        error=std::max({error,double(std::abs(ramp.l[i]-.4f*gain)),double(std::abs(ramp.r[i]-.16f*gain))});
+    }
+    const bool ramp_ok=ramp.count==ramp.l.size()&&error<1e-5;
+    std::printf("CSOUND_OBS_RAMP samples=%u error=%g pass=%d\n",ramp.count,error,ramp_ok);
+    auto raised=measure();
     {std::ofstream f(path);f<<"invalid csound source";}
     obs_source_update(filter,settings);auto retained=measure();
     obs_data_set_bool(settings,"trusted",false);obs_source_update(filter,settings);auto dry=measure();
-    bool ok=controls&&std::abs(initial[0]-.141421)<.003&&std::abs(initial[1]-.0565685)<.003&&
+    bool ok=ramp_ok&&controls&&std::abs(initial[0]-.141421)<.003&&std::abs(initial[1]-.0565685)<.003&&
         std::abs(raised[0]-.424264)<.003&&std::abs(retained[0]-raised[0])<.003&&std::abs(dry[0]-.282843)<.003;
     std::printf("CSOUND_OBS initial=%g,%g raised=%g retained=%g bypass=%g pass=%d\n",initial[0],initial[1],raised[0],retained[0],dry[0],ok);
     obs_set_output_source(1,nullptr);obs_source_dec_active(source);obs_source_filter_remove(source,filter);

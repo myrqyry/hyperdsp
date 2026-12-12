@@ -8,8 +8,13 @@ Add **HyperDSP Faust (trusted DSP)**, enable trusted local DSP, and select a
 local .dsp file. A mono 1-in/1-out program runs independently on each stream
 channel; otherwise the program must match the stream's input/output count.
 The interpreter compiles on the serialized control path, discovers up to 64
-active UI controls and makes them available in OBS. Control values are applied
-at audio block boundaries. A rejected edit preserves the last accepted processor;
+active UI controls and makes them available in OBS. Initial values are
+applied immediately. Live continuous slider edits ramp over 10 ms, with a
+16-sample control cadence independent of host callback partitioning and
+shared across all mono instances. Buttons, checkboxes and integral-grid
+sliders remain immediate. The interpreter's ordinary 256-sample chunk
+path is retained when no continuous ramp is active. Fine slider steps
+are treated as UI precision, not discrete modes. A rejected edit preserves the last accepted processor;
 disable trust or clear the path to bypass. Updating settings rereads the source
 file; edits to imported files alone are not automatically detected. Parameters
 are keyed by source-content hash and declaration index, so source edits reset

@@ -1,5 +1,6 @@
 #pragma once
 #include "platform/runtime_library.hpp"
+#include "port_ramp.hpp"
 // Optional trusted-local Faust interpreter backend; requires matching libfaust SDK.
 #include <faust/dsp/interpreter-dsp-c.h>
 #include <algorithm>
@@ -64,7 +65,13 @@ private:
     interpreter_dsp_factory* factory_=nullptr;
     std::vector<Instance> instances_;
     std::vector<Control> controls_;
-    unsigned channels_=0,instance_channels_=0;
+    unsigned channels_=0,instance_channels_=0,rate_=0;
+    std::array<PortRamp,max_controls> ramps_{};
+    bool started_=false,ramping_=false;
+    unsigned quantum_left_=0;
+    void write(unsigned j,float value)noexcept{
+        for(auto& instance:instances_)*instance.zones[j]=value;
+    }
     static constexpr unsigned chunk=256;
     std::array<std::array<float,chunk>,8> input_{},output_{};
     FaustEffect()=default;
@@ -98,7 +105,7 @@ public:
         auto* first=instance();
         int inputs=api.getNumInputsCInterpreterDSPInstance(first),outputs=api.getNumOutputsCInterpreterDSPInstance(first);
         if(inputs!=outputs||(inputs!=1&&inputs!=int(channels)))throw std::runtime_error("Faust DSP must be 1-in/1-out or match stream channel count");
-        result->channels_=channels;result->instance_channels_=unsigned(inputs);
+        result->channels_=channels;result->instance_channels_=unsigned(inputs);result->rate_=rate;
         while(result->instances_.size()<channels/result->instance_channels_)instance();
         for(auto& i:result->instances_){
             Collector c;auto ui=c.glue();api.buildUserInterfaceCInterpreterDSPInstance(i.dsp,&ui);
@@ -111,13 +118,31 @@ public:
         return result;
     }
     void process(float* const* planes,unsigned channels,unsigned frames,const std::array<float,max_controls>& values) noexcept {
-        if(channels!=channels_||!planes)return;
-        for(auto& instance:instances_)for(unsigned j=0;j<controls_.size();++j){
-            const auto& c=controls_[j];float v=std::isfinite(values[j])?std::clamp(values[j],c.min,c.max):c.initial;
-            *instance.zones[j]=c.button?(v>=.5f?1.f:0.f):v;
+        if(channels!=channels_||!planes||!frames)return;
+        for(unsigned j=0;j<controls_.size();++j){
+            const auto& c=controls_[j];
+            float v=std::isfinite(values[j])?std::clamp(values[j],c.min,c.max):c.initial;
+            if(c.button)v=v>=.5f?1.f:0.f;
+            auto& ramp=ramps_[j];
+            if(!started_||c.button||integral_control_grid(c.min,c.max,c.step)){
+                ramp.reset(v);write(j,v);
+            }else if(ramp.set(v,rate_/100)){
+                ramping_=true;quantum_left_=0;
+            }
         }
+        started_=true;
         for(unsigned offset=0;offset<frames;){
-            const unsigned n=std::min(chunk,frames-offset);
+            unsigned n=std::min(chunk,frames-offset);
+            if(ramping_){
+                if(!quantum_left_){
+                    quantum_left_=port_control_quantum;
+                    for(unsigned j=0;j<controls_.size();++j)if(auto left=ramps_[j].remaining()){
+                        quantum_left_=std::min(quantum_left_,left);
+                        write(j,ramps_[j].current());
+                    }
+                }
+                n=std::min(n,quantum_left_);
+            }
             for(unsigned c=0;c<channels;++c)for(unsigned j=0;j<n;++j){
                 float v=planes[c]?planes[c][offset+j]:0;
                 input_[c][j]=std::isfinite(v)?std::clamp(v,-128.f,128.f):0;
@@ -129,6 +154,15 @@ public:
             }
             for(unsigned c=0;c<channels;++c)if(planes[c])for(unsigned j=0;j<n;++j){
                 float v=output_[c][j];planes[c][offset+j]=std::isfinite(v)?v:input_[c][j];
+            }
+            if(ramping_){
+                quantum_left_-=n;bool pending=false;
+                for(unsigned j=0;j<controls_.size();++j){
+                    auto& ramp=ramps_[j];if(!ramp.remaining())continue;
+                    ramp.advance(n);pending|=ramp.remaining()!=0;
+                    if(!ramp.remaining())write(j,ramp.current());
+                }
+                ramping_=pending;
             }
             offset+=n;
         }

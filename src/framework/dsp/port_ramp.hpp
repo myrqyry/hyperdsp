@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <cmath>
 namespace hyperdsp {
 // Audio-owned bounded interpolation. Evaluate from the start and elapsed
 // sample count rather than accumulating rounding per callback.
@@ -21,4 +22,9 @@ public:
     float next()noexcept{advance(1);return current();}
 };
 inline constexpr unsigned port_control_quantum=16;
+// Conservative classification for UI controls without an explicit type.
+// Keep integral grids immediate; finer slider steps are display precision.
+inline bool integral_control_grid(float lo,float hi,float step)noexcept{
+    return step>=1&&std::floor(step)==step&&std::floor(lo)==lo&&std::floor(hi)==hi;
+}
 }
