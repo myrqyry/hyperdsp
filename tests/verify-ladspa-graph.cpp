@@ -70,6 +70,62 @@ int main(int argc,char** argv){
     ok=ok&&prepared->set_controls({{"level",1}},error);
     for(unsigned i=0;i<1024;++i){l=.4;r=-.16;prepared->process(p,2,1);}
     ok=ok&&std::abs(l-.4)<1e-5&&std::abs(r+.16)<1e-5;
+    // A complete latest-wins snapshot must retain both LADSPA edits,
+    // use current macro precedence, restore defaults, and reject invalid
+    // changes atomically without replacing the prepared graph.
+    GraphSpec live{{{mono,{{"port_0",.5}},{{-1,1}}}},0};
+    auto f=PreparedGraph::prepare(live,48000,2,error,allowed);
+    if(!f)return 6;
+    auto pcm=[&](unsigned count=1){for(unsigned i=0;i<count;++i){l=.4f;r=-.16f;f->process(p,2,1);}return l;};
+    ok=ok&&std::abs(pcm()-.2f)<1e-6;
+    auto one=live;one.nodes[0].params["port_0"]=1;
+    auto two=one;two.nodes[0].params["output_db"]=-6;
+    PreparedGraph::ParameterSnapshot a{},b{},bad_patch{};
+    bool patched=PreparedGraph::prepare_parameter_patch(live,one,f->parameter_snapshot(),a,error,f.get())&&
+                 PreparedGraph::prepare_parameter_patch(one,two,a,b,error,f.get());
+    if(patched){
+        f->apply_validated_parameters(b);
+        patched=std::abs(pcm()-.2f)<.001&&std::abs(pcm(1024)-.4f*std::pow(10.f,-6.f/20))<1e-6;
+        auto invalid=two;invalid.nodes[0].params["port_999"]=1;
+        patched&=!PreparedGraph::prepare_parameter_patch(two,invalid,b,bad_patch,error,f.get());
+        invalid=two;invalid.nodes[0].params["port_0"]=-1;
+        patched&=!PreparedGraph::prepare_parameter_patch(two,invalid,b,bad_patch,error,f.get());
+        auto restored=two;restored.nodes[0].params.erase("output_db");
+        patched&=PreparedGraph::prepare_parameter_patch(two,restored,b,a,error,f.get());
+        f->apply_validated_parameters(a);
+        patched&=std::abs(pcm(1024)-.4f)<1e-6;
+    }
+    // Macro precedence is resolved from the current effective value,
+    // not the edited base. The unbound mix/trim remains patchable.
+    GraphSpec bound=live;
+    bound.controls={{"level","Level",.25,{{0,"port_0",0,1}}}};
+    auto mapped=PreparedGraph::prepare(bound,48000,2,error,allowed);
+    if(!mapped)return 7;
+    auto target=bound;target.nodes[0].params["port_0"]=.9;target.nodes[0].params["output_db"]=-6;
+    PreparedGraph::ParameterSnapshot mapped_patch{};
+    patched&=PreparedGraph::prepare_parameter_patch(bound,target,mapped->parameter_snapshot(),mapped_patch,error,mapped.get());
+    mapped->apply_validated_parameters(mapped_patch);
+    for(unsigned i=0;i<1024;++i){l=.4f;r=-.16f;mapped->process(p,2,1);}
+    patched&=std::abs(l-.1f*std::pow(10.f,-6.f/20))<1e-6;
+    patched&=mapped->set_controls({{"level",.75}},error);
+    for(unsigned i=0;i<1024;++i){l=.4f;r=-.16f;mapped->process(p,2,1);}
+    patched&=std::abs(l-.3f*std::pow(10.f,-6.f/20))<1e-6;
+    // The impulse already stored upstream survives the LADSPA edit.
+    GraphSpec delayed{{{"native:hyperdsp_time_filter:1",{{"delay_ms",20},{"feedback",0},{"mix",1}},{{-1,1}}},{mono,{{"port_0",.5}},{{0,1}}}},1};
+    auto history=PreparedGraph::prepare(delayed,48000,2,error,allowed);
+    if(!history)return 8;
+    auto changed=delayed;changed.nodes[1].params["port_0"]=1;
+    PreparedGraph::ParameterSnapshot history_patch{};
+    patched&=PreparedGraph::prepare_parameter_patch(delayed,changed,history->parameter_snapshot(),history_patch,error,history.get());
+    float echo=0;
+    for(unsigned i=0;i<1100;++i){
+        if(i==240)history->apply_validated_parameters(history_patch);
+        l=i==0?.5f:0;r=0;history->process(p,2,1);if(i==960)echo=l;
+    }
+    patched&=std::abs(echo-.5f)<1e-6;
+    std::printf("LADSPA_LIVE_HISTORY echo=%g macro=%g pass=%d\n",echo,.3f*std::pow(10.f,-6.f/20),patched);
+    std::printf("LADSPA_LIVE_PATCH pass=%d error=%s\n",patched,error.c_str());
+    ok&=patched;
     macro.controls[0].bindings[0].low=-1;
     ok=ok&&!PreparedGraph::prepare(macro,48000,2,error,allowed);
     std::printf("LADSPA_MACRO final=%g pass=%d\n",l,ok);

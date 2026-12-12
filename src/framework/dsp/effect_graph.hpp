@@ -171,7 +171,11 @@ class PreparedGraph {
 public:
     // All settings are plain fixed-size data. The control owner prepares a
     // complete latest-wins target; audio alone modifies the running engines.
-    using BaseSettings=std::variant<std::monostate,float,AmpSettings,PedalSettings,ColorSettings,SpectralSettings,FilterSettings,DynamicsSettings,MultibandSettings,StereoSettings,TransientSettings,BandTransientSettings,DynamicEqSettings,TimeSettings,SpaceSettings,FormantSettings,MicSettings>;
+    struct LadspaBase {
+        std::array<float,max_ports> ports{};
+        float wet=1,input=0,output=0;
+    };
+    using BaseSettings=std::variant<std::monostate,float,AmpSettings,PedalSettings,ColorSettings,SpectralSettings,FilterSettings,DynamicsSettings,MultibandSettings,StereoSettings,TransientSettings,BandTransientSettings,DynamicEqSettings,TimeSettings,SpaceSettings,FormantSettings,MicSettings,LadspaBase>;
     struct ParameterEntry {BaseSettings base;uint64_t version=0;};
     struct ParameterSnapshot {
         std::array<ParameterEntry,16> nodes{};
@@ -254,6 +258,31 @@ private:
         return true;
     }
 
+    // Only immutable prepared port metadata is read by the control owner.
+    // The mutable audio-engine values are never consulted for validation.
+    static bool patch_ladspa(LadspaBase& base,const LadspaEngine& engine,
+                             const Parameters& before,const Parameters& after){
+        auto assign=[&](const std::string& k,double v,bool reset){
+            if(k=="mix"||k=="input_db"||k=="output_db"){
+                const double lo=k=="mix"?0:-24,hi=k=="mix"?1:24;
+                if(!reset&&(!std::isfinite(v)||v<lo||v>hi))return false;
+                (k=="mix"?base.wet:k=="input_db"?base.input:base.output)=
+                    reset?(k=="mix"?1.f:0.f):float(v);
+                return true;
+            }
+            auto c=std::find_if(engine.controls.begin(),engine.controls.end(),[&](const auto& port){return key(port.port)==k;});
+            if(c==engine.controls.end()||c->integer||c->toggle)return false;
+            if(!reset&&(!std::isfinite(v)||v<c->min||v>c->max))return false;
+            base.ports[c->port]=reset?c->initial:float(v);return true;
+        };
+        for(const auto& [k,v]:after){
+            auto old=before.find(k);
+            if(old!=before.end()&&old->second==v)continue;
+            if(!assign(k,v,false))return false;
+        }
+        for(const auto& [k,v]:before)if(!after.contains(k)&&!assign(k,v,true))return false;
+        return true;
+    }
     static bool patch_node(BaseSettings& value,const Parameters& before,const Parameters& after){
         return std::visit([&](auto& base)->bool{
             using S=std::decay_t<decltype(base)>;
@@ -307,9 +336,9 @@ public:
         return result;
     }
     static bool prepare_parameter_patch(const GraphSpec& before,const GraphSpec& after,
-                                        const ParameterSnapshot& current,ParameterSnapshot& result,std::string& error){
+                                        const ParameterSnapshot& current,ParameterSnapshot& result,std::string& error,const PreparedGraph* prepared=nullptr){
         error.clear();
-        if(before.output!=after.output||before.nodes.size()!=after.nodes.size()||
+        if(before.nodes.size()>16||before.output!=after.output||before.nodes.size()!=after.nodes.size()||
            before.controls!=after.controls||before.routes!=after.routes||before.bypass_racks!=after.bypass_racks){
             error="Graph structure or control mapping changed";return false;
         }
@@ -321,9 +350,16 @@ public:
                 error="Graph topology changed";return false;
             }
             if(old.params==node.params)continue;
-            if(node.params.size()>24||!patch_node(next.nodes[i].base,old.params,node.params)){
-                error="Invalid or fixed parameter change on node "+std::to_string(i+1);return false;
+            bool valid=false;
+            if(node.params.size()<=24){
+                if(auto* base=std::get_if<LadspaBase>(&next.nodes[i].base)){
+                    if(prepared&&prepared->nodes_.size()==before.nodes.size()){
+                        auto* e=std::get_if<std::unique_ptr<LadspaEngine>>(&prepared->nodes_[i].engine);
+                        valid=e&&*e&&patch_ladspa(*base,**e,old.params,node.params);
+                    }
+                }else valid=patch_node(next.nodes[i].base,old.params,node.params);
             }
+            if(!valid){error="Invalid or fixed parameter change on node "+std::to_string(i+1);return false;}
             ++next.nodes[i].version;changed=true;
         }
         if(changed)++next.revision;
@@ -635,20 +671,21 @@ public:
                 auto engine=std::make_unique<LadspaEngine>();
                 std::string parameter_error;
                 if(!engine->open(id.substr(0,sep),id.substr(sep+1),rate,channels,[&](auto& e){
-                    for(auto& c:e.controls)e.set_control(c,c.integer||c.toggle?std::clamp(std::round(c.initial),c.min,c.max):c.initial);
-                    double wet=1,input=0,output=0;
+                    LadspaBase base;
+                    for(auto& c:e.controls)base.ports[c.port]=c.integer||c.toggle?std::clamp(std::round(c.initial),c.min,c.max):c.initial;
                     for(auto& [k,v]:spec.params){
                         if(k=="mix"||k=="input_db"||k=="output_db"){
                             double lo=k=="mix"?0:-24,hi=k=="mix"?1:24;
                             if(!std::isfinite(v)||v<lo||v>hi){parameter_error=k;return false;}
-                            (k=="mix"?wet:k=="input_db"?input:output)=v;
+                            (k=="mix"?base.wet:k=="input_db"?base.input:base.output)=float(v);
                         }else{
                             auto c=std::find_if(e.controls.begin(),e.controls.end(),[&](auto& c){return key(c.port)==k;});
                             if(c==e.controls.end()||!std::isfinite(v)||v<c->min||v>c->max||
                                ((c->integer||c->toggle)&&std::round(v)!=v)){parameter_error=k;return false;}
-                            e.set_control(*c,float(v));
+                            base.ports[c->port]=float(v);
                         }
                     }
+                    n.parameters.base=base;
                     struct PortBinding {Mapping map;const Control* port;};
                     std::vector<PortBinding> ports;
                     for(auto& b:mappings[i]){
@@ -662,17 +699,19 @@ public:
                             ports.push_back({b,&*c});
                         }
                     }
-                    auto apply=[engine=&e,ports,wet,input,output](const Values& v){
-                        double w=wet,in=input,out=output;
+                    auto apply=[engine=&e,ports,&n](const Values& v){
+                        auto out=std::get<LadspaBase>(n.parameters.base);
                         for(auto& b:ports){
-                            double value=b.map.value(v);
-                            if(b.port)engine->set_control(*b.port,float(value));
-                            else (b.map.key=="mix"?w:b.map.key=="input_db"?in:out)=value;
+                            float value=float(b.map.value(v));
+                            if(b.port)out.ports[b.port->port]=value;
+                            else (b.map.key=="mix"?out.wet:b.map.key=="input_db"?out.input:out.output)=value;
                         }
-                        return MixSettings::from(w,in,out);
+                        for(const auto& c:engine->controls)engine->set_control(c,out.ports[c.port]);
+                        return MixSettings::from(out.wet,out.input,out.output);
                     };
                     e.modulation.reset(rate,apply(g->values_));
-                    if(!ports.empty()){n.mapped=true;n.apply=[engine=&e,apply](const Values& v){engine->modulation.set(apply(v),{});};}
+                    n.mapped=!ports.empty();
+                    n.apply=[engine=&e,apply](const Values& v){engine->modulation.set(apply(v),{});};
                     return true;
                 }))return fail(parameter_error.empty()?"Cannot instantiate compatible LADSPA effect":"Invalid LADSPA parameter: "+parameter_error);
                 n.engine=std::move(engine);

@@ -261,11 +261,25 @@ int main(int argc,char**argv){
         std::string graph=R"({"schema":1,"nodes":[)"+node+
             R"(,{"effect":"gain","params":{"gain_db":-6},"inputs":[{"source":0,"weight":1}]}],"output":1})";
         obs_data_set_string(settings,"graph_json",graph.c_str());obs_source_update(filter,settings);auto external=measure();
+        auto next=graph;auto at=next.find("0.5");next.replace(at,3,"1.0");
+        auto patch=[&](const std::string& expected,const std::string& desired){
+            calldata_t d{};calldata_set_string(&d,"expected_graph",expected.c_str());
+            calldata_set_string(&d,"graph",desired.c_str());
+            const bool accepted=proc_handler_call(obs_source_get_proc_handler(filter),"hyperdsp_graph_patch_v1",&d)&&calldata_bool(&d,"ok");
+            calldata_free(&d);return accepted;
+        };
+        const bool admitted=patch(graph,next);
+        auto changed=measure();
+        const bool stale=!patch(graph,next);
+        const bool restored=patch(next,graph);
+        auto original=measure();
+        const bool live_ok=admitted&&stale&&restored&&std::abs(changed[0]-2*external[0])<.002&&std::abs(original[0]-external[0])<.002;
+        std::printf("LADSPA_GRAPH_LIVE_PATCH admitted=%d stale=%d restored=%d gain=%g original=%g pass=%d\n",admitted,stale,restored,changed[0],original[0],live_ok);
         auto unavailable=graph;auto pos=unavailable.find("amp_mono");unavailable.replace(pos,8,"unscanned");
         obs_data_set_string(settings,"graph_json",unavailable.c_str());obs_source_update(filter,settings);auto retained=measure();
         auto bad=graph;pos=bad.find("port_0");bad.replace(pos,6,"port_999");
         obs_data_set_string(settings,"graph_json",bad.c_str());obs_source_update(filter,settings);auto rejected=measure();
-        external_ok=std::abs(external[0]-.0708786)<.002&&std::abs(external[1]/external[0]-.4)<.002&&
+        external_ok=live_ok&&std::abs(external[0]-.0708786)<.002&&std::abs(external[1]/external[0]-.4)<.002&&
             std::abs(retained[0]-external[0])<.002&&std::abs(rejected[0]-external[0])<.002;
         std::printf("LADSPA_GRAPH_OBS serial=%g right=%g unscanned_retained=%g invalid_retained=%g pass=%d\n",external[0],external[1],retained[0],rejected[0],external_ok);
     }

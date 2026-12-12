@@ -102,14 +102,17 @@ A compatible base-parameter change no longer creates a fresh graph instance.
 The control owner parses both accepted and proposed schema-1 graphs and checks
 the same output, node count/order/effect IDs, ordered weighted inputs, complete
 control definitions/bindings, and modulation routes. Audio rate, channels and
-fixed output budget must match. Only changes to the shared native numeric
-parameter schemas (or Gain dB) are eligible. Removed explicit values restore
-the mode-aware default; numeric ranges, key counts and short-delay center
-bounds are validated. Structural choices (oversampling, stages, alignment,
-crossovers, tempo division, retime mode and vowel choices), routing and
-third-party node parameter changes require the existing prepared replacement
-path. An unchanged LADSPA node can remain in the graph. A bound parameter's
-macro mapping continues to override its base setting.
+fixed output budget must match. Changes to shared native numeric schemas
+(or Gain dB), LADSPA continuous input-control ports, and LADSPA wet/dry and
+input/output gain are eligible. LADSPA ranges come from the immutable port
+metadata of the accepted instance, not from the catalog or a new instance.
+Removed explicit values restore the relevant native/port default; numeric
+ranges, key counts and short-delay center bounds are validated. Structural
+choices (oversampling, stages, alignment, crossovers, tempo division, retime
+mode and vowel choices), routing, LADSPA integer/toggle ports and LV2/CLAP
+parameter edits still require the prepared replacement path. Existing state
+snapshots and effect identity must be unchanged. A bound parameter's macro
+mapping continues to override its base setting.
 
 The control side copies a fixed-size typed parameter target containing all
 16 possible nodes and per-node revisions; a single graph revision scopes it

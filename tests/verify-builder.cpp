@@ -289,6 +289,33 @@ int main(int argc,char** argv){
                 builder.setDraft(original);widget_events.mouseClick(apply,Qt::LeftButton);
             }
 #endif
+            if(std::getenv("HYPERDSP_CATALOG")){
+                auto original=builder.draft();
+                search->setText("Mono Amplifier");QApplication::processEvents();
+                bool live=library->count()==1;
+                if(live){
+                    library->setCurrentRow(0);widget_events.mouseClick(add,Qt::LeftButton);
+                    auto* gain=builder.findChild<QDoubleSpinBox*>("param_port_0");
+                    auto* enabled=builder.findChild<QCheckBox*>("liveParameters");
+                    live=gain&&enabled;
+                    if(live){
+                        gain->setValue(.5);widget_events.mouseClick(apply,Qt::LeftButton);
+                        enabled->setChecked(true);live&=enabled->isChecked();
+                        gain=builder.findChild<QDoubleSpinBox*>("param_port_0");
+                        if(gain){gain->setValue(.75);widget_events.qWait(180);}else live=false;
+                        auto* saved=obs_source_get_settings(filter);
+                        auto accepted=QJsonDocument::fromJson(obs_data_get_string(saved,"graph_json")).object();
+                        obs_data_release(saved);
+                        auto nodes=accepted.value("nodes").toArray();
+                        live&=enabled->isChecked()&&accepted==builder.draft()&&nodes.size()==1&&
+                            nodes[0].toObject().value("params").toObject().value("port_0").toDouble()==.75;
+                        enabled->setChecked(false);
+                    }
+                }
+                std::printf("BUILDER_LADSPA_LIVE_PASS=%d\n",live);
+                if(!live)return 12;
+                builder.setDraft(original);widget_events.mouseClick(apply,Qt::LeftButton);
+            }
             // Production catalog metadata supplies named note choices and
             // the real inspector serializes a discrete draft parameter.
             auto empty=builder.draft();

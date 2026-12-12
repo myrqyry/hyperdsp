@@ -142,7 +142,7 @@ struct Source {
         try{
             GraphSpec before,after;
             if(!graph_json::parse(accepted,before,why)||!graph_json::parse(raw,after,why))return false;
-            return PreparedGraph::prepare_parameter_patch(before,after,parameter_targets,next,why);
+            return PreparedGraph::prepare_parameter_patch(before,after,parameter_targets,next,why,accepted_state->graph.get());
         }catch(const std::exception& e){why=e.what();return false;}
     }
     bool publish_patch(std::string raw,const PreparedGraph::ParameterSnapshot& next,

@@ -58,8 +58,8 @@ or restores a graph automatically.
 Above the editor tabs, enable **Live parameters** only after applying or loading
 the exact accepted graph for the selected target. Arming is a read-only check through the
 production patch procedure. A dirty or rejected target/draft, disabled/removed
-target, or pending structural fade cannot arm. Compatible native numeric parameter
-changes coalesce for 75 ms, then publish the complete validated parameter target
+target, or pending structural fade cannot arm. Compatible native and LADSPA
+continuous numeric parameter changes coalesce for 75 ms, then publish the complete validated parameter target
 at an audio packet boundary. The engine retains its existing smoothing, buffers,
 detector and modulation state; a mapped parameter still uses its macro's current
 effective value rather than overriding that mapping. There is no guarantee that
