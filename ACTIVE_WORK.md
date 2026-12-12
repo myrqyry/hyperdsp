@@ -97,3 +97,23 @@ meristem-cache/nanobench-pilot.WhfCUs. Consider reuse in canonical
 shared starter/dev tooling after a second independent consumer
 demonstrates a common benchmark contract; do not replace existing
 queues, parsers or audio implementations without specific evidence.
+
+## 2026-12-11 — TinyExpr custom formula LFO pilot
+
+- Color, Dynamics, Formant, Space, Spectral and Time share the new
+  waveform ID 4, Custom formula. Existing settings IDs unchanged.
+  Editable scalar phase expression, bounded 256 chars, off-thread
+  TinyExpr evaluation into 256-point clamped periodic curve, validation
+  status and tooltip. Fixed-capacity audio-side interpolation, no
+  parser or heap ownership on audio path. Invalid formula disables route.
+- Exact upstream Zlib provenance pinned in third_party/tinyexpr.
+  Graph/Builder/native standalone EQ/LADSPA schema remains unchanged.
+  Actual Color libobs test old binary failed, rebuilt output passed
+  expected 1.25x RMS and invalid route baseline. Formula and 12
+  focused tests passed; full configured Linux build and CTest 120/120
+  (184.51s). Before/after ordinary-route nanobench comparison showed
+  +0.5–4.6% median time (up to ~0.31us per 480-frame block), measured
+  with concurrent compilation; not a universal overhead bound.
+- Receipts Windows meristem-cache/tinyexpr-pilot.ERQhKj. Documentation
+  docs/formula-modulation.md. No physical listening, all-filter custom
+  waveform tests, cross-platform build, installation or push.

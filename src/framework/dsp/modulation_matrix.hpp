@@ -1,5 +1,6 @@
 #pragma once
 #include "reactive_source.hpp"
+#include "formula_curve.hpp"
 #include <array>
 namespace hyperdsp {
 inline constexpr unsigned modulation_slots=4;
@@ -7,6 +8,7 @@ inline constexpr int music_source_first=13,music_source_last=20;
 struct RouteConfig {
     int source=0,destination=-1,shape=0;
     double hz=1,amount=0,attack=10,release=100,sensitivity=0;
+    FormulaCurve curve{};
     bool operator==(const RouteConfig&)const=default;
 };
 struct ModulationFrame {
@@ -26,6 +28,9 @@ class ModulationMatrix {
         LinearRamp amount,external;
         int source=0,destination=-1;
         unsigned ramp=480,attack=480,release=480;
+        FormulaCurve curve{};
+        double phase=0,phase_step=0;
+        unsigned formula_rate=48000;
     };
     std::array<Slot,modulation_slots> slots_{};
 public:
@@ -33,12 +38,19 @@ public:
         if(i>=slots_.size())return;
         auto& s=slots_[i];
         if(c.source<1||c.source>music_source_last||c.destination<0)c.source=0;
+        const bool custom=c.source==1&&c.shape==formula_wave_shape;
+        if(custom&&!c.curve.valid)c.source=0;
         if(reset)s=Slot{};
         const bool changed=s.source!=c.source||s.destination!=c.destination;
         s.source=c.source;s.destination=c.destination;
-        s.signal.configure(rate,c.source>=6?0:c.source,c.shape,c.hz,c.attack,c.release,c.sensitivity);
+        const bool use_curve=custom&&c.source==1;
+        const unsigned bounded_rate=std::clamp(rate,8000u,192000u);
+        if(!s.curve.valid||!use_curve||s.formula_rate!=bounded_rate)s.phase=0;
+        s.formula_rate=bounded_rate;
+        s.phase_step=MixSettings::bounded(c.hz,.05,20,1)/double(bounded_rate);
+        s.curve=use_curve?c.curve:FormulaCurve{};
+        s.signal.configure(rate,c.source>=6||use_curve?0:c.source,c.shape,c.hz,c.attack,c.release,c.sensitivity);
         s.ramp=std::max(1u,rate/100);
-        const auto bounded_rate=std::clamp(rate,8000u,192000u);
         s.attack=std::max(1u,unsigned(bounded_rate*MixSettings::bounded(c.attack,1,200,10)/1000.));
         s.release=std::max(1u,unsigned(bounded_rate*MixSettings::bounded(c.release,10,2000,100)/1000.));
         if(reset||changed)s.external.reset(0);
@@ -63,7 +75,15 @@ public:
         ModulationFrame frame;
         for(unsigned i=0;i<slots_.size();++i){
             auto& s=slots_[i];
-            if(s.source)frame.entries[i]={s.destination,(s.source>=6?s.external.next():s.signal.next(samples,channels))*s.amount.next()};
+            if(s.source){
+                float value;
+                if(s.curve.valid){
+                    value=s.curve.sample(s.phase);
+                    s.phase+=s.phase_step;
+                    if(s.phase>=1.)s.phase-=1.;
+                }else value=s.source>=6?s.external.next():s.signal.next(samples,channels);
+                frame.entries[i]={s.destination,value*s.amount.next()};
+            }
         }
         return frame;
     }

@@ -137,6 +137,26 @@ int main(int argc,char**argv){
         crush[0]>.2&&crush[0]<.5&&crush[1]<.001&&
         std::abs(bypass[0]-.282843)<.003&&std::abs(fallback[0]-bypass[0])<.004&&reactive[0]>.5;
     std::printf("COLOR_OBS clip=%g os=%g dry=%g crush=%g,%g bypass=%g reactive=%g fallback=%g pass=%d\n",clip[0],os[0],dry[0],crush[0],crush[1],bypass[0],reactive[0],fallback[0],ok);
+    // Formula LFO controls and real production audio modulation.
+    obs_data_set_int(settings,"mode",3);obs_data_set_double(settings,"drive",0);obs_data_set_double(settings,"mix",1);
+    obs_data_set_int(settings,"route1_source",1);obs_data_set_int(settings,"route1_target",4);
+    obs_data_set_int(settings,"route1_shape",4);obs_data_set_double(settings,"route1_amount",.5);
+    obs_data_set_string(settings,"route1_formula","0.5");obs_source_update(filter,settings);
+    auto* fp=obs_source_properties(filter);
+    auto* shape=obs_properties_get(fp,"route1_shape");
+    auto* formula=obs_properties_get(fp,"route1_formula");
+    bool formula_controls=shape&&formula&&obs_property_list_item_count(shape)==5;
+    if(formula_controls){
+        obs_property_modified(shape,settings);
+        formula_controls=obs_property_visible(formula)&&obs_property_long_description(formula)&&*obs_property_long_description(formula);
+    }
+    obs_properties_destroy(fp);
+    auto custom=measure();
+    obs_data_set_string(settings,"route1_formula","sqrt(-1)");obs_source_update(filter,settings);
+    auto invalid=measure();
+    bool custom_ok=formula_controls&&std::abs(custom[0]-bypass[0]*1.25)<.005&&std::abs(invalid[0]-bypass[0])<.005;
+    std::printf("FORMULA_OBS rms=%g invalid=%g controls=%d pass=%d\n",custom[0],invalid[0],formula_controls,custom_ok);
+    ok=ok&&custom_ok;
     obs_data_set_int(settings,"mode",3);obs_data_set_int(settings,"route1_source",0);
     obs_data_set_double(settings,"mix",0);obs_data_set_double(settings,"input_db",0);obs_data_set_double(settings,"output_db",0);
     obs_data_set_int(settings,"oversample",4);

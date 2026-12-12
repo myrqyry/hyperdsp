@@ -14,12 +14,16 @@ inline void defaults(obs_data_t* s){
         obs_data_set_default_double(s,key(i,"rate").c_str(),1);
         obs_data_set_default_double(s,key(i,"attack").c_str(),10);
         obs_data_set_default_double(s,key(i,"release").c_str(),100);
+        obs_data_set_default_string(s,key(i,"formula").c_str(),"sin(2*pi*p)");
     }
 }
 inline RouteConfig read(obs_data_t* s,unsigned i,int max_target){
     auto integer=[&](const char* f,int max){auto v=obs_data_get_int(s,key(i,f).c_str());return v>=0&&v<=max?int(v):0;};
     auto number=[&](const char* f){return obs_data_get_double(s,key(i,f).c_str());};
-    return {integer("source",music_source_last),integer("target",max_target),integer("shape",3),number("rate"),number("amount"),number("attack"),number("release"),number("sensitivity")};
+    RouteConfig c{integer("source",music_source_last),integer("target",max_target),integer("shape",formula_wave_shape),number("rate"),number("amount"),number("attack"),number("release"),number("sensitivity")};
+    if(c.source==1&&c.shape==formula_wave_shape)
+        c.curve=compile_formula_curve(obs_data_get_string(s,key(i,"formula").c_str()));
+    return c;
 }
 inline void connect(ExternalInputs& external,obs_data_t* s,unsigned i,int source){
     external.configure(i,source,obs_data_get_string(s,key(i,source==11?"audio_source":source>=7?"sight_channel":"sound_channel").c_str()),
@@ -63,6 +67,13 @@ inline bool visibility(obs_properties_t* p,obs_property_t*,obs_data_t* s){
         auto show=[&](const char* f,bool v){if(auto* prop=obs_properties_get(p,k(f).c_str()))obs_property_set_visible(prop,v);};
         show("target",src!=0);show("amount",src!=0);
         show("shape",src==1);show("rate",src==1);
+        const bool custom=src==1&&obs_data_get_int(s,k("shape").c_str())==formula_wave_shape;
+        show("formula",custom);show("formula_status",custom);
+        if(custom){
+            const auto curve=compile_formula_curve(obs_data_get_string(s,k("formula").c_str()));
+            if(auto* status=obs_properties_get(p,k("formula_status").c_str()))
+                obs_property_set_description(status,curve.valid?"Formula ready · 256-point periodic curve":"Invalid formula or non-finite samples · this route is disabled");
+        }
         show("attack",(src>=2&&src<=5)||(src>=11&&src<=music_source_last));show("release",(src>=2&&src<=5)||(src>=11&&src<=music_source_last));show("sensitivity",src>=3&&src<=5);
         show("sound_channel",src==6);show("sound_category",src==6);show("sight_channel",src>=7&&src<=10);show("audio_source",src==11);
         if(src==6)sound_channel_choices(obs_properties_get(p,k("sound_channel").c_str()),obs_data_get_string(s,k("sound_channel").c_str()));
@@ -93,7 +104,13 @@ inline void add(obs_properties_t* root,std::initializer_list<const char*> target
         auto* target=list("target","Destination",targets);
         auto* amount=obs_properties_add_float(p,k("amount").c_str(),(prefix+"Amount").c_str(),-10000,10000,.01);
         obs_property_set_long_description(amount,amount_description);
-        list("shape","Waveform",{"Sine","Triangle","Square","Saw"});
+        auto* shape=list("shape","Waveform",{"Sine","Triangle","Square","Saw","Custom formula"});
+        auto* formula=obs_properties_add_text(p,k("formula").c_str(),(prefix+"Formula (p = phase)").c_str(),OBS_TEXT_DEFAULT);
+        obs_property_set_long_description(formula,"One cycle: p is 0–1, pi is available. Try sin(2*pi*p), 1-4*abs(p-0.5), or sin(2*pi*p)^3. Values clamp to -1…1. Maximum 256 characters; sampled into 256 points, with a smoothed periodic seam. Invalid formula disables this route. No parser runs on the audio thread.");
+        auto* status=obs_properties_add_text(p,k("formula_status").c_str(),"Formula ready",OBS_TEXT_INFO);
+        obs_property_set_visible(formula,false);obs_property_set_visible(status,false);
+        obs_property_set_modified_callback(shape,visibility);
+        obs_property_set_modified_callback(formula,visibility);
         slider("rate","Rate (Hz)",.05,20,.05);
         auto* attack=slider("attack","Detector attack (ms)",1,200,1);
         auto* release=slider("release","Detector release (ms)",10,2000,10);
