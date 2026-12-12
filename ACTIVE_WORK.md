@@ -160,3 +160,19 @@ queues, parsers or audio implementations without specific evidence.
   physical desktop/listening and cross-platform runs remain untested.
   Receipts Windows meristem-cache/formula-builder.Evd2mK.
   No production changes, install or push in this qualification pass.
+
+## 2026-12-11 — Formula modulation installed qualification
+
+- Installed the CMake-staged package corresponding to 470af7e
+  (production module eab20a3). Compared all package entries before
+  replacement: three changed files (module, retro-runtime build helper,
+  effects CLI), TinyExpr license/provenance added, no removed entries.
+  Previous package retained intact. No scene/settings changes.
+- Full configured build and 120/120 CTests previously passed.
+  Isolated installed-path Color, native EQ, LADSPA and Builder tests
+  completed with exit 0, 75.89 seconds total: formula output and invalid
+  recovery, actual waveform painting, invalid Apply preservation and
+  full Builder widget test passed. Installed module and license hashes
+  reverified. Machine-specific receipts and backup location kept locally.
+- Physical listening, actual host theme visual audit and cross-platform
+  qualification remain outstanding. No push.
