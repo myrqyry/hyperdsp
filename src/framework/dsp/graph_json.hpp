@@ -126,15 +126,19 @@ inline bool parse(const std::string& raw,GraphSpec& spec,std::string& error){
                 value=json_string_value(v);return true;
             };
             auto* shape=json_object_get(r,"shape");
-            if(!keys(r,{"control","source","shape","rate","amount","attack","release","sensitivity","channel","category"})||
+            if(!keys(r,{"control","source","shape","rate","amount","attack","release","sensitivity","channel","category","formula"})||
                 !json_is_string(control)||json_string_length(control)>32||
                 !integer(json_object_get(r,"source"),route.config.source,music_source_last)||
                 (shape&&!integer(shape,route.config.shape))||
                 !json_is_number(json_object_get(r,"amount"))||
                 !number("amount",route.config.amount)||!number("rate",route.config.hz)||
                 !number("attack",route.config.attack)||!number("release",route.config.release)||
-                !number("sensitivity",route.config.sensitivity)||!text("channel",route.channel,160)||!text("category",route.category,256)){
+                !number("sensitivity",route.config.sensitivity)||!text("channel",route.channel,160)||!text("category",route.category,256)||!text("formula",route.formula,256)){
                 error="Invalid graph modulation route";return false;
+            }
+            if(route.config.source==1&&route.config.shape==formula_wave_shape){
+                route.config.curve=compile_formula_curve(route.formula);
+                if(!route.config.curve.valid){error="Invalid custom formula in graph route "+std::to_string(ri+1);return false;}
             }
             route.control=json_string_value(control);spec.routes.push_back(std::move(route));
         }

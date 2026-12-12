@@ -88,7 +88,8 @@ private:
     void removeBinding();
     QJsonObject bindingMetadata(int node,const QString& key)const;
     QComboBox *routeList_=nullptr,*routeSource_=nullptr,*routeTarget_=nullptr,*routeChannel_=nullptr,*routeShape_=nullptr;
-    QLineEdit* routeCategory_=nullptr;
+    QLineEdit* routeCategory_=nullptr,*routeFormula_=nullptr;
+    QWidget* routeWaveform_=nullptr;
     QDoubleSpinBox *routeAmount_=nullptr,*routeRate_=nullptr,*routeAttack_=nullptr,*routeRelease_=nullptr,*routeSensitivity_=nullptr,*routeDuckingDepth_=nullptr;
     QPushButton *addRoute_=nullptr,*removeRoute_=nullptr,*refreshChannels_=nullptr,*addSidechainRoute_=nullptr,*addDucking_=nullptr;
     QLabel *routeFlow_=nullptr,*routeDirection_=nullptr;
@@ -97,6 +98,7 @@ private:
     QWidget* makeRoutePanel();
     void refreshRoutes();
     void inspectRoute();
+    void updateRouteWaveform();
     void refreshRouteChannels();
     void changeRoute(const QString&,const QJsonValue&);
     QString routeLabel(const QJsonObject&)const;

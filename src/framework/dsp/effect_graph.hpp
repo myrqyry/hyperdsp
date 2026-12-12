@@ -16,7 +16,7 @@ struct GraphEdge {int source=-1;double weight=1;bool operator==(const GraphEdge&
 struct GraphNode {std::string effect;Parameters params;std::vector<GraphEdge> inputs;ClapState clap_state={};Lv2State lv2_state={};};
 struct GraphBinding {int node;std::string parameter;double low,high;bool operator==(const GraphBinding&)const=default;};
 struct GraphControl {std::string id,name;double initial=0;std::vector<GraphBinding> bindings;bool operator==(const GraphControl&)const=default;};
-struct GraphRoute {std::string control;RouteConfig config;std::string channel,category;bool operator==(const GraphRoute&)const=default;};
+struct GraphRoute {std::string control;RouteConfig config;std::string channel,category,formula;bool operator==(const GraphRoute&)const=default;};
 struct GraphSpec {std::vector<GraphNode> nodes;int output=-1;std::vector<GraphControl> controls;std::vector<GraphRoute> routes;std::vector<std::vector<int>> bypass_racks;};
 struct RackBypassPlan {std::vector<int> members;int input=-1,output=-1;double weight=1;};
 inline bool resolve_rack_bypass(const GraphSpec& s,std::vector<RackBypassPlan>& plans,std::string& error){
@@ -401,7 +401,7 @@ public:
         for(unsigned i=0;i<s.routes.size();++i){
             const auto& route=s.routes[i];auto c=route.config;
             auto it=std::find_if(s.controls.begin(),s.controls.end(),[&](auto& control){return control.id==route.control;});
-            if(it==s.controls.end()||c.source<1||c.source>music_source_last||c.shape<0||c.shape>3||
+            if(it==s.controls.end()||c.source<1||c.source>music_source_last||c.shape<0||c.shape>formula_wave_shape||(c.source==1&&c.shape==formula_wave_shape&&!c.curve.valid)||
                !in_range(c.amount,-1,1)||!in_range(c.hz,.05,20)||!in_range(c.attack,1,200)||
                !in_range(c.release,10,2000)||!in_range(c.sensitivity,-24,24)||
                route.channel.size()>160||route.category.size()>256||

@@ -1,4 +1,4 @@
-#include "framework/dsp/effect_graph.hpp"
+#include "framework/dsp/graph_json.hpp"
 #include <cstdio>
 #include <cmath>
 using namespace hyperdsp;
@@ -84,5 +84,20 @@ int main(){
         std::printf("GRAPH_PATCH_MOD energy=%g error=%g pass=%d\n",energy,delta,retained);
     }
     ok&=retained;
+    const std::string prefix=R"({"schema":1,"nodes":[{"effect":"gain","inputs":[{"source":-1,"weight":1}]}],"output":0,"controls":[{"id":"level","name":"Level","default":0.5,"bindings":[{"node":0,"parameter":"gain_db","low":-12,"high":0}]}],"routes":[{"control":"level","source":1,"shape":4,"amount":0.5)";
+    auto raw=[&](const std::string& formula){return prefix+",\"formula\":\""+formula+"\"}]}";};
+    GraphSpec formula;
+    bool formula_ok=graph_json::parse(raw("0.5"),formula,error);
+    auto prepared=formula_ok?PreparedGraph::prepare(formula,48000,2,error):nullptr;
+    formula_ok=bool(prepared);
+    if(prepared){
+        for(unsigned i=0;i<2400;++i){l=.4;r=-.16;prepared->process(q,2,1);}
+        formula_ok=std::abs(l-.4*std::pow(10.,-3./20))<1e-5;
+    }
+    for(auto f:{"sqrt(-1)","1/0","unknown",""}){GraphSpec bad;formula_ok=formula_ok&&!graph_json::parse(raw(f),bad,error);}
+    GraphSpec missing;formula_ok=formula_ok&&!graph_json::parse(prefix+"}]}",missing,error);
+    GraphSpec oversized;formula_ok=formula_ok&&!graph_json::parse(raw(std::string(257,'1')),oversized,error);
+    std::printf("GRAPH_FORMULA pass=%d rms_sample=%g error=%s\n",formula_ok,l,error.c_str());ok&=formula_ok;
+
     std::printf("GRAPH_MOD low=%g high=%g partition=%g external=%g fallback=%g envelope=%g pass=%d\n",low,high,err,active,.0252383,l,ok);return ok?0:1;
 }

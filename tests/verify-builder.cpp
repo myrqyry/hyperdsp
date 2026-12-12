@@ -631,6 +631,20 @@ int main(int argc,char** argv){
                 routeSource->setCurrentIndex(routeSource->findData(1));amount->setValue(-.4);rate->setValue(2.5);shape->setCurrentIndex(shape->findData(2));
                 auto r=builder.draft().value("routes").toArray()[0].toObject();
                 routes=routes&&r.value("control")==id&&r.value("source").toInt()==1&&r.value("amount").toDouble()==-.4&&r.value("rate").toDouble()==2.5&&r.value("shape").toInt()==2;
+                auto* formula=builder.findChild<QLineEdit*>("routeFormula");
+                auto* waveform=builder.findChild<QWidget*>("routeWaveform");
+                bool formula_ok=formula&&waveform&&shape->findData(4)>=0;
+                if(formula_ok){
+                    shape->setCurrentIndex(shape->findData(4));
+                    formula->setText("0.5");
+                    QApplication::processEvents();
+                    auto rr=builder.draft().value("routes").toArray()[0].toObject();
+                    formula_ok=formula->isVisible()&&waveform->isVisible()&&waveform->property("curveValid").toBool()&&rr.value("formula").toString()=="0.5"&&rr.value("shape").toInt()==4;
+                    formula->setText("sqrt(-1)");QApplication::processEvents();
+                    formula_ok=formula_ok&&!waveform->property("curveValid").toBool();
+                    formula->setText("0.5");
+                }
+                std::printf("BUILDER_FORMULA pass=%d\n",formula_ok);routes=routes&&formula_ok;
                 auto* producer=obs_source_create_private("lll.sound.yamnet_classifier_source","Speech detector",nullptr);
                 obs_source_filter_add(source,producer);
                 auto channel=QString::fromUtf8(obs_source_get_uuid(source))+"/"+QString::fromUtf8(obs_source_get_uuid(producer));

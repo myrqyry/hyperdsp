@@ -42,10 +42,10 @@ Rate is 0.05–20 Hz. Destination bounds and existing signed amount
 ramping remain in force. Valid formula edits retain phase; entering
 or leaving custom waveform mode resets its phase; waveform changes
 are not crossfaded. Invalid formulas remove the route contribution
-immediately. The graph JSON schema and Effect Builder retain the original four
-waveforms; the standalone EQ and LADSPA now support custom formulas
-on each of their four modern routes. The legacy LADSPA LFO remains
-sine-only for saved-scene compatibility.
+immediately in standalone filters. Effect Builder and saved graph routes
+now also support waveform ID 4 (see below). Invalid active graph formulas
+reject the draft rather than silently disable a route in an accepted rack.
+The legacy LADSPA LFO remains sine-only for saved-scene compatibility.
 
 TinyExpr provenance and license are in third_party/tinyexpr; license
 is installed with the package. Upstream source remains unmodified.
@@ -99,3 +99,38 @@ property and waveform choice. Full plugin build and seven focused
 CTest checks passed (35.42 s); full 120-test matrix was not repeated
 for this extension (passed at cd9cc3f). Receipts: Windows-mounted
 meristem-cache/formula-routes.vqnlmI. No installation or push.
+
+
+## Effect Builder and saved racks
+
+Select an exposed control, add an LFO modulation route and choose
+Custom formula. The new editable Formula field and Cycle preview
+appear for that waveform only. The preview draws the exact baked
+256-point periodic table, including the seam and zero axis, with
+the host palette. Invalid text displays Invalid formula. Switching
+away hides the controls without discarding the expression. Switching
+back restores it; a newly selected custom waveform starts with
+sin(2*pi*p). Editing is draft-only until Apply.
+
+Schema 1 accepts the optional string field formula on route objects;
+waveform ID 4 with source 1 requires a valid bounded formula.
+Existing graph files and shape IDs 0–3 are unchanged. An older
+HyperDSP build does not understand newly saved custom formulas.
+A dormant formula on a non-LFO route does not affect processing.
+Parsing validates and bakes the curve before preparation; audio
+processing never calls TinyExpr. Invalid, missing or oversized active
+formulas reject graph preparation through the existing validation
+path, preserving the accepted graph. Applying a changed route uses
+normal graph replacement, not a phase-preserving parameter patch.
+
+Actual graph test failed on the old parser and passed with shape 4
+and constant 0.5, expected gain of -3 dB at the selected control
+mapping; missing, invalid, non-finite and oversized formulas rejected.
+Qt/libobs Builder test verified formula selection, visible preview,
+valid/invalid state, saved settings equality and draft reload.
+Full module and affected test executables built. Nine focused CTests
+passed (15.09 seconds), including graph modulation, recovery, Builder,
+storage, presets, preview, audition and catalog fixtures. The full
+120-test suite was not rerun; not a visual desktop or listening test.
+No installation or push. Local receipts:
+Windows meristem-cache/formula-builder.Evd2mK.

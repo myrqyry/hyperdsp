@@ -132,3 +132,19 @@ queues, parsers or audio implementations without specific evidence.
   Receipts Windows meristem-cache/formula-routes.vqnlmI.
 - Graph/Effect Builder formula persistence and graphical preview
   remain next, no schema change yet. No installation or push.
+
+## 2026-12-11 — Effect Builder custom waveform routes
+
+- Graph schema 1 accepts optional bounded formula text, waveform
+  ID 4 for active LFOs; control-path parser bakes the same 256-point
+  table as standalone filters. Existing graph files supported;
+  older builds reject new formula routes. Invalid active expressions
+  reject draft graph, accepted graph unchanged. No parser on audio path.
+- Actual Qt Builder Formula field and host-palette cycle preview,
+  invalid state, restore dormant formula, draft-only editing and
+  saved graph settings round-trip. Graph audio contract passed (-3 dB
+  constant modulation), malformed/missing/nonfinite/oversize rejected.
+  Full module and selected test executables built, nine focused tests
+  passed (15.09s), including Builder and graph recovery. Full suite
+  not rerun; no desktop visual audit, physical listening, install/push.
+  Receipts Windows meristem-cache/formula-builder.Evd2mK.

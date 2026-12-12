@@ -75,6 +75,35 @@
 #include <jansson.h>
 namespace hyperdsp {
 namespace {
+class FormulaPreview final : public QWidget {
+    FormulaCurve curve_;
+public:
+    explicit FormulaPreview(QWidget* parent=nullptr):QWidget(parent){
+        setMinimumHeight(66);setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
+        setAccessibleName("Custom LFO waveform preview");
+    }
+    void setCurve(const FormulaCurve& c){
+        curve_=c;setProperty("curveValid",c.valid);
+        setAccessibleDescription(c.valid?"One interpolated cycle, range minus one to one":"Invalid formula");
+        update();
+    }
+protected:
+    void paintEvent(QPaintEvent*) override{
+        QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
+        QRectF box=QRectF(rect()).adjusted(1,1,-1,-1);
+        p.setPen(palette().color(QPalette::Mid));p.setBrush(palette().color(QPalette::Base));p.drawRoundedRect(box,5,5);
+        if(!curve_.valid){p.setPen(palette().color(QPalette::Text));p.drawText(box,Qt::AlignCenter,"Invalid formula");return;}
+        auto r=box.adjusted(8,7,-8,-7);
+        p.setPen(palette().color(QPalette::Mid));p.drawLine(r.left(),r.center().y(),r.right(),r.center().y());
+        QPainterPath path;
+        for(unsigned i=0;i<=FormulaCurve::size;++i){
+            double x=r.left()+r.width()*i/FormulaCurve::size;
+            double y=r.center().y()-curve_.points[i%FormulaCurve::size]*r.height()/2;
+            if(i==0)path.moveTo(x,y);else path.lineTo(x,y);
+        }
+        p.setPen(QPen(palette().color(QPalette::Highlight),1.8));p.drawPath(path);
+    }
+};
 QString qs(const std::string& s){return QString::fromUtf8(s.data(),qsizetype(s.size()));}
 QJsonObject json(obs_data_t* data){return QJsonDocument::fromJson(obs_data_get_json(data)).object();}
 QString effectName(const QJsonObject& item){return item.value("name").toString(item.value("id").toString());}
@@ -2500,7 +2529,12 @@ QWidget* EffectBuilder::makeRoutePanel(){
     routeAmount_=spin("routeAmount","Amount",-1,1,.05,3);
     routeAmount_->setToolTip("Signed contribution to the normalized macro. Added to its manual base, then clamped to 0–1.");
     routeShape_=combo("routeShape","Waveform");
-    for(const auto* shape:{"Sine","Triangle","Square","Saw"})routeShape_->addItem(shape,routeShape_->count());
+    for(const auto* shape:{"Sine","Triangle","Square","Saw","Custom formula"})routeShape_->addItem(shape,routeShape_->count());
+    routeFormula_=new QLineEdit;routeFormula_->setObjectName("routeFormula");
+    routeFormula_->setMaxLength(256);routeFormula_->setPlaceholderText("sin(2*pi*p)");
+    routeFormula_->setToolTip("p is cycle phase (0–1). Formula is sampled into 256 points, clamped to ±1. Invalid formulas prevent Apply; the accepted graph remains active.");
+    field("Formula",routeFormula_);
+    routeWaveform_=new FormulaPreview;routeWaveform_->setObjectName("routeWaveform");field("Cycle",routeWaveform_);
     routeRate_=spin("routeRate","Rate",.05,20,.05,2," Hz");
     routeAttack_=spin("routeAttack","Attack",1,200,1,1," ms");
     routeRelease_=spin("routeRelease","Release",10,2000,10,1," ms");
@@ -2528,7 +2562,16 @@ QWidget* EffectBuilder::makeRoutePanel(){
     connect(routeTarget_,&QComboBox::currentIndexChanged,this,[this]{
         if(routeTarget_->currentIndex()>=0){changeRoute("control",routeTarget_->currentData().toString());refreshRoutes();}
     });
-    connect(routeShape_,&QComboBox::currentIndexChanged,this,[this]{if(routeShape_->currentIndex()>=0)changeRoute("shape",routeShape_->currentData().toInt());});
+    connect(routeShape_,&QComboBox::currentIndexChanged,this,[this]{
+        int i=routeList_->currentIndex();auto routes=draft_.value("routes").toArray();
+        if(i<0||i>=routes.size()||routeShape_->currentIndex()<0)return;
+        auto r=routes[i].toObject();int shape=routeShape_->currentData().toInt();
+        if(r.value("shape").toInt()==shape)return;
+        rememberDraft();r["shape"]=shape;
+        if(shape==formula_wave_shape&&!r.contains("formula"))r["formula"]="sin(2*pi*p)";
+        routes[i]=r;draft_["routes"]=routes;inspectRoute();
+    });
+    connect(routeFormula_,&QLineEdit::textChanged,this,[this](const QString& value){changeRoute("formula",value);updateRouteWaveform();});
     connect(routeChannel_,&QComboBox::currentIndexChanged,this,[this]{if(routeChannel_->currentIndex()>=0)changeRoute("channel",routeChannel_->currentData().toString());});
     connect(routeCategory_,&QLineEdit::textChanged,this,[this](const QString& value){changeRoute("category",value);});
     for(auto [widget,key]:std::initializer_list<std::pair<QDoubleSpinBox*,const char*>>{
@@ -2556,7 +2599,7 @@ void EffectBuilder::refreshRoutes(){
 void EffectBuilder::inspectRoute(){
     int i=routeList_->currentIndex();auto routes=draft_.value("routes").toArray();bool active=i>=0&&i<routes.size();
     removeRoute_->setEnabled(active);
-    const QSignalBlocker a(routeSource_),b(routeTarget_),c(routeAmount_),d(routeShape_),e(routeRate_),f(routeAttack_),g(routeRelease_),h(routeSensitivity_),j(routeCategory_);
+    const QSignalBlocker a(routeSource_),b(routeTarget_),c(routeAmount_),d(routeShape_),e(routeRate_),f(routeAttack_),g(routeRelease_),h(routeSensitivity_),j(routeCategory_),k(routeFormula_);
     auto r=active?routes[i].toObject():QJsonObject{};
     int source=r.value("source").toInt();
     routeSource_->setCurrentIndex(routeSource_->findData(source));routeTarget_->clear();
@@ -2568,6 +2611,8 @@ void EffectBuilder::inspectRoute(){
     routeRate_->setValue(r.value("rate").toDouble(1));routeAttack_->setValue(r.value("attack").toDouble(10));
     routeRelease_->setValue(r.value("release").toDouble(100));routeSensitivity_->setValue(r.value("sensitivity").toDouble());
     routeCategory_->setText(r.value("category").toString());
+    routeFormula_->setText(r.value("formula").toString());
+    updateRouteWaveform();
     for(QWidget* w:std::initializer_list<QWidget*>{routeSource_,routeTarget_,routeAmount_})w->setEnabled(active);
     auto show=[this](QWidget* field,bool visible){
         routeRows_.at(field)->setVisible(visible);
@@ -2589,6 +2634,14 @@ void EffectBuilder::inspectRoute(){
     routeForm_->invalidate();routeForm_->activate();
     if(routeList_->isVisible())refreshRouteChannels();
     updateRouteFlow();
+}
+void EffectBuilder::updateRouteWaveform(){
+    const auto routes=draft_.value("routes").toArray();int i=routeList_->currentIndex();
+    const auto r=i>=0&&i<routes.size()?routes[i].toObject():QJsonObject{};
+    const bool custom=r.value("source").toInt()==1&&r.value("shape").toInt()==formula_wave_shape;
+    routeRows_.at(routeFormula_)->setVisible(custom);
+    routeRows_.at(routeWaveform_)->setVisible(custom);
+    if(custom)static_cast<FormulaPreview*>(routeWaveform_)->setCurve(compile_formula_curve(routeFormula_->text().toStdString()));
 }
 void EffectBuilder::refreshRouteChannels(){
     const QSignalBlocker block(routeChannel_);routeChannel_->clear();
