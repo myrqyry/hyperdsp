@@ -45,3 +45,16 @@ four-reader coherence regression passed normally, ASan+UBSan with leak
 detection, and TSan. Rebuilt configured module; six targeted CTests passed
 (snapshot, vocoder, surround 2/6/8 channels, graph monitor).
 No full-suite rerun, hosted qualification, installation or push.
+
+## 2026-12-11 — Shared POSIX subprocess ownership
+
+Scanner and speech subprocesses adopt the starter's independently authored
+GPL-2.0-or-later posix-child.hpp at 92de209f1ec6a4743ec5d5e99e4485bf6f448813.
+Keep each spawn/transport/deadline policy and the Windows Job Object path.
+Group cancellation checks ownership without reaping its leader before
+signaling; the starter regression exercises a terminated leader with a
+surviving descendant. Normal polling still retires the leader and does not
+promise cleanup of arbitrary descendants after a successful exit.
+Configured module rebuilt; five CTests passed: scanner, speech, real OBS
+retro speech, LADSPA catalog scan and real OBS LADSPA. No Windows/macOS
+qualification, installation or push.

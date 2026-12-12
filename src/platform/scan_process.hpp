@@ -4,6 +4,7 @@
 #include <cerrno>
 #ifdef _WIN32
 #else
+#include "../runtime/posix-child.hpp"
 #include <csignal>
 #include <spawn.h>
 #include <sys/wait.h>
@@ -65,7 +66,7 @@ class ScanProcess {
         process_=job_=nullptr;
     }
 #else
-    pid_t child_=-1;
+    starter::runtime::PosixChild child_;
 #endif
 public:
     ScanProcess()=default;
@@ -102,7 +103,7 @@ public:
         CloseHandle(info.hThread);
         return 0;
 #else
-        if(child_>0)return EBUSY;
+        if(child_.pid()>0)return EBUSY;
         args.insert(args.begin(),program);
         std::vector<char*> argv;
         for(auto& arg:args)argv.push_back(arg.data());
@@ -120,7 +121,7 @@ public:
 #endif
         if(!rc)rc=posix_spawnp(&pid,program.c_str(),nullptr,&attr,argv.data(),environment);
         posix_spawnattr_destroy(&attr);
-        if(!rc)child_=pid;
+        if(!rc)child_.adopt(pid,starter::runtime::ChildTarget::group);
         return rc;
 #endif
     }
@@ -134,13 +135,15 @@ public:
         release();
         return ok?ScanResult::success:ScanResult::failed;
 #else
-        if(child_<=0)return ScanResult::idle;
-        int status=0;pid_t result;
-        do{result=waitpid(child_,&status,WNOHANG);}while(result<0&&errno==EINTR);
-        if(result==0)return ScanResult::running;
-        const bool ok=result==child_&&WIFEXITED(status)&&WEXITSTATUS(status)==0;
-        child_=-1;
-        return ok?ScanResult::success:ScanResult::failed;
+        using starter::runtime::ChildState;
+        int status=0;
+        switch(child_.poll(status)){
+        case ChildState::idle:return ScanResult::idle;
+        case ChildState::running:return ScanResult::running;
+        case ChildState::exited:return WIFEXITED(status)&&WEXITSTATUS(status)==0?ScanResult::success:ScanResult::failed;
+        case ChildState::lost:return ScanResult::failed;
+        }
+        return ScanResult::failed;
 #endif
     }
     void stop(){
@@ -150,13 +153,7 @@ public:
         WaitForSingleObject(process_,INFINITE);
         release();
 #else
-        if(child_<=0)return;
-        // Reap first to avoid signaling a process group after its leader exited.
-        if(poll()!=ScanResult::running)return;
-        kill(-child_,SIGKILL);
-        int status;
-        while(waitpid(child_,&status,0)<0&&errno==EINTR){}
-        child_=-1;
+        child_.stop();
 #endif
     }
 };

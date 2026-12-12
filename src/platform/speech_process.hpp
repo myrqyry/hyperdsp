@@ -1,6 +1,7 @@
 #pragma once
 #ifndef _WIN32
 #include "native_library.hpp"
+#include "../runtime/posix-child.hpp"
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -92,10 +93,8 @@ bool run_speech_process(const std::string& program,std::vector<std::string> args
     pid_t child=-1;
     if(posix_spawn(&child,program.c_str(),&actions,&attr,argv.data(),envp.data()))return false;
     close(fds[1]);fds[1]=-1;
-    struct Child {
-        pid_t pid;
-        ~Child(){if(pid>0){kill(-pid,SIGKILL);int status;while(waitpid(pid,&status,0)<0&&errno==EINTR){}}}
-    } process{child};
+    starter::runtime::PosixChild process;
+    process.adopt(child,starter::runtime::ChildTarget::group);
     const auto deadline=std::chrono::steady_clock::now()+timeout;
     std::string bytes;bytes.reserve(std::min(limit,size_t(8192)));
     std::array<char,8192> chunk{};
@@ -118,13 +117,13 @@ bool run_speech_process(const std::string& program,std::vector<std::string> args
         // Reap only after stdout closes; if descendants retain the pipe, the
         // deadline still kills the group while its leader's PID is reserved.
         if(eof){
-            int status=0;auto waited=waitpid(child,&status,WNOHANG);
-            if(waited==child){
-                process.pid=-1;
+            int status=0;
+            const auto state=process.poll(status);
+            if(state==starter::runtime::ChildState::exited){
                 if(!WIFEXITED(status)||WEXITSTATUS(status)!=0||!current()||!bounded())return false;
                 result=std::move(bytes);return true;
             }
-            if(waited<0&&errno!=EINTR){process.pid=-1;return false;}
+            if(state!=starter::runtime::ChildState::running)return false;
         }
         pollfd fd{fds[0],POLLIN,0};
         if(eof)poll(nullptr,0,15);else poll(&fd,1,15);
