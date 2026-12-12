@@ -69,3 +69,16 @@ explicitly defaults its noexcept constructor to satisfy the shared
 type contract while the enclosing class is incomplete. Rebuilt configured
 module and async test; async, BWE async and real OBS async tests passed
 3/3. No new benchmark claim, full suite, installation or publication.
+
+## 2026-12-11 — Shared weak audio source taps
+
+SidechainTap delegates callback registration, weak source ownership,
+removed-state gating and deferred destruction retirement to starter
+weak-audio-tap.hpp (baf53e7e23a45151d375ccdc93e44fcff602b01f).
+The poll worker still retains tap/context until detach succeeds; no
+strong source reference between polls. Preserve peak packing, freshness,
+UUID eligibility and shared subscription behavior. Rebuilt module and
+external-sharing test. External sharing, real graph sidechain, LADSPA
+catalog setup and LADSPA graph tests passed 4/4; actual graph sidechain
+level matched expected 0.0538946, source expired and fallback 0.0178462.
+No full suite, hosted CI or installation.

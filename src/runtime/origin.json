@@ -15,6 +15,10 @@
     "spsc-ring.hpp": {
       "commit": "e84974a1184c25b0482bfeb2de9265cdb5878f46",
       "sha256": "be2e5733de4aadeee08d9923d78cbcc7cbed8c3b95a7ac1699668867aab87a8b"
+    },
+    "weak-audio-tap.hpp": {
+      "commit": "baf53e7e23a45151d375ccdc93e44fcff602b01f",
+      "sha256": "4bbfea85f4aadd4cc69a3e90e76b9d01a66b0892c1dfa8de5f2d47b405d44941"
     }
   },
   "repository": "https://github.com/myrqyry/obs-plugin",

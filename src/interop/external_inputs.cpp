@@ -1,4 +1,5 @@
 #include "external_inputs.hpp"
+#include "../runtime/weak-audio-tap.hpp"
 #include "audience_envelope_v1.hpp"
 #include "music-intent-v1.h"
 #include <callback/proc.h>
@@ -20,13 +21,12 @@ static uint64_t now_ms(){return std::chrono::duration_cast<std::chrono::millisec
 // The source-destroy notification follows OBS's audio callback quiescence.
 struct SidechainTap {
     std::atomic<uint64_t> snapshot{0};
-    std::atomic<bool> destroyed{false},removed{false};
-    obs_weak_source_t* source=nullptr; // accessed exclusively by poll worker
+    starter::runtime::WeakAudioTap binding; // exclusively controlled by poll worker
     bool tracked=false;
     static void capture(void* data,obs_source_t*,const audio_data* audio,bool muted){
         auto& tap=*static_cast<SidechainTap*>(data);
         float peak=0;
-        if(!muted&&!tap.removed.load(std::memory_order_acquire)&&audio&&audio->frames<=8192){
+        if(!muted&&!tap.binding.removed()&&audio&&audio->frames<=8192){
             for(unsigned c=0;c<MAX_AUDIO_CHANNELS;++c){
                 const auto* samples=reinterpret_cast<const float*>(audio->data[c]);
                 if(samples)for(unsigned i=0;i<audio->frames;++i){
@@ -37,16 +37,6 @@ struct SidechainTap {
         }
         tap.snapshot.store((now_ms()<<16)|uint64_t(std::lround(std::min(peak,1.f)*65535.f)),std::memory_order_release);
     }
-    static void on_remove(void* data,calldata_t*){
-        auto& tap=*static_cast<SidechainTap*>(data);
-        tap.removed.store(true,std::memory_order_release);
-        tap.snapshot.store(0,std::memory_order_release);
-    }
-    static void on_destroy(void* data,calldata_t*){
-        auto& tap=*static_cast<SidechainTap*>(data);
-        tap.snapshot.store(0,std::memory_order_release);
-        tap.destroyed.store(true,std::memory_order_release);
-    }
     static bool eligible(obs_source_t* s){
         return s&&!obs_source_removed(s)&&obs_source_get_type(s)==OBS_SOURCE_TYPE_INPUT&&
             (obs_source_get_output_flags(s)&OBS_SOURCE_AUDIO);
@@ -55,36 +45,20 @@ struct SidechainTap {
     // removal against in-flight audio; a dying source instead signals after
     // clearing its capture list. Retain this tap until either path completes.
     bool detach(){
-        if(!source)return true;
-        auto* ref=obs_weak_source_get_source(source);
-        if(ref){
-            obs_source_remove_audio_capture_callback(ref,capture,this);
-            signal_handler_disconnect(obs_source_get_signal_handler(ref),"destroy",on_destroy,this);
-            signal_handler_disconnect(obs_source_get_signal_handler(ref),"remove",on_remove,this);
-            obs_source_release(ref);
-        }else if(!destroyed.load(std::memory_order_acquire))return false;
-        obs_weak_source_release(source);source=nullptr;
+        if(!binding.detach())return false;
         snapshot.store(0,std::memory_order_release);
         return true;
     }
     void update(const std::string& id){
-        if(source){
-            auto* ref=obs_weak_source_get_source(source);
+        if(binding.attached()){
+            auto* ref=binding.lock_source();
             const bool keep=eligible(ref);
             if(ref)obs_source_release(ref);
             if(keep)return;
             if(!detach())return;
         }
         auto* ref=obs_get_source_by_uuid(id.c_str());
-        if(eligible(ref)){
-            destroyed.store(false,std::memory_order_relaxed);
-            removed.store(false,std::memory_order_relaxed);
-            source=obs_source_get_weak_source(ref);
-            signal_handler_connect(obs_source_get_signal_handler(ref),"destroy",on_destroy,this);
-            signal_handler_connect(obs_source_get_signal_handler(ref),"remove",on_remove,this);
-            if(obs_source_removed(ref))removed.store(true,std::memory_order_release);
-            obs_source_add_audio_capture_callback(ref,capture,this);
-        }
+        if(eligible(ref))binding.attach(ref,capture,this);
         if(ref)obs_source_release(ref);
     }
 };
@@ -396,7 +370,7 @@ std::array<float,modulation_slots> ExternalInputs::snapshot()const{
         const auto v=(sub.sidechain?sub.sidechain->snapshot:sub.snapshot).load(std::memory_order_acquire),stamp=v>>16;
         const auto clock=sub.source>=12?os_gettime_ns()/1000000ULL:now;
         if(stamp&&clock>=stamp&&clock-stamp<=(sub.source>=music_source_first?99u:sub.source==12?749u:sub.sidechain?150u:500u)&&
-            (!sub.sidechain||!sub.sidechain->removed.load(std::memory_order_acquire)))result[i]=float(v&65535)/65535.f;
+            (!sub.sidechain||!sub.sidechain->binding.removed()))result[i]=float(v&65535)/65535.f;
     }
     return result;
 }
