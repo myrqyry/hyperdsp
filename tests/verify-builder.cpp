@@ -642,6 +642,33 @@ int main(int argc,char** argv){
                     formula_ok=formula->isVisible()&&waveform->isVisible()&&waveform->property("curveValid").toBool()&&rr.value("formula").toString()=="0.5"&&rr.value("shape").toInt()==4;
                     formula->setText("sqrt(-1)");QApplication::processEvents();
                     formula_ok=formula_ok&&!waveform->property("curveValid").toBool();
+                    // Capture the real painted curve, not a mock. Verify
+                    // contrast and shape in both host-palette variants.
+                    const auto original=app.palette();
+                    for(bool light:{false,true}){
+                        auto palette=original;
+                        const QColor bg=light?QColor("#fafafa"):QColor("#202428");
+                        const QColor fg=light?QColor("#222222"):QColor("#eeeeee");
+                        const QColor accent=light?QColor("#176eaa"):QColor("#74c5ed");
+                        palette.setColor(QPalette::Base,bg);palette.setColor(QPalette::Window,bg);
+                        palette.setColor(QPalette::Text,fg);palette.setColor(QPalette::WindowText,fg);
+                        palette.setColor(QPalette::Highlight,accent);app.setPalette(palette);
+                        formula->setText("sin(2*pi*p)^3");widget_events.qWait(40);
+                        auto img=waveform->grab().toImage();
+                        int colored=0,above=0,below=0;
+                        for(int y=0;y<img.height();++y)for(int x=0;x<img.width();++x){
+                            if(img.pixelColor(x,y)!=accent)continue;
+                            ++colored;if(y<img.height()/3)++above;if(y>img.height()*2/3)++below;
+                        }
+                        formula_ok=formula_ok&&img.width()>40&&img.height()>=66&&colored>15&&above>2&&below>2;
+                        std::printf("FORMULA_PAINT light=%d size=%dx%d accent=%d upper=%d lower=%d\n",light,img.width(),img.height(),colored,above,below);
+                        if(qEnvironmentVariableIsSet("HYPERDSP_BUILDER_SCREENSHOT")){
+                            auto name=qEnvironmentVariable("HYPERDSP_BUILDER_SCREENSHOT")+(light?".formula-light.png":".formula-dark.png");
+                            formula_ok=formula_ok&&img.save(name);
+                            builder.grab().save(name+".builder.png");
+                        }
+                    }
+                    app.setPalette(original);
                     formula->setText("0.5");
                 }
                 std::printf("BUILDER_FORMULA pass=%d\n",formula_ok);routes=routes&&formula_ok;
@@ -661,6 +688,16 @@ int main(int argc,char** argv){
                 data=obs_source_get_settings(filter);
                 auto applied=QJsonDocument::fromJson(obs_data_get_string(data,"graph_json")).object();obs_data_release(data);
                 routes=routes&&applied==builder.draft();
+                routeList->setCurrentIndex(0);
+                if(formula){
+                    formula->setText("sqrt(-1)");
+                    widget_events.mouseClick(apply,Qt::LeftButton);
+                    data=obs_source_get_settings(filter);
+                    const bool preserved=QJsonDocument::fromJson(obs_data_get_string(data,"graph_json")).object()==applied;
+                    obs_data_release(data);routes=routes&&preserved;
+                    std::printf("FORMULA_INVALID_APPLY_PRESERVED=%d\n",preserved);
+                    builder.setDraft(applied);
+                }
                 auto saved=builder.draft();obs_source_filter_remove(source,producer);obs_source_release(producer);
                 builder.setDraft(saved);routeList->setCurrentIndex(1);
                 routes=routes&&routeChannel->currentData().toString()==channel&&builder.draft()==saved;

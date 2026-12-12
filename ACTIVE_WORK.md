@@ -148,3 +148,15 @@ queues, parsers or audio implementations without specific evidence.
   passed (15.09s), including Builder and graph recovery. Full suite
   not rerun; no desktop visual audit, physical listening, install/push.
   Receipts Windows meristem-cache/formula-builder.Evd2mK.
+
+## 2026-12-11 — Complete formula modulation qualification
+
+- All configured Linux Release targets built, CTest 120/120
+  (189.86s) on the combined eab20a3 module. Additional actual Qt
+  waveform pixel tests in light/dark fixture palettes and rejected
+  Apply preservation passed; captured images inspected. Added tests
+  compiled separately with exact CMake flags while suite ran.
+- Simulated palettes are not a complete Colorway/host theme audit;
+  physical desktop/listening and cross-platform runs remain untested.
+  Receipts Windows meristem-cache/formula-builder.Evd2mK.
+  No production changes, install or push in this qualification pass.

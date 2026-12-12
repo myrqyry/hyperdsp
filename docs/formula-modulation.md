@@ -134,3 +134,20 @@ storage, presets, preview, audition and catalog fixtures. The full
 120-test suite was not rerun; not a visual desktop or listening test.
 No installation or push. Local receipts:
 Windows meristem-cache/formula-builder.Evd2mK.
+
+### Combined final qualification
+
+Full configured Linux Release build and CTest passed 120/120
+(189.86 seconds) at eab20a3, including EQ, LADSPA, graph, Builder,
+CLAP/LV2 and existing audio regressions. An additional real Qt
+Builder test was compiled separately with the configured compiler
+and linker flags to avoid replacing the executable during CTest.
+It passed both theme-palette paint checks (730x66 pixels, 498 exact
+accent pixels in each, including both positive and negative peaks),
+and verified that applying an invalid formula leaves accepted OBS
+graph settings unchanged. Captured actual widget and Builder images
+in visual.formula-{light,dark}.png[.builder.png] and inspected them.
+The simulated dark palette does not reproduce the full host theme;
+some unrelated native controls remain light. No live desktop or
+physical listening qualification. No installed module changes or push.
+Receipts in Windows meristem-cache/formula-builder.Evd2mK.
