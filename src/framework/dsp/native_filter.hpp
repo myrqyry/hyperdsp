@@ -11,7 +11,7 @@ enum class FilterAlignment { Resonant, Butterworth };
 enum class ModSource { Off, Lfo, Envelope, Bass, Mid, Treble, SoundCategory, SightMotion, SightHandX, SightHandY, SightPinch, Sidechain, Audience, MusicBeat, MusicAccent, MusicVocalPhrase, MusicLyricEmphasis, MusicChorusPower, MusicBreakdownRelief, MusicTransitionFill, MusicSilenceTension };
 static_assert(int(ModSource::MusicSilenceTension)==music_source_last);
 enum class ModTarget { Cutoff, Resonance, Gain, Mix, Output };
-enum class WaveShape { Sine, Triangle, Square, Saw };
+enum class WaveShape { Sine, Triangle, Square, Saw, Formula };
 struct FilterSettings {
     FilterMode mode=FilterMode::LowPass;
     float frequency=1000,q=.70710678f,gain_db=0,comb_depth=1;
@@ -23,6 +23,7 @@ struct FilterSettings {
     WaveShape shape=WaveShape::Sine;
     float hz=1,depth=0,attack_ms=10,release_ms=100,band_sensitivity=0;
     std::array<RouteConfig,modulation_slots-1> extra_routes{};
+    FormulaCurve curve{};
 };
 
 // Topology-preserving state-variable filter. Coefficients are shared across
@@ -101,7 +102,7 @@ class NativeFilter {
         if(unsigned(s.mode)>unsigned(FilterMode::AllPass))s.mode=FilterMode::Bypass;
         if(unsigned(s.source)>unsigned(music_source_last))s.source=ModSource::Off;
         if(unsigned(s.target)>unsigned(ModTarget::Output))s.target=ModTarget::Cutoff;
-        if(unsigned(s.shape)>unsigned(WaveShape::Saw))s.shape=WaveShape::Sine;
+        if(unsigned(s.shape)>unsigned(WaveShape::Formula))s.shape=WaveShape::Sine;
         s.frequency=bound(s.frequency,20,max_hz(),std::min(1000.f,max_hz()));
         s.q=bound(s.q,.25,12,.70710678);
         s.gain_db=bound(s.gain_db,-24,24,0);
@@ -121,6 +122,7 @@ class NativeFilter {
     void configure_routes(bool reset){
         RouteConfig first{int(settings_.source),int(settings_.target),int(settings_.shape),
             settings_.hz,settings_.depth,settings_.attack_ms,settings_.release_ms,settings_.band_sensitivity};
+        first.curve=settings_.curve;
         any_route_=false;
         for(unsigned slot=0;slot<modulation_slots;++slot){
             auto c=slot==0?first:settings_.extra_routes[slot-1];

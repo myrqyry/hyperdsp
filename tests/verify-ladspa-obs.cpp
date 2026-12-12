@@ -272,6 +272,21 @@ int main(int argc,char**argv) {
        output[0]>.11&&std::abs(disabled[0]-stale[0])<.002;
     std::printf("LADSPA_REACT bass=%g reject=%g stale=%g output=%g disabled=%g pass=%d\n",
        bass[0],reject[0],stale[0],output[0],disabled[0],react_ok);
+    obs_data_set_int(settings,"react_source",1);obs_data_set_int(settings,"react_shape",4);
+    obs_data_set_string(settings,"react_formula","0.5");obs_data_set_double(settings,"react_amount",.5);
+    obs_source_update(filter,settings);
+    auto* fp=obs_source_properties(filter);
+    auto* shape=obs_properties_get(fp,"react_shape");auto* formula=obs_properties_get(fp,"react_formula");
+    if(shape)obs_property_modified(shape,settings);
+    bool formula_ui=shape&&formula&&obs_property_list_item_count(shape)==5&&obs_property_visible(formula);
+    obs_properties_destroy(fp);
+    auto formula_audio=measure(100,20);
+    obs_data_set_string(settings,"react_formula","sqrt(-1)");obs_source_update(filter,settings);
+    auto formula_invalid=measure(100,20);
+    obs_data_set_int(settings,"react_source",0);obs_source_update(filter,settings);
+    bool formula_ok=formula_ui&&std::abs(formula_audio[0]-disabled[0]*1.25)<.003&&std::abs(formula_invalid[0]-disabled[0])<.003;
+    std::printf("LADSPA_FORMULA_OBS rms=%g invalid=%g controls=%d pass=%d\n",formula_audio[0],formula_invalid[0],formula_ui,formula_ok);
+    react_ok=react_ok&&formula_ok;
     obs_register_source(&sound_fixture::info);
     auto* producer=obs_source_create_private("lll.sound.yamnet_classifier_source","classifier",nullptr);
     obs_source_filter_add(source,producer);

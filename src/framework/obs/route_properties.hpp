@@ -59,6 +59,25 @@ inline void update_flow(obs_property_t* flow,bool active,const std::string& from
     for(char& c:text)if(c=='<'||c=='>')c=' ';
     obs_property_set_description(flow,text.c_str());
 }
+inline void formula_visibility(obs_properties_t* p,obs_data_t* s,const std::string& field,const std::string& status_key,bool custom){
+    auto* formula=obs_properties_get(p,field.c_str());
+    auto* status=obs_properties_get(p,status_key.c_str());
+    if(formula)obs_property_set_visible(formula,custom);
+    if(status){
+        obs_property_set_visible(status,custom);
+        if(custom){
+            const auto curve=compile_formula_curve(obs_data_get_string(s,field.c_str()));
+            obs_property_set_description(status,curve.valid?"Formula ready · 256-point periodic curve":"Invalid formula or non-finite samples · this route is disabled");
+        }
+    }
+}
+inline void add_formula(obs_properties_t* p,const std::string& field,const std::string& status_key,const std::string& title,obs_property_modified_t callback){
+    auto* formula=obs_properties_add_text(p,field.c_str(),title.c_str(),OBS_TEXT_DEFAULT);
+    obs_property_set_long_description(formula,"One cycle: p is 0–1, pi is available. Try sin(2*pi*p), 1-4*abs(p-0.5), or sin(2*pi*p)^3. Values clamp to -1…1. Maximum 256 characters; sampled into 256 points, with a smoothed periodic seam. Invalid formula disables this route. No parser runs on the audio thread.");
+    auto* status=obs_properties_add_text(p,status_key.c_str(),"Formula ready",OBS_TEXT_INFO);
+    obs_property_set_visible(formula,false);obs_property_set_visible(status,false);
+    obs_property_set_modified_callback(formula,callback);
+}
 inline bool visibility(obs_properties_t* p,obs_property_t*,obs_data_t* s){
     while(auto* parent=obs_properties_get_parent(p))p=parent;
     for(unsigned i=0;i<modulation_slots;++i){
@@ -68,12 +87,7 @@ inline bool visibility(obs_properties_t* p,obs_property_t*,obs_data_t* s){
         show("target",src!=0);show("amount",src!=0);
         show("shape",src==1);show("rate",src==1);
         const bool custom=src==1&&obs_data_get_int(s,k("shape").c_str())==formula_wave_shape;
-        show("formula",custom);show("formula_status",custom);
-        if(custom){
-            const auto curve=compile_formula_curve(obs_data_get_string(s,k("formula").c_str()));
-            if(auto* status=obs_properties_get(p,k("formula_status").c_str()))
-                obs_property_set_description(status,curve.valid?"Formula ready · 256-point periodic curve":"Invalid formula or non-finite samples · this route is disabled");
-        }
+        formula_visibility(p,s,k("formula"),k("formula_status"),custom);
         show("attack",(src>=2&&src<=5)||(src>=11&&src<=music_source_last));show("release",(src>=2&&src<=5)||(src>=11&&src<=music_source_last));show("sensitivity",src>=3&&src<=5);
         show("sound_channel",src==6);show("sound_category",src==6);show("sight_channel",src>=7&&src<=10);show("audio_source",src==11);
         if(src==6)sound_channel_choices(obs_properties_get(p,k("sound_channel").c_str()),obs_data_get_string(s,k("sound_channel").c_str()));
@@ -105,12 +119,8 @@ inline void add(obs_properties_t* root,std::initializer_list<const char*> target
         auto* amount=obs_properties_add_float(p,k("amount").c_str(),(prefix+"Amount").c_str(),-10000,10000,.01);
         obs_property_set_long_description(amount,amount_description);
         auto* shape=list("shape","Waveform",{"Sine","Triangle","Square","Saw","Custom formula"});
-        auto* formula=obs_properties_add_text(p,k("formula").c_str(),(prefix+"Formula (p = phase)").c_str(),OBS_TEXT_DEFAULT);
-        obs_property_set_long_description(formula,"One cycle: p is 0–1, pi is available. Try sin(2*pi*p), 1-4*abs(p-0.5), or sin(2*pi*p)^3. Values clamp to -1…1. Maximum 256 characters; sampled into 256 points, with a smoothed periodic seam. Invalid formula disables this route. No parser runs on the audio thread.");
-        auto* status=obs_properties_add_text(p,k("formula_status").c_str(),"Formula ready",OBS_TEXT_INFO);
-        obs_property_set_visible(formula,false);obs_property_set_visible(status,false);
+        add_formula(p,k("formula"),k("formula_status"),prefix+"Formula (p = phase)",visibility);
         obs_property_set_modified_callback(shape,visibility);
-        obs_property_set_modified_callback(formula,visibility);
         slider("rate","Rate (Hz)",.05,20,.05);
         auto* attack=slider("attack","Detector attack (ms)",1,200,1);
         auto* release=slider("release","Detector release (ms)",10,2000,10);

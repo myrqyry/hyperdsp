@@ -1,6 +1,6 @@
 # Custom formula LFOs
 
-In Color, Dynamics, Formant, Space, Spectral or Time, expand
+In the standalone Filter (EQ), LADSPA, Color, Dynamics, Formant, Space, Spectral or Time, expand
 **Modulation & sidechain routes**. Choose **LFO** as a route's
 source, **Custom formula** as its waveform, and the desired
 destination, amount and rate. Each of the four routes has an
@@ -42,9 +42,10 @@ Rate is 0.05–20 Hz. Destination bounds and existing signed amount
 ramping remain in force. Valid formula edits retain phase; entering
 or leaving custom waveform mode resets its phase; waveform changes
 are not crossfaded. Invalid formulas remove the route contribution
-immediately. No changes to the existing graph JSON schema, native
-standalone EQ, LADSPA or Effect Builder formula controls in this
-first integration. Those still offer the original four waveforms.
+immediately. The graph JSON schema and Effect Builder retain the original four
+waveforms; the standalone EQ and LADSPA now support custom formulas
+on each of their four modern routes. The legacy LADSPA LFO remains
+sine-only for saved-scene compatibility.
 
 TinyExpr provenance and license are in third_party/tinyexpr; license
 is installed with the package. Upstream source remains unmodified.
@@ -73,3 +74,28 @@ meristem-cache/tinyexpr-pilot.ERQhKj.
 Final configured Linux Release build completed, and full CTest
 passed 120/120 (184.51 seconds, two test workers). No installation
 or push. See full-build.log and full-ctest.log in the receipt folder.
+
+
+## Standalone EQ and LADSPA extension
+
+The four existing standalone EQ routes retain their historical setting
+keys: wave_shape/mod_formula for route 1, mod2_shape/mod2_formula
+through mod4_shape/mod4_formula for the others. LADSPA retains
+react_shape/react_formula and react2_shape/react2_formula through
+react4_shape/react4_formula. Only waveform ID 4 uses these formulas.
+All route types reuse the same control-path compiler, fixed curve and
+shared UI helpers, including the invalid-formula status and tooltip.
+LADSPA invalid formulas also clear their effective route source before
+audio publication so a disabled parameter route does not trigger extra
+sub-block processing. Existing waveform IDs and legacy LFO settings
+remain unchanged.
+
+Actual libobs tests failed against the prior binary and passed after
+the extension: standalone EQ sums two constant formula routes
+(+0.25 and -0.125) for 1.125x output RMS; two invalid formulas restore
+the baseline. LADSPA produces 1.25x output RMS with a constant formula
+and restores baseline when invalid. Both tests check the real formula
+property and waveform choice. Full plugin build and seven focused
+CTest checks passed (35.42 s); full 120-test matrix was not repeated
+for this extension (passed at cd9cc3f). Receipts: Windows-mounted
+meristem-cache/formula-routes.vqnlmI. No installation or push.

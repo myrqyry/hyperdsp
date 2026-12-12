@@ -61,8 +61,12 @@ struct Instance : hyperdsp::LadspaEngine {
             const double limit=r.port>=0?10000.:1.;
             const float amount=hyperdsp::MixSettings::bounded(number("amount"),-limit,limit,0);
             const int destination=r.port>=0?r.port+2:r.mix?0:r.output?1:-1;
-            p.configs[slot]={r.source,destination,shape>=0&&shape<=3?int(shape):0,
+            p.configs[slot]={r.source,destination,shape>=0&&shape<=hyperdsp::formula_wave_shape?int(shape):0,
                 number("rate"),amount,number("attack"),number("release"),number("sensitivity")};
+            if(r.source==1&&p.configs[slot].shape==hyperdsp::formula_wave_shape){
+                p.configs[slot].curve=hyperdsp::compile_formula_curve(obs_data_get_string(settings,route_key(slot,"formula").c_str()));
+                if(!p.configs[slot].curve.valid){r.source=0;p.configs[slot].source=0;}
+            }
             if(subscribe)p.external.configure(slot,r.source,obs_data_get_string(settings,route_key(slot,r.source==11?"audio_source":r.source>=7?"sight_channel":"sound_channel").c_str()),
                 obs_data_get_string(settings,route_key(slot,"sound_category").c_str()));
         }
@@ -137,6 +141,7 @@ void defaults(obs_data_t* settings){
         auto integer=[&](const char* field,int value){obs_data_set_default_int(settings,route_key(slot,field).c_str(),value);};
         auto number=[&](const char* field,double value){obs_data_set_default_double(settings,route_key(slot,field).c_str(),value);};
         integer("source",0);integer("shape",0);
+        obs_data_set_default_string(settings,route_key(slot,"formula").c_str(),"sin(2*pi*p)");
         obs_data_set_default_string(settings,route_key(slot,"target").c_str(),"output");
         number("amount",0.);number("rate",1.);number("attack",10.);number("release",100.);number("sensitivity",0.);
     }
@@ -299,6 +304,7 @@ bool reactive_visibility(obs_properties_t* props,obs_property_t*,obs_data_t* set
         auto show=[&](const char* field,bool yes){if(auto* p=obs_properties_get(props,route_key(slot,field).c_str()))obs_property_set_visible(p,yes);};
         show("target",source!=0);show("amount",source!=0);
         show("shape",source==1);show("rate",source==1);
+        hyperdsp::obs_routes::formula_visibility(props,settings,route_key(slot,"formula"),route_key(slot,"formula_status"),source==1&&obs_data_get_int(settings,route_key(slot,"shape").c_str())==hyperdsp::formula_wave_shape);
         show("attack",(source>=2&&source<=5)||(source>=11&&source<=hyperdsp::music_source_last));show("release",(source>=2&&source<=5)||(source>=11&&source<=hyperdsp::music_source_last));show("sensitivity",source>=3&&source<=5);
         show("sound_channel",source==6);show("sound_category",source==6);
         show("sight_channel",source>=7&&source<=10);show("audio_source",source==11);
@@ -358,7 +364,7 @@ obs_properties_t* properties(void* p){
     auto* routes=obs_properties_create();
     obs_properties_add_group(props,"modulation_routes","Modulation & sidechain routes",OBS_GROUP_NORMAL,routes);
     const char* sources[]={"Off","LFO","Input envelope","Bass energy","Mid energy","Treble energy","Sound category / pitch","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak","Audience participation (Synapse)","Music · beat","Music · accent","Music · vocal phrase","Music · lyric emphasis","Music · chorus power","Music · breakdown relief","Music · transition fill","Music · silence tension"};
-    const char* shapes[]={"Sine","Triangle","Square","Saw"};
+    const char* shapes[]={"Sine","Triangle","Square","Saw","Custom formula"};
     for(unsigned slot=0;slot<route_count;++slot){
         const std::string title="Route "+std::to_string(slot+1)+" · ";
         auto field=[&](const char* name){return route_key(slot,name);};
@@ -368,7 +374,9 @@ obs_properties_t* properties(void* p){
         auto* amount=obs_properties_add_float(routes,field("amount").c_str(),(title+"Amount").c_str(),-10000,10000,.01);
         obs_property_set_long_description(amount,"Signed parameter units. Mix/output amount is bounded to ±1. Contributions to the same destination are summed before clamping.");
         auto* shape=obs_properties_add_list(routes,field("shape").c_str(),(title+"Waveform").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
-        for(int i=0;i<4;++i)obs_property_list_add_int(shape,shapes[i],i);
+        for(int i=0;i<5;++i)obs_property_list_add_int(shape,shapes[i],i);
+        hyperdsp::obs_routes::add_formula(routes,field("formula"),field("formula_status"),title+"Formula (p = phase)",reactive_visibility);
+        obs_property_set_modified_callback(shape,reactive_visibility);
         obs_properties_add_float_slider(routes,field("rate").c_str(),(title+"Rate (Hz)").c_str(),.05,20,.05);
         obs_properties_add_float_slider(routes,field("attack").c_str(),(title+"Attack (ms)").c_str(),1,200,1);
         obs_properties_add_float_slider(routes,field("release").c_str(),(title+"Release (ms)").c_str(),10,2000,10);

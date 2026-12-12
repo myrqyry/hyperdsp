@@ -117,3 +117,18 @@ queues, parsers or audio implementations without specific evidence.
 - Receipts Windows meristem-cache/tinyexpr-pilot.ERQhKj. Documentation
   docs/formula-modulation.md. No physical listening, all-filter custom
   waveform tests, cross-platform build, installation or push.
+
+## 2026-12-11 — Extend formula LFOs to standalone EQ and LADSPA
+
+- All four modern routes in each filter now support waveform ID 4.
+  Retained legacy route keys, original waveform IDs, and LADSPA's
+  separate legacy sine LFO. Shared formula property/status helpers
+  across eight filters, with off-thread compilation and bounded table.
+  Invalid LADSPA routes do not unnecessarily enable per-port batching.
+- Actual native-obs and ladspa-obs red/green regressions cover property
+  visibility, simultaneous EQ route sum (1.125x RMS), LADSPA 1.25x
+  RMS and invalid-formula baseline. Full plugin build; seven focused
+  CTests passed. Full suite passed at cd9cc3f but not rerun here.
+  Receipts Windows meristem-cache/formula-routes.vqnlmI.
+- Graph/Effect Builder formula persistence and graphical preview
+  remain next, no schema change yet. No installation or push.

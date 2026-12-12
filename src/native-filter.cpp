@@ -30,14 +30,17 @@ FilterSettings read(obs_data_t* s){
     f.alignment=FilterAlignment(enumeration("alignment",1,0));
     f.stages=unsigned(std::clamp(obs_data_get_int(s,"stages"),1LL,4LL));
     f.source=ModSource(enumeration("mod_source",music_source_last,0));f.target=ModTarget(enumeration("mod_target",4,0));
-    f.shape=WaveShape(enumeration("wave_shape",3,0));
+    f.shape=WaveShape(enumeration("wave_shape",formula_wave_shape,0));
+    if(f.source==ModSource::Lfo&&f.shape==WaveShape::Formula)f.curve=compile_formula_curve(obs_data_get_string(s,"mod_formula"));
     f.hz=number("lfo_rate");f.depth=number("mod_depth");
     f.attack_ms=number("attack_ms");f.release_ms=number("release_ms");f.band_sensitivity=number("band_sensitivity");
     for(unsigned slot=1;slot<modulation_slots;++slot){
         auto key=[&](const char* field){return extra_key(slot,field);};
         f.extra_routes[slot-1]={enumeration(key("source").c_str(),music_source_last,0),enumeration(key("target").c_str(),4,0),
-            enumeration(key("shape").c_str(),3,0),number(key("rate").c_str()),number(key("depth").c_str()),
+            enumeration(key("shape").c_str(),formula_wave_shape,0),number(key("rate").c_str()),number(key("depth").c_str()),
             number(key("attack").c_str()),number(key("release").c_str()),number(key("sensitivity").c_str())};
+        auto& route=f.extra_routes[slot-1];
+        if(route.source==1&&route.shape==formula_wave_shape)route.curve=compile_formula_curve(obs_data_get_string(s,key("formula").c_str()));
     }
     return f;
 }
@@ -45,12 +48,14 @@ void defaults(obs_data_t* s){
     obs_data_set_default_int(s,"mode",1);obs_data_set_default_int(s,"stages",1);obs_data_set_default_int(s,"alignment",0);
     obs_parameters::defaults(s,FilterSettings{},native_parameters);
     obs_data_set_default_int(s,"mod_source",0);obs_data_set_default_int(s,"mod_target",0);
+    obs_data_set_default_string(s,"mod_formula","sin(2*pi*p)");
     obs_data_set_default_int(s,"wave_shape",0);obs_data_set_default_double(s,"lfo_rate",1);
     obs_data_set_default_double(s,"mod_depth",0);obs_data_set_default_double(s,"attack_ms",10);
     obs_data_set_default_double(s,"release_ms",100);obs_data_set_default_double(s,"band_sensitivity",0);
     for(unsigned slot=1;slot<modulation_slots;++slot){
         auto key=[&](const char* field){return extra_key(slot,field);};
         for(auto field:{"source","target","shape"})obs_data_set_default_int(s,key(field).c_str(),0);
+        obs_data_set_default_string(s,key("formula").c_str(),"sin(2*pi*p)");
         obs_data_set_default_double(s,key("rate").c_str(),1);
         obs_data_set_default_double(s,key("depth").c_str(),0);
         obs_data_set_default_double(s,key("attack").c_str(),10);
@@ -94,6 +99,7 @@ bool visibility(obs_properties_t* p,obs_property_t*,obs_data_t* s){
     show("frequency",mode!=0);
     show("mod_target",source!=0);show("mod_depth",source!=0);
     show("wave_shape",source==1);show("lfo_rate",source==1);
+    obs_routes::formula_visibility(p,s,"mod_formula","mod_formula_status",source==1&&obs_data_get_int(s,"wave_shape")==formula_wave_shape);
     show("attack_ms",(source>=2&&source<=5)||(source>=11&&source<=music_source_last));show("release_ms",(source>=2&&source<=5)||(source>=11&&source<=music_source_last));show("band_sensitivity",source>=3&&source<=5);
     show("sound_channel",source==6);show("sound_category",source==6);
     show("sight_channel",source>=7&&source<=10);show("audio_source",source==11);
@@ -108,6 +114,7 @@ bool visibility(obs_properties_t* p,obs_property_t*,obs_data_t* s){
         const auto src=obs_data_get_int(s,key("source").c_str());
         show(key("target").c_str(),src!=0);show(key("depth").c_str(),src!=0);
         show(key("shape").c_str(),src==1);show(key("rate").c_str(),src==1);
+        obs_routes::formula_visibility(p,s,key("formula"),key("formula_status"),src==1&&obs_data_get_int(s,key("shape").c_str())==formula_wave_shape);
         show(key("attack").c_str(),(src>=2&&src<=5)||(src>=11&&src<=music_source_last));show(key("release").c_str(),(src>=2&&src<=5)||(src>=11&&src<=music_source_last));
         show(key("sensitivity").c_str(),src>=3&&src<=5);
         show(key("sound_channel").c_str(),src==6);show(key("sound_category").c_str(),src==6);
@@ -153,7 +160,9 @@ obs_properties_t* properties(void*){
     obs_properties_add_group(root,"modulation_routes","Modulation & sidechain routes",OBS_GROUP_NORMAL,p);
     auto* source=list("mod_source","Modulation source",{"Off","LFO","Input envelope","Bass energy (<250 Hz)","Mid energy (250–2500 Hz)","Treble energy (>2500 Hz)","Sound category / pitch","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak","Audience participation (Synapse)","Music · beat","Music · accent","Music · vocal phrase","Music · lyric emphasis","Music · chorus power","Music · breakdown relief","Music · transition fill","Music · silence tension"});
     list("mod_target","Modulation target",{"Cutoff","Resonance (Q)","EQ gain","Wet / dry","Output amplitude"});
-    list("wave_shape","Waveform",{"Sine","Triangle","Square","Saw"});
+    auto* waveform=list("wave_shape","Waveform",{"Sine","Triangle","Square","Saw","Custom formula"});
+    obs_routes::add_formula(p,"mod_formula","mod_formula_status","Formula (p = phase)",visibility);
+    obs_property_set_modified_callback(waveform,visibility);
     slider("lfo_rate","LFO rate",.05,20,.05," Hz");
     auto* depth=slider("mod_depth","Modulation depth",-1,1,.01);
     obs_property_set_long_description(depth,"At full depth: cutoff ±4 octaves, Q ±2 octaves (not in Butterworth), EQ gain ±12 dB, wet/dry ±1, or output amplitude ×(1 + modulation). Envelope is positive-only.");
@@ -173,7 +182,9 @@ obs_properties_t* properties(void*){
         const auto prefix="Route "+std::to_string(slot+1)+" · ";
         auto* src=list(key("source").c_str(),(prefix+"Source").c_str(),{"Off","LFO","Input envelope","Bass energy","Mid energy","Treble energy","Sound category / pitch","Sight motion energy","Sight hand X","Sight hand Y","Sight pinch closeness","Sidechain audio peak","Audience participation (Synapse)","Music · beat","Music · accent","Music · vocal phrase","Music · lyric emphasis","Music · chorus power","Music · breakdown relief","Music · transition fill","Music · silence tension"});
         list(key("target").c_str(),(prefix+"Destination").c_str(),{"Cutoff","Resonance (Q)","EQ gain","Wet / dry","Output amplitude"});
-        list(key("shape").c_str(),(prefix+"Waveform").c_str(),{"Sine","Triangle","Square","Saw"});
+        auto* wave=list(key("shape").c_str(),(prefix+"Waveform").c_str(),{"Sine","Triangle","Square","Saw","Custom formula"});
+        obs_routes::add_formula(p,key("formula"),key("formula_status"),prefix+"Formula (p = phase)",visibility);
+        obs_property_set_modified_callback(wave,visibility);
         slider(key("rate").c_str(),(prefix+"Rate").c_str(),.05,20,.05," Hz");
         slider(key("depth").c_str(),(prefix+"Depth").c_str(),-1,1,.01);
         slider(key("attack").c_str(),(prefix+"Attack").c_str(),1,200,1," ms");

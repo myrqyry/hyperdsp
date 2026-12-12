@@ -245,7 +245,29 @@ int main(int argc,char**argv){
         std::printf("AUDIT_SIDECHAIN active=%g expired=%g pass=%d\n",active[0],expired[0],parity);
         obs_data_set_int(settings,"mod_source",0);obs_source_update(filter,settings);
     }
-    bool ok=parity&&sight_ok&&external_ok&&matrix_ok&&controls&&bass_active[0]>.40&&bass_reject[0]<.32&&treble_active[0]>.40&&treble_reject[0]<.32&&std::abs(resonant_cutoff[0]-.4/std::sqrt(2.)*.25)<.002&&std::abs(butter_cutoff[0]-.2)<.002&&opened[0]>2*closed[0]&&std::abs(opened[1]/opened[0]-.4)<.001&&std::abs(mix_dry[0]-.4/std::sqrt(2.))<.001&&low[0]>.27&&high[0]<.006&&steep[0]<.0001&&hp[0]>.27&&notch[0]<.0001&&
+    obs_data_set_int(settings,"mod_source",1);obs_data_set_int(settings,"mod_target",4);
+    obs_data_set_int(settings,"wave_shape",4);obs_data_set_double(settings,"mod_depth",.5);
+    obs_data_set_string(settings,"mod_formula","0.5");
+    obs_data_set_int(settings,"mod2_source",1);obs_data_set_int(settings,"mod2_target",4);
+    obs_data_set_int(settings,"mod2_shape",4);obs_data_set_double(settings,"mod2_depth",.25);
+    obs_data_set_string(settings,"mod2_formula","-0.5");
+    obs_source_update(filter,settings);
+    auto* fp=obs_source_properties(filter);
+    bool formula_ui=true;
+    for(auto pair:{std::pair{"wave_shape","mod_formula"},std::pair{"mod2_shape","mod2_formula"}}){
+        auto* shape=obs_properties_get(fp,pair.first);auto* formula=obs_properties_get(fp,pair.second);
+        if(shape)obs_property_modified(shape,settings);
+        formula_ui&=shape&&formula&&obs_property_list_item_count(shape)==5&&obs_property_visible(formula);
+    }
+    obs_properties_destroy(fp);
+    auto formula_audio=measure(1000,20);
+    obs_data_set_string(settings,"mod_formula","sqrt(-1)");
+    obs_data_set_string(settings,"mod2_formula","sqrt(-1)");obs_source_update(filter,settings);
+    auto formula_invalid=measure(1000,20);
+    obs_data_set_int(settings,"mod_source",0);obs_data_set_int(settings,"mod2_source",0);obs_source_update(filter,settings);
+    const bool formula_ok=formula_ui&&std::abs(formula_audio[0]-.282843*1.125)<.005&&std::abs(formula_invalid[0]-.282843)<.005;
+    std::printf("NATIVE_FORMULA_OBS rms=%g invalid=%g controls=%d pass=%d\n",formula_audio[0],formula_invalid[0],formula_ui,formula_ok);
+    bool ok=formula_ok&&parity&&sight_ok&&external_ok&&matrix_ok&&controls&&bass_active[0]>.40&&bass_reject[0]<.32&&treble_active[0]>.40&&treble_reject[0]<.32&&std::abs(resonant_cutoff[0]-.4/std::sqrt(2.)*.25)<.002&&std::abs(butter_cutoff[0]-.2)<.002&&opened[0]>2*closed[0]&&std::abs(opened[1]/opened[0]-.4)<.001&&std::abs(mix_dry[0]-.4/std::sqrt(2.))<.001&&low[0]>.27&&high[0]<.006&&steep[0]<.0001&&hp[0]>.27&&notch[0]<.0001&&
         std::abs(dry[0]-.4/std::sqrt(2.))<.001&&std::abs(dry[1]-.16/std::sqrt(2.))<.001&&
         std::abs(low[1]/low[0]-.4)<.001&&std::abs(hp[1]/hp[0]-.4)<.001;
     std::printf("NATIVE_ENVELOPE_OBS closed=%g opened=%g mix_dry=%g\n",closed[0],opened[0],mix_dry[0]);
