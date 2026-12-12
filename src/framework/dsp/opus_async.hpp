@@ -1,5 +1,6 @@
 #pragma once
 #include "opus_lab.hpp"
+#include "../../runtime/spsc-ring.hpp"
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -8,25 +9,10 @@ namespace hyperdsp {
 // One audio producer, one worker consumer (and reverse for results).
 // Fixed-size storage, no allocation or lock on either queue operation.
 template<class T, unsigned Capacity> class OpusSpsc {
-    static_assert(std::atomic<unsigned>::is_always_lock_free);
-    std::array<T,Capacity> slots_{};
-    alignas(64) std::atomic<unsigned> write_{0};
-    alignas(64) std::atomic<unsigned> read_{0};
+    starter::runtime::SpscRing<T,Capacity> queue_;
 public:
-    bool push(const T& v) noexcept {
-        auto w=write_.load(std::memory_order_relaxed);
-        if(w-read_.load(std::memory_order_acquire)==Capacity)return false;
-        slots_[w%Capacity]=v;
-        write_.store(w+1,std::memory_order_release);
-        return true;
-    }
-    bool pop(T& v) noexcept {
-        auto r=read_.load(std::memory_order_relaxed);
-        if(r==write_.load(std::memory_order_acquire))return false;
-        v=slots_[r%Capacity];
-        read_.store(r+1,std::memory_order_release);
-        return true;
-    }
+    bool push(const T& v) noexcept {return queue_.write_exact(&v,1);}
+    bool pop(T& v) noexcept {return queue_.read(&v,1)==1;}
 };
 struct AsyncOpusHealth {
     uint64_t worker_frames=0, missed=0, dropped=0, worker_max_ns=0,
@@ -40,6 +26,7 @@ struct AsyncOpusHealth {
 class AsyncOpusLab {
     static constexpr unsigned frame=960, slack=2, max_channels=2, max_delay=frame*8;
     struct Block {
+        Block() noexcept = default;
         uint64_t epoch=0, sequence=0;
         bool valid=false;
         std::array<std::array<float,frame>,max_channels> planes{};

@@ -11,6 +11,10 @@
     "realtime-snapshot.hpp": {
       "commit": "139d3efa51519bcfa6c351262713a916e8bdf407",
       "sha256": "f1a7811182f484c44dd39c27f946f667fc0c798beb6446503b06f511cd0f4bd8"
+    },
+    "spsc-ring.hpp": {
+      "commit": "e84974a1184c25b0482bfeb2de9265cdb5878f46",
+      "sha256": "be2e5733de4aadeee08d9923d78cbcc7cbed8c3b95a7ac1699668867aab87a8b"
     }
   },
   "repository": "https://github.com/myrqyry/obs-plugin",

@@ -58,3 +58,14 @@ promise cleanup of arbitrary descendants after a successful exit.
 Configured module rebuilt; five CTests passed: scanner, speech, real OBS
 retro speech, LADSPA catalog scan and real OBS LADSPA. No Windows/macOS
 qualification, installation or push.
+
+## 2026-12-11 — Shared SPSC Opus frame queue
+
+OpusSpsc is now a small adapter over the starter's inline SpscRing
+at e84974a1184c25b0482bfeb2de9265cdb5878f46. Eight-slot capacity,
+single-block all-or-nothing publication, drop-newest, epoch filtering
+and exact-time delayed dry fallback remain unchanged. The nested Block
+explicitly defaults its noexcept constructor to satisfy the shared
+type contract while the enclosing class is incomplete. Rebuilt configured
+module and async test; async, BWE async and real OBS async tests passed
+3/3. No new benchmark claim, full suite, installation or publication.
