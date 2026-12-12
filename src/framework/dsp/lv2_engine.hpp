@@ -1,5 +1,6 @@
 #pragma once
 #include "lv2_state.hpp"
+#include "port_ramp.hpp"
 #ifdef __linux__
 #include "../../platform/runtime_library.hpp"
 #include <lilv/lilv.h>
@@ -142,7 +143,7 @@ struct Control {
     unsigned port;std::string key,name;float lo,hi,initial;bool stepped;
     bool sample_scaled=false;
     std::vector<Choice> choices;
-    bool cv=false;
+    bool cv=false,immediate=false;
 };
 struct Layout {
     std::vector<unsigned> in,out,control_out,freewheel,cv_out,unconnected;
@@ -190,6 +191,7 @@ inline bool inspect(Bundle& b,const LilvPlugin* plugin,Layout& out,std::string& 
     auto sidechain=node(LV2_CORE_PREFIX "isSideChain"),optional=node(LV2_CORE__connectionOptional);
     auto latency=node(LV2_CORE__latency),reports=node(LV2_CORE__reportsLatency);
     auto integer=node(LV2_CORE__integer),toggle=node(LV2_CORE__toggled),rate=node(LV2_CORE__sampleRate);
+    auto trigger=node("http://lv2plug.in/ns/ext/port-props#trigger");
     auto enumeration=node(LV2_CORE__enumeration),designation=node(LV2_CORE__designation),freewheel=node(LV2_CORE__freeWheeling);
     if(!input||!output||!audio||!control||!integer||!toggle||!rate||!enumeration||!designation||!freewheel||!cv||!sidechain||!optional||!latency||!reports)return fail("LV2 metadata allocation failed");
     Layout next;next.ports=a.plugin_get_num_ports(plugin);
@@ -238,7 +240,7 @@ inline bool inspect(Bundle& b,const LilvPlugin* plugin,Layout& out,std::string& 
         if(key.empty()||key.size()>64||!symbols.insert(key).second)return fail("Invalid LV2 control symbol");
         auto name=std::unique_ptr<LilvNode,decltype(a.node_free)>(a.port_get_name(plugin,p),a.node_free);
         Control c{i,key,name?a.node_as_string(name.get()):key,lo[i],hi[i],def[i],stepped,scaled};
-        c.cv=voltage;
+        c.cv=voltage;c.immediate=trigger&&a.port_has_property(plugin,p,trigger.get());
         if(scaled&&(!std::isfinite(lo[i]*192000.f)||!std::isfinite(hi[i]*192000.f)))
             return fail("Scaled LV2 control exceeds supported range");
         if(enumerated){
@@ -280,6 +282,43 @@ class Lv2Engine {
     std::string plugin_uri_;
     unsigned channels_=0,rate_=0,latency_=0;
     bool latency_ready_=false;
+    std::array<PortRamp,256> port_ramps_{};
+    bool process_started_=false,scalar_ramping_=false;
+    unsigned scalar_quantum_left_=0;
+    void write_port(unsigned port,float value){for(auto& voice:voices_)voice->values[port]=value;}
+    unsigned scalar_segment(unsigned n){
+        if(!scalar_ramping_)return n;
+        if(!scalar_quantum_left_){
+            scalar_quantum_left_=port_control_quantum;
+            for(const auto& c:layout_.controls)if(!c.cv)if(auto left=port_ramps_[c.port].remaining()){
+                scalar_quantum_left_=std::min(scalar_quantum_left_,left);
+                write_port(c.port,port_ramps_[c.port].current());
+            }
+        }
+        return std::min(n,scalar_quantum_left_);
+    }
+    void advance_scalar(unsigned n){
+        if(!scalar_ramping_)return;
+        scalar_quantum_left_-=n;bool pending=false;
+        for(const auto& c:layout_.controls)if(!c.cv){
+            auto& ramp=port_ramps_[c.port];
+            if(!ramp.remaining())continue;
+            ramp.advance(n);pending|=ramp.remaining()!=0;
+            if(!ramp.remaining())write_port(c.port,ramp.current());
+        }
+        scalar_ramping_=pending;
+    }
+    void fill_cv(unsigned n){
+        if(voices_.empty())return;
+        // Generate one envelope for all mono instances, not one clock per voice.
+        for(auto [port,buffer]:voices_.front()->cv_inputs){
+            auto& ramp=port_ramps_[port];auto& values=voices_.front()->cv_buffers[buffer];
+            if(ramp.remaining())for(unsigned j=0;j<n;++j)values[j]=ramp.next();
+            else std::fill_n(values.data(),n,ramp.current());
+            write_port(port,ramp.current());
+            for(unsigned i=1;i<voices_.size();++i)std::copy_n(values.data(),n,voices_[i]->cv_buffers[buffer].data());
+        }
+    }
     static bool valid_latency(float x){return std::isfinite(x)&&x>=0&&x<=16384&&std::floor(x)==x;}
     std::atomic<bool> failed_{false};
     void clear(){
@@ -287,7 +326,7 @@ class Lv2Engine {
             if(v->activated)lilv_instance_deactivate(v->instance);
             bundle_->api.instance_free(v->instance);
         }
-        voices_.clear();bundle_.reset();layout_={};channels_=0;latency_=0;latency_ready_=false;
+        voices_.clear();bundle_.reset();layout_={};channels_=0;latency_=0;latency_ready_=false;process_started_=scalar_ramping_=false;scalar_quantum_left_=0;
     }
 public:
     Lv2Engine()=default;
@@ -337,6 +376,7 @@ public:
                 }
                 lilv_instance_activate(voice.instance);voice.activated=true;
             }
+            for(const auto& c:layout_.controls)port_ramps_[c.port].reset(c.initial*(c.sample_scaled?rate:1u));
             channels_=channels;rate_=rate;plugin_uri_=uri;failed_=false;error.clear();return true;
         }catch(const std::exception& e){return fail(e.what());}
     }
@@ -351,7 +391,18 @@ public:
         if(!c.choices.empty())return !continuous&&std::any_of(c.choices.begin(),c.choices.end(),[&](auto& choice){return choice.value==rounded;});
         return !c.stepped||(!continuous&&std::round(v)==v);
     }
-    void set(unsigned i,double v){if(valid(i,v))for(auto& voice:voices_)voice->values[layout_.controls[i].port]=float(v)*(layout_.controls[i].sample_scaled?rate_:1u);}
+    void set(unsigned i,double v){
+        if(!valid(i,v))return;
+        const auto& c=layout_.controls[i];const float value=float(v)*(c.sample_scaled?rate_:1u);
+        auto& ramp=port_ramps_[c.port];
+        // A reported latency may depend on any control, even an unmarked
+        // continuous one. Preserve immediate updates and fault detection.
+        if(!process_started_||c.stepped||!c.choices.empty()||c.immediate||layout_.latency_port>=0){
+            ramp.reset(value);write_port(c.port,value);
+        }else if(ramp.set(value,std::max(1u,rate_/100))&&!c.cv){
+            scalar_ramping_=true;scalar_quantum_left_=0;
+        }
+    }
     // State callbacks are worker/preparation-only; never use on a published graph.
     Lv2State snapshot(std::string& error){
         error.clear();
@@ -447,16 +498,16 @@ public:
     void process(float*const* p,unsigned channels,unsigned frames){
         if(!p||channels!=channels_||!channels)return;
         if(failed()||(layout_.latency_port>=0&&!latency_ready_)){for(unsigned c=0;c<channels;++c)std::fill_n(p[c],frames,0.f);return;}
-        const unsigned w=width();
+        const unsigned w=width();if(frames)process_started_=true;
         for(unsigned at=0;at<frames;){
-            unsigned n=std::min(block,frames-at);
+            unsigned n=scalar_segment(std::min(block,frames-at));
+            fill_cv(n);
             for(unsigned i=0;i<voices_.size();++i){
                 auto& v=*voices_[i];
                 for(unsigned c=0;c<w;++c){
                     for(unsigned j=0;j<n;++j){float x=p[i*w+c][at+j];v.input[c][j]=std::isfinite(x)?x:0.f;}
                     std::fill_n(v.output[c].data(),n,0.f);
                 }
-                for(auto [port,buffer]:v.cv_inputs)std::fill_n(v.cv_buffers[buffer].data(),n,v.values[port]);
                 lilv_instance_run(v.instance,n);
                 if(latency_known()){
                     const auto reported=v.values[unsigned(layout_.latency_port)];
@@ -468,7 +519,7 @@ public:
                 }
             }
             if(failed()){for(unsigned c=0;c<channels;++c)std::fill_n(p[c],frames,0.f);return;}
-            at+=n;
+            advance_scalar(n);at+=n;
         }
     }
 };

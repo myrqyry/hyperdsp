@@ -237,3 +237,18 @@ thread but still execute trusted plugin code in process.
 
 Next: instruments, atom/event ports and actual sidechain routing. Native
 plugin UI, file-backed state and other platforms remain separate.
+
+
+## Live control interpolation
+
+For an already processing LV2 engine, continuous scalar target edits use
+10 ms interpolation with a persistent 16-sample control cadence; CV input
+ports receive sample-by-sample ramps on one shared clock across instances.
+Initial values and discrete controls (integer, toggle, enumeration and
+declared trigger properties) remain immediate. All ports on plugins with
+reported latency retain immediate updates, so the existing latency-change
+fault policy is not deferred by a ramp. No extra audio buffering is used.
+The engine still honors the admitted variable-block contract; plugins
+requiring fixed/power-of-two blocks are not newly supported. A plugin may
+interpret an apparently continuous control as a state-changing command;
+host metadata cannot establish every third-party control's semantics.

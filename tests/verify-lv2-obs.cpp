@@ -4,6 +4,7 @@
 #include <obs-module.h>
 #include <util/platform.h>
 #include <array>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -32,12 +33,12 @@ static obs_source_info generator={
     .id="hyperdsp_lv2_test_tone",.type=OBS_SOURCE_TYPE_INPUT,.output_flags=OBS_SOURCE_AUDIO,
     .get_name=name,.create=create,.destroy=destroy
 };
-static void stream(obs_source_t* source,unsigned rounds){
+static void stream(obs_source_t* source,unsigned rounds,bool dc=false){
     std::array<float,480> left{},right{};
     auto start=std::chrono::steady_clock::now();
     const auto ns=os_gettime_ns();
     for(unsigned k=0;k<rounds;++k){
-        for(unsigned i=0;i<left.size();++i){left[i]=.4f*std::sin((k*480+i)*6.283185307179586*1000/48000);right[i]=left[i]*.4f;}
+        for(unsigned i=0;i<left.size();++i){left[i]=dc?.4f:.4f*std::sin((k*480+i)*6.283185307179586*1000/48000);right[i]=left[i]*.4f;}
         obs_source_audio a{};
         a.data[0]=reinterpret_cast<uint8_t*>(left.data());a.data[1]=reinterpret_cast<uint8_t*>(right.data());
         a.frames=480;a.speakers=SPEAKERS_STEREO;a.format=AUDIO_FORMAT_FLOAT_PLANAR;a.samples_per_sec=48000;
@@ -157,6 +158,33 @@ int main(int argc,char** argv){
     obs_data_set_string(settings,"graph_json",graph(delayId,23,"delay").c_str());obs_source_update(filter,settings);
     auto recoveredDelay=measure();
     ok=ok&&checkLatency(23,"")&&std::abs(recoveredDelay[0]-.282843)<.003;
+    // Real macro edits use the live LV2 instance instead of replacing it.
+    auto macro=graph(id,.5);
+    macro.pop_back();
+    macro+=R"(,"controls":[{"id":"level","name":"Level","default":0.5,"bindings":[{"node":0,"parameter":"gain","low":0,"high":1}]}]})";
+    obs_data_set_string(settings,"graph_json",macro.c_str());
+    obs_data_set_double(settings,"graph_control_level",.5);
+    obs_data_set_int(settings,"graph_transition_ms",0);
+    obs_source_update(filter,settings);stream(source,30,true);
+    struct RampCapture {
+        std::array<float,4800> l{},r{};unsigned count=0;
+        static void receive(void* ptr,obs_source_t*,const audio_data* data,bool){
+            auto& c=*static_cast<RampCapture*>(ptr);auto* l=reinterpret_cast<const float*>(data->data[0]);auto* r=reinterpret_cast<const float*>(data->data[1]);
+            if(l&&r)for(unsigned i=0;i<data->frames&&c.count<c.l.size();++i){c.l[c.count]=l[i];c.r[c.count++]=r[i];}
+        }
+    } ramp;
+    obs_data_set_double(settings,"graph_control_level",1);obs_source_update(filter,settings);
+    obs_source_add_audio_capture_callback(source,RampCapture::receive,&ramp);
+    stream(source,10,true);
+    obs_source_remove_audio_capture_callback(source,RampCapture::receive,&ramp);
+    double ramp_error=0;
+    for(unsigned i=0;i<ramp.count;++i){
+        const float gain=.5f+.5f*std::min(1.f,float(i/16*16)/480);
+        ramp_error=std::max({ramp_error,double(std::abs(ramp.l[i]-.4f*gain)),double(std::abs(ramp.r[i]-.16f*gain))});
+    }
+    const bool ramp_ok=ramp.count==ramp.l.size()&&ramp_error<1e-5;
+    std::printf("LV2_OBS_PORT_RAMP samples=%u error=%g pass=%d\n",ramp.count,ramp_error,ramp_ok);
+    ok=ok&&ramp_ok;
     std::printf("LV2_LATENCY_OBS budget=%g drift=%g recovered=%g pass=%d\n",delayed[0],drift[0],recoveredDelay[0],ok);
     std::printf("LV2_OBS half=%g gain=%g retained=%g fault=%g recovered=%g budget=%g restored=%g pass=%d\n",
         half[0],gain[0],retained[0],stopped[0],recovered[0],budget[0],restored[0],ok);

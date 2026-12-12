@@ -1,5 +1,6 @@
 #pragma once
 #include "ladspa_controls.hpp"
+#include "port_ramp.hpp"
 #include "modulation_matrix.hpp"
 #include "../../platform/native_library.hpp"
 #include <memory>
@@ -31,6 +32,9 @@ struct LadspaEngine {
     hyperdsp::ModulationMatrix matrix;
     bool any_route=false,any_port=false;
     std::array<float,max_ports> base_values{};
+    std::array<PortRamp,max_ports> port_ramps{};
+    bool process_started=false,port_ramping=false;
+    unsigned port_quantum_left=0;
     std::array<float,8> detector_input{};
     std::string path,label;
     ~LadspaEngine() {
@@ -43,9 +47,42 @@ struct LadspaEngine {
     LadspaEngine()=default;
     LadspaEngine(const LadspaEngine&)=delete;
     LadspaEngine& operator=(const LadspaEngine&)=delete;
+    void write_control(unsigned port,float value){
+        base_values[port]=value;
+        for(auto& v:voices)v->values[port]=value;
+    }
     void set_control(const Control& c,float value){
-        base_values[c.port]=value;
-        for(auto& v:voices)v->values[c.port]=value;
+        if(!process_started||c.integer||c.toggle){
+            port_ramps[c.port].reset(value);write_control(c.port,value);
+        }else{
+            auto& ramp=port_ramps[c.port];
+            if(ramp.set(value,std::max(1u,rate/100))){
+                port_ramping=true;port_quantum_left=0;
+            }else write_control(c.port,ramp.remaining()?base_values[c.port]:value);
+        }
+    }
+    unsigned port_segment(unsigned n){
+        if(!port_ramping)return n;
+        if(!port_quantum_left){
+            port_quantum_left=port_control_quantum;
+            for(const auto& c:controls)if(auto left=port_ramps[c.port].remaining()){
+                port_quantum_left=std::min(port_quantum_left,left);
+                write_control(c.port,port_ramps[c.port].current());
+            }
+        }
+        return std::min(n,port_quantum_left);
+    }
+    void advance_ports(unsigned n){
+        if(!port_ramping)return;
+        port_quantum_left-=n;
+        bool pending=false;
+        for(const auto& c:controls){
+            auto& ramp=port_ramps[c.port];
+            if(!ramp.remaining())continue;
+            ramp.advance(n);pending|=ramp.remaining()!=0;
+            if(!ramp.remaining())write_control(c.port,ramp.current());
+        }
+        port_ramping=pending;
     }
     template<class Setup> bool open(const std::string& file,const std::string& effect,unsigned sr,unsigned ch,Setup setup) {
         if(library)return false;
@@ -89,6 +126,7 @@ struct LadspaEngine {
             }
             voices.push_back(std::move(v));
         }
+        for(const auto& c:controls)set_control(c,c.initial);
         if(!setup(*this))return false;
         for(auto& v:voices){if(d->activate)d->activate(v->handle);v->activated=true;}
         return true;
@@ -96,8 +134,9 @@ struct LadspaEngine {
     void process(float*const* audio,unsigned ch,unsigned frames) {
         if(!audio||ch!=channels)return;
         for(unsigned c=0;c<channels;++c)if(!audio[c])return;
+        if(frames)process_started=true;
         for(unsigned off=0;off<frames;){
-            unsigned n=std::min(any_port?64u:block_size,frames-off);
+            unsigned n=port_segment(std::min(any_port?64u:block_size,frames-off));
             std::array<float,route_count> port_sums{};
             // All routes see the same pre-trim input and advance once per sample.
             // Sum contributions to each destination before applying its bounds.
@@ -137,7 +176,7 @@ struct LadspaEngine {
                     for(unsigned j=0;j<n;++j)samples[j]=mix_frames[j].output(samples[j],mix_frames[j].input(samples[j]),v.scratch[c][j]);
                 }
             }
-            off+=n;
+            advance_ports(n);off+=n;
         }
     }
 };

@@ -12,6 +12,7 @@
 #include <chrono>
 #include <thread>
 #include <array>
+#include <algorithm>
 #include <string>
 #include "sound-signal-fixture.hpp"
 #include "sight-signal-fixture.hpp"
@@ -56,8 +57,8 @@ static void stream(obs_source_t* source, int rounds, double hz=9000.) {
     for (int k=0;k<rounds;++k) {
         for (unsigned i=0;i<FRAMES;++i) {
             const float phase=float((uint64_t(k)*FRAMES+i)*6.283185307179586*hz/48000.0);
-            l[i]=.4f*std::sin(phase);
-            r[i]=.16f*std::sin(phase);
+            l[i]=hz==0?.4f:.4f*std::sin(phase);
+            r[i]=hz==0?.16f:.16f*std::sin(phase);
         }
         obs_source_audio audio{};
         audio.data[0]=reinterpret_cast<uint8_t*>(l.data());
@@ -147,7 +148,8 @@ int main(int argc,char**argv) {
                    std::abs(catalog_default[1]-.16/std::sqrt(2.))<.005;
         obs_data_set_double(settings,"port_0",.25);
         obs_source_update(filter,settings);
-        auto catalog_gain=measure();
+        auto catalog_gain=measure(9000.,2); // settled port after the 10 ms ramp
+        std::printf("LADSPA_CATALOG_PCM default=%g,%g selected=%g,%g\n",catalog_default[0],catalog_default[1],catalog_gain[0],catalog_gain[1]);
         browser_ok=browser_ok&&std::abs(catalog_gain[0]-quiet[0])<.005 &&
                    std::abs(catalog_gain[1]-quiet[1])<.005;
         obs_properties_destroy(live);
@@ -158,6 +160,27 @@ int main(int argc,char**argv) {
     obs_data_set_double(settings,"port_0",.5);
     obs_source_update(filter,settings);
     auto louder=measure();
+    stream(source,10,0);
+    struct RampCapture {
+        std::array<float,4800> l{},r{};unsigned count=0;
+        static void receive(void* ptr,obs_source_t*,const audio_data* data,bool){
+            auto& c=*static_cast<RampCapture*>(ptr);auto* l=reinterpret_cast<const float*>(data->data[0]);auto* r=reinterpret_cast<const float*>(data->data[1]);
+            if(l&&r)for(unsigned i=0;i<data->frames&&c.count<c.l.size();++i){c.l[c.count]=l[i];c.r[c.count++]=r[i];}
+        }
+    } ramp;
+    obs_data_set_double(settings,"port_0",1);obs_source_update(filter,settings);
+    obs_source_add_audio_capture_callback(source,RampCapture::receive,&ramp);
+    stream(source,10,0);
+    obs_source_remove_audio_capture_callback(source,RampCapture::receive,&ramp);
+    double ramp_error=0;
+    for(unsigned i=0;i<ramp.count;++i){
+        const float gain=.5f+.5f*std::min(1.f,float(i/16*16)/480);
+        ramp_error=std::max({ramp_error,double(std::abs(ramp.l[i]-.4f*gain)),double(std::abs(ramp.r[i]-.16f*gain))});
+    }
+    const bool ramp_ok=ramp.count==ramp.l.size()&&ramp_error<1e-5;
+    std::printf("LADSPA_OBS_PORT_RAMP samples=%u error=%g pass=%d\n",ramp.count,ramp_error,ramp_ok);
+    obs_data_set_double(settings,"port_0",.5);obs_source_update(filter,settings);stream(source,10);
+
     // 2 Hz output gain LFO, depth .5: over two periods RMS multiplier sqrt(1+.5^2/2).
     obs_data_set_int(settings,"lfo_target",2);
     obs_data_set_double(settings,"lfo_rate",2.);
@@ -406,7 +429,7 @@ int main(int argc,char**argv) {
     obs_source_update(filter,settings);
     auto dry=measure();
     auto near=[](double a,double b){return std::abs(a-b)<.005;};
-    bool pass=parity && sight_ok && sound_ok && matrix_ok && react_ok && prop_ok && browser_ok && lfo_ok && near(quiet[0],.4/std::sqrt(2.)*.25) && near(quiet[1],.16/std::sqrt(2.)*.25)
+    bool pass=ramp_ok && parity && sight_ok && sound_ok && matrix_ok && react_ok && prop_ok && browser_ok && lfo_ok && near(quiet[0],.4/std::sqrt(2.)*.25) && near(quiet[1],.16/std::sqrt(2.)*.25)
         && near(louder[0],quiet[0]*2) && near(louder[1],quiet[1]*2)
         && near(blend[0],.4/std::sqrt(2.)*.75) && near(blend[1],.16/std::sqrt(2.)*.75)
         && near(bypass[0],.4/std::sqrt(2.)) && near(bypass[1],.16/std::sqrt(2.))

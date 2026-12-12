@@ -19,3 +19,13 @@ Verification: Python test uses a real SDK amp.so through two symlinked LADSPA_PA
 The scanner now records input-control port indices, names and raw LADSPA range hints alongside each descriptor. The CLI resolves them at the requested sample rate using the same hint logic as the standalone/graph host, without loading the library. Older catalogs remain readable; rescan to get full metadata. Graph nodes require a locally scanned ID and validate actual descriptors on preparation; no sandbox or universal LADSPA latency reporting.
 
 The standalone LADSPA adapter prepares port defaults, validated values, route destinations and external subscriptions on the control path. Same-library/label/format edits publish a settings packet for the existing plugin instance; only the audio consumer writes its connected port values, modulation state and history after publication. A changed effect is instantiated and activated with initial controls before publication; superseded instances are retired via the bounded ownership handoff and destroyed off the audio callback. Invalid effects still publish dry bypass. Property construction uses accepted immutable descriptor metadata and saved route names, not mutable plugin state. Replacement is not crossfaded and may reset plugin history; third-party HARD_RT_CAPABLE declarations are not a guarantee of actual runtime safety.
+
+Live continuous LADSPA input-control edits (including graph macro bindings)
+now use a 10 ms target ramp, held at a fixed 16-sample control cadence
+during a transition. The control clock survives callback partitioning;
+a newly prepared engine applies initial settings immediately. Integer and
+toggle ports remain immediate. Existing port modulation remains additive
+to the smoothed base and uses bounded chunk averaging; while a base ramp
+is active, the processing chunks can be shorter than the usual 64 samples.
+This does not guarantee click-free output for arbitrary third-party
+plugins or qualify their callback timing.

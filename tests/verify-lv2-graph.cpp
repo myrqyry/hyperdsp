@@ -53,6 +53,8 @@ int main(int argc,char** argv){
     ok=ok&&!graph->latency_known()&&std::abs(l-.2)<1e-6;
     ok=ok&&graph->set_controls({{"level",.75}},error);
     l=.4f;r=-.16f;graph->process(p,2,1);
+    ok=ok&&std::abs(l-.2)<1e-6;
+    for(unsigned i=0;i<480;++i){l=.4f;r=-.16f;graph->process(p,2,1);}
     ok=ok&&std::abs(l-.6)<1e-6&&measure(.5);
     auto cvSpec=s;cvSpec.controls={{"voltage","CV",.25,{{0,"cv",-1,1}}}};
     auto cvGraph=PreparedGraph::prepare(cvSpec,48000,2,error,allowed);
@@ -61,6 +63,8 @@ int main(int argc,char** argv){
     ok=ok&&std::abs(l-.1)<1e-6&&std::abs(r+.04)<1e-6;
     ok=ok&&cvGraph->set_controls({{"voltage",.75}},error);
     l=.4f;r=-.16f;cvGraph->process(p,2,1);
+    ok=ok&&std::abs(l-(.1+.2/480))<1e-6;
+    for(unsigned i=0;i<480;++i){l=.4f;r=-.16f;cvGraph->process(p,2,1);}
     ok=ok&&std::abs(l-.3)<1e-6&&std::abs(r+.12)<1e-6;
     auto raw=[&](const char* key,double value){
         auto* j=json_pack("{s:i,s:i,s:[{s:s,s:{s:f},s:[{s:i,s:i}]}]}","schema",1,"output",0,"nodes",
