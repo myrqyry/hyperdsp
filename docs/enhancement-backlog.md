@@ -6,7 +6,7 @@ Source: user-supplied 100-candidate HyperDSP enhancement report (December 11, 20
 
 | ID | Scope | Checkpoint / remaining work |
 | --- | --- | --- |
-| E-31 | Continuous parameter smoothing | Convolution wet/dry and output gain implemented with 10 ms sample-clock ramps, retained IR history and settled fast path. Pedal, RetroSpace and Faust/Csound/LADSPA/LV2 adapters remain to reconcile. LADSPA already has MixModulator for wet/dry and trims; raw control ports are the gap. RetroSpace already has character-change fades. Discrete/structural parameters must not be ramped. |
+| E-31 | Continuous parameter smoothing | Native slice implemented: Convolution wet/dry/output gain, Pedal mix/trims and continuous DSP controls, RetroSpace mix/trims and native-rate sends; 10 ms ramps retain history and fixed sample clocks. Existing Pedal mode reset and RetroSpace character fade retained. Faust/Csound/LADSPA/LV2 adapter work remains. LADSPA already has MixModulator for wet/dry and trims; raw control ports are the gap. Discrete/structural parameters must not be ramped. |
 | E-02 | External graph live parameter patches | Current graph parameter snapshot excludes external nodes, and Builder live-edit eligibility remains native-only. Preserve plugin instances, state, macro precedence and latency constraints. |
 | E-21 | Control-rate coefficient decimation | Pending. Existing DerivedScalar caching and block invariance must be retained; benchmark before approximation, compare reference output. |
 | E-03 | Non-destructive Chip Lab register editing | Current source resets the engine and panics on any configuration revision. Separate structural resets from sound revisions and verify held notes. |

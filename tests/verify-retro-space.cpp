@@ -36,6 +36,50 @@ int main(){
         if(std::abs(ms-112.4375)>2)return 4;
         std::printf("RETRO_SPACE rate=%u dry_latency=%u wet_peak_ms=%g partition_exact=1\n",rate,latency,ms);
     }
+    // Dry output trim and input trim are sample-clocked at the host rate;
+    // the latter follows the existing latency-aligned dry signal.
+    for(unsigned rate:{32000u,48000u,96000u}){
+        auto render_ramp=[&](unsigned block,bool input){
+            auto f=std::make_unique<RetroSpace>();auto setting=s;setting.mix=0;f->reset(rate,2,setting);
+            const unsigned n=rate/100,latency=f->latency();
+            std::vector<float> l(2*n+latency,.4f),r(l.size(),.2f);
+            float* p[]={l.data(),r.data()};f->process(p,2,l.size());
+            std::fill(l.begin(),l.end(),.4f);std::fill(r.begin(),r.end(),.2f);
+            if(input)setting.input_db=-12.041199826559248f;else setting.output_db=-12.041199826559248f;
+            f->set(setting);
+            for(unsigned i=0;i<l.size();){unsigned count=std::min(block,unsigned(l.size())-i);float* q[]={l.data()+i,r.data()+i};f->set(setting);f->process(q,2,count);i+=count;}
+            double error=0;
+            for(unsigned i=0;i<l.size();++i){
+                const float progress=std::clamp(float(int(i)+1-int(input?latency:0))/n,0.f,1.f);
+                const float expected=.4f*(1-.75f*progress);
+                error=std::max({error,double(std::abs(l[i]-expected)),double(std::abs(r[i]-.5f*expected))});
+            }
+            return std::pair{std::move(l),error};
+        };
+        for(bool input:{false,true}){
+            const auto a=render_ramp(1,input),b=render_ramp(317,input);
+            std::printf("RETRO_SPACE_RAMP rate=%u input=%d error=%g/%g\n",rate,input,a.second,b.second);
+            if(a.second>1e-5||b.second>1e-5||a.first!=b.first)return 12;
+        }
+    }
+    // Native send ramps are equivalent to feeding the original hardware
+    // the same sample-clocked input envelope (test chorus and reverb independently).
+    for(bool chorus:{false,true}){
+        auto a=std::make_unique<RetroSpace>(),b=std::make_unique<RetroSpace>();
+        auto setting=s;setting.mix=1;setting.chorus_send=setting.reverb_send=0;
+        a->reset(32000,2,setting);
+        if(chorus)setting.chorus_send=1;else setting.reverb_send=1;
+        b->reset(32000,2,setting);a->set(setting);
+        double error=0,energy=0;
+        for(unsigned i=0;i<16000;++i){
+            float l=.25f*std::sin(.07f*i),r=l;
+            float x=l*std::min(1.f,float(i+1)/320),y=x;
+            float* p[]={&l,&r},*q[]={&x,&y};a->process(p,2,1);b->process(q,2,1);
+            error=std::max({error,double(std::abs(l-x)),double(std::abs(r-y))});energy+=x*x+y*y;
+        }
+        std::printf("RETRO_SPACE_SEND chorus=%d error=%g energy=%g\n",chorus,error,energy);
+        if(energy<.001||error>1e-5)return 13;
+    }
     // Native mono input produces the average of the stereo wet returns.
     auto mono=std::make_unique<RetroSpace>();mono->reset(32000,1,s);
     std::vector<float> m(64000);m[0]=.25f;float* mp[]={m.data()};mono->process(mp,1,m.size());

@@ -48,8 +48,14 @@ exposed parameter mappings and fixed full-wet internal mix.
 
 Audio state is prepared before publication via the existing realtime
 handoff; parameter edits use the audio-owned instance. Mode changes
-reset pedal state. The shared external mix/gain currently changes at
-settings boundaries, not with a dedicated ramp. Full upstream advanced
+reset pedal state and initialize the new mode at the requested settings.
+Within a mode, wet/dry and input/output gain ramp over 10 ms using a
+shared sample clock across channels. Continuous drive/amount, tone,
+phaser rate, expression and local BPM also use 10 ms target ramps;
+coefficient/control setters are applied on fixed 16-sample boundaries
+during the transition, and at the exact final target. Identical updates
+do not restart the ramps. Performance Wah still uses its local clock,
+not Timeline synchronization. Full upstream advanced
 controls, oversampling, amp/cabinet models, arbitrary external expression
 routing and VST3 hosting are outside this slice.
 

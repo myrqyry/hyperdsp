@@ -39,9 +39,11 @@ the reverb/chorus add their own intentional delay. Dry-only is delayed,
 not a zero-latency bypass. Input samples are bounded at ±16 after input
 trim; wet kernel outputs are finite-checked and bounded at ±128 before
 resampling (not an audio limiter). Ordinary controls preserve the effect
-state. Reverb character changes clear the reverb buffer on the next
-control tick, without the hardware fade/silence sequence. Send/mix/trim
-changes are not ramped yet. No graph/Builder/DPF registration yet.
+state. Reverb character changes use the existing 256-native-sample
+fade-down before switching character, then fade-up. Mix and input/output
+trim changes ramp over 10 ms on the host sample clock. Chorus and reverb
+sends ramp over 320 native samples (10 ms at 32 kHz), independently of
+host rate and callback size. Input trim retains the aligned dry delay. No graph/Builder/DPF registration yet.
 
 ## Evidence — 2026-12-05
 

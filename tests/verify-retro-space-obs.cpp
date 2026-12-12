@@ -11,6 +11,7 @@
 #include <chrono>
 #include <thread>
 #include <array>
+#include <algorithm>
 
 
 
@@ -54,8 +55,8 @@ static void stream(obs_source_t* source, int rounds, double hz) {
     for (int k=0;k<rounds;++k) {
         for (unsigned i=0;i<FRAMES;++i) {
             const float phase=float((uint64_t(k)*FRAMES+i)*6.283185307179586*hz/48000.0);
-            l[i]=.4f*std::sin(phase);
-            r[i]=.16f*std::sin(phase);
+            l[i]=hz==0?.4f:.4f*std::sin(phase);
+            r[i]=hz==0?.16f:.16f*std::sin(phase);
         }
         obs_source_audio audio{};
         audio.data[0]=reinterpret_cast<uint8_t*>(l.data());
@@ -109,6 +110,31 @@ int main(int argc,char**argv){
         wet[0]>.01&&wet[1]>.01&&silent[0]<.001&&silent[1]<.001&&chorus[0]>.01&&chorus[1]>.01&&
         muted[0]<.001&&muted[1]<.001&&std::abs(restored[0]-dry[0])<.003;
     std::printf("RETRO_SPACE_OBS dry=%g,%g reverb=%g,%g silent=%g chorus=%g,%g muted=%g restored=%g pass=%d\n",dry[0],dry[1],wet[0],wet[1],silent[0],chorus[0],chorus[1],muted[0],restored[0],ok);
+    // Warm the dry path with DC, then capture the first samples of a
+    // numeric-only gain edit through the real native OBS filter.
+    stream(source,10,0);
+    struct RampCapture {
+        std::array<float,4800> l{},r{};unsigned count=0;
+        static void receive(void* ptr,obs_source_t*,const audio_data* data,bool){
+            auto& c=*static_cast<RampCapture*>(ptr);
+            auto* l=reinterpret_cast<const float*>(data->data[0]);
+            auto* r=reinterpret_cast<const float*>(data->data[1]);
+            if(!l||!r)return;
+            for(unsigned i=0;i<data->frames&&c.count<c.l.size();++i){c.l[c.count]=l[i];c.r[c.count++]=r[i];}
+        }
+    } ramp;
+    obs_data_set_double(settings,"output_db",-12.041199826559248);obs_source_update(filter,settings);
+    obs_source_add_audio_capture_callback(source,RampCapture::receive,&ramp);
+    stream(source,10,0);
+    obs_source_remove_audio_capture_callback(source,RampCapture::receive,&ramp);
+    double error=0;
+    for(unsigned i=0;i<ramp.count;++i){
+        float gain=1-.75f*std::min(1.f,float(i+1)/480);
+        error=std::max({error,double(std::abs(ramp.l[i]-.4f*gain)),double(std::abs(ramp.r[i]-.16f*gain))});
+    }
+    const bool smooth=ramp.count==ramp.l.size()&&error<1e-5;
+    std::printf("RETRO_SPACE_OBS_RAMP samples=%u error=%g pass=%d\n",ramp.count,error,smooth);
+    ok=ok&&smooth;
     obs_set_output_source(1,nullptr);obs_source_dec_active(source);obs_source_filter_remove(source,filter);
     obs_source_release(filter);obs_source_release(source);obs_data_release(settings);obs_shutdown();return ok?0:1;
 }

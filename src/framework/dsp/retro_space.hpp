@@ -1,7 +1,7 @@
 #pragma once
 #include "reverb.h"
 #include "chorus.h"
-#include "effect_mix.hpp"
+#include "modulation.hpp"
 #include "sinc_history.hpp"
 #include <array>
 #include <algorithm>
@@ -28,7 +28,8 @@ class RetroSpace {
     History mono_{};
     std::array<History,2> wet_{},dry_{};
     RetroSpaceSettings settings_{};
-    MixSettings mix_{};
+    MixModulator mix_;
+    LinearRamp chorus_send_,reverb_send_;
     unsigned rate_=32000,channels_=0,return_delay_=0;
     int64_t host_=0,native_=0;
     static constexpr unsigned character_fade_samples=256;
@@ -54,8 +55,8 @@ class RetroSpace {
         if(change)applied_character_=desired;
         if(change||native_%256==0)apply();
         float c[2]{},r[2]{},send=0;
-        chorus_->process_sample(x*settings_.chorus_send,c,&send);
-        reverb_->process_sample(x*settings_.reverb_send+send,r);
+        chorus_->process_sample(x*chorus_send_.next(),c,&send);
+        reverb_->process_sample(x*reverb_send_.next()+send,r);
         const float reverb_gain=float(reverb_fade_)/character_fade_samples;
         for(unsigned j=0;j<2;++j){const float v=c[j]+r[j]*reverb_gain;wet_[j][uint64_t(native_)&511]=std::isfinite(v)?std::clamp(v,-128.f,128.f):0.f;}
         if(desired!=applied_character_){if(reverb_fade_)--reverb_fade_;}
@@ -69,20 +70,24 @@ public:
         return_delay_=rate==32000?0:(32*rate+31999)/32000;
         if(rate!=32000){input_.prepare(.94*std::min(1.,32000./rate));output_.prepare(.94*std::min(1.,rate/32000.));}
         reverb_=std::make_unique<EmuSCEffectsProbe::Reverb>(&params_);chorus_=std::make_unique<EmuSCEffectsProbe::Chorus>(&params_);
-        set(s);applied_character_=std::min(s.character,7u);reverb_fade_=character_fade_samples;apply();
+        set(s);mix_.reset(rate_,MixSettings::from(settings_.mix,settings_.input_db,settings_.output_db));
+        chorus_send_.reset(settings_.chorus_send);reverb_send_.reset(settings_.reverb_send);
+        applied_character_=std::min(s.character,7u);reverb_fade_=character_fade_samples;apply();
     }
     unsigned latency()const noexcept{return rate_==32000?0:64+return_delay_;}
     void set(RetroSpaceSettings s)noexcept{
         s.chorus_send=MixSettings::bounded(s.chorus_send,0,1,0);s.reverb_send=MixSettings::bounded(s.reverb_send,0,1,1);
-        settings_=s;mix_=MixSettings::from(s.mix,s.input_db,s.output_db);
+        settings_=s;mix_.set(MixSettings::from(s.mix,s.input_db,s.output_db),{});
+        chorus_send_.set(s.chorus_send,320);reverb_send_.set(s.reverb_send,320);
     }
     void process(float*const* p,unsigned channels,unsigned frames)noexcept{
         if(!p||channels!=channels_||!reverb_)return;
         for(unsigned i=0;i<frames;++i,++host_){
             const unsigned slot=uint64_t(host_)&511;
+            const auto mix=mix_.next();
             for(unsigned c=0;c<channels;++c){
                 float x=p[c]?p[c][i]:0;
-                dry_[c][slot]=std::isfinite(x)?std::clamp(x*mix_.input_gain,-16.f,16.f):0;
+                dry_[c][slot]=std::isfinite(x)?std::clamp(x*mix.input_gain,-16.f,16.f):0;
             }
             const float x=channels==1?dry_[0][slot]:.5f*(dry_[0][slot]+dry_[1][slot]);
             mono_[slot]=x;
@@ -97,7 +102,7 @@ public:
             for(unsigned c=0;c<channels;++c)if(p[c]){
                 float d=host_<latency()?0:dry_[c][uint64_t(host_-latency())&511];
                 float w=channels==1?.5f*(wet[0]+wet[1]):wet[c];
-                p[c][i]=mix_.output(d,d,w);
+                p[c][i]=mix.output(d,d,w);
             }
         }
     }
