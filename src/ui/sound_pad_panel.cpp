@@ -3,6 +3,7 @@
 #include "soundcn_browser.hpp"
 #endif
 #include <QMenu>
+#include <QHideEvent>
 #include <obs-module.h>
 #include <obs-frontend-api.h>
 #include <QApplication>
@@ -36,18 +37,24 @@ class Panel final:public QWidget{
         auto* data=obs_data_create();obs_data_set_string(data,("pad_"+std::to_string(i)).c_str(),path.toUtf8().constData());
         obs_source_update(s,data);obs_data_release(data);obs_source_release(s);refresh();
     }
+    void learn(int i,bool repaint=true){
+        auto* s=acquire();if(!s)return;
+        calldata_t d;calldata_init(&d);calldata_set_int(&d,"pad",i);proc_handler_call(obs_source_get_proc_handler(s),"hyperdsp_pad_learn_v1",&d);calldata_free(&d);obs_source_release(s);if(repaint)refresh();
+    }
     void assign(int i){
         QMenu menu(this);
         auto* local=menu.addAction("Choose local WAV…");
 #ifdef HYPERDSP_WITH_SOUNDCN
         auto* library=menu.addAction("Browse Soundcn…");
 #endif
+        menu.addSeparator();auto* midi=menu.addAction("Learn MIDI note…");auto* cancel=menu.addAction("Cancel MIDI learn");
         auto* clear=menu.addAction("Clear pad");
         auto* chosen=menu.exec(QCursor::pos());
         if(chosen==local){auto path=QFileDialog::getOpenFileName(this,"Assign sample",QString(),"WAV audio (*.wav)");if(!path.isEmpty())assignPath(i,path);}
 #ifdef HYPERDSP_WITH_SOUNDCN
         else if(chosen==library){QPointer<Panel> safe(this);open_soundcn_browser(this,[safe,i](const QString& path){if(safe)safe->assignPath(i,path);});}
 #endif
+        else if(chosen==midi)learn(i);else if(chosen==cancel)learn(-1);
         else if(chosen==clear)assignPath(i,QString());
     }
     void refresh(){
@@ -56,16 +63,23 @@ class Panel final:public QWidget{
         auto* data=obs_source_get_settings(s);
         bool active=obs_source_active(s)&&obs_source_enabled(s);
         status_->setText(active?"Click to play · Right-click to assign samples":"Source inactive · Right-click to assign samples");
+        calldata_t learning;calldata_init(&learning);int armed=-1;
+        if(proc_handler_call(obs_source_get_proc_handler(s),"hyperdsp_pad_learning_v1",&learning))armed=int(calldata_int(&learning,"pad"));calldata_free(&learning);
+        if(armed>=0)status_->setText(QString("Pad %1: play a MIDI note (15 s) · Right-click to cancel").arg(armed+1));
         for(int i=0;i<16;++i){
             auto path=QString::fromUtf8(obs_data_get_string(data,("pad_"+std::to_string(i)).c_str()));
             calldata_t d;calldata_init(&d);calldata_set_int(&d,"pad",i);
             bool ready=proc_handler_call(obs_source_get_proc_handler(s),"hyperdsp_pad_status_v1",&d)&&calldata_bool(&d,"ready");calldata_free(&d);
             auto label=path.isEmpty()?QString("Empty"):QFileInfo(path).completeBaseName();
-            pads_[i]->setText(QString("%1\n%2").arg(i+1).arg(label.left(24)));
+            const auto suffix=std::to_string(i);const auto note=obs_data_get_int(data,("midi_note_"+suffix).c_str()),ch=obs_data_get_int(data,("midi_channel_"+suffix).c_str());
+            auto mapping=note<0?QString("MIDI off"):QString("%1 · %2").arg(note).arg(ch?QString("Ch %1").arg(ch):QString("Any"));
+            pads_[i]->setText(QString("%1\n%2\n%3").arg(i+1).arg(label.left(24)).arg(armed==i?QString("Learning…"):mapping));
             pads_[i]->setToolTip(path.isEmpty()?"Assign a sample with right-click":path+(ready?"":" · Loading or unavailable"));
         }
         obs_data_release(data);obs_source_release(s);
     }
+protected:
+    void hideEvent(QHideEvent* event)override{learn(-1,false);QWidget::hideEvent(event);}
 public:
     explicit Panel(obs_source_t* s):weak_(obs_source_get_weak_source(s)){
         auto* layout=new QVBoxLayout(this);status_=new QLabel;status_->setWordWrap(true);layout->addWidget(status_);
@@ -81,7 +95,7 @@ public:
         connect(stop,&QPushButton::clicked,this,[this]{auto* s=acquire();if(s){calldata_t d;calldata_init(&d);proc_handler_call(obs_source_get_proc_handler(s),"hyperdsp_pad_stop_v1",&d);calldata_free(&d);obs_source_release(s);}});
         connect(&timer_,&QTimer::timeout,this,[this]{if(isVisible())refresh();});timer_.start(250);refresh();
     }
-    ~Panel()override{obs_weak_source_release(weak_);}
+    ~Panel()override{learn(-1,false);obs_weak_source_release(weak_);}
     bool matches(obs_source_t* s){auto* w=obs_source_get_weak_source(s);bool same=w==weak_;obs_weak_source_release(w);return same;}
 };
 std::map<QString,QPointer<Panel>> panels;

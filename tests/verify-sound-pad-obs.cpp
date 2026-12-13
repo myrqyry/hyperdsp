@@ -6,10 +6,11 @@
 #include <cmath>
 struct Capture {
     std::atomic<unsigned> frames{0}, audible{0};
+    std::atomic<float> peak{0};
     static void receive(void* p,obs_source_t*,const audio_data* a,bool){
         auto& c=*static_cast<Capture*>(p);
         const auto* x=reinterpret_cast<const float*>(a->data[0]);
-        if(x)for(unsigned i=0;i<a->frames;++i)if(std::abs(x[i])>.05f)++c.audible;
+        if(x)for(unsigned i=0;i<a->frames;++i){float v=std::abs(x[i]);if(v>.05f)++c.audible;if(v>c.peak.load())c.peak.store(v);}
         c.frames+=a->frames;
     }
 };
@@ -36,6 +37,17 @@ int main(int argc,char** argv){
     unsigned heard=c.audible.load();
     std::this_thread::sleep_for(200ms);
     bool ok=accepted&&invalid&&heard>100&&c.audible.load()==heard;
+    auto midi=[&](int status,int note,int velocity){calldata_t d;calldata_init(&d);calldata_set_int(&d,"status",status);calldata_set_int(&d,"data1",note);calldata_set_int(&d,"data2",velocity);
+        bool result=proc_handler_call(proc,"hyperdsp_instrument_midi_v1",&d)&&calldata_bool(&d,"accepted");calldata_free(&d);return result;};
+    auto learn=[&](int pad){calldata_t d;calldata_init(&d);calldata_set_int(&d,"pad",pad);bool result=proc_handler_call(proc,"hyperdsp_pad_learn_v1",&d)&&calldata_bool(&d,"accepted");calldata_free(&d);return result;};
+    c.peak=0;auto before=c.audible.load();bool soft=midi(0x99,36,64);std::this_thread::sleep_for(15ms);midi(0x89,36,0);std::this_thread::sleep_for(200ms);
+    const auto softPeak=c.peak.load();bool velocity=soft&&std::abs(softPeak-.25f*64/127)<.001f&&c.audible.load()-before>=4700;
+    before=c.audible.load();bool learned=learn(0)&&midi(0x92,61,110);std::this_thread::sleep_for(200ms);learned=learned&&c.audible.load()==before;
+    auto* saved=obs_source_get_settings(source);learned=learned&&obs_data_get_int(saved,"midi_note_0")==61&&obs_data_get_int(saved,"midi_channel_0")==3;obs_data_release(saved);
+    bool reject=!midi(0x90,36,127)&&!midi(0x91,61,127)&&!midi(0x92,61,0)&&!midi(0x92,61,128)&&!learn(16);
+    c.peak=0;bool mapped=midi(0x92,61,127);std::this_thread::sleep_for(200ms);mapped=mapped&&std::abs(c.peak.load()-.25f)<.001f;
+    ok=ok&&velocity&&learned&&reject&&mapped;
+    std::printf("PAD_MIDI velocity=%d peak=%.6f learned=%d reject=%d mapped=%d\n",velocity,softPeak,learned,reject,mapped);
     obs_source_remove_audio_capture_callback(source,Capture::receive,&c);
     obs_source_dec_active(source);obs_set_output_source(1,nullptr);obs_source_release(source);obs_shutdown();
     std::printf("SOUND_PAD accepted=%d invalid=%d audible=%u pass=%d\n",accepted,invalid,heard,ok);return ok?0:1;

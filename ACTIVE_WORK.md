@@ -227,3 +227,21 @@ meristem-cache/formula-bindings.vJlVUK/qualified.
 - Extend trivially copyable ParameterSnapshot BaseSettings with fixed-size LADSPA base ports and wet/input/output gain. Control owner validates changed/removed continuous fields against immutable metadata of the accepted engine, never its audio-owned current values; topology, mappings, state and format checks remain. Removal restores schema defaults; integer/toggle changes require prepared replacement. Audio owner resolves complete base plus current effective macro overrides and reuses running engine setters and E-31 smoothing. Builder enables live numeric LADSPA controls only when bindable; existing stale compare, draft-only structural edits, opt-in and failure behavior retained.
 - RED real SDK LADSPA graph patch rejected by old native-only snapshot. GREEN direct coalesced edits, invalid port/range refusal, default restoration, macro precedence, and upstream delay impulse survives patch (.5). Actual libobs graph procedure accepts live gain edit, rejects stale request and restores gain (RMS .0708786 -> .141757 -> .0708786). Real Qt Effect Builder inspector spinbox publishes .75 without disarming; catalog fixture added to Builder test when available. Focused 6/6 and expanded 5/5 (includes catalog fixtures); full configured build and CTest 124/124, 188.97 s. Logs /tmp/hyperdsp-e02-ladspa-{red-build,red,green-build,green,expanded-build,expanded,full-build,full-tests}.log.
 - LADSPA scope checkpoint only, not all E-02. Internal history of an independent stateful LADSPA plugin not directly measured (SDK amp fixture stateless; upstream graph delay verified); no new universal third-party real-time, latency, allocation/timing or cross-platform claims. LV2 and CLAP live patch support remains pending; preserve snapshot semantics and reject latency-affecting or unsafe controls. No install or push; root disk ~1.1 GiB free.
+
+## 2026-12-12 — Sound Pad MIDI performance
+
+Native Sound Pad receives the existing instrument MIDI procedure; per-pad
+note/channel mappings default to 36–51/omni, and are stored in OBS source
+settings. Learn consumes one note, times out at 15 seconds, cancels when
+the dock hides, and avoids rebuilding samples on mapping-only changes.
+Velocity is linear amplitude; note-off does not stop one-shots; panic
+stops all pads. Same-pad hits within a render block coalesce. No separate
+ALSA subscription or physical controller mapping changes.
+RED direct libobs test failed on missing MIDI path; GREEN actual capture
+half velocity peak .125984, persisted mapping and full-velocity playback.
+Aftermarket native virtual ALSA route RED missing destination, GREEN 13/13
+including actual dock right-click learn, cancellation on hide, old mapping
+rejection and disabling route. Aftermarket configured CTest 61/61.
+Full HyperDSP build/CTest not yet qualified at this checkpoint. Physical
+APC input and Windows/macOS runtime unqualified. Banks, slicing, trigger
+modes, quantization and performance recording remain follow-up work.
