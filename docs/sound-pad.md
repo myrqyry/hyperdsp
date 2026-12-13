@@ -8,7 +8,9 @@ The optional Qt Network Soundcn browser loads a pinned upstream catalog on expli
 
 Choose Bank A–D at the top of the control dock. Each bank has separate sample files, MIDI note/channel mappings, and playback settings; existing sixteen-pad sources remain Bank A without migration. The active bank is saved in the OBS source. Incoming MIDI and mouse triggers address the current bank; already-triggered one-shots continue until their end or a choke/panic. Changing banks cancels pending MIDI learn. Soundcn downloads and local file assignments target the original absolute slot even if the selected bank changes while their dialogs are open.
 
-Right-click a pad → **Pad settings…** for gain (0–200%), trim start/end (0.1% increments), and choke group (Off or 1–16). Trim is nondestructive and requires a nonempty interval. Changes apply on the next hit. Choke groups are shared across banks: a new hit stops the previous voice(s) in the same group, including voices in a different bank. The newest hit wins if multiple pads in one group fire within a render block. The original WAV file is never modified. Source Properties exposes these same settings for the selected bank.
+Right-click a pad → **Pad settings…** for gain (0–200%), trim start/end (0.1% increments), and choke group (Off or 1–16). Trim is nondestructive and requires a nonempty interval. Changes apply on the next hit. Choke groups are shared across banks: a new hit stops the previous voice(s) in the same group, including voices in a different bank. The newest hit wins if multiple pads in one group fire within a render block. The original WAV file is never modified.
+
+Pad settings also offers a custom color (hex entry or color picker, Reset for theme default) and a choice of eleven built-in vector icons or None. Appearance is stored per absolute slot in the OBS source settings, independent of audio and MIDI. Text uses contrasting black or white on custom backgrounds; untouched pads retain the native theme. Source Properties exposes these same settings for the selected bank.
 
 ## MIDI performance
 

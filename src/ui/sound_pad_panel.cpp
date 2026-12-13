@@ -3,6 +3,16 @@
 #include "soundcn_browser.hpp"
 #endif
 #include <QMenu>
+#include <QColorDialog>
+#include <QLineEdit>
+#include <QRegularExpressionValidator>
+#include <QPainter>
+#include <QPainterPath>
+#include <QHBoxLayout>
+#include <QPalette>
+#include <QStylePainter>
+#include <QStyleOptionButton>
+#include <cmath>
 #include <QHideEvent>
 #include <QComboBox>
 #include <QSignalBlocker>
@@ -29,6 +39,71 @@
 #include <map>
 namespace hyperdsp {
 namespace {
+// Small local vector icons, independent of system icon availability.
+struct PadIcon {const char* id;const char* label;};
+constexpr PadIcon padIcons[]={{"","None"},{"drum","Drum"},{"wave","Waveform"},{"music","Music note"},{"mic","Microphone"},{"bell","Bell"},{"bolt","Lightning"},{"star","Star"},{"heart","Heart"},{"play","Play"},{"loop","Loop"},{"spark","Sparkle"}};
+QColor padColor(const QString& value){
+    static const QRegularExpression hex("^#[0-9a-fA-F]{6}$");
+    return hex.match(value).hasMatch()?QColor(value):QColor();
+}
+QColor contrastText(const QColor& c){
+    auto linear=[](double v){return v<=.04045?v/12.92:std::pow((v+.055)/1.055,2.4);};
+    const double lum=.2126*linear(c.redF())+.7152*linear(c.greenF())+.0722*linear(c.blueF());
+    return lum>.179?QColor(Qt::black):QColor(Qt::white);
+}
+QIcon padIcon(const QString& id,const QColor& color){
+    if(id.isEmpty()||std::none_of(std::begin(padIcons),std::end(padIcons),[&](auto item){return id==item.id;}))return {};
+    QPixmap px(48,48);px.fill(Qt::transparent);px.setDevicePixelRatio(2);
+    QPainter p(&px);p.setRenderHint(QPainter::Antialiasing);
+    QPen pen(color,1.65,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin);p.setPen(pen);p.setBrush(Qt::NoBrush);
+    auto line=[&](qreal x,qreal y,qreal xx,qreal yy){p.drawLine(QPointF(x,y),QPointF(xx,yy));};
+    auto poly=[&](std::initializer_list<QPointF> points){QPolygonF a;for(auto point:points)a<<point;p.drawPolyline(a);};
+    if(id=="drum"){p.drawEllipse(QRectF(4,7,16,6));p.drawArc(QRectF(4,14,16,6),180*16,180*16);line(4,10,4,17);line(20,10,20,17);line(8,13,10,19);line(16,13,14,19);line(7,3,13,8);line(18,3,12,8);}
+    else if(id=="wave"){poly({{2,12},{5,12},{7,6},{10,19},{13,3},{16,16},{18,9},{22,9}});}
+    else if(id=="music"){line(10,5,10,17);line(19,3,19,15);line(10,5,19,3);p.setBrush(color);p.drawEllipse(QRectF(4,15,6,4));p.drawEllipse(QRectF(13,13,6,4));}
+    else if(id=="mic"){p.drawRoundedRect(QRectF(9,3,6,12),3,3);p.drawArc(QRectF(5,6,14,13),180*16,180*16);line(12,19,12,22);line(8,22,16,22);}
+    else if(id=="bell"){QPainterPath a;a.moveTo(5,17);a.lineTo(7,14);a.lineTo(7,9);a.cubicTo(7,2,17,2,17,9);a.lineTo(17,14);a.lineTo(19,17);a.closeSubpath();p.drawPath(a);p.drawArc(QRectF(10,17,4,5),180*16,180*16);}
+    else if(id=="bolt"){poly({{14,2},{5,13},{11,13},{10,22},{20,10},{14,10},{14,2}});}
+    else if(id=="star"){QPolygonF a;for(int j=0;j<10;++j){double angle=j*3.141592653589793/5-3.141592653589793/2,r=j%2?4.5:10.;a<<QPointF(12+r*std::cos(angle),12+r*std::sin(angle));}p.drawPolygon(a);}
+    else if(id=="heart"){QPainterPath a;a.moveTo(12,21);a.cubicTo(0,13,1,4,7,4);a.cubicTo(10,4,12,7,12,7);a.cubicTo(17,0,26,8,19,15);a.closeSubpath();p.drawPath(a);}
+    else if(id=="play"){p.drawPolygon(QPolygonF{QPointF(8,4),QPointF(20,12),QPointF(8,20)});}
+    else if(id=="loop"){p.drawArc(QRectF(4,4,16,16),25*16,270*16);poly({{13,3},{20,4},{20,10}});}
+    else if(id=="spark"){poly({{12,2},{14,10},{22,12},{14,14},{12,22},{10,14},{2,12},{10,10},{12,2}});}
+    p.end();return QIcon(px);
+}
+void applyPadAppearance(QPushButton* button,const QString& value,const QString& icon){
+    const auto c=padColor(value);
+    const auto fg=c.isValid()?contrastText(c):button->parentWidget()->palette().color(QPalette::ButtonText);
+    const auto normalized=c.isValid()?c.name():QString();
+    const auto cache=normalized+"|"+icon+"|"+fg.name();
+    if(button->property("hyperdspAppearance").toString()==cache)return;
+    button->setProperty("hyperdspAppearance",cache);
+    // Restrict the override to a validated color on this one pad; the
+    // default leaves OBS/Colorway styling intact.
+    if(c.isValid()){
+        auto hover=c.lighter(112),pressed=c.darker(116);
+        button->setStyleSheet(QString("QPushButton {background-color:%1;color:%2;} QPushButton:hover {background-color:%3;color:%4;} QPushButton:pressed {background-color:%5;color:%6;}")
+            .arg(normalized,fg.name(),hover.name(),contrastText(hover).name(),pressed.name(),contrastText(pressed).name()));
+    }else button->setStyleSheet({});
+    button->setIcon(padIcon(icon,fg));
+    button->setIconSize(QSize(17,17));
+}
+class PadButton final:public QPushButton{
+public:
+    using QPushButton::QPushButton;
+protected:
+    void paintEvent(QPaintEvent*)override{
+        QStylePainter painter(this);QStyleOptionButton option;initStyleOption(&option);
+        auto symbol=option.icon;option.icon=QIcon();
+        painter.drawControl(QStyle::CE_PushButton,option);
+        // Keep all three text lines centered at full width. A native
+        // corner icon occupies the first line only, not the text column.
+        if(!symbol.isNull()&&width()>=68){
+            const int size=14;
+            symbol.paint(&painter,QRect(width()-size-5,5,size,size),Qt::AlignCenter,isEnabled()?QIcon::Normal:QIcon::Disabled);
+        }
+    }
+};
 class Panel final:public QWidget{
     obs_weak_source_t* weak_;
     std::array<QPushButton*,16> pads_{};
@@ -61,18 +136,34 @@ class Panel final:public QWidget{
         auto* start=new QDoubleSpinBox;start->setObjectName("padTrimStart");start->setRange(0,99.9);start->setDecimals(1);start->setSuffix("%");start->setValue(obs_data_get_int(data,("pad_start_"+key).c_str())/10.);
         auto* end=new QDoubleSpinBox;end->setObjectName("padTrimEnd");end->setRange(.1,100);end->setDecimals(1);end->setSuffix("%");end->setValue(obs_data_get_int(data,("pad_end_"+key).c_str())/10.);
         auto* choke=new QSpinBox;choke->setObjectName("padChoke");choke->setRange(0,16);choke->setSpecialValueText("Off");choke->setValue(int(obs_data_get_int(data,("pad_choke_"+key).c_str())));
+        auto* color=new QLineEdit; color->setObjectName("padColor");color->setPlaceholderText("Theme default");color->setMaxLength(7);
+        color->setValidator(new QRegularExpressionValidator(QRegularExpression("#[0-9a-fA-F]{6}"),color));
+        const auto savedColor=padColor(QString::fromUtf8(obs_data_get_string(data,("pad_color_"+key).c_str())));
+        if(savedColor.isValid())color->setText(savedColor.name());
+        auto* colorRow=new QWidget;auto* colorLayout=new QHBoxLayout(colorRow);colorLayout->setContentsMargins(0,0,0,0);
+        auto* picker=new QPushButton("Choose…");auto* reset=new QPushButton("Reset");
+        colorLayout->addWidget(color,1);colorLayout->addWidget(picker);colorLayout->addWidget(reset);
+        connect(picker,&QPushButton::clicked,&dialog,[&dialog,color]{auto current=padColor(color->text());auto chosen=QColorDialog::getColor(current.isValid()?current:dialog.palette().color(QPalette::Button),&dialog,"Pad color");if(chosen.isValid())color->setText(chosen.name());});
+        connect(reset,&QPushButton::clicked,color,&QLineEdit::clear);
+        auto* icon=new QComboBox;icon->setObjectName("padIcon");
+        for(const auto& item:padIcons)icon->addItem(padIcon(item.id,dialog.palette().color(QPalette::Text)),item.label,item.id);
+        icon->setCurrentIndex(std::max(0,icon->findData(QString::fromUtf8(obs_data_get_string(data,("pad_icon_"+key).c_str())))));
         obs_data_release(data);
         end->setMinimum(start->value()+.1);
         connect(start,qOverload<double>(&QDoubleSpinBox::valueChanged),end,[end](double v){end->setMinimum(v+.1);});
-        form->addRow("Gain",gain);form->addRow("Trim start",start);form->addRow("Trim end",end);form->addRow("Choke group",choke);
+        form->addRow("Gain",gain);form->addRow("Trim start",start);form->addRow("Trim end",end);form->addRow("Choke group",choke);form->addRow("Color",colorRow);form->addRow("Icon",icon);
         auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
         connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);form->addRow(buttons);
+        connect(color,&QLineEdit::textChanged,&dialog,[buttons,color]{buttons->button(QDialogButtonBox::Ok)->setEnabled(color->text().isEmpty()||color->hasAcceptableInput());});
         if(dialog.exec()!=QDialog::Accepted)return;
         s=acquire();if(!s)return;data=obs_data_create();
         obs_data_set_double(data,("pad_gain_"+key).c_str(),gain->value()/100.);
         obs_data_set_int(data,("pad_start_"+key).c_str(),qRound(start->value()*10));
         obs_data_set_int(data,("pad_end_"+key).c_str(),qRound(end->value()*10));
         obs_data_set_int(data,("pad_choke_"+key).c_str(),choke->value());
+        const auto selectedColor=padColor(color->text());
+        obs_data_set_string(data,("pad_color_"+key).c_str(),selectedColor.isValid()?selectedColor.name().toUtf8().constData():"");
+        obs_data_set_string(data,("pad_icon_"+key).c_str(),icon->currentData().toString().toUtf8().constData());
         obs_source_update(s,data);obs_data_release(data);obs_source_release(s);refresh();
     }
     void selectBank(int bank){
@@ -117,6 +208,7 @@ class Panel final:public QWidget{
             auto label=path.isEmpty()?QString("Empty"):QFileInfo(path).completeBaseName();
             const auto suffix=std::to_string(slot);const auto note=obs_data_get_int(data,("midi_note_"+suffix).c_str()),ch=obs_data_get_int(data,("midi_channel_"+suffix).c_str());
             auto mapping=note<0?QString("MIDI off"):QString("%1 · %2").arg(note).arg(ch?QString("Ch %1").arg(ch):QString("Any"));
+            applyPadAppearance(pads_[i],QString::fromUtf8(obs_data_get_string(data,("pad_color_"+suffix).c_str())),QString::fromUtf8(obs_data_get_string(data,("pad_icon_"+suffix).c_str())));
             pads_[i]->setMinimumHeight(std::max(64,3*pads_[i]->fontMetrics().lineSpacing()+16));
             pads_[i]->setText(QString("%1%2\n%3\n%4").arg(QChar('A'+bank_)).arg(i+1,2,10,QChar('0')).arg(label.left(24)).arg(armed==i?QString("Learning…"):mapping));
             pads_[i]->setToolTip((path.isEmpty()?QString("Assign a sample with right-click"):path+(ready?"":" · Loading or unavailable"))+"\n"+mapping);
@@ -133,7 +225,7 @@ public:
         connect(banks_,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int bank){selectBank(bank);});
         auto* grid=new QGridLayout;layout->addLayout(grid);
         for(int i=0;i<16;++i){
-            auto* b=new QPushButton; pads_[i]=b;b->setObjectName(QString("hyperdspPad%1").arg(i));b->setMinimumHeight(std::max(64,3*b->fontMetrics().lineSpacing()+16));
+            auto* b=new PadButton; pads_[i]=b;b->setObjectName(QString("hyperdspPad%1").arg(i));b->setMinimumHeight(std::max(64,3*b->fontMetrics().lineSpacing()+16));
             b->setContextMenuPolicy(Qt::CustomContextMenu);
             connect(b,&QPushButton::pressed,this,[this,i]{trigger(i);});
             connect(b,&QPushButton::customContextMenuRequested,this,[this,i]{assign(i);});

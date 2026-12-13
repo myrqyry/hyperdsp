@@ -272,3 +272,14 @@ on Windows SSD, evidence under loam-experiments/sound-pad.EUOR4B.
 Full configured CTest 129/129 (129.86 s) after bank changes. Subsequent UI-only fix: native layout RED clipped third text line, GREEN font-metric pad height and MIDI tooltip. Final installed native probe 21/21 with zero reported leaks; targeted Sound Pad/Soundcn CTest rerun after UI adjustment.
 Physical APC and cross-platform qualification remain open. Automatic
 chopping, gate/toggle/loop, repeat and recording are not implemented.
+
+## 2026-12-12 — Sound Pad appearance
+
+Per-slot optional RGB color and eleven built-in vector icons in Pad
+settings; native color picker, hex input, theme reset, None icon.
+Stored in source settings, independent of audio and bank switching.
+Scoped pad styling with contrasting text; corner icons preserve the
+full label width. RED native appearance checks missing; GREEN 25/25
+with real bank persistence, theme defaults, trim and Soundcn. Inspected
+actual screenshot and corrected native icon text clipping. No custom
+image imports or hardware LED synchronization in this slice.
