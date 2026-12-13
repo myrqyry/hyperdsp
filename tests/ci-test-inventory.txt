@@ -65,6 +65,9 @@ multiband-obs
 native-capture-contract
 native-filter
 native-obs
+neural-core
+neural-model-format
+neural-obs
 opus-44100-obs
 opus-async
 opus-async-obs

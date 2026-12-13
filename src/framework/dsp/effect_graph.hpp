@@ -175,7 +175,7 @@ public:
         std::array<float,max_ports> ports{};
         float wet=1,input=0,output=0;
     };
-    using BaseSettings=std::variant<std::monostate,float,AmpSettings,PedalSettings,ColorSettings,SpectralSettings,FilterSettings,DynamicsSettings,MultibandSettings,StereoSettings,TransientSettings,BandTransientSettings,DynamicEqSettings,TimeSettings,SpaceSettings,FormantSettings,MicSettings,LadspaBase>;
+    using BaseSettings=std::variant<std::monostate,float,NeuralSettings,AmpSettings,PedalSettings,ColorSettings,SpectralSettings,FilterSettings,DynamicsSettings,MultibandSettings,StereoSettings,TransientSettings,BandTransientSettings,DynamicEqSettings,TimeSettings,SpaceSettings,FormantSettings,MicSettings,LadspaBase>;
     struct ParameterEntry {BaseSettings base;uint64_t version=0;};
     struct ParameterSnapshot {
         std::array<ParameterEntry,16> nodes{};
@@ -184,7 +184,7 @@ public:
     static_assert(std::is_trivially_copyable_v<ParameterSnapshot>);
 private:
     struct Node {
-        std::variant<GainNode,std::unique_ptr<Amp>,std::unique_ptr<Pedal>,std::unique_ptr<Color>,std::unique_ptr<Spectral>,std::unique_ptr<NativeFilter>,std::unique_ptr<Dynamics>,std::unique_ptr<Multiband>,std::unique_ptr<Stereo>,std::unique_ptr<Transient>,std::unique_ptr<BandTransient>,std::unique_ptr<DynamicEq>,std::unique_ptr<TimeEffect>,std::unique_ptr<Space>,std::unique_ptr<Formant>,std::unique_ptr<MicNode>,std::unique_ptr<LadspaEngine>
+        std::variant<GainNode,std::unique_ptr<Neural>,std::unique_ptr<Amp>,std::unique_ptr<Pedal>,std::unique_ptr<Color>,std::unique_ptr<Spectral>,std::unique_ptr<NativeFilter>,std::unique_ptr<Dynamics>,std::unique_ptr<Multiband>,std::unique_ptr<Stereo>,std::unique_ptr<Transient>,std::unique_ptr<BandTransient>,std::unique_ptr<DynamicEq>,std::unique_ptr<TimeEffect>,std::unique_ptr<Space>,std::unique_ptr<Formant>,std::unique_ptr<MicNode>,std::unique_ptr<LadspaEngine>
 #ifdef HYPERDSP_CLAP_ENGINE_AVAILABLE
         ,std::unique_ptr<ClapEngine>
 #endif
@@ -294,6 +294,7 @@ private:
                 if(it==after.end()||!std::isfinite(it->second)||it->second<gain_min||it->second>gain_max)return false;
                 base=float(it->second);return true;
             }
+            else if constexpr(std::is_same_v<S,NeuralSettings>)return patch_fields(base,S{},neural_parameters,before,after);
             else if constexpr(std::is_same_v<S,AmpSettings>)return patch_fields(base,S{},amp_parameters,before,after);
             else if constexpr(std::is_same_v<S,PedalSettings>)return patch_fields(base,S{},pedal_parameters,before,after);
             else if constexpr(std::is_same_v<S,ColorSettings>)return patch_fields(base,S{},color_parameters,before,after);
@@ -488,6 +489,13 @@ public:
                 }
                 auto& gain=std::get<GainNode>(n.engine);
                 gain.ramp=std::max(1u,rate/100);gain.gain.reset(std::pow(10.f,db/20));
+            }else if(mode(spec.effect,"native:hyperdsp_neural_filter:",m,3)){
+                if(rate!=48000)return fail("Neural effects require 48 kHz");
+                NeuralSettings settings;settings.mode=m;
+                for(auto& [k,v]:spec.params)if(!assign_parameter(settings,neural_parameters,k,v))return fail("Invalid neural parameter: "+k);
+                auto engine=std::make_unique<Neural>();
+                if(!bind_native(n,engine.get(),settings,neural_parameters,mappings[i],g->values_))return fail("Invalid neural binding");
+                engine->reset(rate,channels,settings);n.engine=std::move(engine);
             }else if(mode(spec.effect,"native:hyperdsp_amp_filter:",m,13)){
                 AmpSettings settings;settings.mode=m;
                 for(auto& [k,v]:spec.params)if(!assign_parameter(settings,amp_parameters,k,v))return fail("Invalid amplifier parameter: "+k);

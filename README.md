@@ -69,7 +69,7 @@ Drag node bodies to arrange the canvas, and drag an output port to an input port
 
 ## Effect graph runtime
 
-**HyperDSP Graph** is an initial executable serial/parallel effect graph filter. Its versioned JSON definition is editable in OBS filter properties; the graphical Effect Builder is available through the optional Qt dock. The graph supports all 67 native processing modes across fourteen families, and a gain/weighted-sum utility. Scanned compatible LADSPA effects can also be used as graph nodes or standalone filters. External native code is trusted code, not sandboxed.
+**HyperDSP Graph** is an initial executable serial/parallel effect graph filter. Its versioned JSON definition is editable in OBS filter properties; the graphical Effect Builder is available through the optional Qt dock. The graph supports all 70 native processing modes across fifteen families, and a gain/weighted-sum utility. Scanned compatible LADSPA effects can also be used as graph nodes or standalone filters. External native code is trusted code, not sandboxed.
 
 The graph has a single audio input (source index -1), up to 16 nodes and 32 weighted edges, and a selected output. It rejects cycles, disconnected nodes, unsupported effects, non-finite/out-of-range parameters and invalid connections. Parallel paths are aligned to the greatest fixed algorithmic latency at each merge, including Color oversampling and Spectral FFT buffering. Valid graphs are prepared off the audio callback and swapped in; an invalid edit retains the previous active graph; OBS saves its last accepted definition and base control values for recovery on reload. The callback processes bounded chunks with preallocated buffers. A structural replacement starts new graph state (optional latency-aligned crossfade); compatible native base-parameter edits and same-graph macro edits preserve the running DSP and modulation without a processing mutex. There is no scene-wide timestamp alignment.
 
@@ -259,7 +259,7 @@ The adapter validates procedure version, buffer size, sequence, dimensions, kind
 
 ### Unified effect inventory
 
-The shared native mode registry drives the selectors for the fourteen [effect library](docs/effect-library.md) families. The `hyperdsp-effects` tool combines this registry with the local scanned LADSPA catalog, without opening any plugin or starting OBS:
+The shared native mode registry drives the selectors for the fifteen [effect library](docs/effect-library.md) families. The `hyperdsp-effects` tool combines this registry with the local scanned LADSPA catalog, without opening any plugin or starting OBS:
 
 ```sh
 build/hyperdsp-effects --search "pitch"
@@ -387,3 +387,7 @@ The chip-specific library offers 402 mode/preset combinations, including all OPL
 Open **Effect Builder → Effects → Scan LV2**; the catalog refreshes after qualification completes. Search for qualified effects, add a compatible node, edit its generated controls, and Apply. The Linux host uses your installed Lilv runtime, independent mono instances or matching multichannel layouts, and exact catalog-approved bundle/URI identities. Continuous controls can be bound to macros; direct parameter edits require Apply. Preview and A/B Audition use fresh instances. LV2 effects with a valid explicit latency report participate in graph compensation, fixed output budgets and audition alignment. Missing reports remain unknown; changes during processing stop the affected node until Apply. LV2 rack bypass remains excluded. URID map/unmap, bounded variable-size blocks, basic instantiation options, continuous sample-rate-scaled controls, named enumerations and block-rate CV inputs are supported. CV outputs are not routed; optional sidechain ports remain disconnected. Effects declaring native state can capture bounded self-contained scalar properties into graph presets; numeric controls remain editable. File-backed/compound state, other required extensions, instruments and plugin GUIs remain limited or unsupported. Only trust native plugins you intend to run inside OBS. See [LV2 qualification](docs/lv2-qualification.md).
 
 See [Sound interop](docs/sound-interop.md) for MIDI excitation of the neural resonator.
+
+### Neural Audio Lab
+
+[Neural Audio](docs/neural-audio.md) provides native recurrent processing, local model import and training, and an interoperable ONNX export for LLL.Sound.

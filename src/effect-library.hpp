@@ -92,6 +92,11 @@ inline constexpr NativeMode amp_modes[]={
     {11,"6L6 power amp","Guitar / Amplifiers","Push-pull 6L6 coloration"},
     {12,"KT88 power amp","Guitar / Amplifiers","Push-pull KT88 coloration"},
     {13,"EL84 power amp","Guitar / Amplifiers","Push-pull EL84 coloration"}};
+inline constexpr NativeMode neural_modes[]={
+    {0,"Bypass","Utility","Unprocessed audio"},
+    {1,"NNComp RNN 8","Neural Audio","48 kHz pretrained recurrent effect"},
+    {2,"NNComp GRU 8","Neural Audio","48 kHz pretrained gated recurrent effect"},
+    {3,"NNComp LSTM 8","Neural Audio","48 kHz pretrained long short-term memory effect"}};
 inline constexpr NativeFamily native_families[]={
     {"hyperdsp_mic_filter","HyperDSP Microphone DSP","mic_type",mic_modes},
     {"hyperdsp_native_filter","HyperDSP Filter","mode",filter_modes},
@@ -106,7 +111,8 @@ inline constexpr NativeFamily native_families[]={
     {"hyperdsp_spectral_filter","HyperDSP Spectral","mode",spectral_modes},
     {"hyperdsp_formant_filter","HyperDSP Formant","mode",formant_modes},
     {"hyperdsp_pedal_filter","HyperDSP Pedals","mode",pedal_modes},
-    {"hyperdsp_amp_filter","HyperDSP Amplifier","mode",amp_modes}};
+    {"hyperdsp_amp_filter","HyperDSP Amplifier","mode",amp_modes},
+    {"hyperdsp_neural_filter","HyperDSP Neural Audio","mode",neural_modes}};
 inline void add_native_modes(obs_property_t* property,std::span<const NativeMode> modes){
     for(auto& m:modes)obs_property_list_add_int(property,m.name,m.value);
 }

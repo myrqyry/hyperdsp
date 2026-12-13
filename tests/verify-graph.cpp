@@ -117,6 +117,22 @@ int main(){
         std::printf("GRAPH_NATIVE %s:%d energy=%g delta=%g partition=%g right=%g pass=%d\n",family,mode,energy,delta,partition,right_energy,pass);
         ok=ok&&pass;
     }
+    // Compare every neural graph node to the same independent channel engine.
+    for(unsigned mode=1;mode<=3;++mode){
+        GraphSpec spec{{{std::string("native:hyperdsp_neural_filter:")+std::to_string(mode),{{"mix",.75}},{{-1,1}}}},0};
+        auto graph=PreparedGraph::prepare(spec,48000,2,error);
+        auto incompatible=PreparedGraph::prepare(spec,44100,2,error);
+        Neural reference;NeuralSettings ns;ns.mode=mode;ns.wet=.75f;reference.reset(48000,2,ns);
+        bool pass=graph&&!incompatible;
+        for(unsigned b=0;b<12&&graph;++b){
+            std::array<float,257> left{},right{};
+            for(unsigned j=0;j<left.size();++j){left[j]=.4f*std::sin((b*257+j)*.07f);right[j]=.15f*std::cos((b*257+j)*.04f);}
+            auto x=left,y=right;float* p[]={left.data(),right.data()},*q[]={x.data(),y.data()};
+            graph->process(p,2,left.size());reference.process(q,2,x.size());
+            pass&=left==x&&right==y;
+        }
+        std::printf("GRAPH_NEURAL mode=%u PASS=%d\n",mode,pass);ok&=pass;
+    }
     // Multi-digit mode IDs are canonical; reject ambiguous zero-padded
     // variants and modes outside the declared family range.
     for(const char* id:{"native:hyperdsp_amp_filter:01","native:hyperdsp_amp_filter:014","native:hyperdsp_amp_filter:14","native:hyperdsp_amp_filter:10x"}){

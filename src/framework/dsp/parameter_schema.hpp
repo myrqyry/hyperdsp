@@ -2,6 +2,7 @@
 #include "color.hpp"
 #include "pedal.hpp"
 #include "amp.hpp"
+#include "neural.hpp"
 #include "spectral.hpp"
 #include "native_filter.hpp"
 #include "dynamics.hpp"
@@ -26,6 +27,10 @@ template<class S> struct FloatParameter {
     float& get(S& s)const{return member?s.*member:(s.*array)[index];}
     float get(const S& s)const{return member?s.*member:(s.*array)[index];}
 };
+inline constexpr FloatParameter<NeuralSettings> neural_parameters[]={
+    {"input_db","Input gain",-24,24,.1," dB",&NeuralSettings::input_db},
+    {"mix","Wet / dry",0,1,.01,"",&NeuralSettings::wet},
+    {"output_db","Output gain",-24,24,.1," dB",&NeuralSettings::output_db}};
 inline constexpr FloatParameter<AmpSettings> amp_parameters[]={
     {"drive","Preamp drive",0,36,.1," dB",&AmpSettings::drive},
     {"bass","Bass",0,1,.01,"",&AmpSettings::bass},
