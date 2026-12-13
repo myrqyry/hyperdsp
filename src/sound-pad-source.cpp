@@ -12,7 +12,12 @@
 #include "ui/sound_pad_panel.hpp"
 #endif
 namespace {
-constexpr unsigned count=16;
+constexpr unsigned padsPerBank=16, bankCount=4, count=padsPerBank*bankCount;
+struct Playback {
+    float gain=1.f;
+    unsigned start=0,end=1000,choke=0;
+};
+struct Hit {int velocity=0;uint64_t order=0;};
 using Clock=std::chrono::steady_clock;
 using Paths=std::array<std::string,count>;
 struct PadSource {
@@ -21,7 +26,9 @@ struct PadSource {
     std::condition_variable cv;
     Paths paths;
     std::array<bool,count> ready{};
-    std::array<int,count> pending{};
+    std::array<Hit,count> pending{};
+    std::array<Playback,count> playback{};
+    unsigned bank=0;uint64_t hitOrder=0;
     std::array<int,count> notes{},channels{};
     int learning=-1;
     Clock::time_point learnUntil{};
@@ -35,28 +42,38 @@ struct PadSource {
     void update(obs_data_t* s){
         Paths next;
         std::array<int,count> n{},ch{};
+        std::array<Playback,count> controls{};
         for(unsigned i=0;i<count;++i)next[i]=obs_data_get_string(s,("pad_"+std::to_string(i)).c_str());
         for(unsigned i=0;i<count;++i){const auto suffix=std::to_string(i);
             n[i]=int(std::clamp<int64_t>(obs_data_get_int(s,("midi_note_"+suffix).c_str()),-1,127));
-            ch[i]=int(std::clamp<int64_t>(obs_data_get_int(s,("midi_channel_"+suffix).c_str()),0,16));}
+            ch[i]=int(std::clamp<int64_t>(obs_data_get_int(s,("midi_channel_"+suffix).c_str()),0,16));
+            const auto g=obs_data_get_double(s,("pad_gain_"+suffix).c_str());
+            auto& c=controls[i];c.gain=float(std::isfinite(g)?std::clamp(g,0.,2.):1.);
+            c.start=unsigned(std::clamp<int64_t>(obs_data_get_int(s,("pad_start_"+suffix).c_str()),0,999));
+            c.end=unsigned(std::clamp<int64_t>(obs_data_get_int(s,("pad_end_"+suffix).c_str()),c.start+1,1000));
+            c.choke=unsigned(std::clamp<int64_t>(obs_data_get_int(s,("pad_choke_"+suffix).c_str()),0,16));}
         obs_audio_info ai{};unsigned r=obs_get_audio_info(&ai)?ai.samples_per_sec:48000;
         if(r<8000||r>192000)return;
         std::lock_guard lock(mutex);
-        notes=n;channels=ch;
+        notes=n;channels=ch;playback=controls;
+        auto selected=unsigned(std::clamp<int64_t>(obs_data_get_int(s,"pad_bank"),0,bankCount-1));
+        if(bank!=selected){bank=selected;learning=-1;}
         if(next==paths&&r==rate)return;
-        paths=std::move(next);rate=r;++revision;ready.fill(false);pending.fill(0);cv.notify_all();
+        paths=std::move(next);rate=r;++revision;ready.fill(false);pending.fill({});cv.notify_all();
     }
     bool trigger(int64_t pad,int64_t velocity){
         std::lock_guard lock(mutex);
-        if(closing||!active()||pad<0||pad>=count||velocity<1||velocity>127||!ready[pad])return false;
-        pending[pad]=int(velocity);cv.notify_all();return true;
+        if(closing||!active()||pad<0||pad>=padsPerBank||velocity<1||velocity>127)return false;
+        const unsigned slot=bank*padsPerBank+unsigned(pad);
+        if(!ready[slot])return false;
+        pending[slot]={int(velocity),++hitOrder};cv.notify_all();return true;
     }
     bool learn(int64_t pad){
         std::lock_guard lock(mutex);
-        if(closing||pad< -1||pad>=int64_t(count))return false;
-        learning=int(pad);learnUntil=Clock::now()+std::chrono::seconds(15);return true;
+        if(closing||pad< -1||pad>=int64_t(padsPerBank))return false;
+        learning=pad<0?-1:int(bank*padsPerBank+pad);learnUntil=Clock::now()+std::chrono::seconds(15);return true;
     }
-    int learningPad(){std::lock_guard lock(mutex);if(Clock::now()>=learnUntil)learning=-1;return learning;}
+    int learningPad(){std::lock_guard lock(mutex);if(Clock::now()>=learnUntil)learning=-1;return learning<0?-1:learning%int(padsPerBank);}
     bool midi(int64_t status,int64_t note,int64_t velocity){
         if(status<0x80||status>=0xf0||note<0||note>127||velocity<0||velocity>127)return false;
         int learned=-1;const int channel=int(status&15)+1;
@@ -64,12 +81,12 @@ struct PadSource {
             std::lock_guard lock(mutex);
             if(closing||!active())return false;
             if(Clock::now()>=learnUntil)learning=-1;
-            if((status&0xf0)==0xb0&&(note==120||note==123)){pending.fill(0);++stopEpoch;learning=-1;cv.notify_all();return true;}
+            if((status&0xf0)==0xb0&&(note==120||note==123)){pending.fill({});++stopEpoch;learning=-1;cv.notify_all();return true;}
             if((status&0xf0)!=0x90||!velocity)return false;
             if(learning>=0){learned=learning;learning=-1;}
             else{
                 bool accepted=false;
-                for(unsigned i=0;i<count;++i)if(notes[i]==note&&(!channels[i]||channels[i]==channel)&&ready[i]){pending[i]=int(velocity);accepted=true;}
+                for(unsigned i=bank*padsPerBank;i<(bank+1)*padsPerBank;++i)if(notes[i]==note&&(!channels[i]||channels[i]==channel)&&ready[i]){pending[i]={int(velocity),++hitOrder};accepted=true;}
                 if(accepted)cv.notify_all();return accepted;
             }
         }
@@ -80,28 +97,29 @@ struct PadSource {
         obs_data_set_int(data,("midi_channel_"+suffix).c_str(),channel);
         obs_source_update(source,data);obs_data_release(data);return true;
     }
-    void stop(){std::lock_guard lock(mutex);pending.fill(0);++stopEpoch;learning=-1;cv.notify_all();}
+    void stop(){std::lock_guard lock(mutex);pending.fill({});++stopEpoch;learning=-1;cv.notify_all();}
     void run(){
         std::array<std::vector<std::vector<float>>,count> samples;
-        std::array<size_t,count> cursor{};
+        std::array<size_t,count> cursor{},endFrame{};
+        std::array<unsigned,count> voiceChoke{};
         std::array<float,count> gain{};
         std::array<float,1920> left{},right{};
         uint64_t applied=0,seenStop=0,timestamp=0,remainder=0;
         unsigned r=48000;bool wasActive=false;
         auto next=Clock::now();
         for(;;){
-            Paths draft;uint64_t rev=0;std::array<int,count> events{};
+            Paths draft;uint64_t rev=0;std::array<Hit,count> events{};std::array<Playback,count> controls{};
             {
                 std::unique_lock lock(mutex);
                 if(closing)return;
                 if(applied!=revision){draft=paths;rev=revision;r=rate;}
                 else if(!active()){
-                    gain.fill(0);pending.fill(0);wasActive=false;
+                    gain.fill(0);pending.fill({});wasActive=false;
                     cv.wait_for(lock,std::chrono::milliseconds(20));continue;
                 }else if(wasActive&&Clock::now()<next){cv.wait_until(lock,next);continue;}
                 else{
                     if(stopEpoch!=seenStop){gain.fill(0);seenStop=stopEpoch;}
-                    events=pending;pending.fill(0);
+                    events=pending;pending.fill({});controls=playback;
                 }
             }
             if(rev){
@@ -125,14 +143,26 @@ struct PadSource {
             const auto interval=std::chrono::nanoseconds(uint64_t(frames)*1000000000/r);
             if(!wasActive||Clock::now()>next+interval*2){next=Clock::now();timestamp=os_gettime_ns();remainder=0;if(wasActive)gain.fill(0);}
             wasActive=true;
-            for(unsigned p=0;p<count;++p)if(events[p]&&!samples[p].empty()){cursor[p]=0;gain[p]=float(events[p])/127;}
+            // Process same-block hits in arrival order, so the newest hit
+            // wins a choke group regardless of slot index.
+            std::array<unsigned,count> order{};
+            unsigned hits=0;
+            for(unsigned p=0;p<count;++p)if(events[p].velocity&&!samples[p].empty())order[hits++]=p;
+            std::sort(order.begin(),order.begin()+hits,[&](unsigned a,unsigned b){return events[a].order<events[b].order;});
+            for(unsigned i=0;i<hits;++i){
+                const auto p=order[i];const auto& c=controls[p];const auto size=samples[p][0].size();
+                if(c.choke)for(unsigned q=0;q<count;++q)if(voiceChoke[q]==c.choke)gain[q]=0;
+                cursor[p]=size*c.start/1000;
+                endFrame[p]=std::clamp(size*c.end/1000,cursor[p]+1,size);
+                voiceChoke[p]=c.choke;gain[p]=float(events[p].velocity)/127*c.gain;
+            }
             std::fill_n(left.data(),frames,0);std::fill_n(right.data(),frames,0);
             for(unsigned p=0;p<count;++p)if(gain[p]>0&&!samples[p].empty()){
                 auto& pcm=samples[p];const auto& l=pcm[0];const auto& rr=pcm[pcm.size()-1];
-                for(unsigned i=0;i<frames&&cursor[p]<l.size();++i,++cursor[p]){
+                for(unsigned i=0;i<frames&&cursor[p]<endFrame[p];++i,++cursor[p]){
                     left[i]+=l[cursor[p]]*gain[p];right[i]+=rr[cursor[p]]*gain[p];
                 }
-                if(cursor[p]>=l.size())gain[p]=0;
+                if(cursor[p]>=endFrame[p])gain[p]=0;
             }
             for(unsigned i=0;i<frames;++i){left[i]=std::clamp(left[i],-1.f,1.f);right[i]=std::clamp(right[i],-1.f,1.f);}
             obs_source_audio a{};a.data[0]=reinterpret_cast<uint8_t*>(left.data());a.data[1]=reinterpret_cast<uint8_t*>(right.data());
@@ -148,7 +178,7 @@ void* create(obs_data_t* s,obs_source_t* source){
         auto p=std::make_unique<PadSource>(source);p->update(s);
         auto* h=obs_source_get_proc_handler(source);
         proc_handler_add(h,"void hyperdsp_pad_trigger_v1(int pad, int velocity, out bool accepted)",[](void* v,calldata_t* d){calldata_set_bool(d,"accepted",static_cast<PadSource*>(v)->trigger(calldata_int(d,"pad"),calldata_int(d,"velocity")));},p.get());
-        proc_handler_add(h,"void hyperdsp_pad_status_v1(int pad, out bool ready)",[](void* v,calldata_t* d){auto& p=*static_cast<PadSource*>(v);auto i=calldata_int(d,"pad");std::lock_guard lock(p.mutex);calldata_set_bool(d,"ready",i>=0&&i<count&&p.ready[i]);},p.get());
+        proc_handler_add(h,"void hyperdsp_pad_status_v1(int pad, out bool ready)",[](void* v,calldata_t* d){auto& p=*static_cast<PadSource*>(v);auto i=calldata_int(d,"pad");std::lock_guard lock(p.mutex);calldata_set_bool(d,"ready",i>=0&&i<padsPerBank&&p.ready[p.bank*padsPerBank+unsigned(i)]);},p.get());
         proc_handler_add(h,"void hyperdsp_instrument_midi_v1(int status, int data1, int data2, out bool accepted)",[](void* v,calldata_t* d){calldata_set_bool(d,"accepted",static_cast<PadSource*>(v)->midi(calldata_int(d,"status"),calldata_int(d,"data1"),calldata_int(d,"data2")));},p.get());
         proc_handler_add(h,"void hyperdsp_pad_learn_v1(int pad, out bool accepted)",[](void* v,calldata_t* d){calldata_set_bool(d,"accepted",static_cast<PadSource*>(v)->learn(calldata_int(d,"pad")));},p.get());
         proc_handler_add(h,"void hyperdsp_pad_learning_v1(out int pad)",[](void* v,calldata_t* d){calldata_set_int(d,"pad",static_cast<PadSource*>(v)->learningPad());},p.get());
@@ -176,16 +206,46 @@ void destroy(void* p){delete static_cast<PadSource*>(p);}
 void update(void* p,obs_data_t* s){static_cast<PadSource*>(p)->update(s);}
 void deactivate(void* p){static_cast<PadSource*>(p)->stop();}
 const char* name(void*){return "HyperDSP Sound Pad";}
-void defaults(obs_data_t* s){for(unsigned i=0;i<count;++i){const auto key=std::to_string(i);obs_data_set_default_int(s,("midi_note_"+key).c_str(),36+i);obs_data_set_default_int(s,("midi_channel_"+key).c_str(),0);}}
+void defaults(obs_data_t* s){
+    obs_data_set_default_int(s,"pad_bank",0);
+    for(unsigned i=0;i<count;++i){const auto key=std::to_string(i);
+        obs_data_set_default_int(s,("midi_note_"+key).c_str(),36+i%padsPerBank);
+        obs_data_set_default_int(s,("midi_channel_"+key).c_str(),0);
+        obs_data_set_default_double(s,("pad_gain_"+key).c_str(),1.);
+        obs_data_set_default_int(s,("pad_start_"+key).c_str(),0);
+        obs_data_set_default_int(s,("pad_end_"+key).c_str(),1000);
+        obs_data_set_default_int(s,("pad_choke_"+key).c_str(),0);
+    }
+}
+bool bankVisibility(obs_properties_t* props,obs_property_t*,obs_data_t* settings){
+    const auto selected=std::clamp<int64_t>(obs_data_get_int(settings,"pad_bank"),0,bankCount-1);
+    for(unsigned b=0;b<bankCount;++b)if(auto* group=obs_properties_get(props,("bank_"+std::to_string(b)).c_str()))obs_property_set_visible(group,b==selected);
+    return true;
+}
 obs_properties_t* properties(void* p){
     auto* props=obs_properties_create();
 #ifdef HYPERDSP_WITH_BUILDER
     if(p)obs_properties_add_button2(props,"open_panel","Open Sound Pad dock",[](obs_properties_t*,obs_property_t*,void* v){hyperdsp::show_sound_pad(static_cast<PadSource*>(v)->source);return false;},p);
 #endif
-    for(unsigned i=0;i<count;++i){auto key="pad_"+std::to_string(i);auto label="Pad "+std::to_string(i+1);obs_properties_add_path(props,key.c_str(),label.c_str(),OBS_PATH_FILE,"WAV (*.wav)",nullptr);}
-    auto* midi=obs_properties_create();
-    for(unsigned i=0;i<count;++i){auto key=std::to_string(i),label="Pad "+std::to_string(i+1);obs_properties_add_int(midi,("midi_note_"+key).c_str(),(label+" note (-1 = off)").c_str(),-1,127,1);obs_properties_add_int(midi,("midi_channel_"+key).c_str(),(label+" channel (0 = any)").c_str(),0,16,1);}
-    obs_properties_add_group(props,"midi_mapping","MIDI mapping",OBS_GROUP_NORMAL,midi);
+    auto* bank=obs_properties_add_list(props,"pad_bank","Active bank",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+    for(unsigned b=0;b<bankCount;++b)obs_property_list_add_int(bank,std::string(1,char('A'+b)).c_str(),b);
+    for(unsigned b=0;b<bankCount;++b){
+        auto* group=obs_properties_create();
+        for(unsigned j=0;j<padsPerBank;++j){
+            const auto i=b*padsPerBank+j;auto key=std::to_string(i),label="Pad "+std::to_string(j+1);
+            obs_properties_add_path(group,("pad_"+key).c_str(),label.c_str(),OBS_PATH_FILE,"WAV (*.wav)",nullptr);
+            obs_properties_add_int(group,("midi_note_"+key).c_str(),(label+" note (-1 = off)").c_str(),-1,127,1);
+            obs_properties_add_int(group,("midi_channel_"+key).c_str(),(label+" channel (0 = any)").c_str(),0,16,1);
+            obs_properties_add_float(group,("pad_gain_"+key).c_str(),(label+" gain").c_str(),0,2,.01);
+            obs_properties_add_int(group,("pad_start_"+key).c_str(),(label+" trim start (‰)").c_str(),0,999,1);
+            obs_properties_add_int(group,("pad_end_"+key).c_str(),(label+" trim end (‰)").c_str(),1,1000,1);
+            obs_properties_add_int(group,("pad_choke_"+key).c_str(),(label+" choke group (0 = off)").c_str(),0,16,1);
+        }
+        auto key="bank_"+std::to_string(b),label="Bank "+std::string(1,char('A'+b));
+        auto* section=obs_properties_add_group(props,key.c_str(),label.c_str(),OBS_GROUP_NORMAL,group);obs_property_set_visible(section,b==0);
+    }
+    obs_property_set_modified_callback(bank,bankVisibility);
+    if(p){auto* settings=obs_source_get_settings(static_cast<PadSource*>(p)->source);bankVisibility(props,bank,settings);obs_data_release(settings);}
     return props;
 }
 }

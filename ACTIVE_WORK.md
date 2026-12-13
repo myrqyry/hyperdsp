@@ -249,3 +249,26 @@ reported leaks in each isolated host. Checksum-verified prior packages
 backed up on Windows SSD; evidence under loam-experiments/sound-pad.EUOR4B.
 Physical APC input and Windows/macOS runtime unqualified. Banks, slicing, trigger
 modes, quantization and performance recording remain follow-up work.
+
+## 2026-12-12 — Sound Pad performance banks and trim
+
+Four 16-slot banks, existing slot keys 0–15 preserved as bank A. Active
+bank persisted; note/channel learn is bank-local and cancels on bank
+change. Already accepted hits continue across bank switches without
+sample reload. Per-slot gain, nondestructive start/end trim, and 16
+source-wide choke groups apply on the next hit. Same-block choke uses
+arrival order; same-slot hits still coalesce. Shared decoded budget
+64 MiB; changing assignments rebuilds the loaded set. Dock exposes
+bank selection and Pad settings; asynchronous file/download assignment
+captures the original absolute slot. No destructive sample changes.
+
+Real libobs RED missing bank/trim path; GREEN 2400 frames at .125 peak,
+choke, bank A mapping, cross-bank tail, canceled learn, empty C/D.
+Native source-panel RED missing selector; GREEN staged and installed
+20/20 with actual trim playback, menu settings, cross-bank Soundcn
+download and audio. Staged MIDI 13/13 and Unscene 6/6. Installed host
+zero reported leaks. Prior module backed up with verified checksum
+on Windows SSD, evidence under loam-experiments/sound-pad.EUOR4B.
+Full 129-test regression run initiated; result not yet recorded.
+Physical APC and cross-platform qualification remain open. Automatic
+chopping, gate/toggle/loop, repeat and recording are not implemented.
