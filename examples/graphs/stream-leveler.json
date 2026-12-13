@@ -1,0 +1,136 @@
+{
+  "schema": 1,
+  "nodes": [
+    {
+      "effect": "native:hyperdsp_native_filter:2",
+      "params": {
+        "frequency": 35,
+        "stages": 2,
+        "alignment": 1
+      },
+      "inputs": [
+        {
+          "source": -1,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_native_filter:6",
+      "params": {
+        "frequency": 85,
+        "gain_db": 0
+      },
+      "inputs": [
+        {
+          "source": 0,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_native_filter:5",
+      "params": {
+        "frequency": 3000,
+        "q": 1.2,
+        "gain_db": 1
+      },
+      "inputs": [
+        {
+          "source": 1,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_dynamics_filter:1",
+      "params": {
+        "threshold": -20,
+        "ratio": 3.5,
+        "knee": 6,
+        "attack": 8,
+        "release": 120,
+        "makeup": 4
+      },
+      "inputs": [
+        {
+          "source": 2,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_dynamics_filter:4",
+      "params": {
+        "threshold": -2,
+        "release": 100
+      },
+      "inputs": [
+        {
+          "source": 3,
+          "weight": 1
+        }
+      ]
+    }
+  ],
+  "output": 4,
+  "controls": [
+    {
+      "id": "sl_clarity",
+      "name": "Voice clarity",
+      "default": 0.25,
+      "bindings": [
+        {
+          "node": 0,
+          "parameter": "frequency",
+          "low": 35,
+          "high": 75
+        },
+        {
+          "node": 2,
+          "parameter": "gain_db",
+          "low": 0,
+          "high": 4
+        }
+      ]
+    },
+    {
+      "id": "sl_bass",
+      "name": "Bass boost",
+      "default": 0,
+      "bindings": [
+        {
+          "node": 1,
+          "parameter": "gain_db",
+          "low": 0,
+          "high": 5.5
+        }
+      ]
+    },
+    {
+      "id": "sl_level",
+      "name": "Leveling",
+      "default": 0.5,
+      "bindings": [
+        {
+          "node": 3,
+          "parameter": "threshold",
+          "low": -12,
+          "high": -28
+        },
+        {
+          "node": 3,
+          "parameter": "ratio",
+          "low": 2,
+          "high": 5
+        },
+        {
+          "node": 3,
+          "parameter": "makeup",
+          "low": 0,
+          "high": 8
+        }
+      ]
+    }
+  ]
+}

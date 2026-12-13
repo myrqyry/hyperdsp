@@ -23,7 +23,7 @@ int main(int argc,char** argv){
     auto* source=obs_source_create("preset_test_source","Preset test",nullptr,nullptr);
     auto* filter=obs_source_create_private("hyperdsp_graph_filter","Graph",nullptr);
     obs_source_filter_add(source,filter);
-    std::set<std::string> expected={"parallel-color","vowel-space","voice-foundation","parallel-punch","radio-transmission","tape-echo","envelope-wah","rhythmic-pulse","spectral-dream","stereo-chorus","vocal-de-esser"};
+    std::set<std::string> expected={"parallel-color","vowel-space","voice-foundation","parallel-punch","radio-transmission","tape-echo","envelope-wah","rhythmic-pulse","spectral-dream","stereo-chorus","vocal-de-esser","stream-leveler"};
     bool ok=true;unsigned files=0;
     for(auto& entry:std::filesystem::directory_iterator(std::string(argv[2])+"/examples/graphs")){
         if(entry.path().extension()!=".json")continue;
@@ -86,6 +86,30 @@ int main(int argc,char** argv){
             }
             if(delta<.0001)std::cerr<<stem<<" ineffective macro "<<control.id<<" delta="<<delta<<"\n";
             pass=pass&&delta>.0001;
+        }
+        if(stem=="stream-leveler"){
+            // Mixed playback should lift quiet passages without gating them,
+            // but reduce sustained louder passages. Use fresh engines to
+            // exclude gain recovery from a previous test signal.
+            auto level=[&](float amplitude){
+                auto engine=PreparedGraph::prepare(spec,48000,2,error);
+                std::array<std::array<float,256>,2> buf{};float* p[]={buf[0].data(),buf[1].data()};
+                double in=0,out=0;
+                if(!engine)return 0.;
+                for(unsigned block=0;block<256;++block){
+                    for(unsigned j=0;j<256;++j){
+                        float sample=amplitude*std::sin(2*std::numbers::pi*440*(block*256+j)/48000);
+                        buf[0][j]=sample;buf[1][j]=sample*.7f;
+                        if(block>=192)in+=double(sample)*sample;
+                    }
+                    engine->process(p,2,256);
+                    if(block>=192)for(float x:buf[0])out+=double(x)*x;
+                }
+                return std::sqrt(out/in);
+            };
+            const auto quiet=level(.015f),loud=level(.8f);
+            std::printf("STREAM_LEVELER quiet_gain=%g loud_gain=%g\n",quiet,loud);
+            pass=pass&&quiet>1.25&&loud<.8&&loud>.1;
         }
         // Production transaction and generated OBS controls, not just parser validation.
         calldata_t data;calldata_init(&data);calldata_set_string(&data,"graph",raw.c_str());calldata_set_bool(&data,"validate_only",false);

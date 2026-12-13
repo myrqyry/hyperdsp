@@ -310,3 +310,15 @@ multiple rendering sizes, tint, bank persistence, cancel/removal, audio,
 live Soundcn). No reported leaks. Prior package checksum backup and test
 evidence on Windows SSD. Full suite and cross-platform packaging not
 rerun in this slice. No push or APC modifications.
+
+## 2026-12-12 — Stream Leveler preset
+
+Twitcho-inspired mixed playback preset using existing native high-pass,
+85 Hz shelf, 3 kHz presence EQ, compression with makeup gain and -2 dBFS
+sample-peak limiter. No gate, adaptive normalization or added dependency.
+Three coordinated macros; bass boost defaults off. RED preset inventory
+missing entry; GREEN 12/12 preset graphs including production filter apply,
+monitor readback, macro endpoints and 44.1/48/96 kHz mono/stereo checks.
+Default steady 440 Hz fixture quiet gain 1.58799 and loud gain 0.359617.
+Full local CTest 130/130 passed (191.98 s). Synthetic audio tests are not
+listening or real-stream loudness qualification. No install or push.
