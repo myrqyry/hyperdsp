@@ -414,3 +414,12 @@ Evidence Windows loam-experiments/dspark-20261213. Full regression
 started on final binary; receipt separate. No install/push or
 cross-platform qualification. Next DSPark integration work and
 limitations in docs/dspark-integration.md; YAWN roadmap updated.
+
+Final regression: 130/131 full parallel CTest (201.31 s).
+neural-obs rejected one fixture as over its measured callback budget;
+isolated rerun 1/1 passed, including exact dry-path RMS. No causal
+claim about parallel load; intermittent failure is retained in logs.
+All 131 tests have passing evidence, not one clean full run.
+HyperDSP feature commit 39cb9ef; Aftermarket native probe 51bbe6f.
+Pinned upstream whitespace retained unchanged; project changes pass
+git diff --check. Both working trees clean, no live install or push.
