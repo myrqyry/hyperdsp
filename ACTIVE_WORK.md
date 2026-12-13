@@ -242,6 +242,10 @@ half velocity peak .125984, persisted mapping and full-velocity playback.
 Aftermarket native virtual ALSA route RED missing destination, GREEN 13/13
 including actual dock right-click learn, cancellation on hide, old mapping
 rejection and disabling route. Aftermarket configured CTest 61/61.
-Full HyperDSP build/CTest not yet qualified at this checkpoint. Physical
-APC input and Windows/macOS runtime unqualified. Banks, slicing, trigger
+Full configured build and CTest 129/129 (128.25 s), no failures. Installed
+HyperDSP and Aftermarket binaries passed native MIDI 13/13, original
+Soundcn/dock 14/14, Unscene 6/6, and Chip Lab MIDI 28/28 with zero
+reported leaks in each isolated host. Checksum-verified prior packages
+backed up on Windows SSD; evidence under loam-experiments/sound-pad.EUOR4B.
+Physical APC input and Windows/macOS runtime unqualified. Banks, slicing, trigger
 modes, quantization and performance recording remain follow-up work.
