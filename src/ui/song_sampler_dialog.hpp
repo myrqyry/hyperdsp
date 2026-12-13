@@ -103,13 +103,13 @@ class SongSamplerDialog final:public QDialog{
     SampleWaveform* wave_;
     QLabel* info_;
     QDoubleSpinBox *start_,*end_;
-    QSpinBox *root_,*tune_,*attack_,*decay_,*sustain_,*release_;
+    QSpinBox *root_,*tune_,*attack_,*decay_,*sustain_,*release_,*duration_;
     QCheckBox *pitched_,*reverse_,*loop_,*gated_;
     QPushButton* apply_;
     std::function<bool(const SampleSettings&)> commit_;
     SampleSettings settings()const{
         SampleSettings s;s.start=int(std::lround(start_->value()*10));s.end=int(std::lround(end_->value()*10));s.root=root_->value();s.tune=tune_->value();
-        s.attack=attack_->value();s.decay=decay_->value();s.sustain=sustain_->value();s.release=release_->value();
+        s.duration=duration_->value();s.attack=attack_->value();s.decay=decay_->value();s.sustain=sustain_->value();s.release=release_->value();
         s.pitched=pitched_->isChecked();s.reverse=reverse_->isChecked();s.loop=loop_->isChecked();s.gated=gated_->isChecked();return s;
     }
     void sync(){
@@ -138,11 +138,13 @@ public:
             auto* w=new QDoubleSpinBox;w->setObjectName(id);w->setDecimals(1);w->setSingleStep(.1);w->setRange(min,max);w->setValue(value/10.);w->setSuffix(" %");return w;
         };
         start_=trim("songSampleStart",0,99.9,s.start);end_=trim("songSampleEnd",.1,100,s.end);
+        duration_=spin("songSampleDuration",50,200,s.duration,"%");
+        duration_->setToolTip("Prepare the trimmed sample at this duration without changing its pitch. Transpose and note pitch still change playback speed.");
         root_=spin("songSampleRoot",0,127,s.root);tune_=spin("songSampleTune",-24,24,s.tune," st");
         pitched_=check("songSamplePitched","Follow piano roll pitch",s.pitched);
         reverse_=check("songSampleReverse","Reverse",s.reverse);gated_=check("songSampleGated","Follow note length",s.gated);
         loop_=check("songSampleLoop","Loop trimmed region",s.loop);
-        p->addRow("Start",start_);p->addRow("End",end_);p->addRow("Root MIDI note",root_);p->addRow("Transpose",tune_);
+        p->addRow("Start",start_);p->addRow("End",end_);p->addRow("Duration (pitch preserved)",duration_);p->addRow("Root MIDI note",root_);p->addRow("Transpose",tune_);
         p->addRow(pitched_);p->addRow(reverse_);p->addRow(gated_);p->addRow(loop_);
         controls->addWidget(playback,1);
         auto* env=new QGroupBox("Amplitude envelope");auto* e=new QFormLayout(env);
@@ -154,11 +156,11 @@ public:
         auto* footer=new QHBoxLayout;auto* reset=new QPushButton("Reset");auto* cancel=new QPushButton("Cancel");apply_=new QPushButton("Apply to draft");apply_->setObjectName("songSampleApply");
         footer->addWidget(reset);footer->addStretch();footer->addWidget(cancel);footer->addWidget(apply_);main->addLayout(footer);
         for(auto* w:{start_,end_})connect(w,&QDoubleSpinBox::valueChanged,this,[this](double){sync();});
-        for(auto* w:{root_,tune_,attack_,decay_,sustain_,release_})connect(w,&QSpinBox::valueChanged,this,[this](int){sync();});
+        for(auto* w:{root_,tune_,attack_,decay_,sustain_,release_,duration_})connect(w,&QSpinBox::valueChanged,this,[this](int){sync();});
         for(auto* w:{pitched_,reverse_,gated_,loop_})connect(w,&QCheckBox::toggled,this,[this](bool){sync();});
         wave_->setEdit([this](bool start,int v){if(start)start_->setValue(v/10.);else end_->setValue(v/10.);});
         connect(reset,&QPushButton::clicked,this,[this]{
-            start_->setValue(0);end_->setValue(100);root_->setValue(60);tune_->setValue(0);
+            start_->setValue(0);end_->setValue(100);root_->setValue(60);tune_->setValue(0);duration_->setValue(100);
             attack_->setValue(0);decay_->setValue(0);sustain_->setValue(100);release_->setValue(0);
             pitched_->setChecked(false);reverse_->setChecked(false);gated_->setChecked(false);loop_->setChecked(false);sync();
         });

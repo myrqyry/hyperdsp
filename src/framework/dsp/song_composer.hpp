@@ -182,20 +182,22 @@ inline std::string encode_song(const Song& s){
     const bool hasClap=std::any_of(s.tracks.begin(),s.tracks.end(),[](const auto& t){return t.engine==clap_engine_id;});
     const bool hasPatch=std::any_of(s.tracks.begin(),s.tracks.end(),[](const auto& t){return !t.clap_params.empty();});
     const bool hasState=std::any_of(s.tracks.begin(),s.tracks.end(),[](const auto& t){return t.clap_state.has_value();});
-    auto* root=json_object();json_object_set_new(root,"schema",json_integer(hasState?10:hasPatch?9:hasClap?8:hasShapes?7:6));json_object_set_new(root,"bpm",json_integer(s.bpm));json_object_set_new(root,"bars",json_integer(s.bars));json_object_set_new(root,"swing",json_integer(s.swing));
+    const bool hasWarp=std::any_of(s.tracks.begin(),s.tracks.end(),[](const auto& t){return t.sample.duration!=100;});
+    auto* root=json_object();json_object_set_new(root,"schema",json_integer(hasWarp?11:hasState?10:hasPatch?9:hasClap?8:hasShapes?7:6));json_object_set_new(root,"bpm",json_integer(s.bpm));json_object_set_new(root,"bars",json_integer(s.bars));json_object_set_new(root,"swing",json_integer(s.swing));
     auto* tracks=json_array();auto* patterns=json_array();auto* order=json_array();
     json_object_set_new(root,"tracks",tracks);json_object_set_new(root,"patterns",patterns);json_object_set_new(root,"order",order);
     for(auto t:s.tracks){
         auto* track=json_pack("[iiisi bb]",int(t.engine),int(t.preset),int(t.volume),t.sample_path.c_str(),t.pan,int(t.mute),int(t.solo));
         const auto& x=t.sample;
         json_array_append_new(track,json_pack("[iiiiiiiibbbb]",x.start,x.end,x.root,x.tune,x.attack,x.decay,x.sustain,x.release,int(x.pitched),int(x.reverse),int(x.loop),int(x.gated)));
-        if(hasClap)json_array_append_new(track,json_string(t.clap_id.c_str()));
-        if(hasPatch||hasState){
+        if(hasWarp)json_array_append_new(json_array_get(track,7),json_integer(x.duration));
+        if(hasClap||hasWarp)json_array_append_new(track,json_string(t.clap_id.c_str()));
+        if(hasPatch||hasState||hasWarp){
             auto* params=json_array();
             for(auto [id,value]:t.clap_params)json_array_append_new(params,json_pack("[If]",static_cast<json_int_t>(id),value));
             json_array_append_new(track,params);
         }
-        if(hasState)json_array_append_new(track,t.clap_state?json_string(encode_clap_state(*t.clap_state).c_str()):json_null());
+        if(hasState||hasWarp)json_array_append_new(track,t.clap_state?json_string(encode_clap_state(*t.clap_state).c_str()):json_null());
         json_array_append_new(tracks,track);
     }
     for(auto p:s.order)json_array_append_new(order,json_integer(p));
@@ -204,7 +206,7 @@ inline std::string encode_song(const Song& s){
         for(auto& t:p){auto* row=json_array();json_array_append_new(pattern,row);
             for(auto v:t)json_array_append_new(row,json_pack("[iiii]",v.note,v.velocity,v.length,int(v.chord)));}
     }
-    if(hasShapes||hasClap){
+    if(hasShapes||hasClap||hasWarp){
         auto* shapes=json_array();json_object_set_new(root,"shapes",shapes);
         for(unsigned p=0;p<song_patterns;++p)for(unsigned t=0;t<song_tracks;++t){
             const auto& sketch=s.shapes[p][t];if(sketch==ShapeSketch{})continue;
@@ -223,7 +225,7 @@ inline bool decode_song(std::string_view bytes,Song& result){
     auto integer=[](json_t* v,int lo,int hi,int& out){if(!json_is_integer(v))return false;auto n=json_integer_value(v);if(n<lo||n>hi)return false;out=int(n);return true;};
     auto array=[](json_t* v,unsigned n){return json_is_array(v)&&json_array_size(v)==n;};
     Song candidate;int n=0,schema=0;
-    if(!integer(json_object_get(root,"schema"),1,10,schema)||!integer(json_object_get(root,"bpm"),40,300,n))return false;
+    if(!integer(json_object_get(root,"schema"),1,11,schema)||!integer(json_object_get(root,"bpm"),40,300,n))return false;
     candidate.bpm=unsigned(n);if(!integer(json_object_get(root,"bars"),1,song_bars,n))return false;candidate.bars=unsigned(n);
     if(schema>=4){if(!integer(json_object_get(root,"swing"),0,100,n))return false;candidate.swing=unsigned(n);}
     auto* tracks=json_object_get(root,"tracks");auto* patterns=json_object_get(root,"patterns");auto* order=json_object_get(root,"order");
@@ -264,13 +266,14 @@ inline bool decode_song(std::string_view bytes,Song& result){
         }
         if(schema>=6){
             auto* x=json_array_get(t,7);auto& v=candidate.tracks[i].sample;
-            if(!array(x,12)||!integer(json_array_get(x,0),0,999,v.start)||!integer(json_array_get(x,1),1,1000,v.end)||
+            if(!array(x,schema>=11?13:12)||!integer(json_array_get(x,0),0,999,v.start)||!integer(json_array_get(x,1),1,1000,v.end)||
                 !integer(json_array_get(x,2),0,127,v.root)||!integer(json_array_get(x,3),-24,24,v.tune)||
                 !integer(json_array_get(x,4),0,2000,v.attack)||!integer(json_array_get(x,5),0,2000,v.decay)||
                 !integer(json_array_get(x,6),0,100,v.sustain)||!integer(json_array_get(x,7),0,2000,v.release))return false;
             for(unsigned j=8;j<12;++j)if(!json_is_boolean(json_array_get(x,j)))return false;
             v.pitched=json_is_true(json_array_get(x,8));v.reverse=json_is_true(json_array_get(x,9));
             v.loop=json_is_true(json_array_get(x,10));v.gated=json_is_true(json_array_get(x,11));
+            if(schema>=11&&!integer(json_array_get(x,12),50,200,v.duration))return false;
         }
     }
     for(unsigned i=0;i<song_bars;++i){if(!integer(json_array_get(order,i),0,song_patterns-1,n))return false;candidate.order[i]=unsigned(n);}

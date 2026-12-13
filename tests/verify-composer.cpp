@@ -249,6 +249,36 @@ int main(int argc,char** argv){
         settings.tracks[0].sample.start=750;if(valid_song(settings))return 92;
         std::puts("COMPOSER_SAMPLER trim/pitch/reverse/loop/ADSR and persistence pass");
     }
+    {
+        SampleSettings warp;warp.start=250;warp.end=750;warp.duration=150;
+        Song project;project.tracks[0]={sample_engine_id,0,100,platform::utf8_path(file)};
+        project.tracks[0].sample=warp;Song restored;
+        if(!decode_song(encode_song(project),restored)||restored!=project)return 160;
+        SampleInstrument warped(platform::utf8_path(file),48000,1.f,warp);
+        warped.midi({0x90,60,127});
+        std::vector<float> l(12000),r(12000);warped.render(l.data(),r.data(),12000);
+        int crossings=0;for(unsigned i=1;i<9000;++i)if(l[i-1]<0&&l[i]>=0)++crossings;
+        if(crossings<78||crossings>87||rms(l,7000,8500)<.08||rms(l,9000,12000)!=0)return 161;
+        SampleInstrument split(platform::utf8_path(file),48000,1.f,warp);
+        split.midi({0x90,60,127});std::vector<float> a(12000),b(12000);
+        for(unsigned i=0;i<12000;){auto n=std::min(317u,12000-i);split.render(a.data()+i,b.data()+i,n);i+=n;}
+        if(a!=l||b!=r)return 162;
+        project.bars=1;project.patterns[0][0][0]={60,127};
+        for(unsigned t=1;t<song_tracks;++t)project.tracks[t].volume=0;
+        SongPlayer player(project,48000),other(project,48000);
+        player.start(0,false);other.start(0,false);
+        auto sequenced=render(player,12000,317);
+        if(sequenced!=render(other,12000,1)||rms(sequenced,7000,8500)<.01||rms(sequenced,9000,12000)!=0)return 164;
+        std::string wav;
+        if(!render_song_wav(project,48000,[&](std::string_view v){wav+=v;return true;},[](uint64_t,uint64_t){return true;})||wav.size()<44+12000*4)return 165;
+        for(unsigned i=0;i<12000;++i){
+            auto value=uint16_t(uint8_t(wav[44+4*i]))|uint16_t(uint8_t(wav[45+4*i]))<<8;
+            if(int16_t(value)!=int16_t(std::lround(sequenced[i]*32767.f)))return 166;
+        }
+        project.tracks[0].sample.duration=201;if(valid_song(project))return 163;
+        std::puts("COMPOSER_WARP_SEQUENCE_EXPORT live pattern and offline WAV parity pass");
+        std::printf("COMPOSER_WARP 9000 frames, %d cycles, exact partition and persistence pass\n",crossings);
+    }
     Song sample;sample.tracks[0]={sample_engine_id,0,100,platform::utf8_path(file)};sample.patterns[0][0][0]={60,127};sample.patterns[0][0][4]={60,127};
     Song copy;
     if(!decode_song(encode_song(sample),copy)||copy!=sample)return 10;

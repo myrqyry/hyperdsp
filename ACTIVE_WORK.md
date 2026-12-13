@@ -584,3 +584,36 @@ reported leaks. Evidence Windows loam-experiments/dspark-beat-loop-20261213.
 New work local only, not installed/pushed; full suite not rerun on
 this new build. Next Composer clip warp and independent quantized
 launching; earlier spectral and tempo dialog tests remain open.
+
+## 2026-12-13 — Install/push exact beat loops, then Composer sampler warp
+
+User requested install, push, then continue. Verified staged build ID
+and native 32/32 receipt for 027a3f6. Verified rollback tar at
+Windows loam-experiments/dspark-beat-loop-20261213/rollback.eNZ46m;
+installed all 436 staged files and compared SHA256 digests.
+Installed module SHA256:
+f89ae5de036b6f7109cc0aa9a2014dbb893ee873936a4b20512668138d257113.
+Guarded git push succeeded, remote main verified at 027a3f6.
+No normal OBS launch/restart or scene/config changes. Serial full
+133-test regression started on that exact original build; receipt
+separate. New work uses an isolated Windows-drive build.
+
+Composer/Sequencer sampler now has per-track pitch-preserving duration
+50–200% in the existing waveform editor, draft Apply/Save semantics,
+schema 11 for non-unity settings (1–10 default to 100%; unity keeps
+existing schema selection). Original trim then shared offline DSPark
+stretch at instrument construction, 16 MiB retained prepared PCM
+limit per sample track, no DSP added to note render. Existing
+pitch/transpose still changes speed; no ongoing tempo tracking,
+independent clips, loop-seam preparation or musical listening claim.
+RED missing duration setting; GREEN actual 9000-frame 150% trimmed
+stereo sample at 48 kHz, 82 cycles, identical partitions, schema
+round-trip and invalid-range rejection. Sequenced pattern and offline
+WAV export PCM parity pass. Fresh isolated CMake native build,
+final focused 12/12 including composer-obs native UI duration/draft
+save, shape, MIDI import, CLAP song and all Sound Pad regressions.
+Initial isolated run omitted CLAP probe/fixture; final run built them
+and passed. Logs and build Windows loam-experiments/dspark-composer-warp-20261213.
+Continuation local only, no installation/push, no full new-build
+suite or cross-platform qualification. Next independent clip launch
+grid, shared transport quantization and follow actions.

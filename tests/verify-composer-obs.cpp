@@ -334,8 +334,9 @@ int main(int argc,char** argv){
         auto* end=editor->findChild<QDoubleSpinBox*>("songSampleEnd");
         auto* reverse=editor->findChild<QCheckBox*>("songSampleReverse");
         auto* tune=editor->findChild<QSpinBox*>("songSampleTune");
+        auto* duration=editor->findChild<QSpinBox*>("songSampleDuration");
         auto* apply=editor->findChild<QPushButton*>("songSampleApply");
-        if(!wave||!info||!pitch||!start||!end||!reverse||!tune||!apply)return 10;
+        if(!wave||!info||!pitch||!start||!end||!reverse||!tune||!duration||!apply)return 10;
         for(unsigned i=0;i<200&&!info->text().contains("seconds");++i)events.qWait(10);
         ok=info->text().contains("seconds")&&ok;
         // Move trim marker using the actual painted control.
@@ -347,11 +348,11 @@ int main(int argc,char** argv){
         ok=ok&&wave->focusPolicy()==Qt::StrongFocus;
         events.keyClick(wave,Qt::Key_Right);ok=ok&&std::abs(start->value()-oldTrim-.1)<.0001;
         events.keyClick(wave,Qt::Key_Period);events.keyClick(wave,Qt::Key_Left);ok=ok&&std::abs(end->value()-99.9)<.0001;
-        start->setValue(10);end->setValue(90);pitch->setChecked(true);reverse->setChecked(true);tune->setValue(0);
+        start->setValue(10);end->setValue(90);pitch->setChecked(true);reverse->setChecked(true);tune->setValue(0);duration->setValue(150);
         auto before=read();apply->click();events.qWait(50);
         ok=read()==before&&ok; // editor Apply changes the draft, not the source
         btn("songSave")->click();auto shaped=read().tracks[0].sample;
-        ok=shaped.start==100&&shaped.end==900&&shaped.pitched&&shaped.reverse&&ok;
+        ok=shaped.start==100&&shaped.end==900&&shaped.pitched&&shaped.reverse&&shaped.duration==150&&ok;
         std::printf("COMPOSER_SAMPLER_UI waveform/trim/draft=%d\n",ok);
     }
     // Isolate the sample from the existing FM layer.

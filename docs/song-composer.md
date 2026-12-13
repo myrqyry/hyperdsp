@@ -529,9 +529,12 @@ either trim marker or enter normalized 0–1000 positions. The
 selected region is non-destructive. Follow piano roll pitch enables
 chromatic playback relative to the chosen MIDI root; transpose is
 available independently (-24 to +24 semitones). Reverse changes the
-direction of sample playback. Playback uses fractional linear
-interpolation, not independent pitch/time stretching or bandlimited
-pitch conversion.
+direction of sample playback. Playback uses fractional linear interpolation for transposition;
+**Duration (pitch preserved)** independently prepares the selected
+trim at 50–200% using the same DSPark offline phase vocoder as
+Sound Pad. Default 100% uses the original path. Note pitch and
+transpose still change playback speed; stretch is not a continuous
+warp or bandlimited pitch converter.
 
 Follow note length enables gate-controlled playback and release.
 Loop repeats the trimmed region while the gate or release is active;
@@ -550,7 +553,16 @@ Save/Play or native OK commits the song. Changing sample controls requires a
 player rebuild and stops playback on Save. Replacing the WAV resets
 the sampler controls. The editor rejects a stale channel/path/settings
 snapshot. Schema 6 stores bounded sampler controls; schema 1–5
-load with original one-shot behavior. No new external dependencies.
+load with original one-shot behavior. Schema 11 adds non-unity
+sample duration; schemas 1–10 default to 100%. Songs with all
+unity durations retain their previous schema selection. The
+original WAV is unchanged. Preparation happens when the player
+is constructed, on the existing worker (or offline export path),
+not on note triggers. Each prepared track has a 16 MiB PCM
+limit; transient decoder/vocoder scratch is excluded. Applying
+settings follows existing draft/save semantics and stops playback.
+No automatic BPM matching, seam preparation, independent clip grid
+or live warping in Composer yet. No new external dependencies.
 
 Core tests check exact reversed and trimmed PCM, octave-duration
 conversion, buffer partition equality, loop sustain, ADSR release,

@@ -1,16 +1,18 @@
 #pragma once
 #include "instrument.hpp"
 #include "wav_audio.hpp"
+#include "pad_stretch.hpp"
 #include "platform/native_library.hpp"
 namespace hyperdsp {
 struct SampleSettings{
     int start=0,end=1000,root=60,tune=0;
     int attack=0,decay=0,sustain=100,release=0;
     bool pitched=false,reverse=false,loop=false,gated=false;
+    int duration=100;
     bool operator==(const SampleSettings&)const=default;
 };
 inline bool valid_sample_settings(const SampleSettings& s){
-    return s.start>=0&&s.end<=1000&&s.start<s.end&&s.root>=0&&s.root<=127&&
+    return s.duration>=50&&s.duration<=200&&s.start>=0&&s.end<=1000&&s.start<s.end&&s.root>=0&&s.root<=127&&
         s.tune>=-24&&s.tune<=24&&s.attack>=0&&s.attack<=2000&&s.decay>=0&&s.decay<=2000&&
         s.sustain>=0&&s.sustain<=100&&s.release>=0&&s.release<=2000&&(!s.loop||s.gated);
 }
@@ -56,6 +58,10 @@ public:
         auto size=audio_[0].size();
         first_=std::min(size-1,size*size_t(settings_.start)/1000);
         last_=std::clamp(size*size_t(settings_.end)/1000,first_+1,size);
+        if(settings_.duration!=100){
+            audio_=pad_stretch_pcm(audio_,rate_,first_,last_,unsigned(settings_.duration),16u*1024u*1024u);
+            first_=0;last_=audio_.front().size();
+        }
         panic();
     }
     bool midi(MidiMessage m)override{

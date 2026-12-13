@@ -180,6 +180,22 @@ Evidence Windows SSD: loam-experiments/dspark-beat-loop-20261213.
 Previous selected-region snapshot 68e8351 installed and remote
 verified; this new checkpoint is local only.
 
+## Composer sampler duration
+
+The existing Composer and Sequencer sampler editor gains independent
+50–200% duration, using original trim coordinates and the existing
+offline DSPark preparation function. Prepared PCM is bounded to
+16 MiB per sample track; unity uses the original render path.
+Schema 11 stores non-unity duration, while existing schemas 1–10
+default to 100%. Draft Apply is unchanged; Save/Play rebuilds
+the player. Pitch/transpose, reverse, note gate and envelope remain
+the existing sampler controls, not independently pitch-corrected
+after preparation. No per-track clip launch grid or automatic tempo
+following yet. Independent core fixture passes 9000-frame trimmed
+150% sample, 82 positive crossings at 440 Hz, exact block partitions,
+schema round-trip and invalid range rejection. Native build/test
+evidence is recorded separately.
+
 ## Next increments
 
 1. Complete native spectral preview qualification, add waveform and
