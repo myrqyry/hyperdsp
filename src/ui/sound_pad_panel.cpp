@@ -1,6 +1,12 @@
 #include "sound_pad_panel.hpp"
 #include "../framework/dsp/pad_spectral.hpp"
+#include "../framework/dsp/wav_audio.hpp"
+#include "../platform/native_library.hpp"
 #include "../interop/timeline_tempo.hpp"
+#include <QEventLoop>
+#include <QProgressDialog>
+#include <QDateTime>
+#include <memory>
 #ifdef HYPERDSP_WITH_PAD_SVG
 #include "pad_svg.hpp"
 #endif
@@ -284,11 +290,11 @@ class Panel final:public QWidget{
         const auto initial=read();
         if(restore){
             if(!initial.enabled)return;
-            if(QMessageBox::question(this,"Restore original loop","Use the original sample again? Playback mode stays unchanged. Reloading stops active voices.",
+            if(QMessageBox::question(this,"Restore original loop","Use the original sample without the crossfade? Trim, duration and playback mode stay unchanged. Reloading stops active voices.",
                 QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
         }else{
             if(initial.start!=0||initial.trimEnd!=1000||initial.stretch!=100){
-                QMessageBox::information(this,"Prepare crossfade loop","This option currently requires the full WAV at 100% duration. Your trim and duration have not changed.");return;
+                QMessageBox::information(this,"Prepare crossfade loop","Use Prepare loop region for a trimmed or stretched sample. Your trim and duration have not changed.");return;
             }
             if(!initial.available||initial.rate<=0){
                 QMessageBox::information(this,"Prepare crossfade loop","No suitable loop candidate is available. Wait for sample preparation or try a different WAV.");return;
@@ -306,6 +312,93 @@ class Panel final:public QWidget{
         auto* data=obs_data_create();obs_data_set_bool(data,("pad_loop_seam_"+key).c_str(),!restore);
         if(!restore)obs_data_set_int(data,("pad_mode_"+key).c_str(),3);
         obs_source_update(source,data);obs_data_release(data);obs_source_release(source);refresh();
+    }
+    void prepareRegionLoop(int slot){
+        struct State {
+            QString path;
+            int64_t revision=0,start=0,end=1000,percent=100,mode=0;
+            unsigned rate=0;
+            bool seam=false;
+            bool operator==(const State&)const=default;
+        };
+        const auto key=std::to_string(slot);
+        auto read=[&]{
+            State state;
+            auto* source=acquire();if(!source)return state;
+            auto* settings=obs_source_get_settings(source);
+            state.path=QString::fromUtf8(obs_data_get_string(settings,("pad_"+key).c_str()));
+            state.start=obs_data_get_int(settings,("pad_start_"+key).c_str());
+            state.end=obs_data_get_int(settings,("pad_end_"+key).c_str());
+            state.percent=obs_data_get_int(settings,("pad_stretch_"+key).c_str());
+            state.mode=obs_data_get_int(settings,("pad_mode_"+key).c_str());
+            state.seam=obs_data_get_bool(settings,("pad_loop_seam_"+key).c_str());
+            obs_data_release(settings);
+            calldata_t d;calldata_init(&d);calldata_set_int(&d,"slot",slot);
+            if(proc_handler_call(obs_source_get_proc_handler(source),"hyperdsp_pad_loop_preview_v1",&d))
+                state.revision=calldata_int(&d,"revision");
+            calldata_free(&d);obs_source_release(source);
+            obs_audio_info ai{};if(obs_get_audio_info(&ai))state.rate=ai.samples_per_sec;
+            return state;
+        };
+        const auto initial=read();
+        if(initial.path.isEmpty()||!initial.rate){QMessageBox::information(this,"Prepare loop region","Assign a WAV first.");return;}
+        QDialog editor(this);editor.setWindowTitle("Prepare loop region");
+        auto* form=new QFormLayout(&editor);
+        auto* description=new QLabel("Choose an original WAV region and its pitch-preserving duration. Preview the exact repeating period before applying.");
+        description->setWordWrap(true);form->addRow(description);
+        auto* start=new QDoubleSpinBox;start->setObjectName("padLoopRegionStart");
+        auto* end=new QDoubleSpinBox;end->setObjectName("padLoopRegionEnd");
+        for(auto* spin:{start,end}){spin->setDecimals(1);spin->setSingleStep(.1);spin->setSuffix("%");}
+        start->setRange(0,99.9);start->setValue(std::clamp<int64_t>(initial.start,0,999)/10.);
+        end->setRange(start->value()+.1,100);end->setValue(std::clamp<int64_t>(initial.end,1,1000)/10.);
+        connect(start,qOverload<double>(&QDoubleSpinBox::valueChanged),end,[end](double v){end->setMinimum(v+.1);});
+        auto* duration=new QSpinBox;duration->setObjectName("padLoopRegionDuration");duration->setRange(50,200);duration->setSuffix("%");
+        duration->setValue(int(std::clamp<int64_t>(initial.percent,50,200)));
+        form->addRow("Region start",start);form->addRow("Region end",end);form->addRow("Duration",duration);
+        auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);form->addRow(buttons);
+        buttons->button(QDialogButtonBox::Ok)->setText("Preview");
+        connect(buttons,&QDialogButtonBox::accepted,&editor,&QDialog::accept);
+        connect(buttons,&QDialogButtonBox::rejected,&editor,&QDialog::reject);
+        if(editor.exec()!=QDialog::Accepted)return;
+        const unsigned begin=qRound(start->value()*10),finish=qRound(end->value()*10),percent=duration->value();
+        const QFileInfo before(initial.path);
+        const auto fileSize=before.size();const auto modified=before.lastModified();
+        auto fileUnchanged=[&]{const QFileInfo now(initial.path);return now.isFile()&&now.size()==fileSize&&now.lastModified()==modified;};
+        if(read()!=initial||!before.isFile()){QMessageBox::information(this,"Prepare loop region","Sample or settings changed. Try again.");return;}
+        PadLoopPlan plan;QString error;
+        // Decode and analyze only on this explicitly requested preview worker.
+        // Existing playback continues; no source settings are written yet.
+        QProgressDialog progress("Preparing loop preview…",QString(),0,0,this);
+        progress.setWindowTitle("Prepare loop region");progress.setCancelButton(nullptr);
+        progress.setWindowModality(Qt::ApplicationModal);progress.setMinimumDuration(0);
+        progress.setAutoClose(false);progress.setAutoReset(false);
+        QEventLoop loop;
+        std::unique_ptr<QThread> worker(QThread::create([&]{
+            try{
+                auto pcm=load_bounded_wav(platform::native_path(initial.path.toUtf8().constData()),initial.rate,2,false,false,false);
+                pcm=pad_loop_region_pcm(std::move(pcm),initial.rate,begin,finish,percent,64u*1024u*1024u);
+                plan=pad_find_loop(pcm,initial.rate);
+            }catch(const std::exception& e){error=QString::fromUtf8(e.what());}
+        }));
+        connect(worker.get(),&QThread::finished,&loop,&QEventLoop::quit);
+        progress.show();worker->start();loop.exec();worker->wait();
+        const bool cancelled=progress.wasCanceled();progress.close();
+        if(cancelled)return;
+        if(read()!=initial||!fileUnchanged()){QMessageBox::information(this,"Prepare loop region","Sample or settings changed. Try again.");return;}
+        if(!plan.valid()){QMessageBox::information(this,"Prepare loop region",error.isEmpty()?"No suitable seam in this region. Try a longer or different region.":error);return;}
+        const auto message=QString("Region: %1% – %2% at %3% duration\nPrepared region: %4 frames\nOverlap: %5 frames\nRepeating duration: %6 ms (%7 frames)\nSeam cost: %8 (lower is better)\n\nApply this region and select Loop playback? This is not beat-aligned. Reloading stops current voices; the WAV is untouched.")
+            .arg(begin/10.,0,'f',1).arg(finish/10.,0,'f',1).arg(percent)
+            .arg(plan.sourceFrames).arg(plan.fade).arg(1000.*plan.frames()/plan.rate,0,'f',2).arg(plan.frames()).arg(plan.cost,0,'f',4);
+        if(QMessageBox::question(this,"Apply loop region",message,QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
+        if(read()!=initial||!fileUnchanged()){QMessageBox::information(this,"Prepare loop region","Sample or settings changed. Try again.");return;}
+        auto* source=acquire();if(!source)return;
+        auto* settings=obs_data_create();
+        obs_data_set_int(settings,("pad_start_"+key).c_str(),begin);
+        obs_data_set_int(settings,("pad_end_"+key).c_str(),finish);
+        obs_data_set_int(settings,("pad_stretch_"+key).c_str(),percent);
+        obs_data_set_bool(settings,("pad_loop_seam_"+key).c_str(),true);
+        obs_data_set_int(settings,("pad_mode_"+key).c_str(),3);
+        obs_source_update(source,settings);obs_data_release(settings);obs_source_release(source);refresh();
     }
     void matchTempo(int slot){
         struct Snapshot {QString path;int64_t revision=0,stretch=100,start=0,end=1000;double bpm=0,confidence=0,secondary=0;int64_t intervals=0;bool seam=false;};
@@ -466,9 +559,12 @@ class Panel final:public QWidget{
         s=acquire();if(!s)return;
         data=obs_source_get_settings(s);
         const bool seam=obs_data_get_bool(data,("pad_loop_seam_"+key).c_str());
+        const bool changedRegion=qRound(start->value()*10)!=obs_data_get_int(data,("pad_start_"+key).c_str())||
+            qRound(end->value()*10)!=obs_data_get_int(data,("pad_end_"+key).c_str())||
+            stretch->value()!=obs_data_get_int(data,("pad_stretch_"+key).c_str());
         obs_data_release(data);
-        if(seam&&(qRound(start->value()*10)!=0||qRound(end->value()*10)!=1000||stretch->value()!=100)){
-            obs_source_release(s);QMessageBox::information(this,"Pad settings","Restore the original loop before changing trim or duration.");return;
+        if(seam&&changedRegion){
+            obs_source_release(s);QMessageBox::information(this,"Pad settings","Use Prepare loop region to preview new loop bounds or restore the original loop first.");return;
         }
         data=obs_data_create();
         obs_data_set_double(data,("pad_gain_"+key).c_str(),gain->value()/100.);
@@ -502,6 +598,7 @@ class Panel final:public QWidget{
         auto* spectral=menu.addAction("Spectral slice sample…");
         auto* tempo=menu.addAction("Match sample tempo…");
         auto* seam=menu.addAction("Prepare crossfade loop…");
+        auto* region=menu.addAction("Prepare loop region…");
         auto* restore=menu.addAction("Restore original loop…");
         menu.addSeparator();auto* midi=menu.addAction("Learn MIDI note…");auto* cancel=menu.addAction("Cancel MIDI learn");
         auto* clear=menu.addAction("Clear pad");
@@ -515,6 +612,7 @@ class Panel final:public QWidget{
         else if(chosen==spectral)slicePad(slot,true);
         else if(chosen==tempo)matchTempo(slot);
         else if(chosen==seam)prepareLoop(slot,false);
+        else if(chosen==region)prepareRegionLoop(slot);
         else if(chosen==restore)prepareLoop(slot,true);
         else if(chosen==midi&&bank_==selectedBank)learn(i);else if(chosen==cancel)learn(-1);
         else if(chosen==clear)assignPath(slot,QString());

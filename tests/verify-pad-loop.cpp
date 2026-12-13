@@ -34,6 +34,18 @@ int main(){
         bool rejected=false;try{pad_render_loop(pcm,p,1);}catch(const std::invalid_argument&){rejected=true;}
         check(rejected,"budget_rejected");
     }
+    std::vector<std::vector<float>> fixture(1,std::vector<float>(48144));
+    for(size_t i=0;i<fixture[0].size();++i)fixture[0][i]=.3f*std::sin(2*std::numbers::pi*440*i/48000+.7);
+    auto trimmedRegion=pad_loop_region_pcm(fixture,48000,250,750,100,64*1024*1024);
+    check(trimmedRegion[0]==std::vector<float>(fixture[0].begin()+12036,fixture[0].begin()+36108),"exact_region_trim");
+    auto warpedRegion=pad_loop_region_pcm(fixture,48000,250,750,150,64*1024*1024);
+    auto regionPlan=pad_find_loop(warpedRegion,48000);
+    check(warpedRegion[0].size()==36108&&regionPlan.valid()&&regionPlan.sourceFrames==36108&&regionPlan.frames()>35300&&regionPlan.frames()<36108,"warped_region_plan");
+    auto result=pad_render_loop(warpedRegion,regionPlan,64*1024*1024);
+    check(result[0].size()==size_t(regionPlan.frames()),"warped_region_render");
+    bool invalid=false;
+    try{pad_loop_region_pcm(fixture,48000,750,250,100,64*1024*1024);}catch(const std::invalid_argument&){invalid=true;}
+    check(invalid,"reversed_region_rejected");
     std::vector<std::vector<float>> silence(1,std::vector<float>(48000));
     check(!pad_find_loop(silence,48000).valid(),"silence_rejected");
     silence[0][0]=std::numeric_limits<float>::quiet_NaN();

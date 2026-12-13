@@ -521,3 +521,36 @@ Full configured suite started on final build; receipt separate.
 No live install/push. Next: independent user-selected loop bounds,
 trimmed/warped and beat-aligned periods, then Composer clip warp;
 previous spectral/tempo dialog qualification remains open.
+
+Previous whole-WAV loop checkpoint 4d19c10 full configured regression
+completed cleanly: 133/133 (195.88 s).
+
+## 2026-12-13 — Selected and stretched crossfade loop regions
+
+New Prepare loop region action drafts original-file start/end (0.1%
+resolution) and pitch-preserving duration (50–200%), then previews
+the exact shortened repeating period via a separate joined Qt worker
+using the same WAV decoder, region preparation and DSPark search as
+the source. Confirmation saves trim/duration/seam/Loop mode together;
+cancel writes nothing. Revision, path, settings, rate and file
+size/mtime rechecked. No new dependency or render DSP. Prepared
+region 0.25–20 s; original WAV max 10 s, fixed selected start,
+bounded near-end search. Ordinary unprepared trim stays no-reload.
+Restore removes only crossfade; retains selected trim/duration/mode.
+Region settings require explicit preview or restore in dock; unrelated
+pad edits allowed. Preview memory limit does not reserve source
+retained budget; admission may still fail, recover by restore.
+External replacement can change candidate after confirmation/reload.
+No beat alignment, waveform marker GUI or listening qualification.
+
+RED real source rejected trimmed and warped loops. GREEN actual libobs
+half-region and 25–75% at 150% pass; 35,446-frame cycle at 48 kHz with
+zero repeated PCM difference, too-short region rejected and recovery.
+Whole WAV 47,564-frame period remains exact. Core 24/24, focused 4/4.
+Final real isolated OBS/Timeline 28/28 including 4 new region
+preview/cancel/confirmation/period/restore checks; zero reported
+leaks. Separate gain edit on an active prepared region not directly
+exercised. Staged package and evidence Windows SSD:
+loam-experiments/dspark-region-loop-20261213. Previous spectral/tempo
+dialog interaction still open. No live install/push.
+Next: exact beat-aligned prepared periods and Composer clip warp.

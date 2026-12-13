@@ -132,14 +132,38 @@ zero reported leaks. This qualifies the new loop dialog, not the
 previous tempo and spectral dialogs. Evidence Windows SSD:
 loam-experiments/dspark-loop-20261213. No live install or push.
 
+## Selected region loops checkpoint
+
+The quick whole-WAV preparation remains unchanged. The new Prepare
+loop region action edits original-file per-mille start/end and
+50–200% duration in a draft; explicit Preview runs the same bounded
+decoder/region stretch/loop search on a separate Qt worker, then
+confirmation applies trim, duration, seam enable and Loop mode.
+The preview does not change playback or reserve the source's remaining
+PCM budget. The worker is joined before the dialog flow returns.
+File size/mtime and source revision/path/trim/duration/mode/sample
+rate are rechecked. No new dependency or real-time DSP. Restore
+clears only the crossfade, retaining the selected trim and duration.
+Ordinary unprepared trim edits keep their previous no-reload behavior.
+
+Core RED source rejected both trimmed and warped loops; GREEN actual
+libobs 25–75% region at 150% duration produced a 35,446-frame cycle
+at 48 kHz, exact repeated PCM, short-region rejection and recovery.
+The existing whole-WAV 47,564-frame result is unchanged. Independent
+adapter now 24 checks, focused 4/4, plus real native region editor
+cancel/confirm/period equality/restore. No beat-aligned period or
+variable-tempo stretch yet; no actual listening evaluation. See
+sound-pad.md for budget/reload limitations. Evidence Windows SSD:
+loam-experiments/dspark-region-loop-20261213.
+
 ## Next increments
 
 1. Complete native spectral preview qualification, add waveform and
    editable markers, and evaluate on representative musical WAVs.
    Keep the existing envelope detector as an explicit alternative.
 2. Qualify native tempo matching interaction and actual Timeline button.
-   Extend prepared loop search to user-selected starts and trimmed/warped
-   material, add beat-aligned cycle lengths and downbeat/meter analysis.
+   Add beat-aligned cycle lengths and downbeat/meter analysis;
+   optionally add a waveform marker editor and start-seam search.
    Keep exact period preview and bounded worker rendering.
 3. Separate pitch control, then Composer clip warp and independent
    clip launch/follow actions. Keep original sources and local processing.

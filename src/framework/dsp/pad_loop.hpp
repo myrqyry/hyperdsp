@@ -11,7 +11,10 @@ struct PadLoopPlan {
     std::int64_t frames()const noexcept{return valid()?end-fade:0;}
     bool operator==(const PadLoopPlan&)const=default;
 };
-// Fixed start, near-end search. Original decoded WAV only; worker path.
+// Fixed start, near-end search in a prepared region (up to 20 s). Worker path.
+// Trim in original-file per-mille coordinates, then stretch to the chosen
+// duration. Used by preview and playback preparation, never audio callback.
+std::vector<std::vector<float>> pad_loop_region_pcm(std::vector<std::vector<float>>,unsigned rate,unsigned start,unsigned end,unsigned percent,std::size_t budget);
 PadLoopPlan pad_find_loop(const std::vector<std::vector<float>>&,unsigned rate);
 std::vector<std::vector<float>> pad_render_loop(const std::vector<std::vector<float>>&,const PadLoopPlan&,std::size_t budget);
 }

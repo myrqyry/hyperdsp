@@ -12,6 +12,10 @@
 #include <QFile>
 #include <QMessageBox>
 #include <QMenu>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QSpinBox>
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -145,6 +149,50 @@ void run(){
     obs_data_release(loopSettings);
     check("loop_restore_cancel",choose("Restore original loop",false)&&enabled());
     check("loop_restore_confirm",choose("Restore original loop",true)&&!enabled());
+    auto chooseRegion=[&](bool apply){
+        if(!hit)return false;
+        bool edited=false,previewed=false;
+        QTimer watcher;watcher.setInterval(25);
+        int attempts=0;
+        QObject::connect(&watcher,&QTimer::timeout,qApp,[&]{
+            auto* modal=QApplication::activeModalWidget();
+            if(auto* box=qobject_cast<QMessageBox*>(modal)){
+                previewed=box->windowTitle()=="Apply loop region"&&box->text().contains("25.0%")&&box->text().contains("75.0%")&&box->text().contains("35446 frames");
+                if(previewed)box->grab().save(root+"/region-preview.png");
+                watcher.stop();
+                auto* button=box->button(apply&&previewed?QMessageBox::Yes:QMessageBox::Cancel);
+                if(button)button->click();else box->reject();
+            }else if(auto* editor=qobject_cast<QDialog*>(modal)){
+                auto* a=editor->findChild<QDoubleSpinBox*>("padLoopRegionStart");
+                auto* b=editor->findChild<QDoubleSpinBox*>("padLoopRegionEnd");
+                auto* duration=editor->findChild<QSpinBox*>("padLoopRegionDuration");
+                if(a&&b&&duration&&!edited){
+                    a->setValue(25);b->setValue(75);duration->setValue(150);
+                    edited=true;editor->accept();
+                }
+            }
+            if(++attempts>200){watcher.stop();if(auto* dialog=qobject_cast<QDialog*>(modal))dialog->reject();}
+        });
+        QTimer::singleShot(100,qApp,[&]{
+            auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());if(!menu)return;
+            for(auto* item:menu->actions())if(item->text().contains("Prepare loop region")){
+                watcher.start();menu->setActiveAction(item);QTest::keyClick(menu,Qt::Key_Return);return;
+            }
+            menu->close();
+        });
+        QMetaObject::invokeMethod(hit,"customContextMenuRequested",Qt::DirectConnection,Q_ARG(QPoint,QPoint(5,5)));
+        watcher.stop();return edited&&previewed;
+    };
+    auto regionSettings=[&](int start,int end,int duration){
+        auto* d=obs_source_get_settings(source);
+        bool ok=obs_data_get_int(d,"pad_start_0")==start&&obs_data_get_int(d,"pad_end_0")==end&&obs_data_get_int(d,"pad_stretch_0")==duration;
+        obs_data_release(d);return ok;
+    };
+    check("region_preview_cancel",chooseRegion(false)&&!enabled()&&regionSettings(0,1000,100));
+    check("region_preview_confirm",chooseRegion(true)&&enabled()&&regionSettings(250,750,150));
+    for(int i=0;i<100&&!readLoop();++i)QTest::qWait(20);
+    check("region_preview_period_matches",readLoop()==35446);
+    check("region_restore_keeps_trim_and_duration",choose("Restore original loop",true)&&!enabled()&&regionSettings(250,750,150));
     invoke("onStopClicked");panic();obs_source_remove_audio_capture_callback(source,Capture::read,&c);obs_source_remove(source);obs_source_release(source);QTest::qWait(200);finish();
 }
 void event(obs_frontend_event e,void*){if(e==OBS_FRONTEND_EVENT_FINISHED_LOADING)QTimer::singleShot(1800,qApp,run);}

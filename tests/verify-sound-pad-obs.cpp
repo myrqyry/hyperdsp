@@ -224,11 +224,30 @@ int main(int argc,char** argv){
         for(unsigned i=0;i+planLoop.frames<got;++i)error=std::max(error,double(std::abs(c.pcm[i]-c.pcm[i+planLoop.frames])));
     }
     loopOK=loopOK&&started&&error<1e-5;
-    configureLoop(true,500);std::this_thread::sleep_for(400ms);
+    const auto fullLoopCaptured=got;
+    configureLoop(true,500);
+    for(int i=0;i<200&&!ready(0);++i)std::this_thread::sleep_for(20ms);
+    auto trimmedLoop=preview(0);
+    bool trimOK=ready(0)&&trimmedLoop.valid&&trimmedLoop.enabled&&trimmedLoop.frames>23000&&trimmedLoop.frames<24072;
+    auto* region=obs_data_create();obs_data_set_int(region,"pad_start_0",250);obs_data_set_int(region,"pad_end_0",750);
+    obs_data_set_int(region,"pad_stretch_0",150);obs_source_update(source,region);obs_data_release(region);
+    for(int i=0;i<200&&!ready(0);++i)std::this_thread::sleep_for(20ms);
+    auto warpedLoop=preview(0);
+    bool warpOK=ready(0)&&warpedLoop.valid&&warpedLoop.enabled&&warpedLoop.frames>35300&&warpedLoop.frames<36108;
+    started=trigger(0);std::this_thread::sleep_for(100ms);c.captured=0;c.recording=true;
+    std::this_thread::sleep_for(1700ms);c.recording=false;trigger(0);std::this_thread::sleep_for(60ms);
+    got=c.captured.load(std::memory_order_acquire);double regionError=1.;
+    if(warpOK&&got>2*warpedLoop.frames){
+        regionError=0;
+        for(unsigned i=0;i+warpedLoop.frames<got;++i)regionError=std::max(regionError,double(std::abs(c.pcm[i]-c.pcm[i+warpedLoop.frames])));
+    }
+    std::printf("PAD_REGION_LOOP trim=%d warp=%d frames=%lld period_error=%.8f\n",trimOK,warpOK,(long long)warpedLoop.frames,regionError);
+    ok=ok&&trimOK&&warpOK&&started&&regionError<1e-5;
+    configureLoop(true,1);std::this_thread::sleep_for(400ms);
     bool incompatible=!ready(0)&&!trigger(0);
     configureLoop(false,500);for(int i=0;i<200&&!ready(0);++i)std::this_thread::sleep_for(20ms);
     bool recovered=ready(0);
-    std::printf("PAD_LOOP_PREP frames=%lld fade=%lld cost=%.6f period_error=%.7f samples=%u incompatible=%d recovered=%d pass=%d\n",(long long)planLoop.frames,(long long)planLoop.fade,planLoop.cost,error,got,incompatible,recovered,loopOK&&incompatible&&recovered);
+    std::printf("PAD_LOOP_PREP frames=%lld fade=%lld cost=%.6f period_error=%.7f samples=%u incompatible=%d recovered=%d pass=%d\n",(long long)planLoop.frames,(long long)planLoop.fade,planLoop.cost,error,fullLoopCaptured,incompatible,recovered,loopOK&&incompatible&&recovered);
     ok=ok&&loopOK&&incompatible&&recovered;
     obs_source_remove_audio_capture_callback(source,Capture::receive,&c);
     obs_source_dec_active(source);obs_set_output_source(1,nullptr);obs_source_release(source);obs_shutdown();

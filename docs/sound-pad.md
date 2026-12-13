@@ -68,28 +68,47 @@ playback, or cancel without modifying the pad. Playback repeats the
 prepared PCM; it does not search or crossfade in the playback loop.
 The original WAV is unchanged.
 
-This first implementation is for full, unstretched WAVs of 0.25–10 s.
-No arbitrary loop-start search, editable markers, trimmed/stretched
-loop preparation, beat alignment or automatic BPM adjustment yet.
-The resulting period can be shorter than the original, by up to
-approximately 15 ms. A low seam cost is not a guarantee of seamless
-perception on musical material. Silent/unsuitable files have no
-candidate. Search is bounded to 256 coarse and 256 refinement pairs,
-and cached once per distinct path in each preparation pass. The
-prepared PCM counts toward the existing 64 MiB retained budget.
-Candidate search is extra preparation work even for ordinary samples.
+Use **Prepare loop region…** to select the start and end in original
+WAV percentages (0.1% resolution) and a pitch-preserving duration
+(50–200%). This opens a draft-only editor, then prepares a candidate
+on a separate preview worker using the same decoder, trim/stretch
+and seam search as playback preparation. The existing sample stays
+playable while the preview runs. The confirmation shows the requested
+region, stretched region length, crossfade overlap, repeating period
+and seam cost. Confirm to save the selected trim, duration and Loop
+mode together; cancel to keep existing settings. The quick full-WAV
+action remains available for an untrimmed, unstretched pad.
 
-**Restore original loop…** removes the prepared cycle without changing
-playback mode. Restore before editing trim or matching tempo; the dock
-rejects incompatible edits rather than silently changing the period.
-Direct incompatible source settings mark the pad unavailable; restore
-to recover. Assigning a new WAV through the dock or confirming slices
-clears the affected prepared-loop setting. Saved preparation is
-recomputed from the file at load time; replacing a file externally
-can change the candidate. If playback mode is changed later, all modes
-use the prepared cycle until restored. Applying/restoring reloads
-samples and stops active voices. Existing unprepared loops remain
-unchanged by default.
+The original file is limited to 10 s. The prepared region must be
+at least 0.25 s and no more than 20 s. Start is fixed at the beginning
+of that region; end search is within its last 10 ms. The resulting
+period can be shorter than the prepared region by up to about 15 ms.
+No beat alignment, automatic loop-start search, editable waveform
+or guarantee of seamless musical perception. Silent/unsuitable
+regions have no candidate. Search is bounded to 256 coarse and 256
+refinement pairs. The whole-file candidate is cached by path during
+preparation; the enabled region candidate belongs to its own
+path/trim/duration variant. The prepared PCM counts toward the
+64 MiB retained source budget; preview is separately bounded and
+does not reserve remaining source capacity. A valid preview can
+therefore still be unavailable after confirmation if the source's
+retained budget is exhausted. Scratch memory is not included.
+
+**Restore original loop…** removes the crossfade while preserving
+the saved trim, duration and playback mode. It does not undo a
+previously confirmed region edit. Use Prepare loop region to preview
+new bounds, or restore before using ordinary trim/duration editing
+or Match sample tempo. Ordinary gain/appearance/mode edits are
+allowed on prepared regions. Direct source settings can reprepare a
+region without preview; invalid or over-budget results mark the pad
+unavailable. Restore to recover. Assigning a new WAV through the
+dock or confirming slices clears affected prepared-loop settings.
+Preview checks source settings, preparation revision, sample rate
+and file size/modification time before applying. Saved preparation
+is recomputed on load; external file replacement can change the
+candidate. Every playback mode uses the prepared cycle while enabled.
+Applying/restoring reloads samples and stops active voices. Default
+unprepared trim edits still apply on the next hit, without a reload.
 
 ## Automatic tempo matching
 

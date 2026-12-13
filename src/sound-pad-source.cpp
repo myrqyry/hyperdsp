@@ -219,10 +219,15 @@ struct PadSource {
                             try{analysis->second.loop=hyperdsp::pad_find_loop(pcm,r);}
                             catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP] Pad loop analysis: %s",e.what());}
                         }
+                        auto preparedAnalysis=analysis->second;
                         if(prep.seam){
-                            if(prep.percent!=100||prep.start!=0||prep.end!=1000||!analysis->second.loop.valid())
-                                throw std::runtime_error("Prepared loop requires full WAV, 100% duration and a valid seam; disable prepared loop to recover");
-                            pcm=hyperdsp::pad_render_loop(pcm,analysis->second.loop,64*1024*1024-bytes);
+                            if(prep.percent!=100||prep.start!=0||prep.end!=1000){
+                                pcm=hyperdsp::pad_loop_region_pcm(std::move(pcm),r,prep.start,prep.end,prep.percent,64*1024*1024-bytes);
+                                preparedAnalysis.loop=hyperdsp::pad_find_loop(pcm,r);
+                            }
+                            if(!preparedAnalysis.loop.valid())
+                                throw std::runtime_error("No suitable seam for prepared region; disable prepared loop to recover");
+                            pcm=hyperdsp::pad_render_loop(pcm,preparedAnalysis.loop,64*1024*1024-bytes);
                         }else if(prep.percent!=100){
                             const auto size=pcm[0].size();
                             const auto start=size*prep.start/1000;
@@ -232,7 +237,7 @@ struct PadSource {
                         size_t n=pcm.size()*pcm[0].size()*sizeof(float);
                         if(n<=64*1024*1024-bytes){
                             auto sample=std::make_shared<Sample>();
-                            sample->cuts=cuts;sample->analysis=analysis->second;sample->trimmed=prep.percent!=100||prep.seam;
+                            sample->cuts=cuts;sample->analysis=std::move(preparedAnalysis);sample->trimmed=prep.percent!=100||prep.seam;
                             sample->pcm=std::move(pcm);bytes+=n;entry->second=sample;
                             samples[i]=std::move(sample);loaded[i]=true;plans[i]=samples[i]->cuts;spectra[i]=samples[i]->analysis;
                         }
@@ -317,7 +322,9 @@ void* create(obs_data_t* s,obs_source_t* source){
             auto& p=*static_cast<PadSource*>(v);const auto slot=calldata_int(d,"slot");
             std::lock_guard lock(p.mutex);
             const bool valid=slot>=0&&slot<count&&p.ready[unsigned(slot)];
-            const auto plan=valid?p.analyses[unsigned(slot)].loop:hyperdsp::PadLoopPlan{};
+            const bool whole=valid&&p.playback[unsigned(slot)].start==0&&p.playback[unsigned(slot)].end==1000&&p.preparation[unsigned(slot)].percent==100;
+            const bool prepared=valid&&p.preparation[unsigned(slot)].seam;
+            const auto plan=whole||prepared?p.analyses[unsigned(slot)].loop:hyperdsp::PadLoopPlan{};
             calldata_set_bool(d,"available",plan.valid());
             calldata_set_bool(d,"enabled",slot>=0&&slot<count&&p.preparation[unsigned(slot)].seam);
             calldata_set_int(d,"frames",plan.frames());calldata_set_int(d,"end",plan.end);
