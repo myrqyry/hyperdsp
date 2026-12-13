@@ -391,3 +391,26 @@ root cause of the intermittent CLAP failure is not established.
 Aftermarket isolated offline panel 25/25 and virtual ALSA 16/16
 against the final module; zero reported leaks in those hosts and both
 Timeline tempo regression hosts. No production installation or push.
+
+## 2026-12-13 — DSPark first integration: Sound Pad duration
+
+Pinned DSPark v1.9.0 (14a44cff6f58904ab3ad5967ea471c73f590bb3a),
+13 verbatim TimeStretch code headers/inlines plus MIT license.
+Separate adapter TU resolves native SIMD/OBS SIMDe compile conflict.
+Sound Pad 50–200% pitch-preserving duration prepares trimmed PCM;
+unity preserves old path, original WAV and source-relative slice
+coordinates. Shared identical processed variants retain the 64 MiB
+PCM cap (scratch excluded). Changes to warp/warped trim reload the
+source and stop voices, not a live warp or automatic BPM match.
+
+RED actual source ignored duration; GREEN actual OBS 150% 440 Hz
+half-second trim gives 331 cycles, 32757 audible-threshold frames;
+50% and unity pass. Stereo independent core checks exact lengths and
+pitch, invalid geometry/budget/ratio rejection. Focused CTest 2/2;
+Aftermarket native dock 27/27 including confirm/cancel duration and
+slice/audio regression, zero reported leaks. Staged Linux package
+includes verified DSPark license/provenance and native CI inventory.
+Evidence Windows loam-experiments/dspark-20261213. Full regression
+started on final binary; receipt separate. No install/push or
+cross-platform qualification. Next DSPark integration work and
+limitations in docs/dspark-integration.md; YAWN roadmap updated.

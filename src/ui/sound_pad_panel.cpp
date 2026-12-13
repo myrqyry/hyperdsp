@@ -226,6 +226,9 @@ class Panel final:public QWidget{
         auto* start=new QDoubleSpinBox;start->setObjectName("padTrimStart");start->setRange(0,99.9);start->setDecimals(1);start->setSuffix("%");start->setValue(obs_data_get_int(data,("pad_start_"+key).c_str())/10.);
         auto* end=new QDoubleSpinBox;end->setObjectName("padTrimEnd");end->setRange(.1,100);end->setDecimals(1);end->setSuffix("%");end->setValue(obs_data_get_int(data,("pad_end_"+key).c_str())/10.);
         auto* choke=new QSpinBox;choke->setObjectName("padChoke");choke->setRange(0,16);choke->setSpecialValueText("Off");choke->setValue(int(obs_data_get_int(data,("pad_choke_"+key).c_str())));
+        auto* stretch=new QSpinBox;stretch->setObjectName("padStretch");stretch->setRange(50,200);stretch->setSuffix("%");
+        stretch->setValue(int(std::clamp<int64_t>(obs_data_get_int(data,("pad_stretch_"+key).c_str()),50,200)));
+        stretch->setToolTip("Duration of trimmed sample; pitch preserved. Changing duration prepares samples again and stops current voices.");
         auto* mode=new QComboBox;mode->setObjectName("padMode");
         mode->addItems({"One-shot","Gate (hold)","Toggle (start/stop)","Loop (start/stop)"});
         mode->setCurrentIndex(int(std::clamp<int64_t>(obs_data_get_int(data,("pad_mode_"+key).c_str()),0,3)));
@@ -289,7 +292,7 @@ class Panel final:public QWidget{
         obs_data_release(data);
         end->setMinimum(start->value()+.1);
         connect(start,qOverload<double>(&QDoubleSpinBox::valueChanged),end,[end](double v){end->setMinimum(v+.1);});
-        form->addRow("Playback",mode);form->addRow("Gain",gain);form->addRow("Trim start",start);form->addRow("Trim end",end);form->addRow("Choke group",choke);form->addRow("Color",colorRow);form->addRow("Icon",iconRow);form->addRow("",tint);
+        form->addRow("Playback",mode);form->addRow("Duration (pitch preserved)",stretch);form->addRow("Gain",gain);form->addRow("Trim start",start);form->addRow("Trim end",end);form->addRow("Choke group",choke);form->addRow("Color",colorRow);form->addRow("Icon",iconRow);form->addRow("",tint);
         auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
         connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);form->addRow(buttons);
         connect(color,&QLineEdit::textChanged,&dialog,[buttons,color]{buttons->button(QDialogButtonBox::Ok)->setEnabled(color->text().isEmpty()||color->hasAcceptableInput());});
@@ -300,6 +303,7 @@ class Panel final:public QWidget{
         obs_data_set_int(data,("pad_end_"+key).c_str(),qRound(end->value()*10));
         obs_data_set_int(data,("pad_choke_"+key).c_str(),choke->value());
         obs_data_set_int(data,("pad_mode_"+key).c_str(),mode->currentIndex());
+        obs_data_set_int(data,("pad_stretch_"+key).c_str(),stretch->value());
         const auto selectedColor=padColor(color->text());
         obs_data_set_string(data,("pad_color_"+key).c_str(),selectedColor.isValid()?selectedColor.name().toUtf8().constData():"");
         obs_data_set_string(data,("pad_icon_"+key).c_str(),icon->currentData().toString().toUtf8().constData());

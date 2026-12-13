@@ -23,6 +23,36 @@ banks or editing its mapping; hiding the dock releases mouse-held gates.
 Panic, source deactivation and file reload stop all voices. Loop playback
 does not yet crossfade loop seams or fades on stop; discontinuities may click.
 
+## Pitch-preserving sample duration
+
+In **Pad settings… → Duration (pitch preserved)** or source Properties,
+set 50–200% of the trimmed interval's original duration. 100% is the
+default and does not run the phase vocoder. 50% doubles tempo and 200%
+halves tempo; the pitch is retained rather than resampling at another
+playback speed. The DSPark v1.9.0 Studio phase vocoder prepares the
+trimmed interval into PCM on the existing sample preparation worker.
+Trim is in original-file coordinates, so automatic sample chopping still
+uses the original WAV. No changes are made to the file. Equal path,
+trim and duration variants share the prepared buffer; 100% retains
+existing same-path sharing. Original WAVs are limited to ten seconds,
+and stretched playback to at most twenty seconds, within the existing
+64 MiB retained PCM budget. Temporary decoder/vocoder scratch is not
+included in that retained-memory limit.
+
+Editing duration (or trimming a stretched pad) reloads the source's
+sample set, stops current voices and clears queued hits; wait until the
+pad is ready before playing it. No live tempo tracking, seamless
+during-performance warping, separate pitch control or loop seam
+crossfade yet. The Timeline launch grid schedules the prepared PCM
+without running the vocoder in the render loop.
+
+The integration uses a pinned, unmodified subset of DSPark's MIT
+headers (see third_party/dspark/PROVENANCE.md) in a separate compilation
+unit to keep native SIMD headers apart from OBS's SIMDe compatibility
+headers. No plugin adapters or runtime downloads. A 440 Hz mono tone
+and a 440/660 Hz stereo fixture verify duration and pitch; musical
+material quality and non-Linux hosts remain unqualified.
+
 ## Timeline launch quantization
 
 Use **Launch timing** in the Sound Pad dock or source Properties.

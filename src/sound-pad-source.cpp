@@ -2,6 +2,8 @@
 #include <util/platform.h>
 #include "framework/dsp/wav_audio.hpp"
 #include "framework/dsp/pad_slices.hpp"
+#include "framework/dsp/pad_stretch.hpp"
+#include <tuple>
 #include "interop/timeline_tempo.hpp"
 #include <map>
 #include <memory>
@@ -21,11 +23,12 @@ struct Playback {
     float gain=1.f;
     unsigned start=0,end=1000,choke=0,mode=0;
 };
+struct Preparation {unsigned percent=100,start=0,end=1000;bool operator==(const Preparation&)const=default;};
 struct Hit {int velocity=0;uint64_t order=0;unsigned mode=0;double targetMs=0;uint64_t epoch=0;};
 constexpr int noOwner=-1,manualOwner=-2;
 using Clock=std::chrono::steady_clock;
 using Paths=std::array<std::string,count>;
-struct Sample {std::vector<std::vector<float>> pcm;std::string cuts;};
+struct Sample {std::vector<std::vector<float>> pcm;std::string cuts;bool trimmed=false;};
 struct PadSource {
     obs_source_t* source;
     std::mutex mutex;
@@ -34,6 +37,7 @@ struct PadSource {
     std::array<bool,count> ready{};
     std::array<Hit,count> pending{};
     std::array<Playback,count> playback{};
+    std::array<Preparation,count> preparation{};
     unsigned bank=0,quantize=0;uint64_t hitOrder=0;
     hyperdsp::TimelineTempoInterest transport;
     std::array<int,count> notes{},channels{},gateOwner{};
@@ -50,6 +54,7 @@ struct PadSource {
         Paths next;
         std::array<int,count> n{},ch{};
         std::array<Playback,count> controls{};
+        std::array<Preparation,count> prep{};
         for(unsigned i=0;i<count;++i)next[i]=obs_data_get_string(s,("pad_"+std::to_string(i)).c_str());
         for(unsigned i=0;i<count;++i){const auto suffix=std::to_string(i);
             n[i]=int(std::clamp<int64_t>(obs_data_get_int(s,("midi_note_"+suffix).c_str()),-1,127));
@@ -59,7 +64,9 @@ struct PadSource {
             c.start=unsigned(std::clamp<int64_t>(obs_data_get_int(s,("pad_start_"+suffix).c_str()),0,999));
             c.end=unsigned(std::clamp<int64_t>(obs_data_get_int(s,("pad_end_"+suffix).c_str()),c.start+1,1000));
             c.choke=unsigned(std::clamp<int64_t>(obs_data_get_int(s,("pad_choke_"+suffix).c_str()),0,16));
-            c.mode=unsigned(std::clamp<int64_t>(obs_data_get_int(s,("pad_mode_"+suffix).c_str()),0,3));}
+            c.mode=unsigned(std::clamp<int64_t>(obs_data_get_int(s,("pad_mode_"+suffix).c_str()),0,3));
+            const unsigned percent=unsigned(std::clamp<int64_t>(obs_data_get_int(s,("pad_stretch_"+suffix).c_str()),50,200));
+            if(percent!=100)prep[i]={percent,c.start,c.end};}
         obs_audio_info ai{};unsigned r=obs_get_audio_info(&ai)?ai.samples_per_sec:48000;
         if(r<8000||r>192000)return;
         std::lock_guard lock(mutex);
@@ -68,7 +75,8 @@ struct PadSource {
         if(q!=quantize){cancelQueued();quantize=q;transport.configure(q!=0);}
         auto selected=unsigned(std::clamp<int64_t>(obs_data_get_int(s,"pad_bank"),0,bankCount-1));
         if(bank!=selected){bank=selected;learning=-1;}
-        if(next==paths&&r==rate)return;
+        if(next==paths&&r==rate&&prep==preparation)return;
+        preparation=prep;
         paths=std::move(next);rate=r;++revision;ready.fill(false);pending.fill({});gateOwner.fill(noOwner);cv.notify_all();
     }
     void cancelQueued(){
@@ -155,11 +163,11 @@ struct PadSource {
         unsigned r=48000;bool wasActive=false;
         auto next=Clock::now();
         for(;;){
-            Paths draft;uint64_t rev=0;std::array<Hit,count> events{};std::array<Playback,count> controls{};
+            Paths draft;std::array<Preparation,count> draftPrep{};uint64_t rev=0;std::array<Hit,count> events{};std::array<Playback,count> controls{};
             {
                 std::unique_lock lock(mutex);
                 if(closing)return;
-                if(applied!=revision){draft=paths;rev=revision;r=rate;}
+                if(applied!=revision){draft=paths;draftPrep=preparation;rev=revision;r=rate;}
                 else if(!active()){
                     gain.fill(0);pending.fill({});gateOwner.fill(noOwner);wasActive=false;
                     cv.wait_for(lock,std::chrono::milliseconds(20));continue;
@@ -189,17 +197,26 @@ struct PadSource {
                 std::array<bool,count> loaded{};
                 size_t bytes=0;Paths plans;
                 samples.fill(nullptr);
-                std::map<std::string,std::shared_ptr<const Sample>> cache;
+                std::map<std::tuple<std::string,unsigned,unsigned,unsigned>,std::shared_ptr<const Sample>> cache;
                 for(unsigned i=0;i<count;++i){
                     if(draft[i].empty())continue;
-                    auto [entry,inserted]=cache.try_emplace(draft[i],nullptr);
+                    {std::lock_guard lock(mutex);if(closing||revision!=rev)break;}
+                    const auto& prep=draftPrep[i];
+                    auto [entry,inserted]=cache.try_emplace(std::make_tuple(draft[i],prep.percent,prep.start,prep.end),nullptr);
                     if(!inserted){samples[i]=entry->second;loaded[i]=bool(samples[i]);if(samples[i])plans[i]=samples[i]->cuts;continue;}
                     try{
                         auto pcm=hyperdsp::load_bounded_wav(hyperdsp::platform::native_path(draft[i]),r,2,false,false,false);
+                        const auto cuts=hyperdsp::pad_slice_cuts(pcm,r);
+                        if(prep.percent!=100){
+                            const auto size=pcm[0].size();
+                            const auto start=size*prep.start/1000;
+                            const auto end=std::clamp(size*prep.end/1000,start+1,size);
+                            pcm=hyperdsp::pad_stretch_pcm(pcm,r,start,end,prep.percent,64*1024*1024-bytes);
+                        }
                         size_t n=pcm.size()*pcm[0].size()*sizeof(float);
                         if(n<=64*1024*1024-bytes){
                             auto sample=std::make_shared<Sample>();
-                            sample->cuts=hyperdsp::pad_slice_cuts(pcm,r);
+                            sample->cuts=cuts;sample->trimmed=prep.percent!=100;
                             sample->pcm=std::move(pcm);bytes+=n;entry->second=sample;
                             samples[i]=std::move(sample);loaded[i]=true;plans[i]=samples[i]->cuts;
                         }
@@ -226,8 +243,8 @@ struct PadSource {
                 if(events[p].velocity<0){gain[p]=0;continue;}
                 if(mode>=2&&gain[p]>0&&voiceMode[p]==mode){gain[p]=0;continue;}
                 if(c.choke)for(unsigned q=0;q<count;++q)if(voiceChoke[q]==c.choke)gain[q]=0;
-                cursor[p]=startFrame[p]=size*c.start/1000;
-                endFrame[p]=std::clamp(size*c.end/1000,cursor[p]+1,size);
+                cursor[p]=startFrame[p]=samples[p]->trimmed?0:size*c.start/1000;
+                endFrame[p]=samples[p]->trimmed?size:std::clamp(size*c.end/1000,cursor[p]+1,size);
                 voiceChoke[p]=c.choke;voiceMode[p]=mode;gain[p]=float(events[p].velocity)/127*c.gain;
             }
             std::fill_n(left.data(),frames,0);std::fill_n(right.data(),frames,0);
@@ -309,6 +326,7 @@ void defaults(obs_data_t* s){
         obs_data_set_default_int(s,("pad_end_"+key).c_str(),1000);
         obs_data_set_default_int(s,("pad_choke_"+key).c_str(),0);
         obs_data_set_default_int(s,("pad_mode_"+key).c_str(),0);
+        obs_data_set_default_int(s,("pad_stretch_"+key).c_str(),100);
     }
 }
 bool bankVisibility(obs_properties_t* props,obs_property_t*,obs_data_t* settings){
@@ -336,6 +354,7 @@ obs_properties_t* properties(void* p){
             obs_properties_add_float(group,("pad_gain_"+key).c_str(),(label+" gain").c_str(),0,2,.01);
             obs_properties_add_int(group,("pad_start_"+key).c_str(),(label+" trim start (‰)").c_str(),0,999,1);
             obs_properties_add_int(group,("pad_end_"+key).c_str(),(label+" trim end (‰)").c_str(),1,1000,1);
+            obs_properties_add_int(group,("pad_stretch_"+key).c_str(),(label+" duration (%)").c_str(),50,200,1);
             obs_properties_add_int(group,("pad_choke_"+key).c_str(),(label+" choke group (0 = off)").c_str(),0,16,1);
             auto* mode=obs_properties_add_list(group,("pad_mode_"+key).c_str(),(label+" playback").c_str(),OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
             const char* modes[]={"One-shot","Gate","Toggle","Loop"};

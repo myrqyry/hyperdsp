@@ -1,5 +1,6 @@
 """Generate a tiny licensed-independent PCM fixture, then exercise real libobs."""
 import struct
+import math
 import subprocess
 import sys
 import tempfile
@@ -19,4 +20,8 @@ with tempfile.TemporaryDirectory(prefix="hyperdsp-pad-") as folder:
     with wave.open(str(long), "wb") as out:
         out.setparams((1, 2, 48000, 0, "NONE", ""))
         out.writeframes(struct.pack("<h", 8192) * 480000)
-    subprocess.run([*sys.argv[1:], str(sample), str(loop), str(long)], check=True, timeout=15)
+    tone = Path(folder) / "tone.wav"
+    with wave.open(str(tone), "wb") as out:
+        out.setparams((1, 2, 48000, 0, "NONE", ""))
+        out.writeframes(b"".join(struct.pack("<h", int(12000*math.sin(2*math.pi*440*i/48000))) for i in range(48000)))
+    subprocess.run([*sys.argv[1:], str(sample), str(loop), str(long), str(tone)], check=True, timeout=20)

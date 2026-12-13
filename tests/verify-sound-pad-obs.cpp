@@ -8,15 +8,16 @@
 struct Capture {
     std::atomic<unsigned> frames{0}, audible{0};
     std::atomic<float> peak{0};
+    std::atomic<unsigned> crossings{0};float last=0;
     static void receive(void* p,obs_source_t*,const audio_data* a,bool){
         auto& c=*static_cast<Capture*>(p);
         const auto* x=reinterpret_cast<const float*>(a->data[0]);
-        if(x)for(unsigned i=0;i<a->frames;++i){float v=std::abs(x[i]);if(v>.05f)++c.audible;if(v>c.peak.load())c.peak.store(v);}
+        if(x)for(unsigned i=0;i<a->frames;++i){float v=std::abs(x[i]);if(c.last<0&&x[i]>=0)++c.crossings;c.last=x[i];if(v>.05f)++c.audible;if(v>c.peak.load())c.peak.store(v);}
         c.frames+=a->frames;
     }
 };
 int main(int argc,char** argv){
-    if(argc!=6||!obs_startup("en-US",nullptr,nullptr))return 2;
+    if(argc!=7||!obs_startup("en-US",nullptr,nullptr))return 2;
     obs_audio_info ai{};ai.samples_per_sec=48000;ai.speakers=SPEAKERS_STEREO;
     if(!obs_reset_audio(&ai))return 3;
     obs_module_t* module=nullptr;
@@ -132,6 +133,22 @@ int main(int argc,char** argv){
     restored=restored&&c.audible.load()>before;
     std::printf("PAD_QUANTIZE no_clock=%d immediate_restored=%d\n",noClock,restored);
     ok=ok&&noClock&&restored;
+    auto stretch=[&](int ratio,int trimEnd){
+        auto* data=obs_data_create();obs_data_set_string(data,"pad_0",argv[6]);
+        obs_data_set_int(data,"pad_start_0",0);obs_data_set_int(data,"pad_end_0",trimEnd);
+        obs_data_set_int(data,"pad_stretch_0",ratio);obs_source_update(source,data);obs_data_release(data);
+        for(int i=0;i<200&&!ready(0);++i)std::this_thread::sleep_for(20ms);
+    };
+    stretch(150,500);before=c.audible.load();auto cycles=c.crossings.load();
+    bool warped=trigger(0);std::this_thread::sleep_for(1000ms);
+    auto audible=c.audible.load()-before;auto periods=c.crossings.load()-cycles;
+    warped=warped&&audible>27000&&audible<36000&&periods>315&&periods<345;
+    stretch(50,1000);before=c.audible.load();cycles=c.crossings.load();bool faster=trigger(0);
+    std::this_thread::sleep_for(700ms);faster=faster&&c.audible.load()-before>17500&&c.audible.load()-before<24000&&c.crossings.load()-cycles>205&&c.crossings.load()-cycles<235;
+    stretch(100,500);before=c.audible.load();cycles=c.crossings.load();bool dryStretch=trigger(0);
+    std::this_thread::sleep_for(700ms);dryStretch=dryStretch&&c.crossings.load()-cycles>=219&&c.crossings.load()-cycles<=221;
+    std::printf("PAD_STRETCH slow=%d audible=%u cycles=%u fast=%d unity=%d\n",warped,audible,periods,faster,dryStretch);
+    ok=ok&&warped&&faster&&dryStretch;
     obs_source_remove_audio_capture_callback(source,Capture::receive,&c);
     obs_source_dec_active(source);obs_set_output_source(1,nullptr);obs_source_release(source);obs_shutdown();
     std::printf("SOUND_PAD accepted=%d invalid=%d audible=%u pass=%d\n",accepted,invalid,heard,ok);return ok?0:1;
