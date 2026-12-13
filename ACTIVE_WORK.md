@@ -347,3 +347,13 @@ Zero reported leaks in both host sessions. Full suite started on same
 binary before the additional focused shared-budget test; result recorded
 separately when complete. Evidence: Windows loam-experiments/yawn-hyperdsp-20261213.
 No installation, push, physical hardware or full DAW parity claim.
+
+Full configured HyperDSP suite 130/130 passed (385.86 s, clean run)
+against the same module. The expanded shared-budget probe passed separately.
+Aftermarket test checkpoint e72d728; HyperDSP 50788c3. APC Controller
+318445a adds optional read-only Sound Pad LED mode using existing single
+writer, disables pad scene actions, matches bank/note/channel/color,
+clears on removal; 146/146 full pytest and real isolated OBS WebSocket
+source discovery/settings/bank/removal passed. No actual hardware
+output exercised, no restart or normal profile changes. Next: shared
+transport-aware quantized launches; full scope in docs/yawn-integration.md.
