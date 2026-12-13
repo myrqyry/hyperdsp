@@ -41,4 +41,8 @@ with tempfile.TemporaryDirectory(prefix="hyperdsp-pad-") as folder:
     with wave.open(str(rhythm), "wb") as out:
         out.setparams((1, 2, 48000, 0, "NONE", ""))
         out.writeframes(b"".join(struct.pack("<h", int(16000*math.exp(-p*110)*math.cos(2*math.pi*900*p)) if p<.04 else 0) for i in range(384000) for p in [(i%24000)/48000]))
-    subprocess.run([*sys.argv[1:], str(sample), str(loop), str(long), str(tone), str(masked), str(rhythm)], check=True, timeout=25)
+    seam = Path(folder) / "seam.wav"
+    with wave.open(str(seam), "wb") as out:
+        out.setparams((1, 2, 48000, 0, "NONE", ""))
+        out.writeframes(b"".join(struct.pack("<h", int(10000*math.sin(2*math.pi*440*i/48000+.7))) for i in range(48144)))
+    subprocess.run([*sys.argv[1:], str(sample), str(loop), str(long), str(tone), str(masked), str(rhythm), str(seam)], check=True, timeout=25)

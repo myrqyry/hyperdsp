@@ -1,4 +1,5 @@
 #pragma once
+#include "pad_loop.hpp"
 #include <array>
 #include <cmath>
 #include <string>
@@ -12,6 +13,7 @@ struct PadTempo {
 struct PadAnalysis {
     SpectralCuts cuts;
     PadTempo tempo;
+    PadLoopPlan loop;
 };
 // Zero means unavailable or outside the supported prepared-duration range.
 inline unsigned pad_tempo_duration(double original,double target) noexcept {

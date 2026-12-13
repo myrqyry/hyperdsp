@@ -486,3 +486,38 @@ loam-experiments/dspark-tempo-20261213. No install/push. Full suite
 receipt separate. Next: bounded prepared crossfade loop rendering,
 with explicit preview of the changed loop period; native UI qualification
 remains open.
+
+Previous tempo checkpoint 6b7b188 full configured regression completed
+cleanly: 132/132 (196.91 s). Native tempo/spectral interactions remain
+unqualified; the loop dialog test below is a separate new test.
+
+## 2026-12-13 — DSPark bounded prepared crossfade loops
+
+Two additional verbatim v1.9.0 headers, LoopFinder and Crossfade.
+Worker caches a near-end candidate once per distinct full WAV:
+0.25–10 s, fixed start=0, final 10 ms search, comparison 512,
+fade min(rate/200,512), <=256 coarse and <=256 refinement pairs.
+Opt-in per-pad setting prepares immutable crossfaded PCM; default
+off. Native dock shows source/end/fade/repeating length and cost
+before confirmation, then selects Loop mode. Restore retains mode.
+Original WAV untouched. Full trim and 100% duration required;
+incompatible settings reject playback rather than silently substitute
+dry PCM. Dock assigns/slices clear affected prepared cycles; edit
+and tempo controls require restore first. Recomputed on reload.
+Prepared sample used by every mode while enabled. Retained PCM
+budget unchanged, no extra playback DSP or beat alignment.
+
+RED actual source lacked loop preview and ignored setting.
+GREEN 47,564-frame period, 240-frame fade at 48 kHz, seam cost
+0.000071, 105,600 real captured frames with exact repeated PCM,
+incompatible trim rejection and restore recovery. Core 20/20
+44.1/48/96/192 kHz seam improvement, stereo, deterministic immutable
+input and rejection cases. Focused CTest 4/4. Native isolated OBS
+with real Timeline 24/24, including five actual prepare/restore
+confirmation and cancellation tests, zero reported host leaks.
+Native loop preview screenshot, package and logs on Windows SSD:
+loam-experiments/dspark-loop-20261213. Pinned files byte-verified.
+Full configured suite started on final build; receipt separate.
+No live install/push. Next: independent user-selected loop bounds,
+trimmed/warped and beat-aligned periods, then Composer clip warp;
+previous spectral/tempo dialog qualification remains open.

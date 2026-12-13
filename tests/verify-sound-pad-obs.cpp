@@ -1,5 +1,7 @@
 #include <obs-module.h>
 #include <atomic>
+#include <array>
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <thread>
@@ -9,15 +11,23 @@ struct Capture {
     std::atomic<unsigned> frames{0}, audible{0};
     std::atomic<float> peak{0};
     std::atomic<unsigned> crossings{0};float last=0;
+    std::atomic<bool> recording{false};
+    std::atomic<unsigned> captured{0};
+    std::array<float,160000> pcm{};
     static void receive(void* p,obs_source_t*,const audio_data* a,bool){
         auto& c=*static_cast<Capture*>(p);
         const auto* x=reinterpret_cast<const float*>(a->data[0]);
         if(x)for(unsigned i=0;i<a->frames;++i){float v=std::abs(x[i]);if(c.last<0&&x[i]>=0)++c.crossings;c.last=x[i];if(v>.05f)++c.audible;if(v>c.peak.load())c.peak.store(v);}
+        if(x&&c.recording.load()){
+            auto n=c.captured.load();
+            for(unsigned i=0;i<a->frames&&n<c.pcm.size();++i)c.pcm[n++]=x[i];
+            c.captured.store(n,std::memory_order_release);
+        }
         c.frames+=a->frames;
     }
 };
 int main(int argc,char** argv){
-    if(argc!=9||!obs_startup("en-US",nullptr,nullptr))return 2;
+    if(argc!=10||!obs_startup("en-US",nullptr,nullptr))return 2;
     obs_audio_info ai{};ai.samples_per_sec=48000;ai.speakers=SPEAKERS_STEREO;
     if(!obs_reset_audio(&ai))return 3;
     obs_module_t* module=nullptr;
@@ -182,6 +192,44 @@ int main(int argc,char** argv){
     tempoOK=tempoOK&&std::abs(tempo(0)-bpm)<.01;
     std::printf("PAD_TEMPO bpm=%.3f source_relative=%.3f tone=%.3f pass=%d\n",bpm,tempo(0),tempo(1),tempoOK);
     ok=ok&&tempoOK;
+    auto configureLoop=[&](bool seam,int trim){
+        auto* d=obs_data_create();obs_data_set_string(d,"pad_0",argv[9]);
+        obs_data_set_int(d,"pad_stretch_0",100);obs_data_set_int(d,"pad_start_0",0);
+        obs_data_set_int(d,"pad_end_0",trim);obs_data_set_int(d,"pad_mode_0",3);
+        obs_data_set_bool(d,"pad_loop_seam_0",seam);obs_source_update(source,d);obs_data_release(d);
+    };
+    struct Loop {bool valid=false,enabled=false;int64_t frames=0,end=0,fade=0;double cost=0;};
+    auto preview=[&](int slot){
+        Loop v;calldata_t d;calldata_init(&d);calldata_set_int(&d,"slot",slot);
+        if(proc_handler_call(proc,"hyperdsp_pad_loop_preview_v1",&d)){
+            v.valid=calldata_bool(&d,"available");v.enabled=calldata_bool(&d,"enabled");
+            v.frames=calldata_int(&d,"frames");v.end=calldata_int(&d,"end");v.fade=calldata_int(&d,"fade");v.cost=calldata_float(&d,"cost");
+        }
+        calldata_free(&d);return v;
+    };
+    configureLoop(false,1000);
+    for(int i=0;i<200&&!ready(0);++i)std::this_thread::sleep_for(20ms);
+    auto planLoop=preview(0);
+    bool planOK=planLoop.valid&&!planLoop.enabled&&planLoop.fade==240&&planLoop.frames==planLoop.end-planLoop.fade&&planLoop.frames>47000&&planLoop.frames<48144&&planLoop.cost<=.2&&!preview(-1).valid;
+    configureLoop(true,1000);
+    for(int i=0;i<200&&!ready(0);++i)std::this_thread::sleep_for(20ms);
+    auto appliedLoop=preview(0);
+    bool loopOK=planOK&&appliedLoop.valid&&appliedLoop.enabled&&appliedLoop.frames==planLoop.frames;
+    bool started=trigger(0);std::this_thread::sleep_for(100ms);
+    c.captured=0;c.recording=true;std::this_thread::sleep_for(2200ms);c.recording=false;
+    trigger(0);std::this_thread::sleep_for(60ms);
+    auto got=c.captured.load(std::memory_order_acquire);double error=1.;
+    if(planOK&&got>2*planLoop.frames){
+        error=0;
+        for(unsigned i=0;i+planLoop.frames<got;++i)error=std::max(error,double(std::abs(c.pcm[i]-c.pcm[i+planLoop.frames])));
+    }
+    loopOK=loopOK&&started&&error<1e-5;
+    configureLoop(true,500);std::this_thread::sleep_for(400ms);
+    bool incompatible=!ready(0)&&!trigger(0);
+    configureLoop(false,500);for(int i=0;i<200&&!ready(0);++i)std::this_thread::sleep_for(20ms);
+    bool recovered=ready(0);
+    std::printf("PAD_LOOP_PREP frames=%lld fade=%lld cost=%.6f period_error=%.7f samples=%u incompatible=%d recovered=%d pass=%d\n",(long long)planLoop.frames,(long long)planLoop.fade,planLoop.cost,error,got,incompatible,recovered,loopOK&&incompatible&&recovered);
+    ok=ok&&loopOK&&incompatible&&recovered;
     obs_source_remove_audio_capture_callback(source,Capture::receive,&c);
     obs_source_dec_active(source);obs_set_output_source(1,nullptr);obs_source_release(source);obs_shutdown();
     std::printf("SOUND_PAD accepted=%d invalid=%d audible=%u pass=%d\n",accepted,invalid,heard,ok);return ok?0:1;

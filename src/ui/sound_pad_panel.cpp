@@ -173,6 +173,7 @@ class Panel final:public QWidget{
     void assignPath(int i,const QString& path){
         auto* s=acquire();if(!s)return;
         auto* data=obs_data_create();obs_data_set_string(data,("pad_"+std::to_string(i)).c_str(),path.toUtf8().constData());
+        obs_data_set_bool(data,("pad_loop_seam_"+std::to_string(i)).c_str(),false);
         obs_source_update(s,data);obs_data_release(data);obs_source_release(s);refresh();
     }
     void learn(int i,bool repaint=true){
@@ -236,23 +237,78 @@ class Panel final:public QWidget{
             for(int i=0;i<n;++i){auto key=std::to_string(slot+i);
                 fields<<QString::fromUtf8(obs_data_get_string(data,("pad_"+key).c_str()))
                       <<QString::number(obs_data_get_int(data,("pad_start_"+key).c_str()))
-                      <<QString::number(obs_data_get_int(data,("pad_end_"+key).c_str()));}
+                      <<QString::number(obs_data_get_int(data,("pad_end_"+key).c_str()))
+                      <<QString::number(obs_data_get_bool(data,("pad_loop_seam_"+key).c_str()));}
             obs_data_release(data);return fields;
         };
-        const auto before=snapshot();if(before.size()!=3*n)return;
+        const auto before=snapshot();if(before.size()!=4*n)return;
         if(QMessageBox::question(this,"Slice sample",
-            QString("Found %1 slices. Replace the sample and trim range on pads %2–%3 of Bank %4? Other pad settings and the original WAV stay unchanged.")
+            QString("Found %1 slices. Replace the sample and trim range on pads %2–%3 of Bank %4? Prepared loop cycles on those pads are cleared. Other pad settings and the original WAV stay unchanged.")
                 .arg(n).arg(slot%16+1).arg(slot%16+n).arg(QChar('A'+slot/16)),
             QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
         if(slicePlan(slot,sensitivity)!=plan||snapshot()!=before){QMessageBox::information(this,"Slice sample","Sample or destination settings changed. Try again.");return;}
         auto* s=acquire();if(!s)return;auto* data=obs_data_create();
         for(int i=0;i<n;++i){auto key=std::to_string(slot+i);
             obs_data_set_string(data,("pad_"+key).c_str(),plan.first.toUtf8().constData());
+            obs_data_set_bool(data,("pad_loop_seam_"+key).c_str(),false);
             obs_data_set_int(data,("pad_start_"+key).c_str(),cuts[i]);obs_data_set_int(data,("pad_end_"+key).c_str(),cuts[i+1]);}
         obs_source_update(s,data);obs_data_release(data);obs_source_release(s);refresh();
     }
+    void prepareLoop(int slot,bool restore){
+        struct Snapshot {
+            QString path;
+            int64_t revision=0,frames=0,end=0,fade=0,rate=0,sourceFrames=0,start=0,trimEnd=0,stretch=0,mode=0;
+            double cost=1;
+            bool available=false,enabled=false;
+            bool operator==(const Snapshot&)const=default;
+        };
+        const auto key=std::to_string(slot);
+        auto read=[&]{
+            Snapshot result;auto* source=acquire();if(!source)return result;
+            calldata_t d;calldata_init(&d);calldata_set_int(&d,"slot",slot);
+            if(proc_handler_call(obs_source_get_proc_handler(source),"hyperdsp_pad_loop_preview_v1",&d)){
+                result.available=calldata_bool(&d,"available");result.enabled=calldata_bool(&d,"enabled");
+                result.revision=calldata_int(&d,"revision");result.frames=calldata_int(&d,"frames");
+                result.end=calldata_int(&d,"end");result.fade=calldata_int(&d,"fade");
+                result.rate=calldata_int(&d,"rate");result.sourceFrames=calldata_int(&d,"source_frames");
+                result.cost=calldata_float(&d,"cost");
+            }
+            calldata_free(&d);auto* data=obs_source_get_settings(source);
+            result.path=QString::fromUtf8(obs_data_get_string(data,("pad_"+key).c_str()));
+            result.start=obs_data_get_int(data,("pad_start_"+key).c_str());
+            result.trimEnd=obs_data_get_int(data,("pad_end_"+key).c_str());
+            result.stretch=obs_data_get_int(data,("pad_stretch_"+key).c_str());
+            result.mode=obs_data_get_int(data,("pad_mode_"+key).c_str());
+            obs_data_release(data);obs_source_release(source);return result;
+        };
+        const auto initial=read();
+        if(restore){
+            if(!initial.enabled)return;
+            if(QMessageBox::question(this,"Restore original loop","Use the original sample again? Playback mode stays unchanged. Reloading stops active voices.",
+                QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
+        }else{
+            if(initial.start!=0||initial.trimEnd!=1000||initial.stretch!=100){
+                QMessageBox::information(this,"Prepare crossfade loop","This option currently requires the full WAV at 100% duration. Your trim and duration have not changed.");return;
+            }
+            if(!initial.available||initial.rate<=0){
+                QMessageBox::information(this,"Prepare crossfade loop","No suitable loop candidate is available. Wait for sample preparation or try a different WAV.");return;
+            }
+            const auto message=QString("Original: %1 ms (%2 frames)\nSuggested end: %3 ms\nOverlap: %4 ms (%5 frames)\nRepeating duration: %6 ms (%7 frames)\nSeam cost: %8 (lower is better)\n\nPrepare this cycle and select Loop playback? The original WAV stays unchanged. The new duration is not beat-aligned. Reloading stops active voices.")
+                .arg(1000.*initial.sourceFrames/initial.rate,0,'f',2).arg(initial.sourceFrames)
+                .arg(1000.*initial.end/initial.rate,0,'f',2)
+                .arg(1000.*initial.fade/initial.rate,0,'f',2).arg(initial.fade)
+                .arg(1000.*initial.frames/initial.rate,0,'f',2).arg(initial.frames)
+                .arg(initial.cost,0,'f',4);
+            if(QMessageBox::question(this,"Prepare crossfade loop",message,QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
+        }
+        if(read()!=initial){QMessageBox::information(this,"Prepare crossfade loop","Sample or settings changed. Try again.");return;}
+        auto* source=acquire();if(!source)return;
+        auto* data=obs_data_create();obs_data_set_bool(data,("pad_loop_seam_"+key).c_str(),!restore);
+        if(!restore)obs_data_set_int(data,("pad_mode_"+key).c_str(),3);
+        obs_source_update(source,data);obs_data_release(data);obs_source_release(source);refresh();
+    }
     void matchTempo(int slot){
-        struct Snapshot {QString path;int64_t revision=0,stretch=100,start=0,end=1000;double bpm=0,confidence=0,secondary=0;int64_t intervals=0;};
+        struct Snapshot {QString path;int64_t revision=0,stretch=100,start=0,end=1000;double bpm=0,confidence=0,secondary=0;int64_t intervals=0;bool seam=false;};
         auto read=[&]{
             Snapshot result;auto* source=acquire();if(!source)return result;
             calldata_t d;calldata_init(&d);calldata_set_int(&d,"slot",slot);
@@ -265,11 +321,13 @@ class Panel final:public QWidget{
             calldata_free(&d);auto* data=obs_source_get_settings(source);
             const auto key=std::to_string(slot);
             result.stretch=obs_data_get_int(data,("pad_stretch_"+key).c_str());
+            result.seam=obs_data_get_bool(data,("pad_loop_seam_"+key).c_str());
             result.start=obs_data_get_int(data,("pad_start_"+key).c_str());
             result.end=obs_data_get_int(data,("pad_end_"+key).c_str());
             obs_data_release(data);obs_source_release(source);return result;
         };
         const auto initial=read();
+        if(initial.seam){QMessageBox::information(this,"Match sample tempo","Restore the original loop before changing its tempo.");return;}
         if(initial.path.isEmpty()){QMessageBox::information(this,"Match sample tempo","Assign a WAV and wait for it to finish preparing first.");return;}
         TimelineTempoInterest interest;interest.configure(true);
         QDialog dialog(this);dialog.setWindowTitle("Match sample tempo");
@@ -316,7 +374,7 @@ class Panel final:public QWidget{
         if(dialog.exec()!=QDialog::Accepted)return;
         const auto ratio=pad_tempo_duration(original->value(),target->value());
         const auto current=read();
-        if(!ratio||current.path!=initial.path||current.revision!=initial.revision||current.stretch!=initial.stretch||current.start!=initial.start||current.end!=initial.end){
+        if(!ratio||current.path!=initial.path||current.revision!=initial.revision||current.stretch!=initial.stretch||current.start!=initial.start||current.end!=initial.end||current.seam!=initial.seam){
             QMessageBox::information(this,"Match sample tempo","Sample, trim or duration changed. Try again.");return;
         }
         auto* source=acquire();if(!source)return;
@@ -405,7 +463,14 @@ class Panel final:public QWidget{
         connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);form->addRow(buttons);
         connect(color,&QLineEdit::textChanged,&dialog,[buttons,color]{buttons->button(QDialogButtonBox::Ok)->setEnabled(color->text().isEmpty()||color->hasAcceptableInput());});
         if(dialog.exec()!=QDialog::Accepted)return;
-        s=acquire();if(!s)return;data=obs_data_create();
+        s=acquire();if(!s)return;
+        data=obs_source_get_settings(s);
+        const bool seam=obs_data_get_bool(data,("pad_loop_seam_"+key).c_str());
+        obs_data_release(data);
+        if(seam&&(qRound(start->value()*10)!=0||qRound(end->value()*10)!=1000||stretch->value()!=100)){
+            obs_source_release(s);QMessageBox::information(this,"Pad settings","Restore the original loop before changing trim or duration.");return;
+        }
+        data=obs_data_create();
         obs_data_set_double(data,("pad_gain_"+key).c_str(),gain->value()/100.);
         obs_data_set_int(data,("pad_start_"+key).c_str(),qRound(start->value()*10));
         obs_data_set_int(data,("pad_end_"+key).c_str(),qRound(end->value()*10));
@@ -436,6 +501,8 @@ class Panel final:public QWidget{
         auto* slice=menu.addAction("Slice assigned sample…");
         auto* spectral=menu.addAction("Spectral slice sample…");
         auto* tempo=menu.addAction("Match sample tempo…");
+        auto* seam=menu.addAction("Prepare crossfade loop…");
+        auto* restore=menu.addAction("Restore original loop…");
         menu.addSeparator();auto* midi=menu.addAction("Learn MIDI note…");auto* cancel=menu.addAction("Cancel MIDI learn");
         auto* clear=menu.addAction("Clear pad");
         auto* chosen=menu.exec(QCursor::pos());
@@ -447,6 +514,8 @@ class Panel final:public QWidget{
         else if(chosen==slice)slicePad(slot);
         else if(chosen==spectral)slicePad(slot,true);
         else if(chosen==tempo)matchTempo(slot);
+        else if(chosen==seam)prepareLoop(slot,false);
+        else if(chosen==restore)prepareLoop(slot,true);
         else if(chosen==midi&&bank_==selectedBank)learn(i);else if(chosen==cancel)learn(-1);
         else if(chosen==clear)assignPath(slot,QString());
     }
@@ -479,7 +548,7 @@ class Panel final:public QWidget{
             applyPadAppearance(pads_[i],QString::fromUtf8(obs_data_get_string(data,("pad_color_"+suffix).c_str())),QString::fromUtf8(obs_data_get_string(data,("pad_icon_"+suffix).c_str())),QByteArray(obs_data_get_string(data,("pad_icon_png_"+suffix).c_str())),QByteArray(obs_data_get_string(data,("pad_icon_svg_"+suffix).c_str())),obs_data_get_bool(data,("pad_icon_tint_"+suffix).c_str()));
             pads_[i]->setMinimumHeight(std::max(64,3*pads_[i]->fontMetrics().lineSpacing()+16));
             pads_[i]->setText(QString("%1%2\n%3\n%4").arg(QChar('A'+bank_)).arg(i+1,2,10,QChar('0')).arg(label.left(24)).arg(armed==i?QString("Learning…"):(queued&(1<<i)?QString("Queued"):mapping)));
-            pads_[i]->setToolTip((path.isEmpty()?QString("Assign a sample with right-click"):path+(ready?"":" · Loading or unavailable"))+"\n"+mapping);
+            pads_[i]->setToolTip((path.isEmpty()?QString("Assign a sample with right-click"):path+(ready?"":" · Loading or unavailable"))+"\n"+mapping+(obs_data_get_bool(data,("pad_loop_seam_"+suffix).c_str())?"\nPrepared crossfade cycle · right-click to restore original":""));
         }
         obs_data_release(data);obs_source_release(s);
     }

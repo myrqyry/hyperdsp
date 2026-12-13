@@ -1,0 +1,45 @@
+#include "framework/dsp/pad_loop.hpp"
+#include <cmath>
+#include <cstdio>
+#include <numbers>
+#include <limits>
+#include <stdexcept>
+using namespace hyperdsp;
+int main(){
+    bool ok=true;
+    auto check=[&](bool pass,const char* name){
+        std::printf("PAD_LOOP_CORE %s=%d\n",name,pass);ok=ok&&pass;
+    };
+    for(unsigned rate:{44100u,48000u,96000u,192000u}){
+        const size_t n=rate+rate/1000*3;
+        std::vector<std::vector<float>> pcm(2,std::vector<float>(n));
+        for(size_t i=0;i<n;++i){
+            pcm[0][i]=.3f*std::sin(2*std::numbers::pi*440*i/rate+.7);
+            pcm[1][i]=-.7f*pcm[0][i];
+        }
+        const auto original=pcm;
+        const auto p=pad_find_loop(pcm,rate);
+        bool valid=p.valid()&&p.rate==rate&&p.sourceFrames==int64_t(n)&&p.end>=int64_t(n-rate/100)&&
+            p.fade==std::min(512u,rate/200)&&p.frames()==p.end-p.fade;
+        check(valid,"bounded_plan");
+        if(!valid)continue;
+        auto out=pad_render_loop(pcm,p,64*1024*1024);
+        double seam=std::abs(out[0].front()-out[0].back());
+        double dry=std::abs(pcm[0].front()-pcm[0].back());
+        double channelError=0;
+        for(size_t i=0;i<out[0].size();++i)channelError=std::max(channelError,double(std::abs(out[1][i]+.7f*out[0][i])));
+        std::printf("PAD_LOOP_METRIC rate=%u frames=%lld fade=%lld cost=%.6f seam=%.6f dry=%.6f stereo_error=%.8f\n",rate,(long long)p.frames(),(long long)p.fade,p.cost,seam,dry,channelError);
+        check(out[0].size()==size_t(p.frames())&&out[1].size()==out[0].size()&&seam<dry&&channelError<1e-6,"render_and_stereo_seam");
+        check(pcm==original&&pad_find_loop(pcm,rate)==p,"immutable_deterministic");
+        bool rejected=false;try{pad_render_loop(pcm,p,1);}catch(const std::invalid_argument&){rejected=true;}
+        check(rejected,"budget_rejected");
+    }
+    std::vector<std::vector<float>> silence(1,std::vector<float>(48000));
+    check(!pad_find_loop(silence,48000).valid(),"silence_rejected");
+    silence[0][0]=std::numeric_limits<float>::quiet_NaN();
+    check(!pad_find_loop(silence,48000).valid(),"nonfinite_rejected");
+    silence[0].resize(10);
+    check(!pad_find_loop(silence,48000).valid(),"short_rejected");
+    check(!pad_find_loop({},48000).valid(),"empty_rejected");
+    return ok?0:1;
+}

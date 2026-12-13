@@ -10,6 +10,8 @@
 #include <QTimer>
 #include <QTest>
 #include <QFile>
+#include <QMessageBox>
+#include <QMenu>
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -99,6 +101,50 @@ void run(){
     QTest::qWait(1250);status(queued);check("large_seek_cancels",accepted&&sought&&!queued&&!c.frames.load());
     clear();set("pad_mode_0",3);start();accepted=event(127)&&event(127);QTest::qWait(2200);status(queued);
     check("queued_toggle_parity",accepted&&!queued&&!c.frames.load());
+    invoke("onStopClicked");panic();set("pad_quantize",0);set("pad_mode_0",0);
+    auto* loopSample=obs_data_create();
+    obs_data_set_string(loopSample,"pad_0",(root+"/seam.wav").toUtf8().constData());
+    obs_source_update(source,loopSample);obs_data_release(loopSample);
+    auto readLoop=[&]{
+        calldata_t d;calldata_init(&d);calldata_set_int(&d,"slot",0);
+        proc_handler_call(proc,"hyperdsp_pad_loop_preview_v1",&d);
+        const auto frames=calldata_int(&d,"frames");calldata_free(&d);return frames;
+    };
+    for(int i=0;i<100&&!readLoop();++i)QTest::qWait(20);
+    const auto loopFrames=readLoop();
+    auto* hit=panel?panel->findChild<QPushButton*>("hyperdspPad0"):nullptr;
+    auto enabled=[&]{auto* s=obs_source_get_settings(source);bool v=obs_data_get_bool(s,"pad_loop_seam_0");obs_data_release(s);return v;};
+    auto choose=[&](const QString& name,bool confirm){
+        if(!hit)return false;
+        bool visited=false;
+        QTimer::singleShot(100,qApp,[&]{
+            auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if(!menu)return;
+            for(auto* item:menu->actions())if(item->text().contains(name)){
+                QTimer::singleShot(100,qApp,[&]{
+                    auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                    if(!box)return;
+                    visited=name.contains("Restore")?box->text().contains("original sample"):
+                        box->text().contains("Repeating duration:")&&box->text().contains(QString::number(loopFrames)+" frames");
+                    if(visited&&!name.contains("Restore"))box->grab().save(root+"/loop-preview.png");
+                    auto* button=box->button(confirm&&visited?QMessageBox::Yes:QMessageBox::Cancel);
+                    if(button)button->click();else box->reject();
+                });
+                menu->setActiveAction(item);QTest::keyClick(menu,Qt::Key_Return);return;
+            }
+            menu->close();
+        });
+        QMetaObject::invokeMethod(hit,"customContextMenuRequested",Qt::DirectConnection,Q_ARG(QPoint,QPoint(5,5)));
+        return visited;
+    };
+    check("loop_preview_cancel",loopFrames>0&&choose("Prepare crossfade loop",false)&&!enabled());
+    check("loop_preview_confirm",choose("Prepare crossfade loop",true)&&enabled());
+    for(int i=0;i<100&&!readLoop();++i)QTest::qWait(20);
+    auto* loopSettings=obs_source_get_settings(source);
+    check("loop_mode_saved",obs_data_get_int(loopSettings,"pad_mode_0")==3&&readLoop()==loopFrames);
+    obs_data_release(loopSettings);
+    check("loop_restore_cancel",choose("Restore original loop",false)&&enabled());
+    check("loop_restore_confirm",choose("Restore original loop",true)&&!enabled());
     invoke("onStopClicked");panic();obs_source_remove_audio_capture_callback(source,Capture::read,&c);obs_source_remove(source);obs_source_release(source);QTest::qWait(200);finish();
 }
 void event(obs_frontend_event e,void*){if(e==OBS_FRONTEND_EVENT_FINISHED_LOADING)QTimer::singleShot(1800,qApp,run);}

@@ -2,7 +2,7 @@
 
 Pinned upstream: https://github.com/CristianMoresi/DSPark/tree/v1.9.0
 Commit 14a44cff6f58904ab3ad5967ea471c73f590bb3a (MIT).
-Only the TimeStretch, OfflineTransientAnalyzer and OfflineTempoAnalyzer transitive local include closures are bundled at
+Only the TimeStretch, OfflineTransientAnalyzer, OfflineTempoAnalyzer and LoopFinder transitive local include closures are bundled at
 third_party/dspark. The source and license were byte-compared with the
 pinned checkout; native plugin wrappers, application and other effects
 are not bundled. No build-time fetch or external runtime.
@@ -103,15 +103,44 @@ analysis checks 15/15, focused CTest 3/3 including actual PCM stretch.
 Evidence Windows SSD: loam-experiments/dspark-tempo-20261213.
 No install/push or claim of musical accuracy across material.
 
+## Prepared crossfade loop checkpoint
+
+Pinned LoopFinder and Crossfade headers (two additional upstream
+files). Original-file search is deliberately narrow: fixed start,
+end within final 10 ms, comparison window 512, fade min(rate/200,512),
+coarse stride 16, refinement radius 15, at most 256 coarse and 256
+refinement pairs. Requires full unwarped 0.25–10 s WAV; candidate
+cost <=0.2. Search on existing preparation worker once per path;
+render one immutable cycle before playback only when enabled.
+The saved flag defaults off; identical prepared variants share
+retained PCM. No new callback processing. Actual preview is from
+the original file and exposes exact shortened period before apply.
+Cancel and restore preserve existing settings; confirm sets Loop mode
+and prepares PCM. Trim/stretch incompatibility is explicit, no dry
+fallback. See sound-pad.md for recovery and file replacement semantics.
+
+At 48 kHz, original 48,144-frame synthetic 440 Hz WAV yielded end
+47,804, fade 240, output 47,564 frames (990.917 ms), cost 0.000071.
+Actual libobs output captured 105,600 frames; corresponding samples
+one period apart matched exactly. Incompatible setting rejects trigger
+and restoring original recovers. Core 20/20 at 44.1/48/96/192 kHz:
+shorter seam jump, linked stereo, deterministic immutable input,
+bounded output and invalid/silent/nonfinite/short rejection. Focused
+CTest 4/4. Real isolated native OBS+Timeline 24/24, including existing
+19 launch checks and 5 loop preview/cancel/confirm/mode/restore checks;
+zero reported leaks. This qualifies the new loop dialog, not the
+previous tempo and spectral dialogs. Evidence Windows SSD:
+loam-experiments/dspark-loop-20261213. No live install or push.
+
 ## Next increments
 
 1. Complete native spectral preview qualification, add waveform and
    editable markers, and evaluate on representative musical WAVs.
    Keep the existing envelope detector as an explicit alternative.
 2. Qualify native tempo matching interaction and actual Timeline button.
-   LoopFinder and downbeat/meter analysis remain pending: preview candidates
-   and crossfade-rendered length, avoid silently changing musical period.
-   Search and rendering must be bounded and off the playback path.
+   Extend prepared loop search to user-selected starts and trimmed/warped
+   material, add beat-aligned cycle lengths and downbeat/meter analysis.
+   Keep exact period preview and bounded worker rendering.
 3. Separate pitch control, then Composer clip warp and independent
    clip launch/follow actions. Keep original sources and local processing.
 4. Assess other DSPark effects and instruments against HyperDSP's existing

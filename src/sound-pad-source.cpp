@@ -24,7 +24,7 @@ struct Playback {
     float gain=1.f;
     unsigned start=0,end=1000,choke=0,mode=0;
 };
-struct Preparation {unsigned percent=100,start=0,end=1000;bool operator==(const Preparation&)const=default;};
+struct Preparation {unsigned percent=100,start=0,end=1000;bool seam=false;bool operator==(const Preparation&)const=default;};
 struct Hit {int velocity=0;uint64_t order=0;unsigned mode=0;double targetMs=0;uint64_t epoch=0;};
 constexpr int noOwner=-1,manualOwner=-2;
 using Clock=std::chrono::steady_clock;
@@ -68,7 +68,8 @@ struct PadSource {
             c.choke=unsigned(std::clamp<int64_t>(obs_data_get_int(s,("pad_choke_"+suffix).c_str()),0,16));
             c.mode=unsigned(std::clamp<int64_t>(obs_data_get_int(s,("pad_mode_"+suffix).c_str()),0,3));
             const unsigned percent=unsigned(std::clamp<int64_t>(obs_data_get_int(s,("pad_stretch_"+suffix).c_str()),50,200));
-            if(percent!=100)prep[i]={percent,c.start,c.end};}
+            const bool seam=obs_data_get_bool(s,("pad_loop_seam_"+suffix).c_str());
+            if(percent!=100||seam)prep[i]={percent,c.start,c.end,seam};}
         obs_audio_info ai{};unsigned r=obs_get_audio_info(&ai)?ai.samples_per_sec:48000;
         if(r<8000||r>192000)return;
         std::lock_guard lock(mutex);
@@ -199,13 +200,13 @@ struct PadSource {
                 std::array<bool,count> loaded{};
                 size_t bytes=0;Paths plans;std::array<hyperdsp::PadAnalysis,count> spectra;
                 samples.fill(nullptr);
-                std::map<std::tuple<std::string,unsigned,unsigned,unsigned>,std::shared_ptr<const Sample>> cache;
+                std::map<std::tuple<std::string,unsigned,unsigned,unsigned,bool>,std::shared_ptr<const Sample>> cache;
                 std::map<std::string,hyperdsp::PadAnalysis> analysisCache;
                 for(unsigned i=0;i<count;++i){
                     if(draft[i].empty())continue;
                     {std::lock_guard lock(mutex);if(closing||revision!=rev)break;}
                     const auto& prep=draftPrep[i];
-                    auto [entry,inserted]=cache.try_emplace(std::make_tuple(draft[i],prep.percent,prep.start,prep.end),nullptr);
+                    auto [entry,inserted]=cache.try_emplace(std::make_tuple(draft[i],prep.percent,prep.start,prep.end,prep.seam),nullptr);
                     if(!inserted){samples[i]=entry->second;loaded[i]=bool(samples[i]);if(samples[i]){plans[i]=samples[i]->cuts;spectra[i]=samples[i]->analysis;}continue;}
                     try{
                         auto pcm=hyperdsp::load_bounded_wav(hyperdsp::platform::native_path(draft[i]),r,2,false,false,false);
@@ -215,8 +216,14 @@ struct PadSource {
                             // A failed optional analysis must not prevent ordinary playback.
                             try{analysis->second=hyperdsp::pad_analyze(pcm,r);}
                             catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP] Pad spectral analysis: %s",e.what());}
+                            try{analysis->second.loop=hyperdsp::pad_find_loop(pcm,r);}
+                            catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP] Pad loop analysis: %s",e.what());}
                         }
-                        if(prep.percent!=100){
+                        if(prep.seam){
+                            if(prep.percent!=100||prep.start!=0||prep.end!=1000||!analysis->second.loop.valid())
+                                throw std::runtime_error("Prepared loop requires full WAV, 100% duration and a valid seam; disable prepared loop to recover");
+                            pcm=hyperdsp::pad_render_loop(pcm,analysis->second.loop,64*1024*1024-bytes);
+                        }else if(prep.percent!=100){
                             const auto size=pcm[0].size();
                             const auto start=size*prep.start/1000;
                             const auto end=std::clamp(size*prep.end/1000,start+1,size);
@@ -225,7 +232,7 @@ struct PadSource {
                         size_t n=pcm.size()*pcm[0].size()*sizeof(float);
                         if(n<=64*1024*1024-bytes){
                             auto sample=std::make_shared<Sample>();
-                            sample->cuts=cuts;sample->analysis=analysis->second;sample->trimmed=prep.percent!=100;
+                            sample->cuts=cuts;sample->analysis=analysis->second;sample->trimmed=prep.percent!=100||prep.seam;
                             sample->pcm=std::move(pcm);bytes+=n;entry->second=sample;
                             samples[i]=std::move(sample);loaded[i]=true;plans[i]=samples[i]->cuts;spectra[i]=samples[i]->analysis;
                         }
@@ -306,6 +313,19 @@ void* create(obs_data_t* s,obs_source_t* source){
             calldata_set_string(d,"path",valid?p.paths[unsigned(slot)].c_str():"");
             calldata_set_int(d,"revision",int64_t(p.revision));
         },p.get());
+        proc_handler_add(h,"void hyperdsp_pad_loop_preview_v1(int slot, out bool available, out bool enabled, out int frames, out int end, out int fade, out int rate, out int source_frames, out float cost, out string path, out int revision)",[](void* v,calldata_t* d){
+            auto& p=*static_cast<PadSource*>(v);const auto slot=calldata_int(d,"slot");
+            std::lock_guard lock(p.mutex);
+            const bool valid=slot>=0&&slot<count&&p.ready[unsigned(slot)];
+            const auto plan=valid?p.analyses[unsigned(slot)].loop:hyperdsp::PadLoopPlan{};
+            calldata_set_bool(d,"available",plan.valid());
+            calldata_set_bool(d,"enabled",slot>=0&&slot<count&&p.preparation[unsigned(slot)].seam);
+            calldata_set_int(d,"frames",plan.frames());calldata_set_int(d,"end",plan.end);
+            calldata_set_int(d,"fade",plan.fade);calldata_set_int(d,"rate",plan.rate);
+            calldata_set_int(d,"source_frames",plan.sourceFrames);calldata_set_float(d,"cost",plan.cost);
+            calldata_set_string(d,"path",valid?p.paths[unsigned(slot)].c_str():"");
+            calldata_set_int(d,"revision",int64_t(p.revision));
+        },p.get());
         proc_handler_add(h,"void hyperdsp_pad_quantize_status_v1(out bool clock_ready, out int queued)",[](void* v,calldata_t* d){
             auto& p=*static_cast<PadSource*>(v);std::lock_guard lock(p.mutex);
             hyperdsp::TimelineLaunchClock clock;
@@ -353,6 +373,7 @@ void defaults(obs_data_t* s){
         obs_data_set_default_int(s,("pad_choke_"+key).c_str(),0);
         obs_data_set_default_int(s,("pad_mode_"+key).c_str(),0);
         obs_data_set_default_int(s,("pad_stretch_"+key).c_str(),100);
+        obs_data_set_default_bool(s,("pad_loop_seam_"+key).c_str(),false);
     }
 }
 bool bankVisibility(obs_properties_t* props,obs_property_t*,obs_data_t* settings){

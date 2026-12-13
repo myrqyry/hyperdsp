@@ -53,6 +53,44 @@ headers. No plugin adapters or runtime downloads. A 440 Hz mono tone
 and a 440/660 Hz stereo fixture verify duration and pitch; musical
 material quality and non-Linux hosts remain unqualified.
 
+## Prepared crossfade loops
+
+Right-click an assigned pad and choose **Prepare crossfade loop…**.
+The worker searches for a low-cost end-to-start seam in the original
+decoded WAV, with start fixed at frame zero and the end within the
+last 10 ms. DSPark compares waveform, derivative and spectral
+continuity, then renders one normalized crossfade cycle before
+playback. Crossfade is approximately 5 ms, capped at 512 frames.
+The preview reports original length, proposed end, overlap, exact
+repeating length (end minus overlap), and seam cost (lower is better,
+not a probability). Confirm to prepare the cycle and select Loop
+playback, or cancel without modifying the pad. Playback repeats the
+prepared PCM; it does not search or crossfade in the playback loop.
+The original WAV is unchanged.
+
+This first implementation is for full, unstretched WAVs of 0.25–10 s.
+No arbitrary loop-start search, editable markers, trimmed/stretched
+loop preparation, beat alignment or automatic BPM adjustment yet.
+The resulting period can be shorter than the original, by up to
+approximately 15 ms. A low seam cost is not a guarantee of seamless
+perception on musical material. Silent/unsuitable files have no
+candidate. Search is bounded to 256 coarse and 256 refinement pairs,
+and cached once per distinct path in each preparation pass. The
+prepared PCM counts toward the existing 64 MiB retained budget.
+Candidate search is extra preparation work even for ordinary samples.
+
+**Restore original loop…** removes the prepared cycle without changing
+playback mode. Restore before editing trim or matching tempo; the dock
+rejects incompatible edits rather than silently changing the period.
+Direct incompatible source settings mark the pad unavailable; restore
+to recover. Assigning a new WAV through the dock or confirming slices
+clears the affected prepared-loop setting. Saved preparation is
+recomputed from the file at load time; replacing a file externally
+can change the candidate. If playback mode is changed later, all modes
+use the prepared cycle until restored. Applying/restoring reloads
+samples and stops active voices. Existing unprepared loops remain
+unchanged by default.
+
 ## Automatic tempo matching
 
 Right-click an assigned, ready pad and choose **Match sample tempo…**.

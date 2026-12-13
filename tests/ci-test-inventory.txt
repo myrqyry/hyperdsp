@@ -77,6 +77,7 @@ opus-dred-obs
 opus-lab
 opus-obs
 opus-surround-obs
+pad-loop
 pad-spectral
 pad-stretch
 pad-svg
