@@ -23,3 +23,7 @@ This is a first soundboard/performance source, not yet a full MPC sequencer: aut
 ### Custom image icons
 
 In Pad settings, choose **Import…** next to Icon to import a local PNG, JPEG, WebP, BMP or GIF (first frame). The image is proportionally resized to fit 64 × 64 pixels and stored as PNG data in the source settings. The original file is not needed after import. Imports are limited to 8 MiB, 4096 pixels per side and 8 megapixels; unsupported or oversized images are rejected. Choose **Remove image** to clear the stored image, or select a built-in icon. Cancel leaves the previous settings intact.
+
+### SVG icons (preferred)
+
+Import a static self-contained SVG via **Pad settings → Icon → Import…**. The original SVG bytes are stored in the source, not flattened to a bitmap. **Use pad text color** renders the artwork as a monochrome silhouette matching the pad foreground; leave it off to preserve original fills and strokes. The renderer supports basic shapes, paths, transforms, and local gradients. Files are limited to 64 KiB; external assets, embedded images, stylesheets, scripts, animation, and reference expansion are not supported. Existing raster icons remain compatible. Native full builds require Qt SVG; optional builder-only local builds without it retain raster support.

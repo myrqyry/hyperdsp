@@ -295,3 +295,18 @@ and installation verification recorded in Windows evidence directory.
 APC LED synchronization deferred: existing APC controller process owns
 physical LED output; use its existing OBS bridge in an opt-in mode
 rather than opening a second writer. No hardware or APC project changes.
+
+## 2026-12-12 — SVG-first custom pad icons
+
+Preserve bounded static SVG vector data per slot, use Qt SVG with a
+resolution-aware icon engine, optional text-color silhouette tint, original
+multicolor rendering, existing raster fallback. No external assets,
+scripts, animation or stylesheet loading. Native full builds require
+Qt SVG; pad-svg test included in required CI inventory.
+RED native import and focused compilation on previous version; GREEN
+focused SVG renderer, Sound Pad audio and Soundcn tests 3/3; actual installed
+OBS source-panel integration 30/30 (SVG import, original file removal,
+multiple rendering sizes, tint, bank persistence, cancel/removal, audio,
+live Soundcn). No reported leaks. Prior package checksum backup and test
+evidence on Windows SSD. Full suite and cross-platform packaging not
+rerun in this slice. No push or APC modifications.
