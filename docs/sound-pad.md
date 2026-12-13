@@ -79,11 +79,31 @@ and seam cost. Confirm to save the selected trim, duration and Loop
 mode together; cancel to keep existing settings. The quick full-WAV
 action remains available for an untrimmed, unstretched pad.
 
+For **Exact beats**, choose 1–32 quarter-note beats and a target
+20–480 BPM (0.01 BPM resolution), or copy the current validated
+Timeline BPM with its button. Free length (zero beats) keeps the
+original duration-percent controls. Exact beats overrides the manual
+duration while enabled; the manual value is retained for restoration.
+The target cycle is rounded once to the nearest sample:
+rate × 60 × beats / BPM. The worker stretches the selected original
+region to the target period plus overlap, then renders that overlap
+away, rather than shortening the musical period. The beat-mode
+overlap and comparison window are the same power of two (64–512
+frames), so the seam is evaluated at the actual repeating lag.
+The fixed endpoint must pass the normal seam quality threshold.
+Unsupported 50–200% stretch ratios, durations, unsuitable seams and
+memory admission failures are rejected, never silently retimed.
+Preview gives the exact output frames and duration before applying.
+This fixes the cycle length at the chosen BPM, not the clock phase:
+use quantized launches separately for grid-aligned starts. BPM changes
+do not continuously retime playing samples; non-integral sample
+periods round once, not variable-length drift correction.
+
 The original file is limited to 10 s. The prepared region must be
 at least 0.25 s and no more than 20 s. Start is fixed at the beginning
 of that region; end search is within its last 10 ms. The resulting
-period can be shorter than the prepared region by up to about 15 ms.
-No beat alignment, automatic loop-start search, editable waveform
+free-length period can be shorter than the prepared region by up to about 15 ms.
+No automatic loop-start search, editable waveform
 or guarantee of seamless musical perception. Silent/unsuitable
 regions have no candidate. Search is bounded to 256 coarse and 256
 refinement pairs. The whole-file candidate is cached by path during
@@ -95,7 +115,7 @@ therefore still be unavailable after confirmation if the source's
 retained budget is exhausted. Scratch memory is not included.
 
 **Restore original loop…** removes the crossfade while preserving
-the saved trim, duration and playback mode. It does not undo a
+the saved trim, manual duration and playback mode. Beat mode is cleared. It does not undo a
 previously confirmed region edit. Use Prepare loop region to preview
 new bounds, or restore before using ordinary trim/duration editing
 or Match sample tempo. Ordinary gain/appearance/mode edits are

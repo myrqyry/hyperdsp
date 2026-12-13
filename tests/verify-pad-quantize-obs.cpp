@@ -149,7 +149,7 @@ void run(){
     obs_data_release(loopSettings);
     check("loop_restore_cancel",choose("Restore original loop",false)&&enabled());
     check("loop_restore_confirm",choose("Restore original loop",true)&&!enabled());
-    auto chooseRegion=[&](bool apply){
+    auto chooseRegion=[&](bool apply,bool exact=false){
         if(!hit)return false;
         bool edited=false,previewed=false;
         QTimer watcher;watcher.setInterval(25);
@@ -157,8 +157,10 @@ void run(){
         QObject::connect(&watcher,&QTimer::timeout,qApp,[&]{
             auto* modal=QApplication::activeModalWidget();
             if(auto* box=qobject_cast<QMessageBox*>(modal)){
-                previewed=box->windowTitle()=="Apply loop region"&&box->text().contains("25.0%")&&box->text().contains("75.0%")&&box->text().contains("35446 frames");
-                if(previewed)box->grab().save(root+"/region-preview.png");
+                previewed=box->windowTitle()=="Apply loop region"&&
+                    (exact?(box->text().contains("2 beats at 120.00 BPM")&&box->text().contains("48000 frames")):
+                    (box->text().contains("25.0%")&&box->text().contains("75.0%")&&box->text().contains("35446 frames")));
+                if(previewed)box->grab().save(root+(exact?"/beat-preview.png":"/region-preview.png"));
                 watcher.stop();
                 auto* button=box->button(apply&&previewed?QMessageBox::Yes:QMessageBox::Cancel);
                 if(button)button->click();else box->reject();
@@ -167,7 +169,16 @@ void run(){
                 auto* b=editor->findChild<QDoubleSpinBox*>("padLoopRegionEnd");
                 auto* duration=editor->findChild<QSpinBox*>("padLoopRegionDuration");
                 if(a&&b&&duration&&!edited){
-                    a->setValue(25);b->setValue(75);duration->setValue(150);
+                    if(exact){
+                        auto* beats=editor->findChild<QSpinBox*>("padLoopRegionBeats");
+                        auto* bpm=editor->findChild<QDoubleSpinBox*>("padLoopRegionBpm");
+                        auto* clock=editor->findChild<QPushButton*>("padLoopRegionTimeline");
+                        if(!beats||!bpm||!clock){editor->reject();return;}
+                        beats->setValue(2);
+                        if(!clock->isEnabled())return;
+                        a->setValue(0);b->setValue(100);bpm->setValue(90);clock->click();
+                        if(std::abs(bpm->value()-120)>.01||duration->isEnabled()){editor->reject();return;}
+                    }else{a->setValue(25);b->setValue(75);duration->setValue(150);}
                     edited=true;editor->accept();
                 }
             }
@@ -193,6 +204,16 @@ void run(){
     for(int i=0;i<100&&!readLoop();++i)QTest::qWait(20);
     check("region_preview_period_matches",readLoop()==35446);
     check("region_restore_keeps_trim_and_duration",choose("Restore original loop",true)&&!enabled()&&regionSettings(250,750,150));
+    auto beatSettings=[&](int beats){
+        auto* d=obs_source_get_settings(source);
+        bool ok=obs_data_get_int(d,"pad_loop_beats_0")==beats&&obs_data_get_int(d,"pad_loop_bpm100_0")==12000;
+        obs_data_release(d);return ok;
+    };
+    check("beat_preview_cancel",chooseRegion(false,true)&&!enabled()&&beatSettings(0)&&regionSettings(250,750,150));
+    check("beat_preview_confirm",chooseRegion(true,true)&&enabled()&&beatSettings(2));
+    for(int i=0;i<100&&!readLoop();++i)QTest::qWait(20);
+    check("beat_preview_period_matches",readLoop()==48000);
+    check("beat_restore",choose("Restore original loop",true)&&!enabled()&&beatSettings(0));
     invoke("onStopClicked");panic();obs_source_remove_audio_capture_callback(source,Capture::read,&c);obs_source_remove(source);obs_source_release(source);QTest::qWait(200);finish();
 }
 void event(obs_frontend_event e,void*){if(e==OBS_FRONTEND_EVENT_FINISHED_LOADING)QTimer::singleShot(1800,qApp,run);}

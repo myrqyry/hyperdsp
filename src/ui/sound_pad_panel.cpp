@@ -180,6 +180,7 @@ class Panel final:public QWidget{
         auto* s=acquire();if(!s)return;
         auto* data=obs_data_create();obs_data_set_string(data,("pad_"+std::to_string(i)).c_str(),path.toUtf8().constData());
         obs_data_set_bool(data,("pad_loop_seam_"+std::to_string(i)).c_str(),false);
+        obs_data_set_int(data,("pad_loop_beats_"+std::to_string(i)).c_str(),0);
         obs_source_update(s,data);obs_data_release(data);obs_source_release(s);refresh();
     }
     void learn(int i,bool repaint=true){
@@ -257,13 +258,14 @@ class Panel final:public QWidget{
         for(int i=0;i<n;++i){auto key=std::to_string(slot+i);
             obs_data_set_string(data,("pad_"+key).c_str(),plan.first.toUtf8().constData());
             obs_data_set_bool(data,("pad_loop_seam_"+key).c_str(),false);
+            obs_data_set_int(data,("pad_loop_beats_"+key).c_str(),0);
             obs_data_set_int(data,("pad_start_"+key).c_str(),cuts[i]);obs_data_set_int(data,("pad_end_"+key).c_str(),cuts[i+1]);}
         obs_source_update(s,data);obs_data_release(data);obs_source_release(s);refresh();
     }
     void prepareLoop(int slot,bool restore){
         struct Snapshot {
             QString path;
-            int64_t revision=0,frames=0,end=0,fade=0,rate=0,sourceFrames=0,start=0,trimEnd=0,stretch=0,mode=0;
+            int64_t revision=0,frames=0,end=0,fade=0,rate=0,sourceFrames=0,start=0,trimEnd=0,stretch=0,mode=0,beats=0;
             double cost=1;
             bool available=false,enabled=false;
             bool operator==(const Snapshot&)const=default;
@@ -285,6 +287,7 @@ class Panel final:public QWidget{
             result.trimEnd=obs_data_get_int(data,("pad_end_"+key).c_str());
             result.stretch=obs_data_get_int(data,("pad_stretch_"+key).c_str());
             result.mode=obs_data_get_int(data,("pad_mode_"+key).c_str());
+            result.beats=obs_data_get_int(data,("pad_loop_beats_"+key).c_str());
             obs_data_release(data);obs_source_release(source);return result;
         };
         const auto initial=read();
@@ -293,7 +296,7 @@ class Panel final:public QWidget{
             if(QMessageBox::question(this,"Restore original loop","Use the original sample without the crossfade? Trim, duration and playback mode stay unchanged. Reloading stops active voices.",
                 QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
         }else{
-            if(initial.start!=0||initial.trimEnd!=1000||initial.stretch!=100){
+            if(initial.start!=0||initial.trimEnd!=1000||initial.stretch!=100||initial.beats){
                 QMessageBox::information(this,"Prepare crossfade loop","Use Prepare loop region for a trimmed or stretched sample. Your trim and duration have not changed.");return;
             }
             if(!initial.available||initial.rate<=0){
@@ -310,13 +313,14 @@ class Panel final:public QWidget{
         if(read()!=initial){QMessageBox::information(this,"Prepare crossfade loop","Sample or settings changed. Try again.");return;}
         auto* source=acquire();if(!source)return;
         auto* data=obs_data_create();obs_data_set_bool(data,("pad_loop_seam_"+key).c_str(),!restore);
+        obs_data_set_int(data,("pad_loop_beats_"+key).c_str(),0);
         if(!restore)obs_data_set_int(data,("pad_mode_"+key).c_str(),3);
         obs_source_update(source,data);obs_data_release(data);obs_source_release(source);refresh();
     }
     void prepareRegionLoop(int slot){
         struct State {
             QString path;
-            int64_t revision=0,start=0,end=1000,percent=100,mode=0;
+            int64_t revision=0,start=0,end=1000,percent=100,mode=0,beats=0,bpm100=12000;
             unsigned rate=0;
             bool seam=false;
             bool operator==(const State&)const=default;
@@ -332,6 +336,8 @@ class Panel final:public QWidget{
             state.percent=obs_data_get_int(settings,("pad_stretch_"+key).c_str());
             state.mode=obs_data_get_int(settings,("pad_mode_"+key).c_str());
             state.seam=obs_data_get_bool(settings,("pad_loop_seam_"+key).c_str());
+            state.beats=obs_data_get_int(settings,("pad_loop_beats_"+key).c_str());
+            state.bpm100=obs_data_get_int(settings,("pad_loop_bpm100_"+key).c_str());
             obs_data_release(settings);
             calldata_t d;calldata_init(&d);calldata_set_int(&d,"slot",slot);
             if(proc_handler_call(obs_source_get_proc_handler(source),"hyperdsp_pad_loop_preview_v1",&d))
@@ -355,12 +361,26 @@ class Panel final:public QWidget{
         auto* duration=new QSpinBox;duration->setObjectName("padLoopRegionDuration");duration->setRange(50,200);duration->setSuffix("%");
         duration->setValue(int(std::clamp<int64_t>(initial.percent,50,200)));
         form->addRow("Region start",start);form->addRow("Region end",end);form->addRow("Duration",duration);
+        auto* beats=new QSpinBox;beats->setObjectName("padLoopRegionBeats");beats->setRange(0,32);beats->setSpecialValueText("Free length");
+        beats->setValue(int(std::clamp<int64_t>(initial.beats,0,32)));
+        auto* bpm=new QDoubleSpinBox;bpm->setObjectName("padLoopRegionBpm");bpm->setRange(20,480);bpm->setDecimals(2);
+        bpm->setValue(std::clamp<int64_t>(initial.bpm100,2000,48000)/100.);
+        form->addRow("Exact beats",beats);form->addRow("Target BPM",bpm);
+        TimelineTempoInterest interest;interest.configure(true);
+        auto* clock=new QPushButton("Use Timeline BPM");clock->setObjectName("padLoopRegionTimeline");form->addRow(clock);
+        QTimer timer;auto sync=[&]{const double v=timeline_tempo_bpm();clock->setEnabled(beats->value()>0&&v>=20&&v<=480);};
+        connect(&timer,&QTimer::timeout,&editor,sync);timer.start(100);
+        connect(clock,&QPushButton::clicked,&editor,[&]{const double v=timeline_tempo_bpm();if(v>=20&&v<=480)bpm->setValue(v);});
+        auto mode=[&]{duration->setEnabled(!beats->value());bpm->setEnabled(beats->value()>0);sync();};
+        connect(beats,qOverload<int>(&QSpinBox::valueChanged),&editor,[&](int){mode();});mode();
+
         auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);form->addRow(buttons);
         buttons->button(QDialogButtonBox::Ok)->setText("Preview");
         connect(buttons,&QDialogButtonBox::accepted,&editor,&QDialog::accept);
         connect(buttons,&QDialogButtonBox::rejected,&editor,&QDialog::reject);
         if(editor.exec()!=QDialog::Accepted)return;
-        const unsigned begin=qRound(start->value()*10),finish=qRound(end->value()*10),percent=duration->value();
+        const unsigned begin=qRound(start->value()*10),finish=qRound(end->value()*10),percent=duration->value(),beatCount=beats->value(),bpm100=qRound(bpm->value()*100);
+        timer.stop();
         const QFileInfo before(initial.path);
         const auto fileSize=before.size();const auto modified=before.lastModified();
         auto fileUnchanged=[&]{const QFileInfo now(initial.path);return now.isFile()&&now.size()==fileSize&&now.lastModified()==modified;};
@@ -376,8 +396,13 @@ class Panel final:public QWidget{
         std::unique_ptr<QThread> worker(QThread::create([&]{
             try{
                 auto pcm=load_bounded_wav(platform::native_path(initial.path.toUtf8().constData()),initial.rate,2,false,false,false);
-                pcm=pad_loop_region_pcm(std::move(pcm),initial.rate,begin,finish,percent,64u*1024u*1024u);
-                plan=pad_find_loop(pcm,initial.rate);
+                if(beatCount){
+                    pcm=pad_beat_region_pcm(pcm,initial.rate,begin,finish,beatCount,bpm100,64u*1024u*1024u);
+                    plan=pad_find_loop(pcm,initial.rate,pad_beat_period(initial.rate,beatCount,bpm100));
+                }else{
+                    pcm=pad_loop_region_pcm(std::move(pcm),initial.rate,begin,finish,percent,64u*1024u*1024u);
+                    plan=pad_find_loop(pcm,initial.rate);
+                }
             }catch(const std::exception& e){error=QString::fromUtf8(e.what());}
         }));
         connect(worker.get(),&QThread::finished,&loop,&QEventLoop::quit);
@@ -386,8 +411,9 @@ class Panel final:public QWidget{
         if(cancelled)return;
         if(read()!=initial||!fileUnchanged()){QMessageBox::information(this,"Prepare loop region","Sample or settings changed. Try again.");return;}
         if(!plan.valid()){QMessageBox::information(this,"Prepare loop region",error.isEmpty()?"No suitable seam in this region. Try a longer or different region.":error);return;}
-        const auto message=QString("Region: %1% – %2% at %3% duration\nPrepared region: %4 frames\nOverlap: %5 frames\nRepeating duration: %6 ms (%7 frames)\nSeam cost: %8 (lower is better)\n\nApply this region and select Loop playback? This is not beat-aligned. Reloading stops current voices; the WAV is untouched.")
-            .arg(begin/10.,0,'f',1).arg(finish/10.,0,'f',1).arg(percent)
+        const auto timing=beatCount?QString("%1 beats at %2 BPM").arg(beatCount).arg(bpm100/100.,0,'f',2):QString("%1% duration").arg(percent);
+        const auto message=QString("Region: %1% – %2% · %3\nPrepared region: %4 frames\nOverlap: %5 frames\nRepeating duration: %6 ms (%7 frames)\nSeam cost: %8 (lower is better)\n\nApply this region and select Loop playback? Tempo is fixed at preparation, not continuously synchronized. Reloading stops current voices; the WAV is untouched.")
+            .arg(begin/10.,0,'f',1).arg(finish/10.,0,'f',1).arg(timing)
             .arg(plan.sourceFrames).arg(plan.fade).arg(1000.*plan.frames()/plan.rate,0,'f',2).arg(plan.frames()).arg(plan.cost,0,'f',4);
         if(QMessageBox::question(this,"Apply loop region",message,QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
         if(read()!=initial||!fileUnchanged()){QMessageBox::information(this,"Prepare loop region","Sample or settings changed. Try again.");return;}
@@ -397,6 +423,8 @@ class Panel final:public QWidget{
         obs_data_set_int(settings,("pad_end_"+key).c_str(),finish);
         obs_data_set_int(settings,("pad_stretch_"+key).c_str(),percent);
         obs_data_set_bool(settings,("pad_loop_seam_"+key).c_str(),true);
+        obs_data_set_int(settings,("pad_loop_beats_"+key).c_str(),beatCount);
+        obs_data_set_int(settings,("pad_loop_bpm100_"+key).c_str(),bpm100);
         obs_data_set_int(settings,("pad_mode_"+key).c_str(),3);
         obs_source_update(source,settings);obs_data_release(settings);obs_source_release(source);refresh();
     }

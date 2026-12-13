@@ -156,13 +156,37 @@ variable-tempo stretch yet; no actual listening evaluation. See
 sound-pad.md for budget/reload limitations. Evidence Windows SSD:
 loam-experiments/dspark-region-loop-20261213.
 
+## Exact beat loop periods checkpoint
+
+Region editor adds 0 (free length) or 1–32 beats, 20–480 BPM to
+two decimal places, and explicit copy of the current Timeline BPM.
+The beat mode computes nearest-sample period plus a power-of-two
+overlap, uses a precise bounded phase-vocoder duration ratio, and
+accepts only the fixed end seam at the actual period lag. It requires
+the stretched PCM to have exactly the requested frame count.
+Existing seam threshold and retained memory limit apply. The saved
+manual duration is ignored in beat mode and retained on restore.
+No live retiming, no competing clock, no guarantee of a good seam
+for arbitrary music. A fractional-sample musical period is rounded
+once; no drift correction. Quantized launches remain separate.
+
+RED source ignored exact beat setting (47564 frames). GREEN real
+libobs PCM: 2 beats at 120 BPM, 48000 frames at 48 kHz, exact
+repeated samples. Core loop 29/29 including fractional BPM,
+unsupported ratios and wrong-period rejection. Focused CTest 4/4.
+Native OBS+Timeline 32/32, including real Timeline BPM copy,
+preview cancel/confirm, exact period and restore, zero host leaks.
+Evidence Windows SSD: loam-experiments/dspark-beat-loop-20261213.
+Previous selected-region snapshot 68e8351 installed and remote
+verified; this new checkpoint is local only.
+
 ## Next increments
 
 1. Complete native spectral preview qualification, add waveform and
    editable markers, and evaluate on representative musical WAVs.
    Keep the existing envelope detector as an explicit alternative.
 2. Qualify native tempo matching interaction and actual Timeline button.
-   Add beat-aligned cycle lengths and downbeat/meter analysis;
+   Add downbeat/meter analysis and Composer clip warp;
    optionally add a waveform marker editor and start-seam search.
    Keep exact period preview and bounded worker rendering.
 3. Separate pitch control, then Composer clip warp and independent

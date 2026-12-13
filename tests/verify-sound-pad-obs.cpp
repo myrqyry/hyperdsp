@@ -249,6 +249,22 @@ int main(int argc,char** argv){
     bool recovered=ready(0);
     std::printf("PAD_LOOP_PREP frames=%lld fade=%lld cost=%.6f period_error=%.7f samples=%u incompatible=%d recovered=%d pass=%d\n",(long long)planLoop.frames,(long long)planLoop.fade,planLoop.cost,error,fullLoopCaptured,incompatible,recovered,loopOK&&incompatible&&recovered);
     ok=ok&&loopOK&&incompatible&&recovered;
+    configureLoop(true,1000);
+    auto* beat=obs_data_create();obs_data_set_int(beat,"pad_loop_beats_0",2);
+    obs_data_set_int(beat,"pad_loop_bpm100_0",12000);obs_source_update(source,beat);obs_data_release(beat);
+    for(int i=0;i<200&&!ready(0);++i)std::this_thread::sleep_for(20ms);
+    auto beatPlan=preview(0);
+    bool beatOK=ready(0)&&beatPlan.enabled&&beatPlan.valid&&beatPlan.frames==48000;
+    started=trigger(0);std::this_thread::sleep_for(100ms);
+    c.captured=0;c.recording=true;std::this_thread::sleep_for(2200ms);c.recording=false;
+    trigger(0);std::this_thread::sleep_for(60ms);
+    got=c.captured.load(std::memory_order_acquire);double beatError=1.;
+    if(beatOK&&got>96000){
+        beatError=0;
+        for(unsigned i=0;i+48000<got;++i)beatError=std::max(beatError,double(std::abs(c.pcm[i]-c.pcm[i+48000])));
+    }
+    std::printf("PAD_BEAT_LOOP frames=%lld repeat_error=%.8f pass=%d\n",(long long)beatPlan.frames,beatError,beatOK&&started&&beatError<1e-5);
+    ok=ok&&beatOK&&started&&beatError<1e-5;
     obs_source_remove_audio_capture_callback(source,Capture::receive,&c);
     obs_source_dec_active(source);obs_set_output_source(1,nullptr);obs_source_release(source);obs_shutdown();
     std::printf("SOUND_PAD accepted=%d invalid=%d audible=%u pass=%d\n",accepted,invalid,heard,ok);return ok?0:1;

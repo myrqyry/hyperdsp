@@ -554,3 +554,33 @@ exercised. Staged package and evidence Windows SSD:
 loam-experiments/dspark-region-loop-20261213. Previous spectral/tempo
 dialog interaction still open. No live install/push.
 Next: exact beat-aligned prepared periods and Composer clip warp.
+
+## 2026-12-13 — Install/push selected-region snapshot, then exact beat loops
+
+User requested installation, push, then continuation. Snapshot 68e8351
+was already on origin/main; verified git push up-to-date and exact
+remote hash. Final configured CTest 132/133: retro-space-obs audio
+and ramp assertions passed, then aborted in teardown with invalid
+pointer. Isolated same-build rerun 1/1 passed; cause not established.
+Prior package backed up and tar-compared on Windows SSD; installed
+all 436 staged files and verified each digest; no OBS restart or
+scene/config changes. Installed module SHA256:
+c4ae5a37a78190d5f24bdf24e9a1140a3da30c3647674b964be50c998c0ec386.
+Evidence/rollback under loam-experiments/dspark-region-loop-20261213.
+
+Continuation: exact beat periods in Prepare loop region, 0/free or
+1–32 beats, 20–480 BPM centi-BPM, explicit current Timeline BPM copy.
+Nearest-sample cycle plus power-of-two 64–512 overlap (matching
+comparison window), stretch selected region with exact ratio, reject
+wrong output length or poor seam. Manual duration preserved while
+ignored in beat mode; restore/assign/slice clear beat enable.
+Fixed tempo, no live sync, no fractional-sample drift correction.
+No new callback DSP or dependency. Existing budgets and 50–200%
+ratio limits apply. RED source ignored beat settings, green 48000
+samples for 2 beats at 120 BPM with zero captured repeat difference.
+Core loop 29/29, focused CTest 4/4, real isolated OBS/Timeline 32/32
+including Timeline BPM copy, cancel/confirm/period/restore, zero
+reported leaks. Evidence Windows loam-experiments/dspark-beat-loop-20261213.
+New work local only, not installed/pushed; full suite not rerun on
+this new build. Next Composer clip warp and independent quantized
+launching; earlier spectral and tempo dialog tests remain open.

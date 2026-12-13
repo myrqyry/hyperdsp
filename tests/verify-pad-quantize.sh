@@ -7,7 +7,7 @@ dsp="$(realpath "${2:?Path to HyperDSP module}")"
 evidence="$(realpath "${3:?Existing evidence directory}")"
 data="$(realpath "${4:?Timeline data directory}")"
 work="$(mktemp -d /tmp/hd-pad-grid.XXXXXX)"
-trap 'cp -a "$work"/host.log "$work"/receipt "$work"/loop-preview.png "$work"/region-preview.png "$evidence/" 2>/dev/null || true; rm -rf -- "$work"' EXIT
+trap 'cp -a "$work"/host.log "$work"/receipt "$work"/loop-preview.png "$work"/region-preview.png "$work"/beat-preview.png "$evidence/" 2>/dev/null || true; rm -rf -- "$work"' EXIT
 mkdir -p "$work/modules" "$work/resources/timeline" "$work/resources/hyperdsp" "$work/resources/pad-grid-probe" "$work/bundled" "$work/empty" "$work/home/config/obs-studio" "$work/home/runtime"
 chmod 700 "$work/home/runtime"
 cp "$timeline" "$work/modules/timeline.so";cp -a "$data/." "$work/resources/timeline/";cp "$dsp" "$work/modules/hyperdsp.so"

@@ -24,7 +24,7 @@ struct Playback {
     float gain=1.f;
     unsigned start=0,end=1000,choke=0,mode=0;
 };
-struct Preparation {unsigned percent=100,start=0,end=1000;bool seam=false;bool operator==(const Preparation&)const=default;};
+struct Preparation {unsigned percent=100,start=0,end=1000;bool seam=false;unsigned beats=0,bpm100=12000;bool operator==(const Preparation&)const=default;};
 struct Hit {int velocity=0;uint64_t order=0;unsigned mode=0;double targetMs=0;uint64_t epoch=0;};
 constexpr int noOwner=-1,manualOwner=-2;
 using Clock=std::chrono::steady_clock;
@@ -69,7 +69,9 @@ struct PadSource {
             c.mode=unsigned(std::clamp<int64_t>(obs_data_get_int(s,("pad_mode_"+suffix).c_str()),0,3));
             const unsigned percent=unsigned(std::clamp<int64_t>(obs_data_get_int(s,("pad_stretch_"+suffix).c_str()),50,200));
             const bool seam=obs_data_get_bool(s,("pad_loop_seam_"+suffix).c_str());
-            if(percent!=100||seam)prep[i]={percent,c.start,c.end,seam};}
+            const auto beats=seam?unsigned(std::clamp<int64_t>(obs_data_get_int(s,("pad_loop_beats_"+suffix).c_str()),0,32)):0;
+            const auto bpm100=beats?unsigned(std::clamp<int64_t>(obs_data_get_int(s,("pad_loop_bpm100_"+suffix).c_str()),2000,48000)):12000;
+            if(percent!=100||seam)prep[i]={percent,c.start,c.end,seam,beats,bpm100};}
         obs_audio_info ai{};unsigned r=obs_get_audio_info(&ai)?ai.samples_per_sec:48000;
         if(r<8000||r>192000)return;
         std::lock_guard lock(mutex);
@@ -200,13 +202,13 @@ struct PadSource {
                 std::array<bool,count> loaded{};
                 size_t bytes=0;Paths plans;std::array<hyperdsp::PadAnalysis,count> spectra;
                 samples.fill(nullptr);
-                std::map<std::tuple<std::string,unsigned,unsigned,unsigned,bool>,std::shared_ptr<const Sample>> cache;
+                std::map<std::tuple<std::string,unsigned,unsigned,unsigned,bool,unsigned,unsigned>,std::shared_ptr<const Sample>> cache;
                 std::map<std::string,hyperdsp::PadAnalysis> analysisCache;
                 for(unsigned i=0;i<count;++i){
                     if(draft[i].empty())continue;
                     {std::lock_guard lock(mutex);if(closing||revision!=rev)break;}
                     const auto& prep=draftPrep[i];
-                    auto [entry,inserted]=cache.try_emplace(std::make_tuple(draft[i],prep.percent,prep.start,prep.end,prep.seam),nullptr);
+                    auto [entry,inserted]=cache.try_emplace(std::make_tuple(draft[i],prep.percent,prep.start,prep.end,prep.seam,prep.beats,prep.bpm100),nullptr);
                     if(!inserted){samples[i]=entry->second;loaded[i]=bool(samples[i]);if(samples[i]){plans[i]=samples[i]->cuts;spectra[i]=samples[i]->analysis;}continue;}
                     try{
                         auto pcm=hyperdsp::load_bounded_wav(hyperdsp::platform::native_path(draft[i]),r,2,false,false,false);
@@ -221,7 +223,10 @@ struct PadSource {
                         }
                         auto preparedAnalysis=analysis->second;
                         if(prep.seam){
-                            if(prep.percent!=100||prep.start!=0||prep.end!=1000){
+                            if(prep.beats){
+                                pcm=hyperdsp::pad_beat_region_pcm(pcm,r,prep.start,prep.end,prep.beats,prep.bpm100,64*1024*1024-bytes);
+                                preparedAnalysis.loop=hyperdsp::pad_find_loop(pcm,r,hyperdsp::pad_beat_period(r,prep.beats,prep.bpm100));
+                            }else if(prep.percent!=100||prep.start!=0||prep.end!=1000){
                                 pcm=hyperdsp::pad_loop_region_pcm(std::move(pcm),r,prep.start,prep.end,prep.percent,64*1024*1024-bytes);
                                 preparedAnalysis.loop=hyperdsp::pad_find_loop(pcm,r);
                             }
@@ -381,6 +386,8 @@ void defaults(obs_data_t* s){
         obs_data_set_default_int(s,("pad_mode_"+key).c_str(),0);
         obs_data_set_default_int(s,("pad_stretch_"+key).c_str(),100);
         obs_data_set_default_bool(s,("pad_loop_seam_"+key).c_str(),false);
+        obs_data_set_default_int(s,("pad_loop_beats_"+key).c_str(),0);
+        obs_data_set_default_int(s,("pad_loop_bpm100_"+key).c_str(),12000);
     }
 }
 bool bankVisibility(obs_properties_t* props,obs_property_t*,obs_data_t* settings){

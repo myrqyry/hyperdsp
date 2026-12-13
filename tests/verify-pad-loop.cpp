@@ -46,6 +46,15 @@ int main(){
     bool invalid=false;
     try{pad_loop_region_pcm(fixture,48000,750,250,100,64*1024*1024);}catch(const std::invalid_argument&){invalid=true;}
     check(invalid,"reversed_region_rejected");
+    check(pad_beat_period(48000,2,12000)==48000&&pad_beat_period(44100,4,12345)==std::llround(44100.*240./123.45),"beat_period_exact");
+    check(!pad_beat_period(48000,0,12000)&&!pad_beat_period(48000,32,2000)&&!pad_beat_period(48000,1,0),"invalid_beat_period");
+    auto beatPcm=pad_beat_region_pcm(fixture,48000,0,1000,2,12000,64*1024*1024);
+    auto beatPlan=pad_find_loop(beatPcm,48000,48000);
+    check(beatPlan.valid()&&beatPlan.frames()==48000,"exact_beat_seam");
+    check(!pad_find_loop(beatPcm,48000,47999).valid(),"reject_wrong_period");
+    invalid=false;
+    try{pad_beat_region_pcm(fixture,48000,0,1000,16,12000,64*1024*1024);}catch(const std::invalid_argument&){invalid=true;}
+    check(invalid,"beat_ratio_rejected");
     std::vector<std::vector<float>> silence(1,std::vector<float>(48000));
     check(!pad_find_loop(silence,48000).valid(),"silence_rejected");
     silence[0][0]=std::numeric_limits<float>::quiet_NaN();

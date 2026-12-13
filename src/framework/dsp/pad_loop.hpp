@@ -15,6 +15,8 @@ struct PadLoopPlan {
 // Trim in original-file per-mille coordinates, then stretch to the chosen
 // duration. Used by preview and playback preparation, never audio callback.
 std::vector<std::vector<float>> pad_loop_region_pcm(std::vector<std::vector<float>>,unsigned rate,unsigned start,unsigned end,unsigned percent,std::size_t budget);
-PadLoopPlan pad_find_loop(const std::vector<std::vector<float>>&,unsigned rate);
+std::int64_t pad_beat_period(unsigned rate,unsigned beats,unsigned bpm100) noexcept;
+std::vector<std::vector<float>> pad_beat_region_pcm(const std::vector<std::vector<float>>&,unsigned rate,unsigned start,unsigned end,unsigned beats,unsigned bpm100,std::size_t budget);
+PadLoopPlan pad_find_loop(const std::vector<std::vector<float>>&,unsigned rate,std::int64_t exactPeriod=0);
 std::vector<std::vector<float>> pad_render_loop(const std::vector<std::vector<float>>&,const PadLoopPlan&,std::size_t budget);
 }
