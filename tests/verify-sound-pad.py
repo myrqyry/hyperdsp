@@ -24,4 +24,17 @@ with tempfile.TemporaryDirectory(prefix="hyperdsp-pad-") as folder:
     with wave.open(str(tone), "wb") as out:
         out.setparams((1, 2, 48000, 0, "NONE", ""))
         out.writeframes(b"".join(struct.pack("<h", int(12000*math.sin(2*math.pi*440*i/48000))) for i in range(48000)))
-    subprocess.run([*sys.argv[1:], str(sample), str(loop), str(long), str(tone)], check=True, timeout=20)
+    masked = Path(folder) / "masked.wav"
+    with wave.open(str(masked), "wb") as out:
+        out.setparams((2, 2, 48000, 0, "NONE", ""))
+        data = bytearray()
+        for i in range(144000):
+            t = i/48000
+            v = .25*math.sin(2*math.pi*110*t)
+            for onset in (.25,.75,1.25,1.75,2.25):
+                dt = t-onset
+                if 0 <= dt < .055:
+                    v += .14*math.exp(-dt*45)*(.5*math.cos(2*math.pi*1700*dt)+.5*math.cos(2*math.pi*3300*dt))
+            data += struct.pack("<hh", int(v*32767), -int(v*32767))
+        out.writeframes(data)
+    subprocess.run([*sys.argv[1:], str(sample), str(loop), str(long), str(tone), str(masked)], check=True, timeout=20)

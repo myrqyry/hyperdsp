@@ -423,3 +423,26 @@ All 131 tests have passing evidence, not one clean full run.
 HyperDSP feature commit 39cb9ef; Aftermarket native probe 51bbe6f.
 Pinned upstream whitespace retained unchanged; project changes pass
 git diff --check. Both working trees clean, no live install or push.
+
+## 2026-12-13 — DSPark spectral slicing
+
+Pinned OfflineTransientAnalyzer (six additional verbatim upstream
+files), separate adapter TU, once per unique path per preparation pass
+before duration processing. 32 MiB charged analysis budget; only cut
+lists retained. Original envelope action unchanged. New explicit
+spectral action with three novelty-strength presets, proposed source
+percentage markers and existing destructive-assignment confirmation.
+16 slices, 50 ms spacing, bank bounds retained. No waveform editor yet.
+
+RED real libobs test missing spectral procedure; GREEN anti-phase
+stereo masked-percussion fixture: legacy 0,1000 vs spectral
+0,83,250,416,583,750,1000; all three sensitivity presets and invalid
+indices pass. Independent adapter 9/9; focused stretch/source 2/2.
+Standalone comparison five of five attacks over sustained bass,
+legacy zero of five, 12–15 ms measured on three-second fixtures.
+Native UI test command was refused by device command checker;
+review also refused, no test changes executed in Aftermarket.
+Native preview behavior remains unqualified; no workaround attempted.
+Evidence Windows loam-experiments/dspark-analysis-20261213.
+Next: qualify dialog, then BPM/loop analysis and source/target BPM
+ratio; no install/push. Full regression receipt recorded separately.

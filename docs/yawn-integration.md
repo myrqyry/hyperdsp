@@ -13,7 +13,7 @@ original; no upstream code or assets copied.
 
 | Capability | Current evidence | Next acceptance |
 |---|---|---|
-| Sound Pad sample chopping | Implemented in this checkpoint; bounded worker detector, 64 MiB shared same-path PCM, nondestructive bank assignment | More representative musical WAVs, adjustable sensitivity, editable waveform markers and optional equal slicing |
+| Sound Pad sample chopping | Implemented in this checkpoint; bounded envelope detector and optional DSPark spectral analysis, 64 MiB shared same-path PCM, nondestructive bank assignment | More representative musical WAVs, adjustable sensitivity, editable waveform markers and optional equal slicing |
 | Gate/toggle/loop | Implemented per-pad, real PCM and ALSA route checks | Loop seam/release fades, pitch, note repeat, recording and sample-accurate polyphonic scheduling |
 | Quantized pad/clip launching | Sound Pad supports Immediate / next sixteenth / beat / bar, using existing shared Timeline worker and validated phase; actual PCM and native dock checks passed | Composer track/scene clip scheduling, explicit transport revision for small seeks, sample-clock scheduling |
 | Clip grid/follow actions | Composer has patterns and bar arrangement; not an independent track/scene clip launcher | Independent track clips, scenes, queue status, explicit follow action rules, serialized migrations; remove fixed-track constraints through bounded dynamic design |

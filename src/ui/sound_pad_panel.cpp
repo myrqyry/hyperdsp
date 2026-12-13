@@ -177,17 +177,50 @@ class Panel final:public QWidget{
         auto* s=acquire();if(!s)return;
         calldata_t d;calldata_init(&d);calldata_set_int(&d,"pad",i);proc_handler_call(obs_source_get_proc_handler(s),"hyperdsp_pad_learn_v1",&d);calldata_free(&d);obs_source_release(s);if(repaint)refresh();
     }
-    std::pair<QString,QString> slicePlan(int slot){
+    std::pair<QString,QString> slicePlan(int slot,int sensitivity=-1){
         auto* s=acquire();if(!s)return {};
         calldata_t d;calldata_init(&d);calldata_set_int(&d,"slot",slot);
         std::pair<QString,QString> result;
-        if(proc_handler_call(obs_source_get_proc_handler(s),"hyperdsp_pad_slices_v1",&d)){
+        if(sensitivity>=0)calldata_set_int(&d,"sensitivity",sensitivity);
+        const char* proc=sensitivity<0?"hyperdsp_pad_slices_v1":"hyperdsp_pad_spectral_slices_v1";
+        if(proc_handler_call(obs_source_get_proc_handler(s),proc,&d)){
             result={QString::fromUtf8(calldata_string(&d,"path")),QString::fromUtf8(calldata_string(&d,"cuts"))};
         }
         calldata_free(&d);obs_source_release(s);return result;
     }
-    void slicePad(int slot){
-        const auto plan=slicePlan(slot);
+    void slicePad(int slot,bool spectral=false){
+        int sensitivity=-1;
+        if(spectral){
+            QDialog preview(this);preview.setWindowTitle("Spectral sample slicing");
+            auto* layout=new QVBoxLayout(&preview);
+            auto* description=new QLabel("Detect attacks even over sustained sounds. Preview source-relative cut positions before replacing pad assignments.");
+            description->setWordWrap(true);layout->addWidget(description);
+            auto* levels=new QComboBox;levels->setObjectName("padSliceSensitivity");
+            levels->addItems({"High sensitivity","Balanced","Strong attacks only"});levels->setCurrentIndex(1);
+            layout->addWidget(levels);
+            auto* markers=new QLabel;markers->setObjectName("padSliceMarkers");markers->setWordWrap(true);layout->addWidget(markers);
+            auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);layout->addWidget(buttons);
+            std::pair<QString,QString> shown;
+            auto update=[&]{
+                shown=slicePlan(slot,levels->currentIndex());
+                const auto parts=shown.second.split(',',Qt::SkipEmptyParts);
+                QStringList positions;
+                for(int i=0;i+1<parts.size();++i)positions<<QString::number(parts[i].toInt()/10.,'f',1)+"%";
+                const int n=positions.size();
+                const bool valid=n>=2&&n<=16-slot%16&&!shown.first.isEmpty();
+                markers->setText(n>=2?QString("Found %1 slices · Start markers: %2%3").arg(n).arg(positions.join(" · ")).arg(valid?"":" · Not enough pads remaining"):
+                    QString("No multiple attacks available at this sensitivity."));
+                buttons->button(QDialogButtonBox::Ok)->setEnabled(valid);
+            };
+            connect(levels,qOverload<int>(&QComboBox::currentIndexChanged),&preview,[&](int){update();});
+            connect(buttons,&QDialogButtonBox::accepted,&preview,&QDialog::accept);
+            connect(buttons,&QDialogButtonBox::rejected,&preview,&QDialog::reject);
+            update();
+            if(preview.exec()!=QDialog::Accepted)return;
+            sensitivity=levels->currentIndex();
+            if(slicePlan(slot,sensitivity)!=shown){QMessageBox::information(this,"Slice sample","Sample changed. Try again.");return;}
+        }
+        const auto plan=slicePlan(slot,sensitivity);
         const auto parts=plan.second.split(',',Qt::SkipEmptyParts);
         std::vector<int> cuts;
         for(const auto& part:parts){bool ok=false;int v=part.toInt(&ok);if(!ok||v<0||v>1000||(!cuts.empty()&&v<=cuts.back()))return;cuts.push_back(v);}
@@ -209,7 +242,7 @@ class Panel final:public QWidget{
             QString("Found %1 slices. Replace the sample and trim range on pads %2–%3 of Bank %4? Other pad settings and the original WAV stay unchanged.")
                 .arg(n).arg(slot%16+1).arg(slot%16+n).arg(QChar('A'+slot/16)),
             QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
-        if(slicePlan(slot)!=plan||snapshot()!=before){QMessageBox::information(this,"Slice sample","Sample or destination settings changed. Try again.");return;}
+        if(slicePlan(slot,sensitivity)!=plan||snapshot()!=before){QMessageBox::information(this,"Slice sample","Sample or destination settings changed. Try again.");return;}
         auto* s=acquire();if(!s)return;auto* data=obs_data_create();
         for(int i=0;i<n;++i){auto key=std::to_string(slot+i);
             obs_data_set_string(data,("pad_"+key).c_str(),plan.first.toUtf8().constData());
@@ -326,6 +359,7 @@ class Panel final:public QWidget{
 #endif
         auto* edit=menu.addAction("Pad settings…");
         auto* slice=menu.addAction("Slice assigned sample…");
+        auto* spectral=menu.addAction("Spectral slice sample…");
         menu.addSeparator();auto* midi=menu.addAction("Learn MIDI note…");auto* cancel=menu.addAction("Cancel MIDI learn");
         auto* clear=menu.addAction("Clear pad");
         auto* chosen=menu.exec(QCursor::pos());
@@ -335,6 +369,7 @@ class Panel final:public QWidget{
 #endif
         else if(chosen==edit)editPad(slot);
         else if(chosen==slice)slicePad(slot);
+        else if(chosen==spectral)slicePad(slot,true);
         else if(chosen==midi&&bank_==selectedBank)learn(i);else if(chosen==cancel)learn(-1);
         else if(chosen==clear)assignPath(slot,QString());
     }

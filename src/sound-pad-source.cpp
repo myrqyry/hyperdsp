@@ -3,6 +3,7 @@
 #include "framework/dsp/wav_audio.hpp"
 #include "framework/dsp/pad_slices.hpp"
 #include "framework/dsp/pad_stretch.hpp"
+#include "framework/dsp/pad_spectral.hpp"
 #include <tuple>
 #include "interop/timeline_tempo.hpp"
 #include <map>
@@ -28,12 +29,13 @@ struct Hit {int velocity=0;uint64_t order=0;unsigned mode=0;double targetMs=0;ui
 constexpr int noOwner=-1,manualOwner=-2;
 using Clock=std::chrono::steady_clock;
 using Paths=std::array<std::string,count>;
-struct Sample {std::vector<std::vector<float>> pcm;std::string cuts;bool trimmed=false;};
+struct Sample {std::vector<std::vector<float>> pcm;std::string cuts;hyperdsp::SpectralCuts spectral;bool trimmed=false;};
 struct PadSource {
     obs_source_t* source;
     std::mutex mutex;
     std::condition_variable cv;
     Paths paths,slicePlans;
+    std::array<hyperdsp::SpectralCuts,count> spectralPlans;
     std::array<bool,count> ready{};
     std::array<Hit,count> pending{};
     std::array<Playback,count> playback{};
@@ -195,18 +197,25 @@ struct PadSource {
             }
             if(rev){
                 std::array<bool,count> loaded{};
-                size_t bytes=0;Paths plans;
+                size_t bytes=0;Paths plans;std::array<hyperdsp::SpectralCuts,count> spectra;
                 samples.fill(nullptr);
                 std::map<std::tuple<std::string,unsigned,unsigned,unsigned>,std::shared_ptr<const Sample>> cache;
+                std::map<std::string,hyperdsp::SpectralCuts> analysisCache;
                 for(unsigned i=0;i<count;++i){
                     if(draft[i].empty())continue;
                     {std::lock_guard lock(mutex);if(closing||revision!=rev)break;}
                     const auto& prep=draftPrep[i];
                     auto [entry,inserted]=cache.try_emplace(std::make_tuple(draft[i],prep.percent,prep.start,prep.end),nullptr);
-                    if(!inserted){samples[i]=entry->second;loaded[i]=bool(samples[i]);if(samples[i])plans[i]=samples[i]->cuts;continue;}
+                    if(!inserted){samples[i]=entry->second;loaded[i]=bool(samples[i]);if(samples[i]){plans[i]=samples[i]->cuts;spectra[i]=samples[i]->spectral;}continue;}
                     try{
                         auto pcm=hyperdsp::load_bounded_wav(hyperdsp::platform::native_path(draft[i]),r,2,false,false,false);
                         const auto cuts=hyperdsp::pad_slice_cuts(pcm,r);
+                        auto [analysis,firstAnalysis]=analysisCache.try_emplace(draft[i]);
+                        if(firstAnalysis){
+                            // A failed optional analysis must not prevent ordinary playback.
+                            try{analysis->second=hyperdsp::pad_spectral_cuts(pcm,r);}
+                            catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP] Pad spectral analysis: %s",e.what());}
+                        }
                         if(prep.percent!=100){
                             const auto size=pcm[0].size();
                             const auto start=size*prep.start/1000;
@@ -216,15 +225,15 @@ struct PadSource {
                         size_t n=pcm.size()*pcm[0].size()*sizeof(float);
                         if(n<=64*1024*1024-bytes){
                             auto sample=std::make_shared<Sample>();
-                            sample->cuts=cuts;sample->trimmed=prep.percent!=100;
+                            sample->cuts=cuts;sample->spectral=analysis->second;sample->trimmed=prep.percent!=100;
                             sample->pcm=std::move(pcm);bytes+=n;entry->second=sample;
-                            samples[i]=std::move(sample);loaded[i]=true;plans[i]=samples[i]->cuts;
+                            samples[i]=std::move(sample);loaded[i]=true;plans[i]=samples[i]->cuts;spectra[i]=samples[i]->spectral;
                         }
                     }catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP] Pad %u: %s",i+1,e.what());}
                 }
                 applied=rev;gain.fill(0);wasActive=false;
                 std::lock_guard lock(mutex);
-                if(revision==rev){ready=loaded;slicePlans=std::move(plans);}
+                if(revision==rev){ready=loaded;slicePlans=std::move(plans);spectralPlans=std::move(spectra);}
                 continue;
             }
             const unsigned frames=r/100;
@@ -279,6 +288,13 @@ void* create(obs_data_t* s,obs_source_t* source){
             bool valid=i>=0&&i<count&&p.ready[unsigned(i)];
             calldata_set_string(d,"path",valid?p.paths[unsigned(i)].c_str():"");
             calldata_set_string(d,"cuts",valid?p.slicePlans[unsigned(i)].c_str():"");
+        },p.get());
+        proc_handler_add(h,"void hyperdsp_pad_spectral_slices_v1(int slot, int sensitivity, out string path, out string cuts)",[](void* v,calldata_t* d){
+            auto& p=*static_cast<PadSource*>(v);auto slot=calldata_int(d,"slot"),level=calldata_int(d,"sensitivity");
+            std::lock_guard lock(p.mutex);
+            const bool valid=slot>=0&&slot<count&&level>=0&&level<3&&p.ready[unsigned(slot)];
+            calldata_set_string(d,"path",valid?p.paths[unsigned(slot)].c_str():"");
+            calldata_set_string(d,"cuts",valid?p.spectralPlans[unsigned(slot)][unsigned(level)].c_str():"");
         },p.get());
         proc_handler_add(h,"void hyperdsp_pad_quantize_status_v1(out bool clock_ready, out int queued)",[](void* v,calldata_t* d){
             auto& p=*static_cast<PadSource*>(v);std::lock_guard lock(p.mutex);

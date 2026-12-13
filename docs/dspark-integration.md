@@ -2,7 +2,7 @@
 
 Pinned upstream: https://github.com/CristianMoresi/DSPark/tree/v1.9.0
 Commit 14a44cff6f58904ab3ad5967ea471c73f590bb3a (MIT).
-Only the TimeStretch transitive local include closure is bundled at
+Only the TimeStretch and OfflineTransientAnalyzer transitive local include closures are bundled at
 third_party/dspark. The source and license were byte-compared with the
 pinned checkout; native plugin wrappers, application and other effects
 are not bundled. No build-time fetch or external runtime.
@@ -46,13 +46,36 @@ The 100% path never constructs a DSPark processor.
   No native Windows/macOS, listening, or worst-case CPU/memory claim.
 - Evidence on Windows SSD: loam-experiments/dspark-20261213.
 
+## Spectral slicing checkpoint
+
+The original envelope slicer remains available. The alternative
+spectral slicer uses DSPark's stereo-linked attacks, cached by path
+during sample preparation. Three normalized-strength filters, source-
+relative preview markers, then existing range confirmation; no
+automatic reassignment or file edits. Bounded analysis (32 MiB charged
+job memory, 10 s input), 16 retained cuts, 50 ms spacing. Six additional
+verbatim upstream code files. No changes to the playback loop.
+
+Synthetic 3 s comparison at 48 kHz: five decaying percussion attacks
+over a continuous 110 Hz bass tone. The envelope detector reported
+only the initial entry, while DSPark detected the initial entry plus
+all five attacks at 0.25, 0.75, 1.25, 1.75 and 2.25 s.
+Upstream standalone analysis measured roughly 12–15 ms on this host,
+not a worst-case estimate. Actual libobs anti-phase stereo fixture
+passed all three sensitivity presets and invalid-index rejection.
+Core adapter 9/9 checks (including polarity, silence, sustained tone
+and invalid input); stretch/source focused CTest 2/2.
+The module with the new preview builds, but native interaction tests
+were blocked by the device's Desktop Commander command checker, which
+also refused review. No native preview/confirmation qualification,
+no live installation or publication. Evidence Windows SSD:
+loam-experiments/dspark-analysis-20261213.
+
 ## Next increments
 
-1. Sample analysis on a bounded preparation path: evaluate DSPark
-   OfflineTransientAnalyzer on representative percussion vs the current
-   envelope detector, keep the existing algorithm until evidence supports
-   a replacement. Preserve original-file trim coordinates and expose
-   sensitivity/markers rather than silently remap user pads.
+1. Complete native spectral preview qualification, add waveform and
+   editable markers, and evaluate on representative musical WAVs.
+   Keep the existing envelope detector as an explicit alternative.
 2. Tempo and loop analysis (BeatTracker, DownbeatEstimator, LoopFinder):
    provide preview/confidence and explicit acceptance; worker-only.
    Offer original BPM / target BPM controls that derive a duration ratio.

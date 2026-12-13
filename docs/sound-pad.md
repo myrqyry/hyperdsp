@@ -115,6 +115,28 @@ detector, not a waveform editor or a guarantee of musical boundaries.
 All slices reference the original file; identical path strings share a
 decoded buffer. No file is created, overwritten or copied.
 
+### Spectral slicing
+
+Choose **Spectral slice sample…** instead of the original envelope
+detector to find attacks over sustained audio, using the pinned DSPark
+OfflineTransientAnalyzer. The preview offers High sensitivity, Balanced
+(default), and Strong attacks only, and shows proposed cut positions
+as percentages of the original WAV. The presets filter normalized
+novelty strength at 0.05, 0.20 and 0.50, respectively; these are not
+probabilities. The original detector remains available unchanged.
+Accept the preview and confirm the target pad range before assignment.
+The source file, gain, MIDI, appearance, mode and duration settings
+are preserved. The same 16-slice limit, 50 ms minimum spacing,
+0.1% trim resolution and bank boundary apply.
+
+Spectral analysis is performed once per distinct path during the
+existing preparation pass, before duration processing. Each analysis
+has a 32 MiB DSPark job budget; that budget excludes caller-owned PCM
+and allocator overhead. Only the short cut lists are retained, and
+analysis failure leaves normal playback available. This adds work
+to sample loading, not the playback loop. The preview is a marker list,
+not an editable waveform. No claim of accuracy for every musical sample.
+
 ## MIDI performance
 
 On Linux, open Aftermarket's **Tools → MIDI Control…**, select the desired controller port, choose your Sound Pad in **Unmapped MIDI → instrument / pad**, then enable the controller. Only messages not consumed by an existing Aftermarket mapping reach the pad. Keep the Sound Pad source active. No second controller subscription is opened by HyperDSP.

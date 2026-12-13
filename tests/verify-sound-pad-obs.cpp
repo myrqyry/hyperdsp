@@ -17,7 +17,7 @@ struct Capture {
     }
 };
 int main(int argc,char** argv){
-    if(argc!=7||!obs_startup("en-US",nullptr,nullptr))return 2;
+    if(argc!=8||!obs_startup("en-US",nullptr,nullptr))return 2;
     obs_audio_info ai{};ai.samples_per_sec=48000;ai.speakers=SPEAKERS_STEREO;
     if(!obs_reset_audio(&ai))return 3;
     obs_module_t* module=nullptr;
@@ -149,6 +149,22 @@ int main(int argc,char** argv){
     std::this_thread::sleep_for(700ms);dryStretch=dryStretch&&c.crossings.load()-cycles>=219&&c.crossings.load()-cycles<=221;
     std::printf("PAD_STRETCH slow=%d audible=%u cycles=%u fast=%d unity=%d\n",warped,audible,periods,faster,dryStretch);
     ok=ok&&warped&&faster&&dryStretch;
+    auto* masked=obs_data_create();obs_data_set_string(masked,"pad_0",argv[7]);
+    obs_data_set_int(masked,"pad_start_0",0);obs_data_set_int(masked,"pad_end_0",1000);
+    obs_source_update(source,masked);obs_data_release(masked);
+    for(int i=0;i<200&&!ready(0);++i)std::this_thread::sleep_for(20ms);
+    auto spectral=[&](int slot,int sensitivity){
+        calldata_t d;calldata_init(&d);calldata_set_int(&d,"slot",slot);calldata_set_int(&d,"sensitivity",sensitivity);
+        bool called=proc_handler_call(proc,"hyperdsp_pad_spectral_slices_v1",&d);
+        const char* text=called?calldata_string(&d,"cuts"):nullptr;
+        std::string result=text?text:"";calldata_free(&d);return result;
+    };
+    auto spectralPlan=spectral(0,1);
+    bool spectralOK=cuts(0)=="0,1000"&&spectralPlan=="0,83,250,416,583,750,1000"
+        &&spectral(0,0)==spectralPlan&&spectral(0,2)=="83,250,416,583,750,1000"
+        &&spectral(-1,1).empty()&&spectral(64,1).empty()&&spectral(0,9).empty();
+    std::printf("PAD_SPECTRAL legacy=%s spectral=%s pass=%d\n",cuts(0).c_str(),spectralPlan.c_str(),spectralOK);
+    ok=ok&&spectralOK;
     obs_source_remove_audio_capture_callback(source,Capture::receive,&c);
     obs_source_dec_active(source);obs_set_output_source(1,nullptr);obs_source_release(source);obs_shutdown();
     std::printf("SOUND_PAD accepted=%d invalid=%d audible=%u pass=%d\n",accepted,invalid,heard,ok);return ok?0:1;
