@@ -269,6 +269,6 @@ Native source-panel RED missing selector; GREEN staged and installed
 download and audio. Staged MIDI 13/13 and Unscene 6/6. Installed host
 zero reported leaks. Prior module backed up with verified checksum
 on Windows SSD, evidence under loam-experiments/sound-pad.EUOR4B.
-Full 129-test regression run initiated; result not yet recorded.
+Full configured CTest 129/129 (129.86 s) after bank changes. Subsequent UI-only fix: native layout RED clipped third text line, GREEN font-metric pad height and MIDI tooltip. Final installed native probe 21/21 with zero reported leaks; targeted Sound Pad/Soundcn CTest rerun after UI adjustment.
 Physical APC and cross-platform qualification remain open. Automatic
 chopping, gate/toggle/loop, repeat and recording are not implemented.

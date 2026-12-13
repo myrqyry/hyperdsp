@@ -117,8 +117,9 @@ class Panel final:public QWidget{
             auto label=path.isEmpty()?QString("Empty"):QFileInfo(path).completeBaseName();
             const auto suffix=std::to_string(slot);const auto note=obs_data_get_int(data,("midi_note_"+suffix).c_str()),ch=obs_data_get_int(data,("midi_channel_"+suffix).c_str());
             auto mapping=note<0?QString("MIDI off"):QString("%1 · %2").arg(note).arg(ch?QString("Ch %1").arg(ch):QString("Any"));
+            pads_[i]->setMinimumHeight(std::max(64,3*pads_[i]->fontMetrics().lineSpacing()+16));
             pads_[i]->setText(QString("%1%2\n%3\n%4").arg(QChar('A'+bank_)).arg(i+1,2,10,QChar('0')).arg(label.left(24)).arg(armed==i?QString("Learning…"):mapping));
-            pads_[i]->setToolTip(path.isEmpty()?"Assign a sample with right-click":path+(ready?"":" · Loading or unavailable"));
+            pads_[i]->setToolTip((path.isEmpty()?QString("Assign a sample with right-click"):path+(ready?"":" · Loading or unavailable"))+"\n"+mapping);
         }
         obs_data_release(data);obs_source_release(s);
     }
@@ -132,7 +133,7 @@ public:
         connect(banks_,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int bank){selectBank(bank);});
         auto* grid=new QGridLayout;layout->addLayout(grid);
         for(int i=0;i<16;++i){
-            auto* b=new QPushButton; pads_[i]=b;b->setObjectName(QString("hyperdspPad%1").arg(i));b->setMinimumHeight(48);
+            auto* b=new QPushButton; pads_[i]=b;b->setObjectName(QString("hyperdspPad%1").arg(i));b->setMinimumHeight(std::max(64,3*b->fontMetrics().lineSpacing()+16));
             b->setContextMenuPolicy(Qt::CustomContextMenu);
             connect(b,&QPushButton::pressed,this,[this,i]{trigger(i);});
             connect(b,&QPushButton::customContextMenuRequested,this,[this,i]{assign(i);});
