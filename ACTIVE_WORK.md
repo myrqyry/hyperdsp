@@ -453,3 +453,36 @@ fixtures. Staged Linux package license and provenance byte-verified.
 Native spectral dialog interaction remains unqualified due to the
 device command checker refusal described above. Feature 5e665ce.
 No installation or push.
+
+## 2026-12-13 — DSPark original-sample tempo analysis and matching
+
+Combined OfflineTransientAnalyzer and OfflineTempoAnalyzer on the
+existing preparation worker; shared spectral features, 32 MiB job
+budget, five additional verbatim pinned v1.9.0 files. Per-path analysis
+cache retains compact cuts and tempo report. At least 2 s input;
+40–240 BPM detection requires tracked reason, >=0.5 confidence,
+>=3 reliable intervals and >=half the grid supported. No numerical
+guess accepted for sustained tones. Source-relative report remains
+unchanged after trim/stretch.
+
+Match sample tempo menu builds a native dialog with original/target
+BPM, alternative candidate and confidence, explicit current Timeline
+BPM snapshot (existing worker subscription), rounded duration ratio
+50–200%, no fallback or ongoing tempo modulation. Manual BPM fields
+are blank if no estimate. Apply only the existing duration setting
+and recheck source path/revision/trim/duration. No new audio path.
+Loop seam search and downbeat/meter analysis remain pending.
+
+RED actual OBS test missing tempo procedure. GREEN source reports
+120.000 before/after 150% stretch and trim; tone/invalid slots zero.
+Core 15/15 includes 90.005/120.000/150.000 BPM click fixtures,
+reliable interval gating, ratio boundaries and existing slicing.
+Focused CTest 3/3. Final UI build successful. Native tempo dialog
+test command and review refused by device checker (unterminated
+single quote); not retried; actual dialog interaction and Timeline
+button remain unqualified. No Aftermarket/test-wrapper changes.
+Staged package and pinned source/license byte verification on Windows:
+loam-experiments/dspark-tempo-20261213. No install/push. Full suite
+receipt separate. Next: bounded prepared crossfade loop rendering,
+with explicit preview of the changed loop period; native UI qualification
+remains open.

@@ -53,6 +53,36 @@ headers. No plugin adapters or runtime downloads. A 440 Hz mono tone
 and a 440/660 Hz stereo fixture verify duration and pitch; musical
 material quality and non-Linux hosts remain unqualified.
 
+## Automatic tempo matching
+
+Right-click an assigned, ready pad and choose **Match sample tempo…**.
+For source WAVs at least two seconds long, the preparation worker
+reuses DSPark's spectral features and pulse map to estimate the
+original tempo in 40–240 BPM. An estimate requires a tracked rhythm,
+confidence score of at least 0.5, at least three reliable intervals,
+and reliable intervals covering at least half the grid. The confidence
+score is not a probability. The dialog shows the accepted estimate,
+alternate metrical candidate when available, and reliable interval
+count. If no estimate qualifies, enter the original BPM manually.
+Tempo octave errors and variable-tempo material remain possible.
+
+Enter the target BPM or explicitly choose the current Timeline BPM.
+The button is disabled when the existing shared transport snapshot
+is unavailable. No silent internal-clock substitution. The dialog
+temporarily subscribes to the existing worker; it does not introduce
+a new provider or a new clock. Both BPM fields accept 20–480.
+Duration is round(100 × original BPM / target BPM), with a supported
+unrounded range of 50–200%; unsupported targets cannot be applied.
+Rounding can produce a small tempo error, shown in the preview.
+
+The estimate always refers to the original WAV, not the stretched
+result or individual chopped region. The selected duration is saved
+as the existing per-slot percentage and prepares the current trim
+from the original WAV. No source file edits or automatic change when
+Timeline changes BPM. Applying a new duration reloads samples and
+stops active voices. Variable-tempo warp, downbeat/meter detection and
+seamless loop search are not implemented by this action.
+
 ## Timeline launch quantization
 
 Use **Launch timing** in the Sound Pad dock or source Properties.

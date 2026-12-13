@@ -17,7 +17,7 @@ struct Capture {
     }
 };
 int main(int argc,char** argv){
-    if(argc!=8||!obs_startup("en-US",nullptr,nullptr))return 2;
+    if(argc!=9||!obs_startup("en-US",nullptr,nullptr))return 2;
     obs_audio_info ai{};ai.samples_per_sec=48000;ai.speakers=SPEAKERS_STEREO;
     if(!obs_reset_audio(&ai))return 3;
     obs_module_t* module=nullptr;
@@ -165,6 +165,23 @@ int main(int argc,char** argv){
         &&spectral(-1,1).empty()&&spectral(64,1).empty()&&spectral(0,9).empty();
     std::printf("PAD_SPECTRAL legacy=%s spectral=%s pass=%d\n",cuts(0).c_str(),spectralPlan.c_str(),spectralOK);
     ok=ok&&spectralOK;
+    auto tempo=[&](int slot){
+        calldata_t d;calldata_init(&d);calldata_set_int(&d,"slot",slot);
+        bool called=proc_handler_call(proc,"hyperdsp_pad_tempo_v1",&d);
+        double bpm=called?calldata_float(&d,"bpm"):0;
+        calldata_free(&d);return bpm;
+    };
+    auto* rhythm=obs_data_create();
+    obs_data_set_string(rhythm,"pad_0",argv[8]);obs_data_set_string(rhythm,"pad_1",argv[6]);
+    obs_source_update(source,rhythm);obs_data_release(rhythm);
+    for(int i=0;i<200&&(!ready(0)||!ready(1));++i)std::this_thread::sleep_for(20ms);
+    double bpm=tempo(0);bool tempoOK=std::abs(bpm-120)<1&&tempo(1)==0&&tempo(-1)==0&&tempo(64)==0;
+    rhythm=obs_data_create();obs_data_set_int(rhythm,"pad_stretch_0",150);obs_data_set_int(rhythm,"pad_end_0",500);
+    obs_source_update(source,rhythm);obs_data_release(rhythm);
+    for(int i=0;i<200&&!ready(0);++i)std::this_thread::sleep_for(20ms);
+    tempoOK=tempoOK&&std::abs(tempo(0)-bpm)<.01;
+    std::printf("PAD_TEMPO bpm=%.3f source_relative=%.3f tone=%.3f pass=%d\n",bpm,tempo(0),tempo(1),tempoOK);
+    ok=ok&&tempoOK;
     obs_source_remove_audio_capture_callback(source,Capture::receive,&c);
     obs_source_dec_active(source);obs_set_output_source(1,nullptr);obs_source_release(source);obs_shutdown();
     std::printf("SOUND_PAD accepted=%d invalid=%d audible=%u pass=%d\n",accepted,invalid,heard,ok);return ok?0:1;

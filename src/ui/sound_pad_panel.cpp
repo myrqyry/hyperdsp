@@ -1,4 +1,6 @@
 #include "sound_pad_panel.hpp"
+#include "../framework/dsp/pad_spectral.hpp"
+#include "../interop/timeline_tempo.hpp"
 #ifdef HYPERDSP_WITH_PAD_SVG
 #include "pad_svg.hpp"
 #endif
@@ -249,6 +251,79 @@ class Panel final:public QWidget{
             obs_data_set_int(data,("pad_start_"+key).c_str(),cuts[i]);obs_data_set_int(data,("pad_end_"+key).c_str(),cuts[i+1]);}
         obs_source_update(s,data);obs_data_release(data);obs_source_release(s);refresh();
     }
+    void matchTempo(int slot){
+        struct Snapshot {QString path;int64_t revision=0,stretch=100,start=0,end=1000;double bpm=0,confidence=0,secondary=0;int64_t intervals=0;};
+        auto read=[&]{
+            Snapshot result;auto* source=acquire();if(!source)return result;
+            calldata_t d;calldata_init(&d);calldata_set_int(&d,"slot",slot);
+            if(proc_handler_call(obs_source_get_proc_handler(source),"hyperdsp_pad_tempo_v1",&d)){
+                result.path=QString::fromUtf8(calldata_string(&d,"path"));
+                result.revision=calldata_int(&d,"revision");result.bpm=calldata_float(&d,"bpm");
+                result.confidence=calldata_float(&d,"confidence");result.secondary=calldata_float(&d,"secondary");
+                result.intervals=calldata_int(&d,"intervals");
+            }
+            calldata_free(&d);auto* data=obs_source_get_settings(source);
+            const auto key=std::to_string(slot);
+            result.stretch=obs_data_get_int(data,("pad_stretch_"+key).c_str());
+            result.start=obs_data_get_int(data,("pad_start_"+key).c_str());
+            result.end=obs_data_get_int(data,("pad_end_"+key).c_str());
+            obs_data_release(data);obs_source_release(source);return result;
+        };
+        const auto initial=read();
+        if(initial.path.isEmpty()){QMessageBox::information(this,"Match sample tempo","Assign a WAV and wait for it to finish preparing first.");return;}
+        TimelineTempoInterest interest;interest.configure(true);
+        QDialog dialog(this);dialog.setWindowTitle("Match sample tempo");
+        auto* form=new QFormLayout(&dialog);
+        auto* info=new QLabel(initial.bpm>0?
+            QString("Source estimate: %1 BPM · confidence score %2 · %3 reliable intervals.")
+                .arg(initial.bpm,0,'f',2).arg(initial.confidence,0,'f',2).arg(initial.intervals):
+            QString("No reliable tempo estimate. Enter the original sample BPM manually."));
+        info->setWordWrap(true);form->addRow(info);
+        if(initial.bpm>0&&std::isfinite(initial.secondary)&&initial.secondary>=40&&initial.secondary<=240){
+            auto* alt=new QLabel(QString("Alternative metrical candidate: %1 BPM.").arg(initial.secondary,0,'f',2));
+            alt->setWordWrap(true);form->addRow(alt);
+        }
+        auto* original=new QDoubleSpinBox;original->setObjectName("padOriginalBpm");
+        auto* target=new QDoubleSpinBox;target->setObjectName("padTargetBpm");
+        for(auto* spin:{original,target}){spin->setRange(0,480);spin->setDecimals(2);spin->setSuffix(" BPM");spin->setSpecialValueText("Enter BPM");}
+        original->setValue(initial.bpm>0?initial.bpm:0);
+        target->setValue(original->value());
+        form->addRow("Original WAV tempo",original);form->addRow("Target tempo",target);
+        auto* timeline=new QPushButton("Use current Timeline BPM");timeline->setObjectName("padUseTimelineBpm");form->addRow(timeline);
+        auto* summary=new QLabel;summary->setObjectName("padTempoResult");summary->setWordWrap(true);form->addRow(summary);
+        auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);form->addRow(buttons);
+        auto update=[&]{
+            const auto ratio=pad_tempo_duration(original->value(),target->value());
+            summary->setText(ratio?QString("Duration: %1% · approximate resulting tempo: %2 BPM. Applying reloads the sample set and stops active voices.")
+                .arg(ratio).arg(original->value()*100/ratio,0,'f',2):
+                QString("Enter both tempos (20–480 BPM); duration must be within 50–200%."));
+            buttons->button(QDialogButtonBox::Ok)->setEnabled(ratio!=0);
+        };
+        auto refreshClock=[&]{
+            const auto bpm=timeline_tempo_bpm();
+            timeline->setEnabled(bpm>=20&&bpm<=480);
+            timeline->setText(bpm>=20&&bpm<=480?QString("Use Timeline: %1 BPM").arg(bpm,0,'f',2):QString("Timeline BPM unavailable"));
+        };
+        QTimer timer;connect(&timer,&QTimer::timeout,&dialog,refreshClock);timer.start(100);
+        connect(timeline,&QPushButton::clicked,&dialog,[&]{
+            const auto bpm=timeline_tempo_bpm();if(bpm>=20&&bpm<=480)target->setValue(bpm);
+        });
+        connect(original,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double){update();});
+        connect(target,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double){update();});
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+        connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        update();refreshClock();
+        if(dialog.exec()!=QDialog::Accepted)return;
+        const auto ratio=pad_tempo_duration(original->value(),target->value());
+        const auto current=read();
+        if(!ratio||current.path!=initial.path||current.revision!=initial.revision||current.stretch!=initial.stretch||current.start!=initial.start||current.end!=initial.end){
+            QMessageBox::information(this,"Match sample tempo","Sample, trim or duration changed. Try again.");return;
+        }
+        auto* source=acquire();if(!source)return;
+        auto* data=obs_data_create();
+        obs_data_set_int(data,("pad_stretch_"+std::to_string(slot)).c_str(),ratio);
+        obs_source_update(source,data);obs_data_release(data);obs_source_release(source);refresh();
+    }
     void editPad(int slot){
         auto* s=acquire();if(!s)return;
         auto* data=obs_source_get_settings(s);obs_source_release(s);
@@ -360,6 +435,7 @@ class Panel final:public QWidget{
         auto* edit=menu.addAction("Pad settings…");
         auto* slice=menu.addAction("Slice assigned sample…");
         auto* spectral=menu.addAction("Spectral slice sample…");
+        auto* tempo=menu.addAction("Match sample tempo…");
         menu.addSeparator();auto* midi=menu.addAction("Learn MIDI note…");auto* cancel=menu.addAction("Cancel MIDI learn");
         auto* clear=menu.addAction("Clear pad");
         auto* chosen=menu.exec(QCursor::pos());
@@ -370,6 +446,7 @@ class Panel final:public QWidget{
         else if(chosen==edit)editPad(slot);
         else if(chosen==slice)slicePad(slot);
         else if(chosen==spectral)slicePad(slot,true);
+        else if(chosen==tempo)matchTempo(slot);
         else if(chosen==midi&&bank_==selectedBank)learn(i);else if(chosen==cancel)learn(-1);
         else if(chosen==clear)assignPath(slot,QString());
     }

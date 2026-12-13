@@ -37,4 +37,8 @@ with tempfile.TemporaryDirectory(prefix="hyperdsp-pad-") as folder:
                     v += .14*math.exp(-dt*45)*(.5*math.cos(2*math.pi*1700*dt)+.5*math.cos(2*math.pi*3300*dt))
             data += struct.pack("<hh", int(v*32767), -int(v*32767))
         out.writeframes(data)
-    subprocess.run([*sys.argv[1:], str(sample), str(loop), str(long), str(tone), str(masked)], check=True, timeout=20)
+    rhythm = Path(folder) / "rhythm.wav"
+    with wave.open(str(rhythm), "wb") as out:
+        out.setparams((1, 2, 48000, 0, "NONE", ""))
+        out.writeframes(b"".join(struct.pack("<h", int(16000*math.exp(-p*110)*math.cos(2*math.pi*900*p)) if p<.04 else 0) for i in range(384000) for p in [(i%24000)/48000]))
+    subprocess.run([*sys.argv[1:], str(sample), str(loop), str(long), str(tone), str(masked), str(rhythm)], check=True, timeout=25)

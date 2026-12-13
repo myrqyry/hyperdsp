@@ -2,7 +2,7 @@
 
 Pinned upstream: https://github.com/CristianMoresi/DSPark/tree/v1.9.0
 Commit 14a44cff6f58904ab3ad5967ea471c73f590bb3a (MIT).
-Only the TimeStretch and OfflineTransientAnalyzer transitive local include closures are bundled at
+Only the TimeStretch, OfflineTransientAnalyzer and OfflineTempoAnalyzer transitive local include closures are bundled at
 third_party/dspark. The source and license were byte-compared with the
 pinned checkout; native plugin wrappers, application and other effects
 are not bundled. No build-time fetch or external runtime.
@@ -71,15 +71,47 @@ also refused review. No native preview/confirmation qualification,
 no live installation or publication. Evidence Windows SSD:
 loam-experiments/dspark-analysis-20261213.
 
+## Tempo analysis and matching checkpoint
+
+The existing worker computes attack and tempo analysis together, using
+shared spectral features for WAVs of at least two seconds. The two
+analysis stages share a 32 MiB charged job budget. Only compact cut
+lists and the accepted tempo report are retained, cached by path for
+each preparation pass. Five additional byte-identical upstream files.
+Uncertain candidates are rejected, even if they have a high numerical
+confidence score: require tracked reason, score >= 0.5, >= 3 reliable
+intervals and >= half the grid supported. Original WAV BPM is unchanged
+by trimming or stretching. The detector searches 40–240 BPM.
+
+Match sample tempo dialog shows source estimate, confidence score and
+alternative, allows explicit manual original/target BPM (20–480),
+and optionally copies the existing validated Timeline BPM snapshot.
+No automatic ongoing retiming. Saves the existing 50–200% duration
+setting using rounded original/target ratio, rejects unsupported
+values, rechecks source preparation revision, path, trim and duration
+before applying. No new playback path. The UI builds; native dialog
+interaction test command was refused by Desktop Commander's device
+command checker (unterminated single quote), and review was refused.
+The blocked command was not retried. Native dialog confirmation and
+Timeline button are not yet qualified.
+
+Synthetic eight-second rhythmic fixtures: 90.005, 120.000 and 150.000
+BPM for 90/120/150 targets, each 0.998 confidence and 11/15/19 reliable
+intervals. Sustained tone rejected. Real libobs WAV source returns 120
+BPM before and after 150% stretch/trim and zero for a tone. Core
+analysis checks 15/15, focused CTest 3/3 including actual PCM stretch.
+Evidence Windows SSD: loam-experiments/dspark-tempo-20261213.
+No install/push or claim of musical accuracy across material.
+
 ## Next increments
 
 1. Complete native spectral preview qualification, add waveform and
    editable markers, and evaluate on representative musical WAVs.
    Keep the existing envelope detector as an explicit alternative.
-2. Tempo and loop analysis (BeatTracker, DownbeatEstimator, LoopFinder):
-   provide preview/confidence and explicit acceptance; worker-only.
-   Offer original BPM / target BPM controls that derive a duration ratio.
-   Use existing Timeline transport; no competing clock.
+2. Qualify native tempo matching interaction and actual Timeline button.
+   LoopFinder and downbeat/meter analysis remain pending: preview candidates
+   and crossfade-rendered length, avoid silently changing musical period.
+   Search and rendering must be bounded and off the playback path.
 3. Separate pitch control, then Composer clip warp and independent
    clip launch/follow actions. Keep original sources and local processing.
 4. Assess other DSPark effects and instruments against HyperDSP's existing
