@@ -3,6 +3,11 @@
 #include "soundcn_browser.hpp"
 #endif
 #include <QMenu>
+#include <QImageReader>
+#include <QBuffer>
+#include <QFile>
+#include <QMessageBox>
+#include <QCryptographicHash>
 #include <QColorDialog>
 #include <QLineEdit>
 #include <QRegularExpressionValidator>
@@ -71,11 +76,38 @@ QIcon padIcon(const QString& id,const QColor& color){
     else if(id=="spark"){poly({{12,2},{14,10},{22,12},{14,14},{12,22},{10,14},{2,12},{10,10},{12,2}});}
     p.end();return QIcon(px);
 }
-void applyPadAppearance(QPushButton* button,const QString& value,const QString& icon){
+constexpr int iconSide=64;
+constexpr qsizetype iconBytes=64*1024;
+QImage decodeStoredIcon(const QByteArray& encoded){
+    if(encoded.isEmpty()||encoded.size()>iconBytes*2)return {};
+    auto decoded=QByteArray::fromBase64Encoding(encoded,QByteArray::AbortOnBase64DecodingErrors);
+    if(!decoded||decoded.decoded.size()>iconBytes)return {};
+    QBuffer buffer(&decoded.decoded);buffer.open(QIODevice::ReadOnly);
+    QImageReader reader(&buffer,"PNG");reader.setAutoDetectImageFormat(false);
+    const auto size=reader.size();
+    if(!size.isValid()||size.width()>iconSide||size.height()>iconSide)return {};
+    return reader.read();
+}
+QByteArray importIcon(const QString& path){
+    QFile file(path);
+    if(!file.open(QIODevice::ReadOnly)||file.size()>8*1024*1024)return {};
+    QImageReader reader(&file);reader.setDecideFormatFromContent(true);
+    const auto format=reader.format().toLower();
+    if(format!="png"&&format!="jpeg"&&format!="webp"&&format!="bmp"&&format!="gif")return {};
+    const auto size=reader.size();
+    if(!size.isValid()||size.width()>4096||size.height()>4096||qint64(size.width())*size.height()>8*1024*1024)return {};
+    auto image=reader.read();
+    if(image.isNull())return {};
+    image=image.scaled(iconSide,iconSide,Qt::KeepAspectRatio,Qt::SmoothTransformation).convertToFormat(QImage::Format_ARGB32);
+    QByteArray png;QBuffer buffer(&png);buffer.open(QIODevice::WriteOnly);
+    if(!image.save(&buffer,"PNG")||png.size()>iconBytes)return {};
+    return png.toBase64();
+}
+void applyPadAppearance(QPushButton* button,const QString& value,const QString& icon,const QByteArray& custom){
     const auto c=padColor(value);
     const auto fg=c.isValid()?contrastText(c):button->parentWidget()->palette().color(QPalette::ButtonText);
     const auto normalized=c.isValid()?c.name():QString();
-    const auto cache=normalized+"|"+icon+"|"+fg.name();
+    const auto cache=normalized+"|"+icon+"|"+fg.name()+(icon=="custom"&&custom.size()<=iconBytes*2?QString::fromLatin1(QCryptographicHash::hash(custom,QCryptographicHash::Sha256).toHex()):QString());
     if(button->property("hyperdspAppearance").toString()==cache)return;
     button->setProperty("hyperdspAppearance",cache);
     // Restrict the override to a validated color on this one pad; the
@@ -85,7 +117,10 @@ void applyPadAppearance(QPushButton* button,const QString& value,const QString& 
         button->setStyleSheet(QString("QPushButton {background-color:%1;color:%2;} QPushButton:hover {background-color:%3;color:%4;} QPushButton:pressed {background-color:%5;color:%6;}")
             .arg(normalized,fg.name(),hover.name(),contrastText(hover).name(),pressed.name(),contrastText(pressed).name()));
     }else button->setStyleSheet({});
-    button->setIcon(padIcon(icon,fg));
+    if(icon=="custom"){
+        const auto image=decodeStoredIcon(custom);
+        button->setIcon(image.isNull()?QIcon():QIcon(QPixmap::fromImage(image)));
+    }else button->setIcon(padIcon(icon,fg));
     button->setIconSize(QSize(17,17));
 }
 class PadButton final:public QPushButton{
@@ -147,11 +182,32 @@ class Panel final:public QWidget{
         connect(reset,&QPushButton::clicked,color,&QLineEdit::clear);
         auto* icon=new QComboBox;icon->setObjectName("padIcon");
         for(const auto& item:padIcons)icon->addItem(padIcon(item.id,dialog.palette().color(QPalette::Text)),item.label,item.id);
+        QByteArray custom=obs_data_get_string(data,("pad_icon_png_"+key).c_str());
+        auto addCustom=[&]{const auto image=decodeStoredIcon(custom);if(image.isNull())return;
+            int idx=icon->findData("custom");
+            if(idx<0){icon->addItem(QIcon(QPixmap::fromImage(image)),"Custom image","custom");idx=icon->count()-1;}
+            else icon->setItemIcon(idx,QIcon(QPixmap::fromImage(image)));
+        };
+        addCustom();
         icon->setCurrentIndex(std::max(0,icon->findData(QString::fromUtf8(obs_data_get_string(data,("pad_icon_"+key).c_str())))));
+        auto* iconRow=new QWidget;auto* iconLayout=new QHBoxLayout(iconRow);iconLayout->setContentsMargins(0,0,0,0);
+        auto* import=new QPushButton("Import…");import->setObjectName("padImportIcon");
+        auto* remove=new QPushButton("Remove image");remove->setObjectName("padRemoveIcon");
+        remove->setEnabled(icon->findData("custom")>=0);
+        iconLayout->addWidget(icon,1);iconLayout->addWidget(import);iconLayout->addWidget(remove);
+        connect(import,&QPushButton::clicked,&dialog,[&]{
+            QFileDialog files(&dialog,"Import pad icon");files.setOption(QFileDialog::DontUseNativeDialog);files.setFileMode(QFileDialog::ExistingFile);
+            files.setNameFilter("Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)");
+            if(files.exec()!=QDialog::Accepted||files.selectedFiles().isEmpty())return;
+            auto bytes=importIcon(files.selectedFiles().front());
+            if(bytes.isEmpty()){QMessageBox::warning(&dialog,"Pad icon","Could not import image. Use a supported image under 8 MiB and 4096 pixels per side.");return;}
+            custom=std::move(bytes);addCustom();icon->setCurrentIndex(icon->findData("custom"));remove->setEnabled(true);
+        });
+        connect(remove,&QPushButton::clicked,&dialog,[&]{int idx=icon->findData("custom");if(idx>=0){const bool selected=icon->currentIndex()==idx;icon->removeItem(idx);if(selected)icon->setCurrentIndex(0);}custom.clear();remove->setEnabled(false);});
         obs_data_release(data);
         end->setMinimum(start->value()+.1);
         connect(start,qOverload<double>(&QDoubleSpinBox::valueChanged),end,[end](double v){end->setMinimum(v+.1);});
-        form->addRow("Gain",gain);form->addRow("Trim start",start);form->addRow("Trim end",end);form->addRow("Choke group",choke);form->addRow("Color",colorRow);form->addRow("Icon",icon);
+        form->addRow("Gain",gain);form->addRow("Trim start",start);form->addRow("Trim end",end);form->addRow("Choke group",choke);form->addRow("Color",colorRow);form->addRow("Icon",iconRow);
         auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
         connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);form->addRow(buttons);
         connect(color,&QLineEdit::textChanged,&dialog,[buttons,color]{buttons->button(QDialogButtonBox::Ok)->setEnabled(color->text().isEmpty()||color->hasAcceptableInput());});
@@ -164,6 +220,7 @@ class Panel final:public QWidget{
         const auto selectedColor=padColor(color->text());
         obs_data_set_string(data,("pad_color_"+key).c_str(),selectedColor.isValid()?selectedColor.name().toUtf8().constData():"");
         obs_data_set_string(data,("pad_icon_"+key).c_str(),icon->currentData().toString().toUtf8().constData());
+        obs_data_set_string(data,("pad_icon_png_"+key).c_str(),custom.constData());
         obs_source_update(s,data);obs_data_release(data);obs_source_release(s);refresh();
     }
     void selectBank(int bank){
@@ -208,7 +265,7 @@ class Panel final:public QWidget{
             auto label=path.isEmpty()?QString("Empty"):QFileInfo(path).completeBaseName();
             const auto suffix=std::to_string(slot);const auto note=obs_data_get_int(data,("midi_note_"+suffix).c_str()),ch=obs_data_get_int(data,("midi_channel_"+suffix).c_str());
             auto mapping=note<0?QString("MIDI off"):QString("%1 · %2").arg(note).arg(ch?QString("Ch %1").arg(ch):QString("Any"));
-            applyPadAppearance(pads_[i],QString::fromUtf8(obs_data_get_string(data,("pad_color_"+suffix).c_str())),QString::fromUtf8(obs_data_get_string(data,("pad_icon_"+suffix).c_str())));
+            applyPadAppearance(pads_[i],QString::fromUtf8(obs_data_get_string(data,("pad_color_"+suffix).c_str())),QString::fromUtf8(obs_data_get_string(data,("pad_icon_"+suffix).c_str())),QByteArray(obs_data_get_string(data,("pad_icon_png_"+suffix).c_str())));
             pads_[i]->setMinimumHeight(std::max(64,3*pads_[i]->fontMetrics().lineSpacing()+16));
             pads_[i]->setText(QString("%1%2\n%3\n%4").arg(QChar('A'+bank_)).arg(i+1,2,10,QChar('0')).arg(label.left(24)).arg(armed==i?QString("Learning…"):mapping));
             pads_[i]->setToolTip((path.isEmpty()?QString("Assign a sample with right-click"):path+(ready?"":" · Loading or unavailable"))+"\n"+mapping);

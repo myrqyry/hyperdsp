@@ -283,3 +283,15 @@ full label width. RED native appearance checks missing; GREEN 25/25
 with real bank persistence, theme defaults, trim and Soundcn. Inspected
 actual screenshot and corrected native icon text clipping. No custom
 image imports or hardware LED synchronization in this slice.
+
+## 2026-12-12 — Custom Sound Pad icon images
+
+Added bounded local raster import, proportional 64px PNG storage inside
+source settings, custom icon preview, removal and cancel preservation.
+No external file dependency after import. Native source-panel probe
+29/29, including removal of original fixture, bank switch persistence,
+cancel and removal, audio, and live Soundcn. Targeted regression tests
+and installation verification recorded in Windows evidence directory.
+APC LED synchronization deferred: existing APC controller process owns
+physical LED output; use its existing OBS bridge in an opt-in mode
+rather than opening a second writer. No hardware or APC project changes.
