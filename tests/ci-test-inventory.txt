@@ -89,6 +89,8 @@ scan-process
 shape-obs
 song-import-obs
 song-midi-import
+sound-pad-obs
+soundcn-assets
 space
 space-obs
 spectral
