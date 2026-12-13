@@ -381,3 +381,13 @@ Full configured regression started on final binary; result separate.
 No install/push or hardware restart. Next: independent per-track
 Composer/Sequencer clips and follow actions, reuse this transport;
 consider explicit producer revision to harden short-seek cancellation.
+
+Final regression receipt: full configured parallel CTest 129/130
+(194.86 s). Existing clap-native-midi-obs failed once with a
+120.95 ms timestamp discontinuity. Immediate isolated rerun (including
+its catalog fixture) 2/2 passed, CLAP PCM loud=.05/silent=0/recovered=.05.
+All 130 tests have passing evidence, but not a clean single full run;
+root cause of the intermittent CLAP failure is not established.
+Aftermarket isolated offline panel 25/25 and virtual ALSA 16/16
+against the final module; zero reported leaks in those hosts and both
+Timeline tempo regression hosts. No production installation or push.
