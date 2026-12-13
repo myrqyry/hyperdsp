@@ -124,6 +124,14 @@ int main(int argc,char** argv){
     for(int b=0;b<4;++b){changeBank(b);for(int p=0;p<16;++p)budget=budget&&ready(p);}
     std::printf("PAD_SHARED_BUDGET all_64_ready=%d\n",budget);ok=ok&&budget;
 
+    changeBank(0);mode(0,0);
+    auto quantize=[&](int q){auto* data=obs_data_create();obs_data_set_int(data,"pad_quantize",q);obs_source_update(source,data);obs_data_release(data);};
+    quantize(2);before=c.audible.load();bool noClock=!trigger(0);std::this_thread::sleep_for(200ms);
+    noClock=noClock&&c.audible.load()==before;
+    quantize(0);bool restored=trigger(0);std::this_thread::sleep_for(100ms);
+    restored=restored&&c.audible.load()>before;
+    std::printf("PAD_QUANTIZE no_clock=%d immediate_restored=%d\n",noClock,restored);
+    ok=ok&&noClock&&restored;
     obs_source_remove_audio_capture_callback(source,Capture::receive,&c);
     obs_source_dec_active(source);obs_set_output_source(1,nullptr);obs_source_release(source);obs_shutdown();
     std::printf("SOUND_PAD accepted=%d invalid=%d audible=%u pass=%d\n",accepted,invalid,heard,ok);return ok?0:1;

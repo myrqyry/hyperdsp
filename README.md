@@ -59,7 +59,7 @@ Build with Qt 6 Widgets and the OBS frontend development library available (the 
 
 The dock follows the active OBS theme, including palette-derived canvas colors and live theme updates. Open **Docks → HyperDSP Effect Builder** in OBS.
 
-**HyperDSP Sound Pad** provides a native 64-slot sample source (four 16-pad banks) with optional Soundcn downloads, trim/gain/choke groups, gate/toggle/loop modes, automatic transient slicing, per-pad MIDI learn and velocity, plus source-specific docking. See [Sound Pad](docs/sound-pad.md).
+**HyperDSP Sound Pad** provides a native 64-slot sample source (four 16-pad banks) with optional Soundcn downloads, trim/gain/choke groups, gate/toggle/loop modes, Timeline launch quantization, automatic transient slicing, per-pad MIDI learn and velocity, plus source-specific docking. See [Sound Pad](docs/sound-pad.md).
 
 **HyperDSP Pedals** adds seven AUDIO_DSP guitar processors and an audio-reactive Performance Wah. The native filter and Effect Builder share their parameter schema. See [Pedals](docs/pedals.md).
 

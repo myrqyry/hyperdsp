@@ -357,3 +357,27 @@ clears on removal; 146/146 full pytest and real isolated OBS WebSocket
 source discovery/settings/bank/removal passed. No actual hardware
 output exercised, no restart or normal profile changes. Next: shared
 transport-aware quantized launches; full scope in docs/yawn-integration.md.
+
+## 2026-12-13 — YAWN: Timeline-quantized Sound Pad launches
+
+Source-wide saved launch timing (Immediate, next sixteenth/beat/bar)
+in dock and Properties. Mouse/MIDI share the existing worker-side
+Timeline poller, with running-position prediction, absolute-slot queue,
+queued indication, gate release/panic and cancellation on observed
+clock discontinuity, expiry, tempo/timing change and reload/deactivate.
+No silent local tempo fallback. Existing lock-free delay BPM path
+unchanged. v1 has no seek revision: >60 ms discontinuities detected;
+very short seeks/stop-start between polls may be missed. Scheduling
+is in 10 ms audio blocks, not physical sample-clock synchronization.
+
+RED standalone no-clock rejection; GREEN source regression. Final
+isolated native OBS with actual installed Timeline: 19/19 checks,
+including real large seek, bank retention and toggle parity, no
+reported leaks. Callback arrival after predicted grid at 120 BPM:
+1.830/3.083/4.220 ms. Existing Timeline delay filter and graph native
+checks both 11/11 (exact impulse sample offsets and fallback).
+Evidence on Windows SSD: loam-experiments/yawn-quantized-20261213.
+Full configured regression started on final binary; result separate.
+No install/push or hardware restart. Next: independent per-track
+Composer/Sequencer clips and follow actions, reuse this transport;
+consider explicit producer revision to harden short-seek cancellation.

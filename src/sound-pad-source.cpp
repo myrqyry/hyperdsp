@@ -2,6 +2,7 @@
 #include <util/platform.h>
 #include "framework/dsp/wav_audio.hpp"
 #include "framework/dsp/pad_slices.hpp"
+#include "interop/timeline_tempo.hpp"
 #include <map>
 #include <memory>
 #include "platform/native_library.hpp"
@@ -20,7 +21,7 @@ struct Playback {
     float gain=1.f;
     unsigned start=0,end=1000,choke=0,mode=0;
 };
-struct Hit {int velocity=0;uint64_t order=0;unsigned mode=0;};
+struct Hit {int velocity=0;uint64_t order=0;unsigned mode=0;double targetMs=0;uint64_t epoch=0;};
 constexpr int noOwner=-1,manualOwner=-2;
 using Clock=std::chrono::steady_clock;
 using Paths=std::array<std::string,count>;
@@ -33,7 +34,8 @@ struct PadSource {
     std::array<bool,count> ready{};
     std::array<Hit,count> pending{};
     std::array<Playback,count> playback{};
-    unsigned bank=0;uint64_t hitOrder=0;
+    unsigned bank=0,quantize=0;uint64_t hitOrder=0;
+    hyperdsp::TimelineTempoInterest transport;
     std::array<int,count> notes{},channels{},gateOwner{};
     int learning=-1;
     Clock::time_point learnUntil{};
@@ -62,20 +64,35 @@ struct PadSource {
         if(r<8000||r>192000)return;
         std::lock_guard lock(mutex);
         notes=n;channels=ch;playback=controls;
+        const auto q=unsigned(std::clamp<int64_t>(obs_data_get_int(s,"pad_quantize"),0,3));
+        if(q!=quantize){cancelQueued();quantize=q;transport.configure(q!=0);}
         auto selected=unsigned(std::clamp<int64_t>(obs_data_get_int(s,"pad_bank"),0,bankCount-1));
         if(bank!=selected){bank=selected;learning=-1;}
         if(next==paths&&r==rate)return;
         paths=std::move(next);rate=r;++revision;ready.fill(false);pending.fill({});gateOwner.fill(noOwner);cv.notify_all();
+    }
+    void cancelQueued(){
+        for(unsigned i=0;i<count;++i)if(pending[i].epoch){pending[i]={};gateOwner[i]=noOwner;}
     }
     // Called with mutex held. A gate belongs to the accepted press, not
     // the currently displayed bank or subsequently edited MIDI mapping.
     bool press(unsigned slot,int velocity,int owner){
         if(!ready[slot])return false;
         const auto mode=playback[slot].mode;
+        double target=0;uint64_t epoch=0;
+        if(quantize){
+            hyperdsp::TimelineLaunchClock clock;
+            if(!hyperdsp::timeline_launch_clock(clock))return false;
+            const double beat=60000.0/clock.bpm;
+            const double grid=quantize==1?beat/4:quantize==2?beat:beat*clock.beats_per_bar;
+            target=(std::floor(clock.position_ms/grid)+1)*grid;
+            if(clock.end_ms>0&&target>=clock.end_ms)return false;
+            epoch=clock.epoch;
+        }
         gateOwner[slot]=mode==1?owner:noOwner;
         // Preserve toggle parity for two identical pending presses.
-        if(mode>=2&&pending[slot].velocity>0&&pending[slot].mode==mode)pending[slot]={};
-        else pending[slot]={velocity,++hitOrder,mode};
+        if(mode>=2&&pending[slot].velocity>0&&pending[slot].mode==mode&&pending[slot].epoch==epoch&&pending[slot].targetMs==target)pending[slot]={};
+        else pending[slot]={velocity,++hitOrder,mode,target,epoch};
         cv.notify_all();return true;
     }
     bool release(unsigned slot,int owner){
@@ -149,7 +166,23 @@ struct PadSource {
                 }else if(wasActive&&Clock::now()<next){cv.wait_until(lock,next);continue;}
                 else{
                     if(stopEpoch!=seenStop){gain.fill(0);seenStop=stopEpoch;}
-                    events=pending;pending.fill({});controls=playback;
+                    hyperdsp::TimelineLaunchClock clock;
+                    const bool clockValid=quantize&&hyperdsp::timeline_launch_clock(clock);
+                    for(unsigned p=0;p<count;++p){
+                        const auto& hit=pending[p];
+                        if(hit.epoch){
+                            if(!clockValid||clock.epoch!=hit.epoch){
+                                pending[p]={};gateOwner[p]=noOwner;continue;
+                            }
+                            if(clock.position_ms<hit.targetMs)continue;
+                            // A delayed worker must not fire an old boundary.
+                            if(clock.position_ms-hit.targetMs>50.0){
+                                pending[p]={};gateOwner[p]=noOwner;continue;
+                            }
+                        }
+                        events[p]=hit;pending[p]={};
+                    }
+                    controls=playback;
                 }
             }
             if(rev){
@@ -230,6 +263,13 @@ void* create(obs_data_t* s,obs_source_t* source){
             calldata_set_string(d,"path",valid?p.paths[unsigned(i)].c_str():"");
             calldata_set_string(d,"cuts",valid?p.slicePlans[unsigned(i)].c_str():"");
         },p.get());
+        proc_handler_add(h,"void hyperdsp_pad_quantize_status_v1(out bool clock_ready, out int queued)",[](void* v,calldata_t* d){
+            auto& p=*static_cast<PadSource*>(v);std::lock_guard lock(p.mutex);
+            hyperdsp::TimelineLaunchClock clock;
+            calldata_set_bool(d,"clock_ready",p.quantize&&hyperdsp::timeline_launch_clock(clock));
+            int mask=0;for(unsigned i=0;i<padsPerBank;++i)if(p.pending[p.bank*padsPerBank+i].epoch)mask|=1<<i;
+            calldata_set_int(d,"queued",mask);
+        },p.get());
         proc_handler_add(h,"void hyperdsp_pad_status_v1(int pad, out bool ready)",[](void* v,calldata_t* d){auto& p=*static_cast<PadSource*>(v);auto i=calldata_int(d,"pad");std::lock_guard lock(p.mutex);calldata_set_bool(d,"ready",i>=0&&i<padsPerBank&&p.ready[p.bank*padsPerBank+unsigned(i)]);},p.get());
         proc_handler_add(h,"void hyperdsp_instrument_midi_v1(int status, int data1, int data2, out bool accepted)",[](void* v,calldata_t* d){calldata_set_bool(d,"accepted",static_cast<PadSource*>(v)->midi(calldata_int(d,"status"),calldata_int(d,"data1"),calldata_int(d,"data2")));},p.get());
         proc_handler_add(h,"void hyperdsp_pad_learn_v1(int pad, out bool accepted)",[](void* v,calldata_t* d){calldata_set_bool(d,"accepted",static_cast<PadSource*>(v)->learn(calldata_int(d,"pad")));},p.get());
@@ -260,6 +300,7 @@ void deactivate(void* p){static_cast<PadSource*>(p)->stop();}
 const char* name(void*){return "HyperDSP Sound Pad";}
 void defaults(obs_data_t* s){
     obs_data_set_default_int(s,"pad_bank",0);
+    obs_data_set_default_int(s,"pad_quantize",0);
     for(unsigned i=0;i<count;++i){const auto key=std::to_string(i);
         obs_data_set_default_int(s,("midi_note_"+key).c_str(),36+i%padsPerBank);
         obs_data_set_default_int(s,("midi_channel_"+key).c_str(),0);
@@ -280,6 +321,9 @@ obs_properties_t* properties(void* p){
 #ifdef HYPERDSP_WITH_BUILDER
     if(p)obs_properties_add_button2(props,"open_panel","Open Sound Pad dock",[](obs_properties_t*,obs_property_t*,void* v){hyperdsp::show_sound_pad(static_cast<PadSource*>(v)->source);return false;},p);
 #endif
+    auto* quantize=obs_properties_add_list(props,"pad_quantize","Launch timing",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+    const char* divisions[]={"Immediate","Timeline: next sixteenth","Timeline: next beat","Timeline: next bar"};
+    for(int i=0;i<4;++i)obs_property_list_add_int(quantize,divisions[i],i);
     auto* bank=obs_properties_add_list(props,"pad_bank","Active bank",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
     for(unsigned b=0;b<bankCount;++b)obs_property_list_add_int(bank,std::string(1,char('A'+b)).c_str(),b);
     for(unsigned b=0;b<bankCount;++b){

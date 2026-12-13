@@ -23,6 +23,51 @@ banks or editing its mapping; hiding the dock releases mouse-held gates.
 Panic, source deactivation and file reload stop all voices. Loop playback
 does not yet crossfade loop seams or fades on stop; discontinuities may click.
 
+## Timeline launch quantization
+
+Use **Launch timing** in the Sound Pad dock or source Properties.
+Immediate is the default; existing sources retain their previous
+behavior. The other choices launch at the next sixteenth, beat, or
+bar of the existing Timeline transport. Start Timeline playback first.
+Both mouse and routed MIDI presses use the same grid. A queued hit
+is indicated on its pad in the active bank; changing banks preserves
+its original absolute slot. Toggle/Loop start and stop presses are
+quantized; two same-mode presses on the same boundary cancel in pairs.
+Gate release remains immediate, including cancellation before launch.
+
+There is no automatic internal tempo fallback in these modes: absent,
+paused, frozen or stale Timeline rejects new hits. Queued hits are
+discarded on observed stop/clock expiry, discontinuity, BPM/meter/end
+changes, timing-mode changes, panic, sample reload and deactivation.
+A pending launch is not allowed at or beyond the known Timeline end.
+Already playing voices are not phase-warped and keep their normal
+playback behavior; use Stop all to stop them immediately even if
+Timeline is stopped. A loop is not stretched to the beat.
+
+The existing shared 20 ms transport poller keeps its lock-free BPM
+snapshot for audio filters. Sound Pad reads the full validated position
+on its own worker/control path, predicts the next boundary from the
+original producer timestamp, and adopts due hits in 10 ms audio blocks.
+It drops hits more than 50 ms late. Timeline ABI v1 has no explicit
+seek revision; a discontinuity greater than 60 ms between predicted
+and reported position, or a snapshot gap of at least 100 ms, cancels
+the queue. A short seek or very brief stop/start between publications
+can go unnoticed, and a stop just before a boundary can race an
+in-flight launch. This is block-quantized scheduling, not sample-clock
+synchronization or an Ableton Link implementation.
+
+Linux native OBS verification with the installed Timeline module:
+19 checks include the actual dock selector, three grid positions,
+captured PCM, clock loss, gate release, panic, tempo/timing edit,
+large seek, bank retention and queued toggle parity. At 120 BPM,
+one run measured callback arrival approximately 1.8, 3.1 and 4.2 ms
+after the predicted sixteenth/beat/bar boundary respectively. This is
+not a physical output latency measurement or a guaranteed worst case.
+The standalone source regression verifies rejection without Timeline
+and explicit Immediate recovery. Run the isolated native test with:
+
+    tests/verify-pad-quantize.sh /path/to/timeline.so /path/to/hyperdsp.so /existing/evidence /path/to/timeline/data
+
 ## Automatic sample slicing
 
 Assign a local WAV, then right-click that pad → **Slice assigned sample…**.
@@ -46,7 +91,7 @@ On Linux, open Aftermarket's **Tools → MIDI Control…**, select the desired c
 
 By default each bank responds to MIDI notes 36–51 on any channel. Right-click a pad → **Learn MIDI note…**, then play a note within 15 seconds. The learning note is consumed; the exact note and channel are saved with the source. The dock displays the mapping, and hiding the dock or selecting Cancel MIDI learn cancels learning. Source Properties → MIDI mapping allows manual editing (note -1 disables MIDI for that pad; channel 0 means any). More than one pad may share a note/channel and play together. Velocity scales linear amplitude, note-off and zero-velocity note-on release gates but do not interrupt other modes, and all-sounds-off/notes-off CC or Aftermarket route panic stops playback. Mouse triggering remains full velocity. Within a 10 ms render block repeated hits on the same pad coalesce (same-mode toggle/loop presses cancel in pairs). A press and release within one block may produce no audible gate. This is not a sample-accurate polyphonic drum engine.
 
-This is a soundboard/performance source, not yet a full MPC sequencer: note repeat, quantization, recording and follow-selection remain unimplemented. Linux verification: sound-pad-obs and soundcn-assets pass; isolated Aftermarket/OBS live probe verifies toolbar docking, focus reuse, actual local and downloaded sample audio, catalog search, assignment preservation and provenance. The Linux virtual ALSA MIDI probe exercises the actual Aftermarket route, dock menu, learned note/channel, velocity, cancellation on hide and disable. Physical controller input and cross-platform qualification remain open.
+This is a soundboard/performance source, not yet a full MPC sequencer: note repeat, sample-accurate scheduling, recording and follow-selection remain unimplemented. Linux verification: sound-pad-obs and soundcn-assets pass; isolated Aftermarket/OBS live probe verifies toolbar docking, focus reuse, actual local and downloaded sample audio, catalog search, assignment preservation and provenance. The Linux virtual ALSA MIDI probe exercises the actual Aftermarket route, dock menu, learned note/channel, velocity, cancellation on hide and disable. Physical controller input and cross-platform qualification remain open.
 
 ### Custom image icons
 

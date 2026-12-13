@@ -157,6 +157,7 @@ class Panel final:public QWidget{
     QTimer timer_;
     QLabel* status_;
     QComboBox* banks_;
+    QComboBox* quantize_;
     int bank_=0;
     obs_source_t* acquire(){auto* s=obs_weak_source_get_source(weak_);if(s&&obs_source_removed(s)){obs_source_release(s);return nullptr;}return s;}
     void padEvent(int slot,int velocity){
@@ -339,8 +340,16 @@ class Panel final:public QWidget{
         auto* data=obs_source_get_settings(s);
         bank_=int(std::clamp<int64_t>(obs_data_get_int(data,"pad_bank"),0,3));
         {QSignalBlocker block(banks_);banks_->setCurrentIndex(bank_);}
+        const int timing=int(std::clamp<int64_t>(obs_data_get_int(data,"pad_quantize"),0,3));
+        {QSignalBlocker block(quantize_);quantize_->setCurrentIndex(timing);}
+        calldata_t q;calldata_init(&q);int queued=0;bool clockReady=false;
+        if(proc_handler_call(obs_source_get_proc_handler(s),"hyperdsp_pad_quantize_status_v1",&q)){
+            queued=int(calldata_int(&q,"queued"));clockReady=calldata_bool(&q,"clock_ready");
+        }
+        calldata_free(&q);
         bool active=obs_source_active(s)&&obs_source_enabled(s);
         status_->setText(active?"Click to play · Right-click to assign samples":"Source inactive · Right-click to assign samples");
+        if(active&&timing)status_->setText(clockReady?"Timeline synchronized · Queued hits launch on grid":"Timeline clock stopped or unavailable · Hits not queued");
         calldata_t learning;calldata_init(&learning);int armed=-1;
         if(proc_handler_call(obs_source_get_proc_handler(s),"hyperdsp_pad_learning_v1",&learning))armed=int(calldata_int(&learning,"pad"));calldata_free(&learning);
         if(armed>=0)status_->setText(QString("Pad %1: play a MIDI note (15 s) · Right-click to cancel").arg(armed+1));
@@ -353,7 +362,7 @@ class Panel final:public QWidget{
             auto mapping=note<0?QString("MIDI off"):QString("%1 · %2").arg(note).arg(ch?QString("Ch %1").arg(ch):QString("Any"));
             applyPadAppearance(pads_[i],QString::fromUtf8(obs_data_get_string(data,("pad_color_"+suffix).c_str())),QString::fromUtf8(obs_data_get_string(data,("pad_icon_"+suffix).c_str())),QByteArray(obs_data_get_string(data,("pad_icon_png_"+suffix).c_str())),QByteArray(obs_data_get_string(data,("pad_icon_svg_"+suffix).c_str())),obs_data_get_bool(data,("pad_icon_tint_"+suffix).c_str()));
             pads_[i]->setMinimumHeight(std::max(64,3*pads_[i]->fontMetrics().lineSpacing()+16));
-            pads_[i]->setText(QString("%1%2\n%3\n%4").arg(QChar('A'+bank_)).arg(i+1,2,10,QChar('0')).arg(label.left(24)).arg(armed==i?QString("Learning…"):mapping));
+            pads_[i]->setText(QString("%1%2\n%3\n%4").arg(QChar('A'+bank_)).arg(i+1,2,10,QChar('0')).arg(label.left(24)).arg(armed==i?QString("Learning…"):(queued&(1<<i)?QString("Queued"):mapping)));
             pads_[i]->setToolTip((path.isEmpty()?QString("Assign a sample with right-click"):path+(ready?"":" · Loading or unavailable"))+"\n"+mapping);
         }
         obs_data_release(data);obs_source_release(s);
@@ -367,6 +376,13 @@ public:
         banks_=new QComboBox; banks_->setObjectName("hyperdspPadBank");banks_->setAccessibleName("Sound Pad bank");
         banks_->addItems({"Bank A","Bank B","Bank C","Bank D"});layout->addWidget(banks_);
         connect(banks_,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int bank){selectBank(bank);});
+        quantize_=new QComboBox;quantize_->setObjectName("hyperdspPadQuantize");quantize_->setAccessibleName("Pad launch timing");
+        quantize_->addItems({"Immediate","Timeline · Next sixteenth","Timeline · Next beat","Timeline · Next bar"});
+        layout->addWidget(quantize_);
+        connect(quantize_,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int timing){
+            auto* s=acquire();if(!s)return;auto* data=obs_data_create();
+            obs_data_set_int(data,"pad_quantize",timing);obs_source_update(s,data);obs_data_release(data);obs_source_release(s);refresh();
+        });
         auto* grid=new QGridLayout;layout->addLayout(grid);
         for(int i=0;i<16;++i){
             auto* b=new PadButton; pads_[i]=b;b->setObjectName(QString("hyperdspPad%1").arg(i));b->setMinimumHeight(std::max(64,3*b->fontMetrics().lineSpacing()+16));
