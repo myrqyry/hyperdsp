@@ -446,3 +446,10 @@ Native preview behavior remains unqualified; no workaround attempted.
 Evidence Windows loam-experiments/dspark-analysis-20261213.
 Next: qualify dialog, then BPM/loop analysis and source/target BPM
 ratio; no install/push. Full regression receipt recorded separately.
+
+Final configured regression: 132/132 CTest passed in one run
+(195.61 s), including the previous intermittent neural and CLAP MIDI
+fixtures. Staged Linux package license and provenance byte-verified.
+Native spectral dialog interaction remains unqualified due to the
+device command checker refusal described above. Feature 5e665ce.
+No installation or push.
