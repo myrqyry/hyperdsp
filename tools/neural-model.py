@@ -178,12 +178,16 @@ def train(args):
     save_hnn(args.output, from_torch(args.kind,args.hidden,args.layers,net))
     print(json.dumps({"pairs": len(pairs), "validation_mse_before": before, "validation_mse_after": after, "device": args.device}))
 
-def export_onnx(args):
+def export_model(args, engine):
     import torch
     kind, hidden, layers, _ = model = read_hnn(args.input)
     net = load_torch(model)
-    if args.output.exists():
-        raise FileExistsError(args.output)
+    expected_suffix = ".onnx" if engine == "onnxruntime" else ".pt"
+    if args.output.suffix != expected_suffix:
+        raise ValueError("Expected output extension " + expected_suffix)
+    for path in (args.output, args.output.with_suffix(".model.json"), args.output.with_suffix(".contract.json")):
+        if path.exists():
+            raise FileExistsError(path)
     # Planar stream contract [batch, channel, time], matching Anira's
     # stereo model fixtures. Each channel carries independent recurrent state.
     class Planar(torch.nn.Module):
@@ -206,8 +210,16 @@ def export_onnx(args):
     tensors = (x,h)
     if kind == "lstm":
         inputs += ("cell_in",); outputs += ("cell_out",); tensors += (h.clone(),)
-    torch.onnx.export(Planar(net).eval(),tensors,str(args.output),input_names=list(inputs),output_names=list(outputs),
-                      opset_version=17,dynamo=False)
+    module = Planar(net).eval()
+    if engine == "onnxruntime":
+        torch.onnx.export(module,tensors,str(args.output),input_names=list(inputs),output_names=list(outputs),
+                          opset_version=17,dynamo=False)
+    elif engine == "libtorch":
+        with torch.no_grad():
+            traced = torch.jit.freeze(torch.jit.trace(module,tensors,check_trace=True))
+        traced.save(str(args.output))
+    else:
+        raise ValueError("Unknown export engine")
     axes = [["batch",1],["channel",args.channels],["time",args.frames]]
     state_axes = [["batch",1],["channel",args.channels],["any",layers*hidden]]
     def tensor(name, role, dims, **extra):
@@ -219,10 +231,13 @@ def export_onnx(args):
     if kind == "lstm":
         ins.append(tensor("cell_in","state",state_axes,state_source="cell_out"))
         outs.append(tensor("cell_out","state",state_axes))
-    for suffix, value in ((".model.json",{"models":[{"engine":"onnxruntime","path":args.output.name}],"inputs":ins,"outputs":outs}),
+    for suffix, value in ((".model.json",{"models":[{"engine":engine,"provider":"cpu","path":args.output.name}],"inputs":ins,"outputs":outs}),
                           (".contract.json",{"hard":{"budget":"measured","warmup":"until_stable"}})):
         with args.output.with_suffix(suffix).open("x") as f:
             json.dump(value,f,indent=2);f.write("\n")
+
+def export_onnx(args):
+    export_model(args, "onnxruntime")
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -237,9 +252,10 @@ def main():
     p.add_argument("--warmup",type=int,default=128);p.add_argument("--batch",type=int,default=8)
     p.add_argument("--lr",type=float,default=.003);p.add_argument("--threads",type=int,default=2)
     p.add_argument("--device",choices=["cpu","cuda"],default="cpu");p.add_argument("--seed",type=int,default=7)
-    p = sub.add_parser("export-onnx")
-    p.add_argument("input",type=Path);p.add_argument("output",type=Path)
-    p.add_argument("--frames",type=int,default=256);p.add_argument("--channels",type=int,default=2)
+    for command in ("export-onnx", "export-torchscript"):
+        p = sub.add_parser(command)
+        p.add_argument("input",type=Path);p.add_argument("output",type=Path)
+        p.add_argument("--frames",type=int,default=256);p.add_argument("--channels",type=int,default=2)
     args = parser.parse_args()
     if args.command == "import-nncomp":
         save_hnn(args.output, import_header(args.input))
@@ -251,7 +267,7 @@ def main():
     else:
         if not 16 <= args.frames <= 8192 or not 1 <= args.channels <= 8:
             parser.error("invalid frames or channel count")
-        export_onnx(args)
+        export_model(args, "onnxruntime" if args.command == "export-onnx" else "libtorch")
 
 if __name__ == "__main__":
     main()

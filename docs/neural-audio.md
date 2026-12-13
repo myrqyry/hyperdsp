@@ -32,6 +32,8 @@ uses tanh. Gate order is h / r,z,n / i,f,g,o. Initial state is zero.
 python3 tools/neural-model.py import-nncomp model.h model.hnn
 python3 tools/neural-model.py train ./paired-wavs trained.hnn --kind gru --device cpu
 python3 tools/neural-model.py export-onnx trained.hnn trained.onnx --frames 256 --channels 2
+# Use a different stem to preserve the ONNX manifests.
+python3 tools/neural-model.py export-torchscript trained.hnn trained-torch.pt --frames 256 --channels 2
 ```
 
 The importer parses numeric data only. Training requires PyTorch, NumPy
@@ -40,8 +42,11 @@ with a recurrent warmup and held-out recording tails, reports validation
 loss and supports explicitly requested CUDA. It does not record or align
 hardware automatically. ONNX export additionally requires the ONNX
 package; the model uses planar [1,channel,time] audio and explicit
-independent per-channel state. The companion model and contract manifests
-are compatible with the qualified Anira 3.0.0-alpha.3 ONNX configuration.
+independent per-channel state. TorchScript export uses a traced, frozen CPU module with the same explicit
+state contract; this is the format accepted by Anira’s LibTorch adapter.
+Exports refuse to overwrite an existing model or its companion manifests.
+The companion model and contract manifests
+are compatible with the qualified Anira 3.0.0-alpha.3 ONNX and LibTorch configurations.
 The earlier time-major experiment did not pass Anira parity; use the
 planar export. Do not silently reuse older manifests.
 
@@ -81,12 +86,12 @@ c++ -std=c++20 -O2 -Isrc -I"$ANIRA_ROOT/include" tools/neural-anira-probe.cpp \
 ./neural-anira-probe model.model.json model.contract.json model.hnn
 ```
 
-The three planar ONNX presets passed paced, independent stereo reference
+The six planar ONNX and TorchScript presets passed paced, independent stereo reference
 comparison with no misses, 256-sample reported latency and maximum
 absolute error below 7.1e-7. The Anira executable is an external
 qualification tool, not a HyperDSP runtime dependency. LLL.Sound's
 experimental Neural Inference filter consumes the same exported manifests
 via a separate worker. Larger-model backend integration into HyperDSP,
-additional backends, sample-rate adaptation, full load qualification,
+LiteRT and ExecuTorch backends, CUDA qualification, sample-rate adaptation, full load qualification,
 cross-platform packaging, live capture and Lil Local integration remain
 outstanding.
