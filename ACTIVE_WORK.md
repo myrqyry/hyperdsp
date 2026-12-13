@@ -322,3 +322,28 @@ monitor readback, macro endpoints and 44.1/48/96 kHz mono/stereo checks.
 Default steady 440 Hz fixture quiet gain 1.58799 and loud gain 0.359617.
 Full local CTest 130/130 passed (191.98 s). Synthetic audio tests are not
 listening or real-stream loudness qualification. No install or push.
+
+## 2026-12-13 — YAWN performance integration, first checkpoint
+
+Mat requested the complete set of YAWN-inspired features, not just a
+single DAW import. Reconciled current transport, sampler, Composer,
+Sound inference and APC capabilities in docs/yawn-integration.md;
+remaining work is explicit there. First checkpoint adds per-slot
+one-shot/gate/toggle/loop, original-slot gate release across bank/mapping
+changes, absolute press/release API, native playback mode control, and
+nondestructive automatic transient slicing with confirmation. Decoded PCM
+is shared by identical path strings within the existing 64 MiB budget.
+No upstream code/assets imported. No audio callback allocation change:
+the existing Sound Pad worker prepares samples and publishes bounded
+audio blocks. Loop seams and stops are not crossfaded.
+
+RED real source checks for modes and slicing failed before implementation.
+GREEN actual source PCM gate/toggle/loop/panic, legacy trim/choke/MIDI,
+slice cuts 100/300/500/1000 and 2400 audible slice frames, all 64 slots
+ready with one shared 10-second WAV. Qt/OBS native panel 34/34 including
+cancel, confirm, persistence, audio and live Soundcn; real virtual ALSA
+route 16/16 including bank-crossing release and disable stops loop.
+Zero reported leaks in both host sessions. Full suite started on same
+binary before the additional focused shared-budget test; result recorded
+separately when complete. Evidence: Windows loam-experiments/yawn-hyperdsp-20261213.
+No installation, push, physical hardware or full DAW parity claim.

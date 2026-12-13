@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <thread>
 #include <cmath>
+#include <string>
 struct Capture {
     std::atomic<unsigned> frames{0}, audible{0};
     std::atomic<float> peak{0};
@@ -15,7 +16,7 @@ struct Capture {
     }
 };
 int main(int argc,char** argv){
-    if(argc!=4||!obs_startup("en-US",nullptr,nullptr))return 2;
+    if(argc!=6||!obs_startup("en-US",nullptr,nullptr))return 2;
     obs_audio_info ai{};ai.samples_per_sec=48000;ai.speakers=SPEAKERS_STEREO;
     if(!obs_reset_audio(&ai))return 3;
     obs_module_t* module=nullptr;
@@ -79,6 +80,50 @@ int main(int argc,char** argv){
     preserved=preserved&&std::abs(c.peak.load()-.25f)<.001f;
     ok=ok&&bankB&&choke&&preserved&&tail&&canceled&&empty;
     std::printf("PAD_BANK trim=%d frames=%u peak=%.6f choke=%d preserved=%d tail=%d canceled=%d empty=%d\n",bankB,trimmed,trimPeak,choke,preserved,tail,canceled,empty);
+    auto mode=[&](int slot,int m){auto* data=obs_data_create();obs_data_set_int(data,("pad_mode_"+std::to_string(slot)).c_str(),m);obs_source_update(source,data);obs_data_release(data);};
+    auto event=[&](int slot,int velocity){calldata_t d;calldata_init(&d);calldata_set_int(&d,"slot",slot);calldata_set_int(&d,"velocity",velocity);
+        bool result=proc_handler_call(proc,"hyperdsp_pad_event_v1",&d)&&calldata_bool(&d,"accepted");calldata_free(&d);return result;};
+    mode(0,1);before=c.audible.load();bool gate=midi(0x92,61,127);
+    std::this_thread::sleep_for(35ms);changeBank(1);
+    gate=gate&&midi(0x82,61,0);std::this_thread::sleep_for(150ms);
+    auto gateFrames=c.audible.load()-before;gate=gate&&gateFrames>0&&gateFrames<4800;
+    changeBank(0);before=c.audible.load();bool mouse=event(0,127);
+    std::this_thread::sleep_for(30ms);mouse=mouse&&event(0,0);std::this_thread::sleep_for(150ms);
+    mouse=mouse&&c.audible.load()-before>0&&c.audible.load()-before<4800;
+    mode(0,2);before=c.audible.load();bool toggle=trigger(0);
+    std::this_thread::sleep_for(30ms);toggle=toggle&&trigger(0);std::this_thread::sleep_for(150ms);
+    toggle=toggle&&c.audible.load()-before>0&&c.audible.load()-before<4800;
+    mode(0,3);before=c.audible.load();bool loop=trigger(0);std::this_thread::sleep_for(260ms);
+    auto loopFrames=c.audible.load()-before;loop=loop&&loopFrames>=9600&&trigger(0);
+    std::this_thread::sleep_for(60ms);auto stopped=c.audible.load();std::this_thread::sleep_for(150ms);loop=loop&&c.audible.load()==stopped;
+    bool panic=trigger(0);std::this_thread::sleep_for(30ms);calldata_t stop;calldata_init(&stop);panic=panic&&proc_handler_call(proc,"hyperdsp_pad_stop_v1",&stop);calldata_free(&stop);
+    std::this_thread::sleep_for(60ms);stopped=c.audible.load();std::this_thread::sleep_for(120ms);panic=panic&&c.audible.load()==stopped;
+    std::printf("PAD_MODES gate=%d frames=%u mouse=%d toggle=%d loop=%d frames=%u panic=%d\n",gate,gateFrames,mouse,toggle,loop,loopFrames,panic);
+    ok=ok&&gate&&mouse&&toggle&&loop&&panic;
+    auto* sliceData=obs_data_create();obs_data_set_string(sliceData,"pad_32",argv[4]);obs_data_set_int(sliceData,"pad_bank",2);
+    obs_source_update(source,sliceData);obs_data_release(sliceData);
+    for(int i=0;i<100&&!ready(0);++i)std::this_thread::sleep_for(20ms);
+    auto cuts=[&](int slot){calldata_t d;calldata_init(&d);calldata_set_int(&d,"slot",slot);
+        bool called=proc_handler_call(proc,"hyperdsp_pad_slices_v1",&d);const char* text=called?calldata_string(&d,"cuts"):nullptr;
+        std::string result=text?text:"";calldata_free(&d);return result;};
+    auto plan=cuts(32);bool slice=plan=="100,300,500,1000"&&cuts(0)=="0,1000"&&cuts(33).empty()&&cuts(-1).empty();
+    sliceData=obs_data_create();
+    for(int i=0;i<3;++i){const auto slot=std::to_string(32+i);obs_data_set_string(sliceData,("pad_"+slot).c_str(),argv[4]);obs_data_set_int(sliceData,("pad_start_"+slot).c_str(),100+200*i);obs_data_set_int(sliceData,("pad_end_"+slot).c_str(),i==2?1000:300+200*i);}
+    obs_source_update(source,sliceData);obs_data_release(sliceData);
+    for(int i=0;i<100&&(!ready(0)||!ready(1)||!ready(2));++i)std::this_thread::sleep_for(20ms);
+    before=c.audible.load();slice=trigger(1)&&slice;std::this_thread::sleep_for(350ms);slice=slice&&c.audible.load()-before==2400;
+    std::printf("PAD_SLICE plan=%s audible=%u pass=%d\n",plan.c_str(),c.audible.load()-before,slice);
+    ok=ok&&slice;
+    // 64 x 10 seconds mono at 48 kHz would consume 122.88 MB if decoded
+    // separately, exceeding the unchanged 64 MiB budget.
+    auto* shared=obs_data_create();
+    for(int i=0;i<64;++i)obs_data_set_string(shared,("pad_"+std::to_string(i)).c_str(),argv[5]);
+    obs_source_update(source,shared);obs_data_release(shared);
+    changeBank(3);for(int i=0;i<100&&!ready(15);++i)std::this_thread::sleep_for(20ms);
+    bool budget=true;
+    for(int b=0;b<4;++b){changeBank(b);for(int p=0;p<16;++p)budget=budget&&ready(p);}
+    std::printf("PAD_SHARED_BUDGET all_64_ready=%d\n",budget);ok=ok&&budget;
+
     obs_source_remove_audio_capture_callback(source,Capture::receive,&c);
     obs_source_dec_active(source);obs_set_output_source(1,nullptr);obs_source_release(source);obs_shutdown();
     std::printf("SOUND_PAD accepted=%d invalid=%d audible=%u pass=%d\n",accepted,invalid,heard,ok);return ok?0:1;

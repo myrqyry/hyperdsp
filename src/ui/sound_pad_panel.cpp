@@ -153,16 +153,20 @@ protected:
 class Panel final:public QWidget{
     obs_weak_source_t* weak_;
     std::array<QPushButton*,16> pads_{};
+    std::array<int,16> held_{};
     QTimer timer_;
     QLabel* status_;
     QComboBox* banks_;
     int bank_=0;
     obs_source_t* acquire(){auto* s=obs_weak_source_get_source(weak_);if(s&&obs_source_removed(s)){obs_source_release(s);return nullptr;}return s;}
-    void trigger(int i){
+    void padEvent(int slot,int velocity){
         auto* s=acquire();if(!s)return;
-        calldata_t d;calldata_init(&d);calldata_set_int(&d,"pad",i);calldata_set_int(&d,"velocity",127);
-        proc_handler_call(obs_source_get_proc_handler(s),"hyperdsp_pad_trigger_v1",&d);calldata_free(&d);obs_source_release(s);
+        calldata_t d;calldata_init(&d);calldata_set_int(&d,"slot",slot);calldata_set_int(&d,"velocity",velocity);
+        proc_handler_call(obs_source_get_proc_handler(s),"hyperdsp_pad_event_v1",&d);calldata_free(&d);obs_source_release(s);
     }
+    void press(int i){if(held_[i]>=0)padEvent(held_[i],0);held_[i]=bank_*16+i;padEvent(held_[i],127);}
+    void release(int i){if(held_[i]>=0){padEvent(held_[i],0);held_[i]=-1;}}
+    void releaseHeld(){for(int i=0;i<16;++i)release(i);}
     void assignPath(int i,const QString& path){
         auto* s=acquire();if(!s)return;
         auto* data=obs_data_create();obs_data_set_string(data,("pad_"+std::to_string(i)).c_str(),path.toUtf8().constData());
@@ -171,6 +175,45 @@ class Panel final:public QWidget{
     void learn(int i,bool repaint=true){
         auto* s=acquire();if(!s)return;
         calldata_t d;calldata_init(&d);calldata_set_int(&d,"pad",i);proc_handler_call(obs_source_get_proc_handler(s),"hyperdsp_pad_learn_v1",&d);calldata_free(&d);obs_source_release(s);if(repaint)refresh();
+    }
+    std::pair<QString,QString> slicePlan(int slot){
+        auto* s=acquire();if(!s)return {};
+        calldata_t d;calldata_init(&d);calldata_set_int(&d,"slot",slot);
+        std::pair<QString,QString> result;
+        if(proc_handler_call(obs_source_get_proc_handler(s),"hyperdsp_pad_slices_v1",&d)){
+            result={QString::fromUtf8(calldata_string(&d,"path")),QString::fromUtf8(calldata_string(&d,"cuts"))};
+        }
+        calldata_free(&d);obs_source_release(s);return result;
+    }
+    void slicePad(int slot){
+        const auto plan=slicePlan(slot);
+        const auto parts=plan.second.split(',',Qt::SkipEmptyParts);
+        std::vector<int> cuts;
+        for(const auto& part:parts){bool ok=false;int v=part.toInt(&ok);if(!ok||v<0||v>1000||(!cuts.empty()&&v<=cuts.back()))return;cuts.push_back(v);}
+        if(plan.first.isEmpty()||cuts.size()<3||cuts.back()!=1000){QMessageBox::information(this,"Slice sample","No multiple transients found in the loaded WAV.");return;}
+        const auto n=int(cuts.size())-1;
+        if(n>16-slot%16){QMessageBox::information(this,"Slice sample","Not enough pads remaining in this bank. Assign the WAV to an earlier pad first.");return;}
+        // Capture the destination fields before opening the confirmation.
+        auto snapshot=[&]{
+            QStringList fields;auto* s=acquire();if(!s)return fields;
+            auto* data=obs_source_get_settings(s);obs_source_release(s);
+            for(int i=0;i<n;++i){auto key=std::to_string(slot+i);
+                fields<<QString::fromUtf8(obs_data_get_string(data,("pad_"+key).c_str()))
+                      <<QString::number(obs_data_get_int(data,("pad_start_"+key).c_str()))
+                      <<QString::number(obs_data_get_int(data,("pad_end_"+key).c_str()));}
+            obs_data_release(data);return fields;
+        };
+        const auto before=snapshot();if(before.size()!=3*n)return;
+        if(QMessageBox::question(this,"Slice sample",
+            QString("Found %1 slices. Replace the sample and trim range on pads %2–%3 of Bank %4? Other pad settings and the original WAV stay unchanged.")
+                .arg(n).arg(slot%16+1).arg(slot%16+n).arg(QChar('A'+slot/16)),
+            QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
+        if(slicePlan(slot)!=plan||snapshot()!=before){QMessageBox::information(this,"Slice sample","Sample or destination settings changed. Try again.");return;}
+        auto* s=acquire();if(!s)return;auto* data=obs_data_create();
+        for(int i=0;i<n;++i){auto key=std::to_string(slot+i);
+            obs_data_set_string(data,("pad_"+key).c_str(),plan.first.toUtf8().constData());
+            obs_data_set_int(data,("pad_start_"+key).c_str(),cuts[i]);obs_data_set_int(data,("pad_end_"+key).c_str(),cuts[i+1]);}
+        obs_source_update(s,data);obs_data_release(data);obs_source_release(s);refresh();
     }
     void editPad(int slot){
         auto* s=acquire();if(!s)return;
@@ -182,6 +225,9 @@ class Panel final:public QWidget{
         auto* start=new QDoubleSpinBox;start->setObjectName("padTrimStart");start->setRange(0,99.9);start->setDecimals(1);start->setSuffix("%");start->setValue(obs_data_get_int(data,("pad_start_"+key).c_str())/10.);
         auto* end=new QDoubleSpinBox;end->setObjectName("padTrimEnd");end->setRange(.1,100);end->setDecimals(1);end->setSuffix("%");end->setValue(obs_data_get_int(data,("pad_end_"+key).c_str())/10.);
         auto* choke=new QSpinBox;choke->setObjectName("padChoke");choke->setRange(0,16);choke->setSpecialValueText("Off");choke->setValue(int(obs_data_get_int(data,("pad_choke_"+key).c_str())));
+        auto* mode=new QComboBox;mode->setObjectName("padMode");
+        mode->addItems({"One-shot","Gate (hold)","Toggle (start/stop)","Loop (start/stop)"});
+        mode->setCurrentIndex(int(std::clamp<int64_t>(obs_data_get_int(data,("pad_mode_"+key).c_str()),0,3)));
         auto* color=new QLineEdit; color->setObjectName("padColor");color->setPlaceholderText("Theme default");color->setMaxLength(7);
         color->setValidator(new QRegularExpressionValidator(QRegularExpression("#[0-9a-fA-F]{6}"),color));
         const auto savedColor=padColor(QString::fromUtf8(obs_data_get_string(data,("pad_color_"+key).c_str())));
@@ -242,7 +288,7 @@ class Panel final:public QWidget{
         obs_data_release(data);
         end->setMinimum(start->value()+.1);
         connect(start,qOverload<double>(&QDoubleSpinBox::valueChanged),end,[end](double v){end->setMinimum(v+.1);});
-        form->addRow("Gain",gain);form->addRow("Trim start",start);form->addRow("Trim end",end);form->addRow("Choke group",choke);form->addRow("Color",colorRow);form->addRow("Icon",iconRow);form->addRow("",tint);
+        form->addRow("Playback",mode);form->addRow("Gain",gain);form->addRow("Trim start",start);form->addRow("Trim end",end);form->addRow("Choke group",choke);form->addRow("Color",colorRow);form->addRow("Icon",iconRow);form->addRow("",tint);
         auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
         connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);form->addRow(buttons);
         connect(color,&QLineEdit::textChanged,&dialog,[buttons,color]{buttons->button(QDialogButtonBox::Ok)->setEnabled(color->text().isEmpty()||color->hasAcceptableInput());});
@@ -252,6 +298,7 @@ class Panel final:public QWidget{
         obs_data_set_int(data,("pad_start_"+key).c_str(),qRound(start->value()*10));
         obs_data_set_int(data,("pad_end_"+key).c_str(),qRound(end->value()*10));
         obs_data_set_int(data,("pad_choke_"+key).c_str(),choke->value());
+        obs_data_set_int(data,("pad_mode_"+key).c_str(),mode->currentIndex());
         const auto selectedColor=padColor(color->text());
         obs_data_set_string(data,("pad_color_"+key).c_str(),selectedColor.isValid()?selectedColor.name().toUtf8().constData():"");
         obs_data_set_string(data,("pad_icon_"+key).c_str(),icon->currentData().toString().toUtf8().constData());
@@ -273,6 +320,7 @@ class Panel final:public QWidget{
         auto* library=menu.addAction("Browse Soundcn…");
 #endif
         auto* edit=menu.addAction("Pad settings…");
+        auto* slice=menu.addAction("Slice assigned sample…");
         menu.addSeparator();auto* midi=menu.addAction("Learn MIDI note…");auto* cancel=menu.addAction("Cancel MIDI learn");
         auto* clear=menu.addAction("Clear pad");
         auto* chosen=menu.exec(QCursor::pos());
@@ -281,6 +329,7 @@ class Panel final:public QWidget{
         else if(chosen==library){QPointer<Panel> safe(this);open_soundcn_browser(this,[safe,slot](const QString& path){if(safe)safe->assignPath(slot,path);});}
 #endif
         else if(chosen==edit)editPad(slot);
+        else if(chosen==slice)slicePad(slot);
         else if(chosen==midi&&bank_==selectedBank)learn(i);else if(chosen==cancel)learn(-1);
         else if(chosen==clear)assignPath(slot,QString());
     }
@@ -310,9 +359,10 @@ class Panel final:public QWidget{
         obs_data_release(data);obs_source_release(s);
     }
 protected:
-    void hideEvent(QHideEvent* event)override{learn(-1,false);QWidget::hideEvent(event);}
+    void hideEvent(QHideEvent* event)override{releaseHeld();learn(-1,false);QWidget::hideEvent(event);}
 public:
     explicit Panel(obs_source_t* s):weak_(obs_source_get_weak_source(s)){
+        held_.fill(-1);
         auto* layout=new QVBoxLayout(this);status_=new QLabel;status_->setWordWrap(true);layout->addWidget(status_);
         banks_=new QComboBox; banks_->setObjectName("hyperdspPadBank");banks_->setAccessibleName("Sound Pad bank");
         banks_->addItems({"Bank A","Bank B","Bank C","Bank D"});layout->addWidget(banks_);
@@ -321,7 +371,8 @@ public:
         for(int i=0;i<16;++i){
             auto* b=new PadButton; pads_[i]=b;b->setObjectName(QString("hyperdspPad%1").arg(i));b->setMinimumHeight(std::max(64,3*b->fontMetrics().lineSpacing()+16));
             b->setContextMenuPolicy(Qt::CustomContextMenu);
-            connect(b,&QPushButton::pressed,this,[this,i]{trigger(i);});
+            connect(b,&QPushButton::pressed,this,[this,i]{press(i);});
+            connect(b,&QPushButton::released,this,[this,i]{release(i);});
             connect(b,&QPushButton::customContextMenuRequested,this,[this,i]{assign(i);});
             grid->addWidget(b,i/4,i%4);
         }
@@ -329,7 +380,7 @@ public:
         connect(stop,&QPushButton::clicked,this,[this]{auto* s=acquire();if(s){calldata_t d;calldata_init(&d);proc_handler_call(obs_source_get_proc_handler(s),"hyperdsp_pad_stop_v1",&d);calldata_free(&d);obs_source_release(s);}});
         connect(&timer_,&QTimer::timeout,this,[this]{if(isVisible())refresh();});timer_.start(250);refresh();
     }
-    ~Panel()override{learn(-1,false);obs_weak_source_release(weak_);}
+    ~Panel()override{releaseHeld();learn(-1,false);obs_weak_source_release(weak_);}
     bool matches(obs_source_t* s){auto* w=obs_source_get_weak_source(s);bool same=w==weak_;obs_weak_source_release(w);return same;}
 };
 std::map<QString,QPointer<Panel>> panels;
