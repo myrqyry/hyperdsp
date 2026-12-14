@@ -121,7 +121,7 @@ install(FILES third_party/emu2212/LICENSE third_party/emu2212/PROVENANCE.md DEST
 # One module, all source IDs; external executable runtimes are resolved
 # lazily and never bundled or linked into the module.
 set(_runtime_headers "${CMAKE_CURRENT_SOURCE_DIR}/third_party/runtime-headers")
-target_sources(hyperdsp PRIVATE src/faust-filter.cpp src/csound-filter.cpp src/midi-instrument-source.cpp src/song-composer-source.cpp src/sound-pad-source.cpp src/framework/dsp/pad_spectral.cpp src/framework/dsp/pad_loop.cpp src/runtime-properties.cpp)
+target_sources(hyperdsp PRIVATE src/faust-filter.cpp src/csound-filter.cpp src/midi-instrument-source.cpp src/midi-keyboard-source.cpp src/song-composer-source.cpp src/sound-pad-source.cpp src/framework/dsp/pad_spectral.cpp src/framework/dsp/pad_loop.cpp src/runtime-properties.cpp)
 target_include_directories(hyperdsp PRIVATE "${_runtime_headers}/faust" "${_runtime_headers}/csound" "${_runtime_headers}/fluidsynth")
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(ALSA QUIET)

@@ -341,6 +341,8 @@ upstream kernels. Included in the standard build. See [Retro Space](docs/retro-s
 
 ### MIDI Instrument and external programmable DSP
 
+**HyperDSP MIDI Keyboard** is a native video source for a linked MIDI Instrument / Chip Lab, with configurable keys, live MIDI highlighting and mouse playing via OBS Interact. See [MIDI Instrument](docs/midi-instrument.md#midi-keyboard-video-source).
+
 Worker-owned SoundFont instrument, Faust interpreter and Csound/Cabbage
 filters are included in the same HyperDSP module. Third-party executable
 runtimes are separately installed, not built into or bundled with HyperDSP.

@@ -104,18 +104,19 @@ struct State{
     int client=-1,port=-1;
     std::string status="Preparing instrument";
     MidiQueue queue;
+    std::array<unsigned char,128> note_activity{}; // last delivered MIDI note state, not voice envelope
     std::thread worker;
     explicit State(obs_source_t* s):source(s){}
     ~State(){{std::lock_guard lock(mutex);closing=true;cv.notify_all();}if(worker.joinable())worker.join();}
     void update(Config c){
         std::lock_guard lock(mutex);
         if(revision&&config==c)return;
-        config=std::move(c);++revision;queue.panic();audition=false;ready=false;client=port=-1;
+        config=std::move(c);++revision;queue.panic();note_activity.fill(0);audition=false;ready=false;client=port=-1;
         status=config.engine==impulse_engine_id?"Preparing impulse exciter":config.engine==clap_engine_id?"Preparing CLAP instrument":config.engine==bass_engine_id?"Preparing Bass Finger":config.engine?"Preparing chip":config.path.empty()?"Select a SoundFont":"Loading SoundFont";cv.notify_all();
     }
     bool is_active() const {return obs_source_active(source)&&obs_source_enabled(source)&&!obs_source_removed(source);}
     void activate(bool on){
-        std::lock_guard lock(mutex);if(!on){queue.panic();audition=false;}cv.notify_all();
+        std::lock_guard lock(mutex);if(!on){queue.panic();note_activity.fill(0);audition=false;}cv.notify_all();
     }
     bool midi(MidiMessage message){
         std::lock_guard lock(mutex);
@@ -125,7 +126,7 @@ struct State{
     bool action(std::string_view id){
         std::lock_guard lock(mutex);
         if(id=="retry"&&!closing){++revision;ready=false;status="Preparing instrument";queue.panic();cv.notify_all();return true;}
-        if(id=="panic"){queue.panic();audition=false;return true;}
+        if(id=="panic"){queue.panic();note_activity.fill(0);audition=false;return true;}
         if(id!="audition"||!ready||!is_active()||closing)return false;
         audition=true;return true;
     }
@@ -134,6 +135,13 @@ struct State{
         std::unique_ptr<Instrument> engine;
         std::unique_ptr<MidiPort> input;
         MidiQueue events;
+        std::array<std::array<unsigned char,128>,16> channel_notes{};
+        auto clear_notes=[&]{for(auto& ch:channel_notes)ch.fill(0);};
+        auto track=[&](MidiMessage event){
+            const auto status=event.status&0xf0,ch=event.status&15;
+            if(status==0x80||status==0x90)channel_notes[ch][event.data1]=status==0x80?0:static_cast<unsigned char>(event.data2);
+            else if(status==0xb0&&(event.data1==120||event.data1==123))channel_notes[ch].fill(0);
+        };
         Config cfg;
         unsigned audition_remaining=0;
         bool was_active=false;
@@ -149,7 +157,7 @@ struct State{
                 else{
                     playing=is_active();
                     if(!playing||!engine){
-                        if(was_active&&engine){engine->panic();queue.panic();audition=false;}
+                        if(was_active&&engine){engine->panic();queue.panic();clear_notes();note_activity.fill(0);audition=false;}
                         was_active=false;audition_remaining=0;
                         if(input){MidiQueue ignored;input->drain(ignored);}
                         cv.wait_for(lock,std::chrono::milliseconds(20),[&]{return closing||revision!=applied||(is_active()&&engine);});
@@ -162,7 +170,7 @@ struct State{
                 }
             }
             if(generation){
-                engine.reset();events.panic();audition_remaining=0;was_active=false;
+                engine.reset();events.panic();clear_notes();audition_remaining=0;was_active=false;
                 // Keep a successfully opened ALSA endpoint across sound
                 // edits: replacing the synth must not drop subscriptions.
                 if(!change.alsa)input.reset();
@@ -213,17 +221,32 @@ struct State{
             }
             was_active=true;
             if(input)input->drain(events);
-            if(events.take_panic()){engine->panic();audition_remaining=0;}
-            MidiMessage event;while(events.pop(event))engine->midi(event);
-            if(start_note){engine->midi({0x80,60,0});engine->midi({0x90,60,100});audition_remaining=40;}
-            if(audition_remaining&&!--audition_remaining)engine->midi({0x80,60,0});
+            bool notes_changed=false;
+            if(events.take_panic()){engine->panic();clear_notes();notes_changed=true;audition_remaining=0;}
+            auto deliver=[&](MidiMessage event){
+                const bool accepted=engine->midi(event);
+                const auto status=event.status&0xf0;
+                // An already stolen voice can reject its note-off. The
+                // incoming MIDI key is nevertheless no longer held.
+                if(accepted||status==0x80||(status==0x90&&event.data2==0)||
+                    (status==0xb0&&(event.data1==120||event.data1==123))){track(event);notes_changed=true;}
+            };
+            MidiMessage event;while(events.pop(event))deliver(event);
+            if(start_note){deliver({0x80,60,0});deliver({0x90,60,100});audition_remaining=40;}
+            if(audition_remaining&&!--audition_remaining)deliver({0x80,60,0});
+            if(notes_changed){
+                std::array<unsigned char,128> snapshot{};
+                for(const auto& ch:channel_notes)for(size_t i=0;i<snapshot.size();++i)snapshot[i]=std::max(snapshot[i],ch[i]);
+                std::lock_guard lock(mutex);
+                if(!closing&&revision==applied&&is_active())note_activity=snapshot;
+            }
             if(!engine->render(l.data(),r.data(),frames)){l.fill(0);r.fill(0);}
             if(!engine->healthy()){
                 engine.reset();events.panic();
                 bool refresh=false;
                 {
                     std::lock_guard lock(mutex);
-                    if(!closing&&revision==applied){ready=false;queue.panic();status="CLAP processing stopped; Retry instrument to recover";refresh=true;}
+                    if(!closing&&revision==applied){ready=false;queue.panic();note_activity.fill(0);status="CLAP processing stopped; Retry instrument to recover";refresh=true;}
                 }
                 if(refresh&&!obs_source_removed(source))obs_source_update_properties(source);
                 continue;
@@ -267,6 +290,13 @@ void status(void* p,calldata_t* d){
     auto& s=*static_cast<State*>(p);std::lock_guard lock(s.mutex);
     calldata_set_bool(d,"ready",s.ready);calldata_set_string(d,"status",s.status.c_str());calldata_set_int(d,"midi_client",s.client);calldata_set_int(d,"midi_port",s.port);
 }
+void notes(void* p,calldata_t* d){
+    auto& s=*static_cast<State*>(p);std::array<char,257> text{};
+    constexpr char hex[]="0123456789abcdef";
+    {std::lock_guard lock(s.mutex);
+     for(size_t i=0;i<s.note_activity.size();++i){auto v=s.ready?s.note_activity[i]:0;text[2*i]=hex[v>>4];text[2*i+1]=hex[v&15];}}
+    calldata_set_string(d,"velocities",text.data());
+}
 void midi(void* p,calldata_t* d){
     const auto a=calldata_int(d,"status"),b=calldata_int(d,"data1"),c=calldata_int(d,"data2");
     bool ok=a>=0x80&&a<0xf0&&b>=0&&b<128&&c>=0&&c<128;
@@ -280,9 +310,10 @@ void* create(obs_data_t* s,obs_source_t* source){
         auto* proc=obs_source_get_proc_handler(source);
         proc_handler_add(proc,"void hyperdsp_instrument_status_v1(out bool ready, out string status, out int midi_client, out int midi_port)",status,state.get());
         proc_handler_add(proc,"void hyperdsp_instrument_midi_v1(int status, int data1, int data2, out bool accepted)",midi,state.get());
+        proc_handler_add(proc,"void hyperdsp_instrument_notes_v1(out string velocities)",notes,state.get());
         proc_handler_add(proc,"void mqr_source_actions_v1(out string json)",discover,state.get());
         proc_handler_add(proc,"void mqr_source_action_v1(string id, out bool accepted)",action,state.get());
-        state->worker=std::thread([p=state.get()]{try{p->run();}catch(const std::exception& e){std::lock_guard lock(p->mutex);p->ready=false;p->status=e.what();}});
+        state->worker=std::thread([p=state.get()]{try{p->run();}catch(const std::exception& e){std::lock_guard lock(p->mutex);p->ready=false;p->note_activity.fill(0);p->status=e.what();}});
         return state.release();
     }catch(...){return nullptr;}
 }

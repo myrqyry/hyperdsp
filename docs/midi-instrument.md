@@ -131,3 +131,26 @@ The existing supported instrument layout remains zero audio inputs, one
 mono/stereo output bus, one compatible note port and zero reported
 latency. Native code runs inside OBS, not a sandbox. See
 [CLAP qualification](clap-qualification.md).
+
+
+## MIDI Keyboard video source
+
+Add **HyperDSP MIDI Keyboard** as a separate OBS source, then select
+an existing MIDI Instrument / Chip Lab by name. The link is stored by
+source UUID. Use OBS Interact to play with the mouse or drag across keys;
+release, focus loss, hide, deactivate or changing the target releases
+the held note. Set starting octave, octave count, height, MIDI channel,
+velocity and key colors in source properties. The video-only source
+does not duplicate the linked instrument's audio.
+
+The target must be active and ready. The keyboard mirrors delivered
+MIDI note activity across channels, not the synth's amplitude envelope,
+sustain pedal tail or exact voice allocation. Instrument audio remains
+on its existing worker. The bounded read-only
+`hyperdsp_instrument_notes_v1` procedure returns 128 velocities as
+256 hexadecimal characters. No browser or external service is required.
+
+Linux verification: actual OBS source interaction, audio capture, focus
+release and OpenGL texture readback of idle and active keys passed.
+The installed package passed the same fixture. Other platforms and
+physical MIDI controllers were not separately qualified in this change.

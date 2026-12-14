@@ -1,3 +1,17 @@
+## Native MIDI Keyboard source (2026-12-14)
+
+Added video-only keyboard source linked by UUID to the existing MIDI
+Instrument, with configurable octaves, colors, height, channel and
+velocity. Real OBS Interact press and focus-release audio verified;
+OpenGL readback verified white, black and active-key pixels. Installed
+the staged package atomically in the existing user plugin directory,
+backed up previous module and verified installed binary and runtime
+fixture. Running OBS was not restarted. Physical controllers,
+cross-platform packaging and full regression suite not requalified.
+No push. Logs and rollback module on Windows drive.
+
+---
+
 ## Native VGM/VGZ FM patch extraction (2026-12-14)
 
 Added bounded VGM command parsing with independent chip/port register

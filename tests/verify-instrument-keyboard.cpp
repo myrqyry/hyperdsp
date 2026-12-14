@@ -1,5 +1,7 @@
 #include <obs-module.h>
 #include <callback/calldata.h>
+#include <graphics/graphics.h>
+#include <graphics/vec4.h>
 #include <QApplication>
 #include <QDialog>
 #include <QPushButton>
@@ -54,6 +56,13 @@ int main(int argc,char** argv){
         keys.releaseAll();if(!keys.button(2)->isChecked())return 13;
     }
     if(argc!=3||!obs_startup("en-US",nullptr,nullptr))return 1;
+    auto graphics=qgetenv("HYPERDSP_TEST_KEYBOARD_GRAPHICS");
+    if(!graphics.isEmpty()){
+        obs_video_info vi{};vi.graphics_module=graphics.constData();vi.fps_num=30;vi.fps_den=1;
+        vi.base_width=vi.output_width=840;vi.base_height=vi.output_height=160;
+        vi.output_format=VIDEO_FORMAT_RGBA;vi.colorspace=VIDEO_CS_SRGB;vi.range=VIDEO_RANGE_FULL;vi.scale_type=OBS_SCALE_BILINEAR;
+        if(obs_reset_video(&vi)!=OBS_VIDEO_SUCCESS){obs_shutdown();return 15;}
+    }
     obs_audio_info ai{};ai.samples_per_sec=48000;ai.speakers=SPEAKERS_STEREO;
     if(!obs_reset_audio(&ai))return 2;
     obs_module_t* module=nullptr;if(obs_open_module(&module,argv[1],argv[2])!=MODULE_SUCCESS||!obs_init_module(module))return 3;
@@ -71,6 +80,59 @@ int main(int argc,char** argv){
     for(auto* w:QApplication::topLevelWidgets())if(w->objectName()=="hyperdspInstrumentKeyboard"){dialog=qobject_cast<QDialog*>(w);++count;}
     ok=ok&&dialog&&count==1;
     auto measure=[&](int ms){Capture c;obs_source_add_audio_capture_callback(source,Capture::callback,&c);events.qWait(ms);obs_source_remove_audio_capture_callback(source,Capture::callback,&c);if(!c.frames)ok=false;return std::sqrt(c.energy.load()/std::max(1u,c.frames.load()));};
+    {
+        auto* config=obs_data_create();
+        obs_data_set_string(config,"target_uuid",obs_source_get_uuid(source));
+        obs_data_set_int(config,"octave",4);obs_data_set_int(config,"octaves",2);
+        auto* visual=obs_source_create("hyperdsp_midi_keyboard","Visual keyboard fixture",config,nullptr);
+        obs_data_release(config);
+        bool keyboard=visual!=nullptr;
+        if(visual){
+            keyboard=keyboard&&obs_source_get_width(visual)==840&&obs_source_get_height(visual)==160;
+            obs_source_inc_active(visual);
+            if(!graphics.isEmpty())obs_set_output_source(0,visual);
+            auto pixels=[&](){
+                std::array<uint32_t,3> values{};obs_enter_graphics();
+                auto* tex=gs_texrender_create(GS_RGBA,GS_ZS_NONE);
+                auto* stage=gs_stagesurface_create(840,160,GS_RGBA);
+                if(tex&&stage&&gs_texrender_begin(tex,840,160)){
+                    vec4 clear{};gs_clear(GS_CLEAR_COLOR,&clear,0,0);gs_ortho(0,840,0,160,-100,100);
+                    obs_source_video_render(visual);gs_texrender_end(tex);
+                    gs_stage_texture(stage,gs_texrender_get_texture(tex));
+                    uint8_t* data=nullptr;uint32_t stride=0;
+                    if(gs_stagesurface_map(stage,&data,&stride)){
+                        const int xs[]={20,60,80},ys[]={140,20,140};
+                        for(int i=0;i<3;++i){const auto* p=data+ys[i]*stride+xs[i]*4;values[i]=uint32_t(p[0])|(uint32_t(p[1])<<8)|(uint32_t(p[2])<<16)|(uint32_t(p[3])<<24);}
+                        gs_stagesurface_unmap(stage);
+                    }
+                }
+                if(stage)gs_stagesurface_destroy(stage);if(tex)gs_texrender_destroy(tex);obs_leave_graphics();return values;
+            };
+            std::array<uint32_t,3> idle{};
+            if(!graphics.isEmpty()){events.qWait(150);idle=pixels();keyboard=keyboard&&idle[0]==0xfff4f4f4&&idle[1]==0xff292929&&idle[2]==idle[0];}
+            obs_mouse_event mouse{};mouse.x=20;mouse.y=140;
+            obs_source_send_mouse_click(visual,&mouse,MOUSE_LEFT,false,1);
+            auto sound=measure(300);
+            calldata_t d;calldata_init(&d);
+            bool found=proc_handler_call(obs_source_get_proc_handler(source),"hyperdsp_instrument_notes_v1",&d);
+            auto notes=std::string(calldata_string(&d,"velocities")?calldata_string(&d,"velocities"):"");
+            calldata_free(&d);
+            keyboard=keyboard&&found&&notes.size()==256&&notes.substr(120,2)!="00"&&sound>.002;
+            if(!graphics.isEmpty()){
+                auto active=pixels();
+                bool rendered=active[0]==0xffc58548&&active[1]==idle[1]&&active[2]==idle[2];
+                std::printf("MIDI_KEYBOARD_PIXELS idle=%08x,%08x,%08x active=%08x,%08x,%08x pass=%d\n",idle[0],idle[1],idle[2],active[0],active[1],active[2],rendered);
+                keyboard=keyboard&&rendered;
+            }
+            obs_source_send_focus(visual,false);events.qWait(150);
+            auto quiet=measure(220);
+            keyboard=keyboard&&quiet<.001;
+            if(!graphics.isEmpty()){keyboard=keyboard&&pixels()==idle;obs_set_output_source(0,nullptr);}
+            obs_source_dec_active(visual);obs_source_release(visual);
+            std::printf("MIDI_KEYBOARD_SOURCE audio=%g release=%g pass=%d\n",sound,quiet,keyboard);
+        }
+        ok=ok&&keyboard;
+    }
     if(dialog){
         auto* algorithm=dialog->findChild<QComboBox*>("visualFmAlgorithm");
         auto* apply=dialog->findChild<QPushButton*>("visualApply");

@@ -15,6 +15,7 @@
 
 extern "C" struct obs_source_info retro_speech_source;
 extern "C" struct obs_source_info midi_instrument_source;
+extern "C" struct obs_source_info midi_keyboard_source;
 extern "C" struct obs_source_info song_composer_source;
 extern "C" struct obs_source_info sequencer_source;
 extern "C" struct obs_source_info sound_pad_source;
@@ -58,6 +59,7 @@ bool obs_module_load(void)
     hyperdsp::start_external_polling();
     obs_register_source(&retro_speech_source);
     obs_register_source(&midi_instrument_source);
+    obs_register_source(&midi_keyboard_source);
     obs_register_source(&song_composer_source);
     obs_register_source(&sequencer_source);
     obs_register_source(&sound_pad_source);
