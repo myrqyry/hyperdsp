@@ -1,4 +1,5 @@
 #include "framework/dsp/chip_instrument.hpp"
+#include "framework/dsp/chip_patch_import.hpp"
 #include <vector>
 #include <cstdio>
 #include <cmath>
@@ -30,6 +31,47 @@ static std::array<double,2> stereo_rms(ChipInstrument& s,unsigned blocks){
     for(auto& v:e)v=std::sqrt(v/(480*blocks));return e;
 }
 int main(){
+    {
+        std::string error;
+        std::string tfi(42,0);tfi[0]=7;tfi[1]=2;
+        for(unsigned slot=0;slot<4;++slot){
+            const unsigned i=2+slot*10;
+            tfi[i]=char(slot+1);tfi[i+1]=3;tfi[i+2]=char(12+slot);
+            tfi[i+4]=31;tfi[i+5]=8;tfi[i+7]=7;tfi[i+8]=3;
+        }
+        auto bank=import_chip_patches(ChipKind::YM2612,"tfi","Synthetic",tfi,error);
+        if(bank.size()!=1||bank[0].settings.values[unsigned(CS::Op2Multiple)]!=2||
+           bank[0].settings.values[unsigned(CS::FmAlgorithm)]!=7||bank[0].approximate){
+            std::printf("CHIP_IMPORT missing TFI: %s\n",error.c_str());return 101;
+        }
+        if(!import_chip_patches(ChipKind::YM2612,"tfi","Bad",tfi.substr(0,41),error).empty()||
+           !import_chip_patches(ChipKind::OPL3,"tfi","Wrong chip",tfi,error).empty())return 102;
+        const std::string opm="// original test fixture\n@:0 Synthetic A\nLFO: 0 0 0 0 0\nCH: 64 2 7 0 0 120 0\nM1: 31 8 0 7 3 12 0 1 0 0 0\nC1: 31 8 0 7 3 14 0 3 0 0 0\nM2: 31 8 0 7 3 13 0 2 0 0 0\nC2: 31 8 0 7 3 15 0 4 0 0 0\n";
+        auto op=import_chip_patches(ChipKind::YM2612,"opm","Synthetic bank",opm,error);
+        if(op.size()!=1||op[0].settings!=bank[0].settings||op[0].name!="Synthetic A")return 103;
+        // VOPM rows are logical M1,C1,M2,C2; hardware order is M1,M2,C1,C2.
+        if(op[0].settings.values[unsigned(CS::Op2Multiple)]!=2||
+           op[0].settings.values[unsigned(CS::Op3Multiple)]!=3)return 106;
+        auto opmNative=import_chip_patches(ChipKind::YM2151,"opm","Synthetic bank",opm,error);
+        if(opmNative.size()!=1||opmNative[0].settings.values[unsigned(CS::Op2Multiple)]!=2)return 106;
+        std::string vgi=tfi;vgi.insert(vgi.begin()+2,char(0x21));vgi[4]=7;vgi[8]=char(0x88);
+        auto vg=import_chip_patches(ChipKind::YM2612,"vgi","Synthetic",vgi,error);
+        if(vg.size()!=1||!vg[0].approximate||vg[0].settings.values[unsigned(CS::Op1Detune)]!=7||
+           vg[0].settings.values[unsigned(CS::Op1Decay)]!=8){std::puts("VGI native detune/AM import failed");return 107;}
+        // Some MDX converters emit wider slot-mask metadata. It is
+        // unsupported, never written to the chip, and must flag partial.
+        auto wide=opm;wide.replace(wide.find("120 0"),5,"1976 0");
+        auto wideBank=import_chip_patches(ChipKind::YM2151,"opm","Wide mask",wide,error);
+        if(wideBank.size()!=1||!wideBank[0].approximate||wideBank[0].settings!=opmNative[0].settings){
+            std::puts("OPM wider slot metadata rejected or changed sound settings");return 108;
+        }
+        if(!import_chip_patches(ChipKind::YM2151,"opm","Empty","// header only",error).empty())return 109;
+        if(!import_chip_patches(ChipKind::YM2612,"opm","Broken",opm+"@:1 incomplete\n",error).empty())return 104;
+        ChipInstrument a(ChipKind::YM2612,48000,.6f,0,bank[0].settings),b(ChipKind::YM2612,48000,.6f,0,op[0].settings);
+        a.midi({0x90,60,110});b.midi({0x90,60,110});
+        auto x=render(a,12000,317),y=render(b,12000,1);
+        if(x!=y||rms(x)<.001)return 105;
+    }
     for(auto k:{ChipKind::GameBoy,ChipKind::PCEngine,ChipKind::SCC,ChipKind::SCCPlus,ChipKind::Namco163}){
         ChipSettings custom,flat;
         const int max=chip_wave_max(k);

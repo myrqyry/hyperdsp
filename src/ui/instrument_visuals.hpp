@@ -2,7 +2,7 @@
 #include "controls/curve_canvas.hpp"
 #include "controls/signal_diagram.hpp"
 #include "controls/sample_canvas.hpp"
-#include "framework/dsp/chip_instrument.hpp"
+#include "framework/dsp/chip_patch_import.hpp"
 #include <obs-module.h>
 #include <QGroupBox>
 #include <QComboBox>
@@ -14,19 +14,24 @@
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QSignalBlocker>
+#include <QFileDialog>
+#include <QFile>
+#include <QFileInfo>
+#include <QLineEdit>
 #include <array>
 namespace hyperdsp {
 class InstrumentVisuals final:public QGroupBox{
     struct Snapshot{
         int64_t engine=0,preset=0;
-        std::array<int,33> raw{};
+        std::array<int,53> raw{};
+        std::string importedFrom;
         std::string customWave;
         bool operator==(const Snapshot&)const=default;
     };
     // Fixed model indices for the actual native settings.
     static constexpr ChipSetting field(unsigned i){
         constexpr ChipSetting first[]={CS::FmAlgorithm,CS::SidAttack,CS::SidDecay,CS::SidSustain,CS::SidRelease,CS::SidWave,CS::SidPulse,CS::FmFeedback};
-        return i<8?first[i]:i==32?CS::Wave:ChipSetting(unsigned(CS::Op1Multiple)+i-8);
+        return i<8?first[i]:i==32?CS::Wave:i>=33?ChipSetting(unsigned(CS::Op1Detune)+i-33):ChipSetting(unsigned(CS::Op1Multiple)+i-8);
     }
     static const char* key(unsigned i){return chip_setting_specs[unsigned(field(i))].key;}
 
@@ -42,6 +47,53 @@ class InstrumentVisuals final:public QGroupBox{
     std::array<QSpinBox*,6> operatorFields_{};
     ui::CurveCanvas* operatorCurve_;
     QLabel* operatorInfo_;
+    QWidget* importPanel_;
+    QLineEdit *importPath_,*importFilter_;
+    QComboBox* importChoices_;
+    QPushButton* importStage_;
+    QLabel *importStatus_,*importOrigin_;
+    std::vector<ImportedChipPatch> imported_;
+    QString importFile_;
+    int64_t importEngine_=0;
+    void filterImports(){
+        QSignalBlocker block(importChoices_);importChoices_->clear();
+        for(unsigned i=0;i<imported_.size();++i){
+            auto label=QString::fromStdString(imported_[i].name);
+            if(!label.contains(importFilter_->text(),Qt::CaseInsensitive))continue;
+            if(imported_[i].approximate)label+=" [partial]";
+            importChoices_->addItem(label,int(i));
+        }
+        importStage_->setEnabled(importChoices_->count()>0&&importEngine_==draft_.engine);
+    }
+    void loadImports(){
+        imported_.clear();importEngine_=0;importFile_.clear();filterImports();
+        if(!valid(draft_)||!chip_import_supported(kind(draft_)))return;
+        QFile file(importPath_->text());QFileInfo info(file);
+        if(!file.open(QIODevice::ReadOnly)||file.size()>2*1024*1024){importStatus_->setText("Cannot read patch file (2 MiB limit).");return;}
+        const auto bytes=file.read(2*1024*1024+1);
+        std::string error;
+        imported_=import_chip_patches(kind(draft_),info.suffix().toLower().toStdString(),info.completeBaseName().toStdString(),
+            std::string_view(bytes.constData(),size_t(bytes.size())),error);
+        if(imported_.empty()){importStatus_->setText(QString::fromStdString(error));return;}
+        importEngine_=draft_.engine;importFile_=info.fileName();filterImports();
+        importStatus_->setText(QString("%1 patches · choose one and stage it. No live changes yet.").arg(imported_.size()));
+    }
+    void stageImport(){
+        if(importEngine_!=draft_.engine||importChoices_->currentIndex()<0)return;
+        const auto i=importChoices_->currentData().toInt();
+        if(i<0||size_t(i)>=imported_.size())return;
+        const auto& patch=imported_[size_t(i)];
+        for(unsigned j=0;j<draft_.raw.size();++j){
+            auto f=field(j);
+            if(f==CS::FmAlgorithm||f==CS::FmFeedback||unsigned(f)>=unsigned(CS::Op1Multiple))
+                if(chip_setting_max(kind(draft_),f)>=0)draft_.raw[j]=patch.settings.values[unsigned(f)];
+        }
+        draft_.importedFrom=(importFile_+" · "+QString::fromStdString(patch.name)+(patch.approximate?" [partial]":"")).toStdString();
+        sync();
+        importStatus_->setText(patch.approximate?
+            "Staged with omissions: LFO/AM, noise, slot mask or chip-specific fields. Apply to audition; edits remain available.":
+            "Staged native register values. Apply to audition; edits remain available.");
+    }
     int logicalOperator_=0;
     unsigned slot()const{return unsigned(operator_->currentData().toInt());}
     unsigned opIndex(unsigned param)const{return 8+slot()*6+param;}
@@ -63,6 +115,7 @@ class InstrumentVisuals final:public QGroupBox{
     static Snapshot read(obs_source_t* source){
         auto* settings=obs_source_get_settings(source);
         Snapshot s;s.engine=obs_data_get_int(settings,"engine");s.preset=obs_data_get_int(settings,"chip_preset");
+        s.importedFrom=obs_data_get_string(settings,"chip_import_origin");
         for(unsigned i=0;i<s.raw.size();++i)s.raw[i]=int(std::clamp<int64_t>(obs_data_get_int(settings,key(i)),-1,chip_setting_specs[unsigned(field(i))].max));
         if(memory(s)){
             std::array<unsigned,32> data{};
@@ -203,6 +256,7 @@ class InstrumentVisuals final:public QGroupBox{
     }
     void changed(){
         dirty_=draft_!=base_;apply_->setEnabled(dirty_);
+        importOrigin_->setText(draft_.importedFrom.empty()?"":QString("Last imported: %1").arg(QString::fromStdString(draft_.importedFrom)));
         state_->setText(dirty_?"Draft · Apply to change the instrument (releases held notes).":"Source settings synchronized");
         if(fm(draft_)){renderDiagram();renderOperator();}
         if(sid(draft_)){renderCurve();renderWave();}
@@ -210,6 +264,8 @@ class InstrumentVisuals final:public QGroupBox{
     }
     void sync(){
         setVisible(fm(draft_)||sid(draft_)||memory(draft_));fm_->setVisible(fm(draft_));sid_->setVisible(sid(draft_));memory_->setVisible(memory(draft_));
+        importPanel_->setVisible(valid(draft_)&&chip_import_supported(kind(draft_)));
+        if(importEngine_!=draft_.engine&&importEngine_!=0){imported_.clear();importEngine_=0;importFile_.clear();filterImports();importStatus_->setText("Chip changed. Load a compatible local bank.");}
         if(fm(draft_)){
             QSignalBlocker block(algorithm_);algorithm_->clear();algorithm_->addItem("Use preset",-1);
             for(int i=0;i<=chip_setting_max(kind(draft_),CS::FmAlgorithm);++i)algorithm_->addItem(QString("Algorithm %1").arg(i),i);
@@ -238,6 +294,7 @@ class InstrumentVisuals final:public QGroupBox{
         if(obs_source_removed(source)||read(source)!=base_){obs_source_release(source);state_->setText("Source changed elsewhere. Reload before applying.");return;}
         auto* patch=obs_data_create();
         for(unsigned i=0;i<draft_.raw.size();++i)if(draft_.raw[i]!=base_.raw[i])obs_data_set_int(patch,key(i),draft_.raw[i]);
+        if(draft_.importedFrom!=base_.importedFrom)obs_data_set_string(patch,"chip_import_origin",draft_.importedFrom.c_str());
         if(memory(draft_)&&draft_.customWave!=base_.customWave)obs_data_set_string(patch,chip_wave_key(kind(draft_)),draft_.customWave.c_str());
         obs_source_update(source,patch);obs_data_release(patch);obs_source_update_properties(source);obs_source_release(source);
         reload();
@@ -246,6 +303,35 @@ public:
     explicit InstrumentVisuals(obs_source_t* source,QWidget* parent=nullptr):QGroupBox("Sound design",parent),weak_(obs_source_get_weak_source(source)){
         auto* layout=new QVBoxLayout(this);
         fm_=new QWidget(this);auto* f=new QVBoxLayout(fm_);f->setContentsMargins(0,0,0,0);f->setSpacing(8);
+        importPanel_=new QWidget(fm_);auto* imports=new QVBoxLayout(importPanel_);imports->setContentsMargins(0,0,0,0);
+        auto* importTitle=new QLabel("Local FM patch bank");imports->addWidget(importTitle);
+        auto* pathRow=new QHBoxLayout;importPath_=new QLineEdit;importPath_->setObjectName("visualImportPath");importPath_->setPlaceholderText("OPM, TFI or VGI file");
+        auto* browse=new QPushButton("Browse…");auto* load=new QPushButton("Load");load->setObjectName("visualImportLoad");
+        pathRow->addWidget(importPath_,1);pathRow->addWidget(browse);pathRow->addWidget(load);imports->addLayout(pathRow);
+        importFilter_=new QLineEdit;importFilter_->setObjectName("visualImportFilter");importFilter_->setPlaceholderText("Filter instruments by name");imports->addWidget(importFilter_);
+        auto* choicesRow=new QHBoxLayout;importChoices_=new QComboBox;importChoices_->setObjectName("visualImportChoices");
+        importStage_=new QPushButton("Stage patch");importStage_->setObjectName("visualImportStage");importStage_->setEnabled(false);
+        choicesRow->addWidget(importChoices_,1);choicesRow->addWidget(importStage_);imports->addLayout(choicesRow);
+        auto* reset=new QPushButton("Use factory FM settings");reset->setObjectName("visualImportReset");
+        reset->setToolTip("Stage removal of all FM register overrides. Apply to restore the selected factory program.");
+        imports->addWidget(reset);
+        connect(reset,&QPushButton::clicked,this,[this]{
+            if(!valid(draft_)||!chip_import_supported(kind(draft_)))return;
+            for(unsigned j=0;j<draft_.raw.size();++j){
+                const auto fieldId=field(j);
+                if((fieldId==CS::FmAlgorithm||fieldId==CS::FmFeedback||unsigned(fieldId)>=unsigned(CS::Op1Multiple))&&
+                    chip_setting_max(kind(draft_),fieldId)>=0)draft_.raw[j]=-1;
+            }
+            draft_.importedFrom.clear();sync();
+            importStatus_->setText("Factory FM settings staged. Apply to remove the overrides.");
+        });
+        importStatus_=new QLabel("Local files only · import does not replace the factory bank.");importStatus_->setWordWrap(true);importStatus_->setTextFormat(Qt::PlainText);imports->addWidget(importStatus_);
+        importOrigin_=new QLabel;importOrigin_->setWordWrap(true);importOrigin_->setTextFormat(Qt::PlainText);imports->addWidget(importOrigin_);
+        connect(browse,&QPushButton::clicked,this,[this]{auto path=QFileDialog::getOpenFileName(this,"Open local FM patches",importPath_->text(),"FM patches (*.opm *.tfi *.vgi)");if(!path.isEmpty()){importPath_->setText(path);loadImports();}});
+        connect(load,&QPushButton::clicked,this,[this]{loadImports();});
+        connect(importFilter_,&QLineEdit::textChanged,this,[this]{filterImports();});
+        connect(importStage_,&QPushButton::clicked,this,[this]{stageImport();});
+        f->addWidget(importPanel_);
         algorithm_=new QComboBox;algorithm_->setObjectName("visualFmAlgorithm");f->addWidget(algorithm_);
         diagram_=new ui::SignalDiagram;diagram_->setObjectName("visualFmDiagram");diagram_->setFixedHeight(150);diagram_->setBottomInset(44);f->addWidget(diagram_);
         diagram_->setToolTip("Select an operator in the diagram or dropdown. Feedback is not drawn.");f->addSpacing(18);

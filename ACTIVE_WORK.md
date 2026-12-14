@@ -1,3 +1,24 @@
+## Local FM patch bank importer (2026-12-14)
+
+Implemented staged, searchable local OPM/TFI/VGI loading in the instrument
+keyboard Sound design panel, with persistent selected source overrides and
+origin label, malformed-file rejection, and staged factory FM reset.
+Added native OPN/OPM detune, rate scaling, second decay and chip-specific
+DT2/SSG-EG controls. Verified operator slot order and binary detune encoding.
+Unsupported modulation/noise/slot-mask fields are flagged partial; no
+third-party banks bundled or global library, sequencer/SFX import implemented.
+Full configured Linux rebuild; 134/134 CTest before final parser compatibility
+adjustment; rebuilt and reran the two affected tests (2/2) after adjustment.
+External selected X68000 OPM archive: 1,288 nonempty files parsed, 6,909
+entries, all partial, 26 header-only files rejected. 23 selected game-derived
+patches and one published TFI rendered nonzero audio. No live OBS installation,
+push, cross-platform or original-game listening comparison. Validation logs and
+external test-only archive are in Windows AI-Storage/builds, location recorded
+by /tmp/hyperdsp-chip-import-current.
+See [local FM patch banks](docs/chip-lab.md#local-fm-patch-banks).
+
+---
+
 ## Pocket Textures native wavetable collection (2026-12-14)
 
 Four original 32-sample harmonic recipes (Sugar Glass, Velvet Vowel,

@@ -385,6 +385,13 @@ synthesis engine and a register-programmed instrument preset in OBS.
 See [Chip Lab](docs/chip-lab.md). All chip modes support an optional monophonic last-note-priority voice mode. Existing scenes remain polyphonic.
 The chip-specific library offers 521 mode/preset combinations, including all OPLL instrument-table selections and original FM, SID, pulse, wavetable and noise patches. Native register overrides include FM operator envelopes and levels, SID filter/ADSR, pulse duty, waveform and noise controls. Successful sound edits preserve the enabled ALSA input port, although held notes are released.
 
+The local FM patch importer in the instrument keyboard accepts VOPM
+(.opm), TFM Music Maker (.tfi) and VGM Music Maker (.vgi) files for
+compatible four-operator chips. Filter, stage, apply and audition patches
+using native registers; unsupported modulation fields are flagged.
+No third-party game bank is bundled. See
+[local FM patch banks](docs/chip-lab.md#local-fm-patch-banks).
+
 ### LV2 qualification (Linux)
 
 Open **Effect Builder → Effects → Scan LV2**; the catalog refreshes after qualification completes. Search for qualified effects, add a compatible node, edit its generated controls, and Apply. The Linux host uses your installed Lilv runtime, independent mono instances or matching multichannel layouts, and exact catalog-approved bundle/URI identities. Continuous controls can be bound to macros; direct parameter edits require Apply. Preview and A/B Audition use fresh instances. LV2 effects with a valid explicit latency report participate in graph compensation, fixed output budgets and audition alignment. Missing reports remain unknown; changes during processing stop the affected node until Apply. LV2 rack bypass remains excluded. URID map/unmap, bounded variable-size blocks, basic instantiation options, continuous sample-rate-scaled controls, named enumerations and block-rate CV inputs are supported. CV outputs are not routed; optional sidechain ports remain disconnected. Effects declaring native state can capture bounded self-contained scalar properties into graph presets; numeric controls remain editable. File-backed/compound state, other required extensions, instruments and plugin GUIs remain limited or unsupported. Only trust native plugins you intend to run inside OBS. See [LV2 qualification](docs/lv2-qualification.md).

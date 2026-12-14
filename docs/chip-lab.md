@@ -211,6 +211,59 @@ chip/bass audio regression tests 2/2 passed again. Installed module
 verified against the staged build. The frontend test reported two
 remaining allocations on exit; their cause is not established.
 
+## Local FM patch banks
+
+Choose a four-operator OPN-family chip (e.g. YM2612) or OPM-family
+chip (YM2151/YM2164) in the MIDI Instrument source. Open its instrument
+keyboard, then **Sound design → Local FM patch bank**.
+
+1. Browse to a local file (or type its path and press Load).
+2. Filter instruments by name and select the desired patch.
+3. Press Stage patch to populate the draft FM settings. The source is
+   unchanged until Apply sound. After applying, use the keyboard to
+   audition the actual emulated chip.
+4. Edit the operator controls or the native source register sliders.
+   Use factory FM settings stages removal of all applicable FM overrides;
+   Apply sound commits that change. Reload discards uncommitted edits.
+
+| Format | Supported targets | Notes |
+|---|---|---|
+| VOPM text bank (.opm) | OPM and OPN | Named multi-patch banks; logical operator labels translated to physical register slots |
+| TFM Music Maker (.tfi) | OPN | One 42-byte patch, signed/biased detune converted to hardware representation |
+| VGM Music Maker (.vgi) | OPN | One 43-byte patch, raw detune, AM/LFO omissions reported |
+
+The parser is local and bounded to 2 MiB and 4096 OPM patches. It rejects
+incomplete banks, duplicate IDs, invalid register values and unsupported
+formats without changing live settings. Wider OPM slot-mask metadata from
+MDX converters is accepted as an unsupported field, never written to
+hardware; header-only banks report that no instruments are present. The loaded bank and name filter
+are session-local; the selected register overrides and originating filename
+and instrument label persist with the OBS source, without requiring the
+original file on subsequent loads. This is one local bank browser, not
+a global indexed library or a per-MIDI-program import bank. Importing
+does not add to or renumber the factory programs.
+
+Fine detune, rate scaling, secondary decay, OPM detune 2 and OPN SSG-EG
+are native register overrides. The OPM/VGI reader marks patches partial
+when unsupported LFO/AM, noise, slot mask or incompatible chip-specific
+settings are encountered. MIDI pan and velocity/volume are still controlled
+by the host; import does not reproduce sequencer automation, DAC samples,
+driver behavior or original game audio exactly. OPM-to-OPN use is a
+cross-chip adaptation, not a guarantee of matching timbre.
+
+Format references: [OPN2 Bank Editor](https://github.com/Wohlstand/OPN2BankEditor)
+(TFI, VGI and VOPM format readers), the bundled ymfm OPN/OPM register
+maps, and [VOPM format parameter reference](https://oykenkyu.blogspot.com/2022/05/ym2151.html).
+External compatibility check: the [OPM Instrument Collection](https://7800.8bitdev.org/index.php/OPM_Instrument_Collection)
+selected X68000 archive contained 1,314 OPM files. All 1,288 nonempty
+banks parsed, yielding 6,909 patch entries (not deduplicated), all flagged
+partial; the other 26 files contain headers only. Five sampled banks
+(23 patches) produced finite, nonzero audio on the native YM2151 core;
+a published Shiru TFI electric bass patch also rendered on YM2612.
+These are parser/render checks, not listening comparisons against games.
+No third-party instrument collections are shipped. User-supplied game-derived
+patch files remain local; verify their redistribution rights before sharing.
+
 ## Native chip controls
 
 Select an engine in the OBS source properties. The native FM routing,
@@ -225,7 +278,7 @@ factory behavior.
 
 | Family | Register overrides |
 |---|---|
-| OPN/OPM/OPZ | Algorithm 0–7, feedback 0–7, per-register-slot multiplier 0–15, base TL 0–127, AR/DR 0–31, SL/RR 0–15 |
+| OPN/OPM/OPZ | Algorithm 0–7, feedback 0–7, per-register-slot multiplier 0–15, base TL 0–127, AR/DR 0–31, SL/RR 0–15; OPN/OPM additionally DT1 0–7, KS 0–3, D2R 0–31, OPM DT2 0–3 or OPN SSG-EG 0–15 |
 | OPL | Connection 0–1, feedback 0–7, two operator slots with multiplier, TL 0–63, AR/DR/SL/RR 0–15 |
 | OPLL/VRC7 | Shared custom instrument 0 only: feedback, two operator multipliers and envelope rates, modulator TL; fixed instrument ROM tables remain unchanged |
 | SID | Waveform bits, pulse width 0–4095, ADSR 0–15, shared filter cutoff 0–2047, resonance 0–15, filter mode bits 0–7 |

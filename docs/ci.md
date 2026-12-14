@@ -377,3 +377,17 @@ sample-for-sample; flat and explicit shape overrides are measured.
 Four real OBS source captures and Qt wave editor selection passed.
 Composer respects the Game Boy single wave channel. Existing recipe
 indices retained; Namco 163 unchanged. No live install or full-suite rerun.
+
+
+## Local FM patch banks (2026-12-14)
+
+Native synthetic OPM/TFI/VGI tests cover physical operator order, native
+detune encoding, malformed input, unsupported fields and render equivalence.
+Actual OBS Qt keyboard test loads a two-patch bank, filters, stages, applies,
+captures audio, rejects a broken file and resets factory overrides.
+Full Linux suite passed 134/134; final compatibility-only parser adjustment
+for wider ignored slot-mask metadata and empty-bank diagnostics passed
+rebuild and both affected tests. The external reference archive test parsed
+all 1,288 nonempty OPM banks (6,909 entries), rejected 26 header-only files,
+and rendered 23 selected OPM patches and one external TFI patch.
+No external data bundled, live installation or cross-platform qualification.

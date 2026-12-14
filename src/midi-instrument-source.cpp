@@ -308,6 +308,7 @@ constexpr PanelSpec chip_panels[]={
 static_assert(std::size(chip_panels)==unsigned(Panel::Count));
 unsigned control_group(unsigned f){
     if(f<=unsigned(ChipSetting::FmFeedback))return unsigned(Panel::FM);
+    if(f>=unsigned(ChipSetting::Op1Detune))return unsigned(Panel::Op1)+(f-unsigned(ChipSetting::Op1Detune))/5;
     if(f>=unsigned(ChipSetting::Op1Multiple))return unsigned(Panel::Op1)+(f-unsigned(ChipSetting::Op1Multiple))/6;
     switch(ChipSetting(f)){
     case ChipSetting::SidAttack:case ChipSetting::SidDecay:case ChipSetting::SidSustain:case ChipSetting::SidRelease:return unsigned(Panel::Envelope);
@@ -325,6 +326,7 @@ void show_property(obs_properties_t* p,const char* key,bool visible){
     if(auto* prop=obs_properties_get(p,key))obs_property_set_visible(prop,visible);
 }
 const char* chip_label(unsigned f){
+    if(f>=unsigned(ChipSetting::Op1Detune))return chip_setting_specs[f].label;
     if(f>=unsigned(ChipSetting::Op1Multiple)){
         constexpr const char* labels[]={"Frequency multiplier","Level (attenuation)","Attack rate","Decay rate","Sustain attenuation","Release rate"};
         return labels[(f-unsigned(ChipSetting::Op1Multiple))%6];
@@ -411,7 +413,7 @@ void add_chip_controls(obs_properties_t* props){
         else if(field==ChipSetting::SidWave)hint="Hardware waveform bits. Some combinations may be silent or lock the noise generator.";
         else if(field==ChipSetting::Wave)hint="Standard SCC voices D/E retain their fixed shared square wave.";
         else if(field==ChipSetting::TiaMode)hint="-1 = automatic preset. Raw AUDC 0–15; modes 0 and 11 can be DC/silent. Noise modes do not promise chromatic pitch.";
-        else if(f>=unsigned(ChipSetting::Op1Multiple)&&(f-unsigned(ChipSetting::Op1Multiple))%6==1)hint="-1 = preset. Higher attenuation means quieter; MIDI volume and velocity apply. OPLL modulator level is shared.";
+        else if(f>=unsigned(ChipSetting::Op1Multiple)&&f<unsigned(ChipSetting::Op1Detune)&&(f-unsigned(ChipSetting::Op1Multiple))%6==1)hint="-1 = preset. Higher attenuation means quieter; MIDI volume and velocity apply. OPLL modulator level is shared.";
         obs_property_set_long_description(p,hint);
     };
     add(unsigned(ChipSetting::SidFilter)); // filter mode before its knobs

@@ -50,7 +50,7 @@ inline constexpr bool chip_hardware_stereo(ChipKind k){
 }
 // -1 inherits the selected factory patch. Explicit values are hardware
 // register units, not universal time or frequency controls.
-enum class ChipSetting : unsigned {FmAlgorithm,FmFeedback,SidWave,SidPulse,SidAttack,SidDecay,SidSustain,SidRelease,SidCutoff,SidResonance,SidFilter,Duty,Wave,SsgNoise,SnNoise,ConsoleNoise,GbNoiseShift,GbNoiseWidth,VrcSaw,PokeyDistortion,FmeLevel,TiaMode,Op1Multiple,Op1Level,Op1Attack,Op1Decay,Op1Sustain,Op1Release,Op2Multiple,Op2Level,Op2Attack,Op2Decay,Op2Sustain,Op2Release,Op3Multiple,Op3Level,Op3Attack,Op3Decay,Op3Sustain,Op3Release,Op4Multiple,Op4Level,Op4Attack,Op4Decay,Op4Sustain,Op4Release,Count};
+enum class ChipSetting : unsigned {FmAlgorithm,FmFeedback,SidWave,SidPulse,SidAttack,SidDecay,SidSustain,SidRelease,SidCutoff,SidResonance,SidFilter,Duty,Wave,SsgNoise,SnNoise,ConsoleNoise,GbNoiseShift,GbNoiseWidth,VrcSaw,PokeyDistortion,FmeLevel,TiaMode,Op1Multiple,Op1Level,Op1Attack,Op1Decay,Op1Sustain,Op1Release,Op2Multiple,Op2Level,Op2Attack,Op2Decay,Op2Sustain,Op2Release,Op3Multiple,Op3Level,Op3Attack,Op3Decay,Op3Sustain,Op3Release,Op4Multiple,Op4Level,Op4Attack,Op4Decay,Op4Sustain,Op4Release,Op1Detune,Op1RateScale,Op1Decay2,Op1Detune2,Op1SsgEg,Op2Detune,Op2RateScale,Op2Decay2,Op2Detune2,Op2SsgEg,Op3Detune,Op3RateScale,Op3Decay2,Op3Detune2,Op3SsgEg,Op4Detune,Op4RateScale,Op4Decay2,Op4Detune2,Op4SsgEg,Count};
 struct ChipSettingSpec {const char* key;const char* label;int max;};
 inline constexpr ChipSettingSpec chip_setting_specs[]={
     {"chip_fmalgorithm","FM algorithm / connection",7},
@@ -99,12 +99,39 @@ inline constexpr ChipSettingSpec chip_setting_specs[]={
     {"chip_op4decay","Operator slot 4 · decay rate",31},
     {"chip_op4sustain","Operator slot 4 · sustain level (attenuation)",15},
     {"chip_op4release","Operator slot 4 · release rate",15},
+    {"chip_op1detune","Fine detune",7},
+    {"chip_op1ratescale","Key rate scaling",3},
+    {"chip_op1decay2","Secondary decay",31},
+    {"chip_op1detune2","Coarse detune",3},
+    {"chip_op1ssgeg","SSG envelope",15},
+    {"chip_op2detune","Fine detune",7},
+    {"chip_op2ratescale","Key rate scaling",3},
+    {"chip_op2decay2","Secondary decay",31},
+    {"chip_op2detune2","Coarse detune",3},
+    {"chip_op2ssgeg","SSG envelope",15},
+    {"chip_op3detune","Fine detune",7},
+    {"chip_op3ratescale","Key rate scaling",3},
+    {"chip_op3decay2","Secondary decay",31},
+    {"chip_op3detune2","Coarse detune",3},
+    {"chip_op3ssgeg","SSG envelope",15},
+    {"chip_op4detune","Fine detune",7},
+    {"chip_op4ratescale","Key rate scaling",3},
+    {"chip_op4decay2","Secondary decay",31},
+    {"chip_op4detune2","Coarse detune",3},
+    {"chip_op4ssgeg","SSG envelope",15},
 };
 inline constexpr bool chip_fm(ChipKind k){return unsigned(k)<=unsigned(ChipKind::YMF288)||k==ChipKind::YM2414;}
 inline constexpr bool chip_opl(ChipKind k){return k==ChipKind::OPL3||k==ChipKind::YM3526||k==ChipKind::YM3812||k==ChipKind::Y8950||k==ChipKind::YMF289B;}
 inline constexpr int chip_setting_max(ChipKind k,ChipSetting field){
     const unsigned f=unsigned(field),first=unsigned(ChipSetting::Op1Multiple);
     if(f>=unsigned(ChipSetting::Count))return -1;
+    if(f>=unsigned(ChipSetting::Op1Detune)){
+        if(!chip_fm(k)||chip_opl(k)||k==ChipKind::YM2414)return -1;
+        unsigned parameter=(f-unsigned(ChipSetting::Op1Detune))%5;
+        const bool opm=k==ChipKind::YM2151||k==ChipKind::YM2164;
+        if((parameter==3&&!opm)||(parameter==4&&opm))return -1;
+        return chip_setting_specs[f].max;
+    }
     if(f>=first){
         unsigned op=(f-first)/6,parameter=(f-first)%6;
         if(chip_opll(k)){
@@ -958,8 +985,10 @@ class ChipInstrument final:public Instrument {
                 unsigned multiple=p==2?(op==0?3:op==1?2:1):p==3&&op==0?2:1;
                 unsigned mul=voice_op(v,op,0,multiple),level_reg=voice_op(v,op,1,tl)+(voice_override(v,ChipSetting(unsigned(ChipSetting::Op1Level)+op*6))?attenuation:0);
                 unsigned ar=voice_op(v,op,2,31),dr=voice_op(v,op,3,p==2?10:0),sr=(voice_op(v,op,4,p==2?8:0)<<4)|voice_op(v,op,5,10);
-                if(is_opn()){write(0x30+slot,mul);write(0x40+slot,std::min(level_reg,127u));write(0x50+slot,ar);write(0x60+slot,dr);write(0x70+slot,0);write(0x80+slot,sr);}
-                else{write(0x40+slot,mul);write(0x60+slot,std::min(level_reg,127u));write(0x80+slot,ar);write(0xa0+slot,dr);write(0xc0+slot,0);write(0xe0+slot,sr);}
+                auto extra=[&](unsigned field){return voice_param(v,ChipSetting(unsigned(CS::Op1Detune)+op*5+field),0);};
+                const unsigned dtmul=(extra(0)<<4)|mul,rsar=(extra(1)<<6)|ar,d2r=extra(2);
+                if(is_opn()){write(0x30+slot,dtmul);write(0x40+slot,std::min(level_reg,127u));write(0x50+slot,rsar);write(0x60+slot,dr);write(0x70+slot,d2r);write(0x80+slot,sr);write(0x90+slot,extra(4));}
+                else{write(0x40+slot,dtmul);write(0x60+slot,std::min(level_reg,127u));write(0x80+slot,rsar);write(0xa0+slot,dr);write(0xc0+slot,(extra(3)<<6)|d2r);write(0xe0+slot,sr);}
             }
         }
     }

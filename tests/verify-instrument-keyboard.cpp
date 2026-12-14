@@ -5,6 +5,9 @@
 #include <QPushButton>
 #include <QSpinBox>
 #include <QComboBox>
+#include <QLineEdit>
+#include <QTemporaryDir>
+#include <QFile>
 #include "ui/controls/curve_canvas.hpp"
 #include "ui/controls/signal_diagram.hpp"
 #include <QPointer>
@@ -220,10 +223,54 @@ int main(int argc,char** argv){
                 events.mousePress(key,Qt::LeftButton);double muted=measure(350);
                 events.mouseRelease(key,Qt::LeftButton);
                 level->setValue(-1);apply->click();events.qWait(250);
-                events.mousePress(key,Qt::LeftButton);double restored=measure(350);
+                events.mousePress(key,Qt::LeftButton);double restored=measure(350);events.mouseRelease(key,Qt::LeftButton);
                 std::printf("FM_OPERATOR_AUDIO normal=%g attenuated=%g restored=%g\n",higher,muted,restored);
                 ok=ok&&muted<higher*.05&&restored>higher*.8;
             }
+            // Import via the real keyboard controls: filter, stage, apply,
+            // and verify the resulting source settings and captured audio.
+            QTemporaryDir bankDir;
+            QFile bank(bankDir.filePath("original-test.opm"));
+            const QByteArray row="LFO: 0 0 0 0 0\nCH: 64 0 7 0 0 120 0\nM1: 31 0 0 8 0 127 0 1 0 0 0\nC1: 31 0 0 8 0 127 0 2 0 0 0\nM2: 31 0 0 8 0 127 0 3 0 0 0\nC2: 31 0 3 8 0 8 1 1 2 0 0\n";
+            bool imported=bankDir.isValid()&&bank.open(QIODevice::WriteOnly);
+            if(imported){bank.write("@:0 First\n"+row+"@:1 Second\n"+row);bank.close();}
+            auto* path=dialog->findChild<QLineEdit*>("visualImportPath");
+            auto* filter=dialog->findChild<QLineEdit*>("visualImportFilter");
+            auto* choices=dialog->findChild<QComboBox*>("visualImportChoices");
+            auto* load=dialog->findChild<QPushButton*>("visualImportLoad");
+            auto* stage=dialog->findChild<QPushButton*>("visualImportStage");
+            imported=imported&&path&&filter&&choices&&load&&stage&&apply;
+            if(imported){
+                path->setText(bank.fileName());load->click();
+                imported=choices->count()==2;filter->setText("second");
+                imported=imported&&choices->count()==1;
+                auto oldAlgorithm=read("chip_fmalgorithm");
+                stage->click();imported=imported&&read("chip_fmalgorithm")==oldAlgorithm&&apply->isEnabled();
+                apply->click();events.qWait(250);
+                auto* saved=obs_source_get_settings(source);
+                imported=imported&&read("chip_fmalgorithm")==7&&read("chip_op4detune")==2&&read("chip_op4ratescale")==1&&read("chip_op4decay2")==3&&
+                    std::string(obs_data_get_string(saved,"chip_import_origin")).find("Second")!=std::string::npos;
+                obs_data_release(saved);
+                events.mousePress(key,Qt::LeftButton);double sound=measure(350);events.mouseRelease(key,Qt::LeftButton);
+                imported=imported&&sound>.002;
+                // A malformed file cannot change the live patch.
+                QFile bad(bankDir.filePath("broken.tfi"));
+                if(bad.open(QIODevice::WriteOnly)){bad.write("bad");bad.close();}
+                path->setText(bad.fileName());filter->clear();load->click();
+                imported=imported&&choices->count()==0&&!stage->isEnabled()&&read("chip_fmalgorithm")==7;
+                auto* reset=dialog->findChild<QPushButton*>("visualImportReset");
+                imported=imported&&reset;
+                if(reset){
+                    reset->click();imported=imported&&read("chip_fmalgorithm")==7&&apply->isEnabled();
+                    apply->click();events.qWait(250);
+                    auto* restoredSettings=obs_source_get_settings(source);
+                    imported=imported&&read("chip_fmalgorithm")==-1&&read("chip_op4detune")==-1&&
+                        std::string(obs_data_get_string(restoredSettings,"chip_import_origin")).empty();
+                    obs_data_release(restoredSettings);
+                }
+                std::printf("CHIP_IMPORT_UI audio=%g pass=%d\n",sound,imported);
+            }
+            ok=ok&&imported;
             dialog->close();events.qWait(350);double closed=measure(200);
             std::printf("KEYBOARD held=%g octave_release=%g higher=%g close_release=%g\n",held,quiet,higher,closed);
             ok=ok&&held>.005&&higher>.005&&quiet<.001&&closed<.001;
