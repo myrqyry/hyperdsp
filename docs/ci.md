@@ -5,7 +5,12 @@ engine for SDK provisioning, builds, CTest and archive tooling.
 Full profile: OBS 32.2.0 and 33.0.3 on Linux x86-64, Windows x64, macOS Intel and macOS Apple Silicon.
 The [caller](../.github/scripts/ci-native.py) requires the
 [exact test inventory](../tests/ci-test-inventory.txt); the JUnit gate rejects
-missing, extra, skipped or failed tests. The shared caller preflight checks exact configured names before compiling the plugin; expected inventories are 119 Linux, 108 Windows and 109 macOS. Execution and the independent JUnit gate still verify all required results. Qt Builder, Clock Sync and the
+missing, extra, skipped or failed tests. The caller derives the required
+inventory from tests/ci-test-inventory.txt and its target-specific rules.
+The shared preflight verifies exact configured test names before
+compilation; execution and the independent JUnit gate verify the
+required results. Do not infer hosted-platform coverage from a local
+configured CTest count. Qt Builder, Clock Sync and the
 LADSPA amplifier fixture are required. The package checks cover the
 staged native module and installed scanner/CLI, bundled speech renderer
 and data, graph presets and license notices. Linux exercises the
@@ -13,6 +18,33 @@ extracted archive; Windows checks SDK DLL staging and loads the module
 in a fresh process. Source is exported from HEAD without agent guidance and workspace continuity files; the manifest verifies the binary archive payload.
 
 ## Current qualification
+
+### Sample-performance qualification (2026-12-13)
+
+Installed and published snapshot: 027a3f6.
+
+- Configured Linux serial CTest: 133/133 passed, 399.69 seconds.
+- Isolated native OBS/Timeline: 32/32 checks passed.
+- Verified exact two-beat playback at 120 BPM: 48000 frames
+  at 48 kHz, with identical corresponding repeated samples.
+- Staged package inventory: 436 files verified after installation.
+
+Composer continuation: 6bc64b8.
+
+- Isolated build and focused regression: 12/12 passed.
+- Includes native sampler editing, serialization, sequenced
+  audio, offline export parity and Sound Pad regressions.
+- Full new-build regression and installed-package qualification
+  remain pending.
+
+Earlier intermittent failures in CLAP MIDI, neural admission and
+Retro Space teardown passed isolated reruns. Those reruns do not
+retroactively make the original full-suite runs clean, and their
+root causes remain unestablished.
+
+These are snapshot-specific local Linux results, not new hosted
+matrix, physical controller or musical listening qualification.
+See [sample preparation](dspark-integration.md).
 
 ### Cold-start UX checkpoint (2026-12-10)
 

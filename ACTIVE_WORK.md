@@ -617,3 +617,31 @@ and passed. Logs and build Windows loam-experiments/dspark-composer-warp-2026121
 Continuation local only, no installation/push, no full new-build
 suite or cross-platform qualification. Next independent clip launch
 grid, shared transport quantization and follow actions.
+
+## 2026-12-13 — Sample-performance continuation reconciliation
+
+Installed and published HyperDSP snapshot: 027a3f6.
+Completed configured Linux regression: 133/133, 399.69 seconds.
+Native OBS/Timeline qualification: 32/32.
+
+Composer implementation checkpoint: 6bc64b8.
+Focused regression: 12/12.
+At the audit baseline, the working tree was clean and this
+implementation commit was one commit ahead of origin/main.
+The Composer continuation is not installed or published and has
+not completed its own full configured regression.
+
+Next objective:
+Independent Composer track clip launching and scene grids,
+using the established sample preparation and Timeline transport
+contracts. Follow actions remain a subsequent explicit behavior.
+
+Open qualification:
+Spectral slicing and standalone tempo-matching native dialogs;
+representative musical listening; physical MIDI hardware;
+cross-platform and worst-case preparation performance.
+
+Reference: [DSPark integration](docs/dspark-integration.md),
+[YAWN integration](docs/yawn-integration.md), [CI](docs/ci.md)
+and the project-local [sample performance skill](.agents/skills/hyperdsp-sample-performance/SKILL.md).
+Skill behavioral activation cases are designed, not executed.

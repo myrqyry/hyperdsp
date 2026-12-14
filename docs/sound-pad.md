@@ -2,13 +2,13 @@
 
 Add **HyperDSP Sound Pad** to an OBS scene. The source has four banks of sixteen WAV slots (64 total); assign files in Properties or right-click a pad in its native panel. Open the panel from Properties or through Aftermarket's Sources toolbar Dock action or Unscene's Open control dock shortcut. A panel belongs to the source UUID and reopening focuses the existing panel. Play pads while the source is active; Stop all clears playback.
 
-The optional Qt Network Soundcn browser loads a pinned upstream catalog on explicit request. Select an asset to download, decode locally with FFmpeg on PATH, and assign the resulting WAV. Only Kenney CC0 entries are admitted; no samples are bundled and no catalog fetch is automatic. Cached WAV and provenance JSON are stored in the module configuration directory under samples/soundcn. The sampler limits decoded samples to ten seconds each and 64 MiB of retained decoded PCM total across all banks (identical path strings share one decoded sample). A bank change never reloads samples; changing sample file assignments does rebuild the loaded set and stops playing voices. Slots exceeding the shared budget are unavailable. Local playback works without network access.
+The optional Qt Network Soundcn browser loads a pinned upstream catalog on explicit request. Select an asset to download, decode locally with FFmpeg on PATH, and assign the resulting WAV. Only Kenney CC0 entries are admitted; no samples are bundled and no catalog fetch is automatic. Cached WAV and provenance JSON are stored in the module configuration directory under samples/soundcn. The sampler limits original decoded samples to ten seconds each and retains at most 64 MiB of PCM across all banks. Identical unprocessed paths share a buffer; distinct trim/stretch/loop preparation variants consume separate retained PCM capacity. A bank change never reloads samples; changing sample file assignments does rebuild the loaded set and stops playing voices. Slots exceeding the shared budget are unavailable. Local playback works without network access.
 
 ## Banks and pad settings
 
 Choose Bank A–D at the top of the control dock. Each bank has separate sample files, MIDI note/channel mappings, and playback settings; existing sixteen-pad sources remain Bank A without migration. The active bank is saved in the OBS source. Incoming MIDI and mouse triggers address the current bank; already-triggered voices continue until their end, applicable release, retrigger, choke or panic. Changing banks cancels pending MIDI learn. Soundcn downloads and local file assignments target the original absolute slot even if the selected bank changes while their dialogs are open.
 
-Right-click a pad → **Pad settings…** for playback mode, gain (0–200%), trim start/end (0.1% increments), and choke group (Off or 1–16). Trim is nondestructive and requires a nonempty interval. Changes apply on the next hit. Choke groups are shared across banks: a new hit stops the previous voice(s) in the same group, including voices in a different bank. The newest hit wins if multiple pads in one group fire within a render block. The original WAV file is never modified.
+Right-click a pad → **Pad settings…** for playback mode, gain (0–200%), trim start/end (0.1% increments), and choke group (Off or 1–16). Trim is nondestructive and requires a nonempty interval. Ordinary unprepared trim changes apply on the next hit. Changing the trim or duration of prepared audio requires preparation again; use Prepare loop region to preview new prepared loop bounds. Choke groups are shared across banks: a new hit stops the previous voice(s) in the same group, including voices in a different bank. The newest hit wins if multiple pads in one group fire within a render block. The original WAV file is never modified.
 
 Pad settings also offers a custom color (hex entry or color picker, Reset for theme default) and a choice of eleven built-in vector icons or None. Appearance is stored per absolute slot in the OBS source settings, independent of audio and MIDI. Text uses contrasting black or white on custom backgrounds; untouched pads retain the native theme. Source Properties exposes these same settings for the selected bank.
 
@@ -20,8 +20,10 @@ single playback on successive presses; Loop starts/stops repeating the
 trimmed interval. The mode is latched on each accepted hit. Gate releases
 track the original absolute slot and note/channel even after switching
 banks or editing its mapping; hiding the dock releases mouse-held gates.
-Panic, source deactivation and file reload stop all voices. Loop playback
-does not yet crossfade loop seams or fades on stop; discontinuities may click.
+Panic, source deactivation and file reload stop all voices. Ordinary Loop
+playback repeats the selected interval without crossfade. Optional prepared
+crossfade loops render the seam before playback, as described below. This
+does not add a stop or release fade, and ordinary discontinuous loops may click.
 
 ## Pitch-preserving sample duration
 
@@ -179,7 +181,9 @@ changes, timing-mode changes, panic, sample reload and deactivation.
 A pending launch is not allowed at or beyond the known Timeline end.
 Already playing voices are not phase-warped and keep their normal
 playback behavior; use Stop all to stop them immediately even if
-Timeline is stopped. A loop is not stretched to the beat.
+Timeline is stopped. Launch quantization does not change sample duration.
+Use the separate Exact beats preparation mode to create a cycle of the
+desired musical length.
 
 The existing shared 20 ms transport poller keeps its lock-free BPM
 snapshot for audio filters. Sound Pad reads the full validated position
@@ -211,16 +215,17 @@ Assign a local WAV, then right-click that pad → **Slice assigned sample…**.
 The preparation worker detects abrupt peak-envelope increases with 5 ms
 windows and at least 50 ms spacing. A confirmation shows the number of
 detected slices and target pads in the same bank, starting at the chosen
-slot. Cancel preserves existing settings. Confirm replaces only sample
-paths and trim ranges, preserving other settings (including MIDI, colors,
-icons and playback mode). At most 16 detected attacks are retained; if
+slot. Cancel preserves existing settings. Confirm replaces sample paths
+and trim ranges and clears prepared crossfade and exact-beat loop settings
+on affected pads. Other settings, including duration, gain, MIDI, color,
+icon and playback mode, are preserved. At most 16 detected attacks are retained; if
 more occur, the last slice includes the remaining audio. Leading silence
 before the first detected onset is excluded. No multiple attacks, an
 unavailable sample, or insufficient remaining pads causes no assignment.
 Trim resolution is 0.1% of the original file; this is a heuristic
 detector, not a waveform editor or a guarantee of musical boundaries.
-All slices reference the original file; identical path strings share a
-decoded buffer. No file is created, overwritten or copied.
+All slices reference the original file; unprocessed identical paths share
+a buffer, while distinct prepared variants use separate PCM. No file is created, overwritten or copied.
 
 ### Spectral slicing
 
@@ -232,8 +237,9 @@ as percentages of the original WAV. The presets filter normalized
 novelty strength at 0.05, 0.20 and 0.50, respectively; these are not
 probabilities. The original detector remains available unchanged.
 Accept the preview and confirm the target pad range before assignment.
-The source file, gain, MIDI, appearance, mode and duration settings
-are preserved. The same 16-slice limit, 50 ms minimum spacing,
+The assignment follows the same contract as envelope slicing above:
+the original file and unrelated pad settings are preserved, while
+prepared crossfade and beat-mode settings are cleared. The same 16-slice limit, 50 ms minimum spacing,
 0.1% trim resolution and bank boundary apply.
 
 Spectral analysis is performed once per distinct path during the

@@ -94,8 +94,13 @@ sketches. Save persists them even without Write notes. Reload restores
 the saved sketch; copy/paste and sequencer import carry it along with
 the notes. Clear pattern removes both; Clear sketch leaves the notes.
 Editing a sketch alone does not regenerate notes or interrupt playback.
-Songs with non-default sketches use schema 7 (schema 8 for CLAP instruments, schema 9 for edited CLAP patches, schema 10 for native snapshots); otherwise schema 6 is
-emitted, and schemas 1–6 remain readable. Older builds cannot read newer schemas, so preserve the original project if rolling back. Independent arbitrary
+Songs with non-default sketches use schema 7 unless a later
+feature requires schema 8 (CLAP instruments), schema 9 (edited
+CLAP patches), schema 10 (native snapshots), or schema 11
+(non-unity sampler duration). Otherwise schema 6 is emitted.
+Schemas 1–11 are readable by the current implementation. Older
+builds may reject newer schemas; preserve the original project
+before rolling back. Independent arbitrary
 loop lengths, overlapping onsets per lane, curved paths and live geometry
 modulation remain future work. The
 algorithm is independently implemented, inspired by
@@ -128,7 +133,7 @@ or restart request stops playback with an error; Play retries preparation.
 
 Plugin selections persist as schema 8 with an absolute library path and
 descriptor ID, not an index in the scanned list. Edited patches use schema 9,
-with sparse parameter ID/value pairs. Native snapshots use schema 10; existing schema 1–9 songs remain readable. A missing selection remains visible rather than
+with sparse parameter ID/value pairs. Native snapshots use schema 10 unless non-unity sampler duration requires schema 11; existing schemas 1–11 are readable. A missing selection remains visible rather than
 silently substituting a different synth; missing or incompatible plugins
 currently prevent playback and WAV rendering until replaced or restored.
 MIDI export retains notes and a descriptive track name. WAV export uses
@@ -183,8 +188,8 @@ timing. The UI polls transport state rather than driving the clock.
 A scheduling overrun beyond two blocks stops playback and reanchors
 timestamps rather than playing a burst of overdue notes.
 
-The bounded schema-6/7/8/9/10 JSON song setting (with schema-1 through 5 backward
-reading) stores tempo, track engine,
+The bounded JSON song setting emits schemas 6–11 and reads schemas
+1–11, preserving older defaults. It stores tempo, track engine,
 preset, mixer level, pan, mute, solo and local WAV path, 8 x 4 x 16 pitch/velocity/length/chord cells, and the 32-bar
 pattern order. Malformed updates leave the previously accepted song
 in the worker. Playback is not saved as a running transport state.
@@ -564,6 +569,36 @@ settings follows existing draft/save semantics and stops playback.
 No automatic BPM matching, seam preparation, independent clip grid
 or live warping in Composer yet. No new external dependencies.
 
+### Schema 11 sampler contract
+
+The sampler settings array is track field index 7.
+
+For schemas 6–10 it contains 12 entries:
+
+    [start, end, root, tune, attack, decay, sustain, release,
+     pitched, reverse, loop, gated]
+
+Schema 11 appends duration:
+
+    [start, end, root, tune, attack, decay, sustain, release,
+     pitched, reverse, loop, gated, duration]
+
+Duration is an integer percentage in the range 50–200. Older
+schemas default to 100. A schema-11 song uses the later optional
+track-field layout, including the CLAP descriptor, parameter and
+state positions.
+
+Emit schema 11 when any track has non-unity sample duration.
+Otherwise retain the existing schema-selection rules.
+
+The original-file trim is prepared before playback. Subsequent
+chromatic pitch and transpose still affect playback rate.
+
+Implementation: [sample instrument](../src/framework/dsp/sample_instrument.hpp),
+[song model](../src/framework/dsp/song_composer.hpp),
+[sampler editor](../src/ui/song_sampler_dialog.hpp), and
+[shared stretch adapter](../src/framework/dsp/pad_stretch.cpp).
+
 Core tests check exact reversed and trimmed PCM, octave-duration
 conversion, buffer partition equality, loop sustain, ADSR release,
 invalid ranges and schema-5 migration. Actual native OBS fixture
@@ -574,6 +609,21 @@ cross-platform qualification.
 
 Full configured Linux suite 96/96 before final waveform contrast adjustment;
 staged and installed native composer fixtures passed afterward.
+
+At 6bc64b8, a trimmed 125 ms stereo sample at 150% duration
+produced 9000 frames at 48 kHz and 82 positive pitch crossings.
+The core test also verified exact buffer partition invariance,
+song serialization, invalid-duration rejection and agreement
+between sequenced playback and offline WAV export. The final
+focused Composer/Sound Pad matrix passed 12/12, including the
+native sampler editor's persisted duration setting.
+
+The full configured regression and native non-Linux hosts have
+not been qualified for that snapshot. Compound schema-11 cases
+with all optional CLAP state combinations need dedicated tests.
+
+See [DSPark integration](dspark-integration.md) and
+[CI qualification](ci.md#sample-performance-qualification-2026-12-13).
 
 ## Native Properties integration
 

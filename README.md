@@ -59,7 +59,7 @@ Build with Qt 6 Widgets and the OBS frontend development library available (the 
 
 The dock follows the active OBS theme, including palette-derived canvas colors and live theme updates. Open **Docks → HyperDSP Effect Builder** in OBS.
 
-**HyperDSP Sound Pad** provides a native 64-slot sample source (four 16-pad banks) with optional Soundcn downloads, trim/gain/choke groups, gate/toggle/loop modes, Timeline launch quantization, pitch-preserving sample duration, BPM matching and prepared region crossfade loops, automatic envelope/spectral transient slicing, per-pad MIDI learn and velocity, plus source-specific docking. See [Sound Pad](docs/sound-pad.md).
+**HyperDSP Sound Pad** provides a native 64-slot sample source (four 16-pad banks) with optional Soundcn downloads, trim/gain/choke groups, gate/toggle/loop modes, Timeline launch quantization, pitch-preserving sample duration, BPM matching and prepared region crossfade loops, automatic envelope/spectral transient slicing, per-pad MIDI learn and velocity, plus source-specific docking. See [Sound Pad](docs/sound-pad.md). See [DSPark integration](docs/dspark-integration.md) for the shared preparation architecture and exact beat-period contract.
 
 **HyperDSP Pedals** adds seven AUDIO_DSP guitar processors and an audio-reactive Performance Wah. The native filter and Effect Builder share their parameter schema. See [Pedals](docs/pedals.md).
 
@@ -363,6 +363,7 @@ into scale-constrained notes and proportional rhythms in a selected one-bar
 pattern lane. Write notes to track, then Save or Play; generated notes
 remain editable in the rack and piano roll and transfer to the composer.
 Save also preserves editable polygon sketches and their controls independently of notes.
+WAV sampler tracks support independent pitch-preserving duration preparation through the existing sampler editor.
 See [Sequencer and Song Composer](docs/song-composer.md).
 
 ### Bass Finger

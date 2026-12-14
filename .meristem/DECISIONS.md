@@ -374,3 +374,26 @@ Use entries like:
 - Actual isolated frontend fixture checks both source types, inline
   sampler, native OK and Cancel, pattern transfer. Headless fixture
   checks new source playback/action discovery. No schema change.
+
+## 2026-12-13 — Shared sample preparation and transport ownership
+
+- Adopt useful YAWN mechanisms within the existing HyperDSP,
+  Timeline and companion plugin architecture, not as a second DAW.
+- Reuse pinned DSPark algorithms through bounded local adapters.
+  Keep original WAVs immutable and preserve original-file
+  coordinates for analysis and region selection.
+- Prepare expensive audio transformations before playback.
+  Keep musical launch scheduling, prepared period and continuous
+  tempo synchronization distinct.
+- Timeline remains the external musical-clock authority.
+  Missing selected transport must not silently become an
+  unrelated internal clock.
+- Composer and Sequencer reuse the existing sampler and shared
+  duration preparation target rather than introducing a new
+  sampler source. Preserve older song formats and defaults.
+
+Authority: [DSPark integration](../docs/dspark-integration.md),
+[Sound Pad](../docs/sound-pad.md), [Composer](../docs/song-composer.md)
+and [YAWN integration](../docs/yawn-integration.md).
+
+Implementation evidence: 8458cfa, 39cb9ef, 027a3f6 and 6bc64b8.

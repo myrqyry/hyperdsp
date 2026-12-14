@@ -531,3 +531,30 @@ both runs. Not a fresh rebuild of all test executables. Logs
 ## 2026-12-07 — Plugin discovery failure versus empty inventory
 
 Element scanner review exposed the distinction between a failed scan and a valid empty result. HyperDSP now rejects probe launch errors, missing explicit CLI roots, entirely inaccessible nonempty LADSPA_PATH, and all-failed probe runs before atomic catalog replacement. Mixed results publish successful descriptors only and record failed libraries; do not persistently blacklist plugins based on scanner infrastructure failures. The real SDK amplifier and invalid-probe/library regression cases in `tests/verify-catalog-discovery.py` verify catalog preservation and valid empty scans.
+
+## 2026-12-13 — Sample preparation and exact-period qualification
+
+Native DSPark intrinsic headers conflict with OBS SIMDe when
+combined in the same translation unit. Keep the adapter separate
+without rewriting vendored headers or globally changing CPU targets.
+
+An exact musical loop must compensate for its crossfade overlap.
+At a fixed endpoint, use a comparison window that fits the overlap
+so seam evaluation uses the intended repeating lag.
+
+A tempo candidate can have a high score without reliable rhythmic
+intervals. Require the implemented evidence gates before suggesting
+a tempo.
+
+For sample-performance changes, verify actual captured PCM and
+the appropriate persistence/native interaction boundary.
+Preview, procedure acceptance and build success are not equivalent
+to successful playback.
+
+Retain exact snapshot identity in regression receipts. A failed
+full run followed by an isolated passing test is not one clean
+full-suite run. Do not infer the cause of intermittent failures
+from scheduling conditions alone.
+
+Reference: [DSPark integration](../docs/dspark-integration.md)
+and [CI qualification](../docs/ci.md).
