@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QTimer>
 #include <QLabel>
+#include <QPlainTextEdit>
 OBS_DECLARE_MODULE()
 namespace {
 obs_source_t *source=nullptr,*filter=nullptr;
@@ -19,6 +20,36 @@ void finish(){
  QFile receipt(QString::fromLocal8Bit(qgetenv("HYPERDSP_FRONTEND_EVIDENCE"))+"/receipt");
  if(receipt.open(QIODevice::WriteOnly))receipt.write(failures?"FAIL\n":"PASS\n");
  if(auto* main=static_cast<QWidget*>(obs_frontend_get_main_window()))main->close();
+}
+void editGraph(bool invalid){
+ QPlainTextEdit* edit=nullptr;
+ for(auto* w:QApplication::allWidgets())if(auto* e=qobject_cast<QPlainTextEdit*>(w);e&&qobject_cast<QDialog*>(e->window())&&e->window()->isVisible()&&
+    (e->toPlainText().contains("\"nodes\"")||e->toPlainText()=="invalid graph")){edit=e;break;}
+ check("graph_editor",edit!=nullptr);
+ if(!edit){finish();return;}
+ const QString json=invalid?"invalid graph":"{\"schema\":1,\"nodes\":[],\"output\":-1}";
+ edit->setPlainText(json);
+ QTimer::singleShot(1000,qApp,[invalid,json]{
+  auto* s=obs_source_get_settings(filter);
+  check("graph_edit_applied",QString::fromUtf8(obs_data_get_string(s,"graph_json"))==json);
+  obs_data_release(s);
+  bool error=false;
+  for(auto* w:QApplication::allWidgets())if(auto* l=qobject_cast<QLabel*>(w);l&&l->isVisible()&&l->text().startsWith("Graph error:")){error=true;break;}
+  check("graph_status_matches",error==invalid);
+  if(invalid)editGraph(false);else finish();
+ });
+}
+void graphFixture(){
+ for(auto* w:QApplication::topLevelWidgets())if(auto* d=qobject_cast<QDialog*>(w);d&&d->isVisible())d->close();
+ obs_source_filter_remove(source,filter);obs_source_release(filter);
+ filter=obs_source_create_private("hyperdsp_graph_filter","Graph refresh regression fixture",nullptr);
+ check("graph_fixture",filter!=nullptr);
+ if(!filter){finish();return;}
+ obs_source_filter_add(source,filter);
+ QTimer::singleShot(200,qApp,[]{
+  obs_frontend_open_source_filters(source);
+  QTimer::singleShot(850,qApp,[]{editGraph(true);});
+ });
 }
 void select(int mode){
  QComboBox* model=nullptr;
@@ -35,7 +66,7 @@ void select(int mode){
   bool ready=false;
   for(auto* w:QApplication::allWidgets())if(auto* l=qobject_cast<QLabel*>(w);l&&l->isVisible()&&((l->text().contains("units,")&&l->text().contains("48 kHz"))||l->text().startsWith("Rejected:"))){ready=true;break;}
   check("status_visible",ready);
-  if(mode<3)select(mode+1);else finish();
+  if(mode<3)select(mode+1);else graphFixture();
  });
 }
 void run(){

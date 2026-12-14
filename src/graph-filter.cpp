@@ -1,3 +1,4 @@
+#include "framework/obs/deferred_properties.hpp"
 #include <obs-module.h>
 #include <jansson.h>
 #include "ladspa-catalog.hpp"
@@ -274,7 +275,7 @@ void update(void* ptr,obs_data_t* settings){
     auto finish=[&](bool structural=false){
         const bool refresh=structural||old_error!=f->error;
         control.unlock();
-        if(refresh&&f->source&&!obs_source_removed(f->source))obs_source_update_properties(f->source);
+        if(refresh&&f->source&&!obs_source_removed(f->source))hyperdsp::request_properties_refresh(f->source);
     };
     if(has_active&&f->accepted==raw&&f->accepted_state->rate==rate&&f->accepted_state->channels==channels&&f->accepted_state->budget==latency_budget(settings)){
         auto values=control_values(settings,f->accepted_state->graph->controls());
@@ -384,7 +385,7 @@ void builder_apply(void* ptr,calldata_t* data){
         obs_data_set_string(settings,"graph_json",raw.c_str());
         control.unlock();
         obs_source_update(f->source,settings);
-        obs_source_update_properties(f->source);
+        hyperdsp::request_properties_refresh(f->source);
         status="Applied · "+status.substr(std::string("Validated · ").size());
     }
     calldata_set_bool(data,"ok",true);calldata_set_string(data,"status",status.c_str());
@@ -555,7 +556,7 @@ bool graph_preset_action(Source* f,std::string_view key,obs_properties_t* props=
     }
     lock.unlock();
     obs_source_update(f->source,settings);
-    if(!same)obs_source_update_properties(f->source);
+    if(!same)hyperdsp::request_properties_refresh(f->source);
     return true;
 }
 bool graph_preset_button(obs_properties_t* props,obs_property_t* property,void* ptr){

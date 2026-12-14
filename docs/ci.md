@@ -298,3 +298,32 @@ Native follow-up: [run 46092205201](https://github.com/myrqyry/hyperdsp/actions/
 ## Release candidates
 
 The shared **Audit release candidate** action rechecks exact successful CI artifacts with read-only permissions. **Prepare release draft** creates a draft pre-release only after explicit redistribution review of the selected build and its dependencies. Neither action automatically publishes a release.
+
+
+## Property refresh reentrancy qualification (2026-12-14)
+
+The previous installed binary synchronously emitted one
+`update_properties` notification per tested invalid configuration in
+Convolution, Csound, Faust and Graph. In isolated actual OBS 32, an invalid
+Graph JSON edit on that binary exited with SIGSEGV; the kernel reported the
+same Qt6Core offset (0x183afa) as the earlier Neural Audio dropdown crash.
+The replacement routes those notifications through one module-owned
+non-realtime worker, coalescing queued weak source references with a bounded
+256-entry pending list, skipping removed sources and joining on unload.
+The worker never holds its queue lock during notification. It does not
+change DSP or saved settings. A saturated queue or unavailable worker can
+delay status visibility until the next refresh/reopen.
+
+RED/GREEN real libobs test: all four cases changed from one inline
+notification to zero inline and one off-thread notification, with status
+properties preserved. Seven focused tests passed. Isolated real OBS
+frontend: three neural presets plus invalid Graph edit and valid recovery
+passed, including visible status/error changes. Full configured Linux
+CTest suite: 134/134 passed. No other OS/frontend qualification implied.
+
+Related audit: catalog, instrument and speech completion notifications
+originate from workers. Separate analysis/keyboard/pitch windows issue
+refreshes outside the native property-edit stack. The OBS 32 frontend
+can synchronously reload on its own UI thread; the OBS UI-task API with
+AutoConnection is not inherently deferred. Host-level defensive queuing
+in both source and filter dialogs remains a separate integration task.

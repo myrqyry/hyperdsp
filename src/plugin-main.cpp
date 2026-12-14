@@ -1,3 +1,4 @@
+#include "framework/obs/deferred_properties.hpp"
 #include <obs-module.h>
 #include <util/bmem.h>
 #include "platform/runtime_library.hpp"
@@ -53,6 +54,7 @@ bool obs_module_load(void)
     if(char* path=obs_module_config_path("runtimes")){
         hyperdsp::platform::set_runtime_root(hyperdsp::platform::native_path(path));bfree(path);
     }
+    hyperdsp::start_properties_refresh();
     hyperdsp::start_external_polling();
     obs_register_source(&retro_speech_source);
     obs_register_source(&midi_instrument_source);
@@ -103,4 +105,4 @@ void obs_module_unload(void){
     hyperdsp::close_vocoder_pitch();
     hyperdsp::unregister_effect_builder();
 #endif
-hyperdsp::stop_timeline_tempo();hyperdsp::CatalogScan::stop();hyperdsp::stop_external_polling();}
+hyperdsp::stop_properties_refresh();hyperdsp::stop_timeline_tempo();hyperdsp::CatalogScan::stop();hyperdsp::stop_external_polling();}

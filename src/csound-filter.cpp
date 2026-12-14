@@ -1,3 +1,4 @@
+#include "framework/obs/deferred_properties.hpp"
 #include <obs-module.h>
 #include "framework/obs/runtime_properties.hpp"
 #include "framework/dsp/csound_effect.hpp"
@@ -70,7 +71,7 @@ void update(void* ptr,obs_data_t* s){
         refresh=f->error!=e.what();f->error=e.what();blog(LOG_WARNING,"[HyperDSP Csound] Rejected DSP: %s",e.what());
     }
     lock.unlock();
-    if(refresh&&f->source)obs_source_update_properties(f->source);
+    if(refresh&&f->source)hyperdsp::request_properties_refresh(f->source);
 }
 void* create(obs_data_t* s,obs_source_t* source){
     auto f=std::make_unique<Source>();update(f.get(),s);f->source=source;return f.release();

@@ -1,3 +1,4 @@
+#include "framework/obs/deferred_properties.hpp"
 #include <obs-module.h>
 #include "framework/dsp/convolution_wav.hpp"
 #include "framework/dsp/realtime_handoff.hpp"
@@ -126,7 +127,7 @@ void apply(void* p,obs_data_t* s,bool force_reload){
         blog(LOG_WARNING,"[HyperDSP Convolution] IR rejected; preserving last valid processor: %s",e.what());
     }
     lock.unlock();
-    if(refresh&&f->source)obs_source_update_properties(f->source);
+    if(refresh&&f->source)hyperdsp::request_properties_refresh(f->source);
 }
 void update(void* p,obs_data_t* s){apply(p,s,false);}
 void* create(obs_data_t* s,obs_source_t* source){auto f=std::make_unique<Source>();update(f.get(),s);f->source=source;return f.release();}
