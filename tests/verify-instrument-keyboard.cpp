@@ -273,6 +273,36 @@ int main(int argc,char** argv){
                         std::string(obs_data_get_string(restoredSettings,"chip_import_origin")).empty();
                     obs_data_release(restoredSettings);
                 }
+                // Exercise VGM through the actual local file picker/load path.
+                QByteArray log(64,0);log.replace(0,4,"Vgm ");
+                auto put=[&](int pos,unsigned v){for(int j=0;j<4;++j)log[pos+j]=char(v>>(8*j));};
+                put(8,0x150);put(0x2c,7670454);
+                auto wr=[&](unsigned r,unsigned v){log.append(char(0x52));log.append(char(r));log.append(char(v));};
+                for(unsigned slot=0;slot<4;++slot){
+                    unsigned i=slot*4;wr(0x30+i,slot+1);wr(0x40+i,slot==3?8:127);
+                    wr(0x50+i,31);wr(0x60+i,8);wr(0x70+i,3);wr(0x80+i,7);
+                }
+                wr(0xb0,7);wr(0xb4,0xc0);wr(0x28,0xf0);log.append(char(0x66));put(4,log.size()-4);
+                QFile vgm(bankDir.filePath("synthetic-track.vgm"));
+                bool vgmOk=vgm.open(QIODevice::WriteOnly);
+                if(vgmOk){vgmOk=vgm.write(log)==log.size();vgm.close();}
+                path->setText(vgm.fileName());filter->clear();load->click();
+                vgmOk=vgmOk&&choices->count()==1&&stage->isEnabled();
+                if(vgmOk){
+                    stage->click();vgmOk=read("chip_fmalgorithm")==-1&&apply->isEnabled();
+                    apply->click();events.qWait(200);
+                    auto* vgmSettings=obs_source_get_settings(source);
+                    vgmOk=vgmOk&&read("chip_fmalgorithm")==7&&
+                        std::string(obs_data_get_string(vgmSettings,"chip_import_origin")).find("synthetic-track")!=std::string::npos;
+                    obs_data_release(vgmSettings);
+                    events.mousePress(key,Qt::LeftButton);auto vgmSound=measure(250);events.mouseRelease(key,Qt::LeftButton);
+                    vgmOk=vgmOk&&vgmSound>.001;
+                    std::printf("VGM_IMPORT_UI audio=%g pass=%d\n",vgmSound,vgmOk);
+                    if(reset){reset->click();apply->click();events.qWait(200);}
+                }
+                imported=imported&&vgmOk;
+                // Keep the existing duplicate-bank fixture isolated.
+                if(!vgm.remove())imported=false;
                 // Persist two equivalent recipes under separate origin labels.
                 QFile second(bankDir.filePath("other-game.opm"));
                 if(second.open(QIODevice::WriteOnly)){second.write("@:0 Third\n"+row);second.close();}
@@ -326,10 +356,17 @@ int main(int argc,char** argv){
                             if(pathAgain&&importAgain&&gameAgain&&categoryAgain){
                                 pathAgain->setText(bankDir.path());gameAgain->setText("Synthetic game");categoryAgain->setText("Bass");
                                 importAgain->click();lib=lib&&list->count()==1;
+                                // Import the VGM into the persistent library as well.
+                                if(vgm.open(QIODevice::WriteOnly)){lib=lib&&vgm.write(log)==log.size();vgm.close();}else lib=false;
+                                only->setChecked(false);
+                                pathAgain->setText(vgm.fileName());importAgain->click();
+                                auto* searchAgain=reopened->findChild<QLineEdit*>("chipLibrarySearch");
+                                lib=lib&&list->count()==2&&searchAgain;
+                                if(searchAgain){searchAgain->setText("synthetic-track");lib=lib&&list->count()==1;}
                                 QFile index(patchLibraryRoot.filePath("patches-v1.json"));
                                 if(index.open(QIODevice::ReadOnly)){
                                     auto before=index.readAll();index.close();
-                                    lib=lib&&before.contains("other-game.opm")&&before.contains("original-test.opm")&&before.contains("Synthetic game");
+                                    lib=lib&&before.contains("other-game.opm")&&before.contains("original-test.opm")&&before.contains("Synthetic game")&&before.contains("synthetic-track.vgm");
                                     if(index.open(QIODevice::WriteOnly)){index.write("{broken");index.close();}else lib=false;
                                     importAgain->click();
                                     if(index.open(QIODevice::ReadOnly)){lib=lib&&index.readAll()=="{broken";index.close();}else lib=false;

@@ -24,6 +24,15 @@ find_path(OBS_INCLUDE_DIR obs-module.h PATH_SUFFIXES obs REQUIRED)
 find_library(OBS_LIBRARY NAMES obs REQUIRED)
 endif()
 find_package(Threads REQUIRED)
+# Gzip VGM extraction uses the platform zlib when available. Uncompressed
+# VGM and other patch formats remain usable without it.
+find_package(ZLIB QUIET)
+add_library(hyperdsp_vgm_compression INTERFACE)
+if(ZLIB_FOUND)
+    target_link_libraries(hyperdsp_vgm_compression INTERFACE ZLIB::ZLIB)
+    set_property(SOURCE src/ui/instrument_keyboard.cpp tests/verify-chip-instrument.cpp APPEND PROPERTY COMPILE_DEFINITIONS HYPERDSP_VGM_ZLIB)
+endif()
+
 if(HYPERDSP_PORTABLE_DEPS)
     include(cmake/native-dependencies.cmake)
 else()
@@ -100,7 +109,7 @@ add_library(hyperdsp_ymfm STATIC
     third_party/resid/extfilt.cc third_party/resid/pot.cc)
 set_target_properties(hyperdsp_ymfm PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(hyperdsp_ymfm PUBLIC third_party/ymfm/src third_party/emu76489 third_party/emu2212 third_party/resid)
-target_link_libraries(hyperdsp PRIVATE hyperdsp_ymfm)
+target_link_libraries(hyperdsp PRIVATE hyperdsp_ymfm hyperdsp_vgm_compression)
 install(FILES third_party/ymfm/LICENSE third_party/ymfm/PROVENANCE.md DESTINATION data/licenses/ymfm)
 install(FILES third_party/emu76489/LICENSE third_party/emu76489/PROVENANCE.md DESTINATION data/licenses/emu76489)
 install(FILES third_party/gme-chip/COPYING third_party/gme-chip/COPYING.LESSER third_party/gme-chip/PROVENANCE.md DESTINATION data/licenses/gme-chip)
@@ -795,7 +804,7 @@ if(BUILD_TESTING)
     add_test(NAME chip-mono COMMAND verify-chip-mono)
     add_executable(verify-chip-instrument tests/verify-chip-instrument.cpp)
     target_include_directories(verify-chip-instrument PRIVATE src)
-    target_link_libraries(verify-chip-instrument PRIVATE hyperdsp_ymfm)
+    target_link_libraries(verify-chip-instrument PRIVATE hyperdsp_ymfm hyperdsp_vgm_compression)
     add_test(NAME chip-instrument COMMAND verify-chip-instrument)
     # These exhaustive test drivers hold multiple complete song/instrument
     # fixtures by value. Without stack-slot reuse, chip-instrument needs

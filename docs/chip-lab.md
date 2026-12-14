@@ -232,7 +232,7 @@ keyboard, then **Sound design → Local FM patch bank**.
 | TFM Music Maker (.tfi) | OPN | One 42-byte patch, signed/biased detune converted to hardware representation |
 | VGM Music Maker (.vgi) | OPN | One 43-byte patch, raw detune, AM/LFO omissions reported |
 
-The parser is local and bounded to 2 MiB and 4096 OPM patches. It rejects
+The bank parser is local and bounded to 2 MiB and 4096 OPM patches. It rejects
 incomplete banks, duplicate IDs, invalid register values and unsupported
 formats without changing live settings. Wider OPM slot-mask metadata from
 MDX converters is accepted as an unsupported field, never written to
@@ -264,10 +264,42 @@ These are parser/render checks, not listening comparisons against games.
 No third-party instrument collections are shipped. User-supplied game-derived
 patch files remain local; verify their redistribution rights before sharing.
 
+## Extract FM instruments from VGM/VGZ logs
+
+Select a YM2612-compatible OPN2 or YM2151-compatible OPM instrument and
+load a local VGM or VGZ file using the same bank loader or patch library.
+The extractor follows the [VGM command specification](https://vgmrips.net/wiki/VGM_Specification),
+keeps separate register snapshots for each chip instance and port, and
+captures initialized FM recipes at key-on. Repeated identical register
+snapshots within a track are collapsed. Sample blocks are skipped by
+length, not scanned for apparent register writes. DAC channel playback is
+not treated as an FM instrument.
+
+Extracted patches have track/chip/channel labels and are always marked
+partial. They are playable instruments, not exact game voices: original
+note pitch, timing, LFO/AM, key masks, channel-three special mode,
+DAC streams, dynamic register edits and the original chip clock are
+not reconstructed. Dynamic attenuation can produce multiple recipes
+for one original instrument. No melody, audio recording or ROM is
+converted into a patch by this feature.
+
+VGM and VGZ are bounded to 16 MiB input and 16 MiB decoded size per file,
+and 4,096 distinct recipes per track. VGZ requires zlib detected at build
+time; builds without it can import uncompressed VGM. Invalid offsets,
+truncated commands, oversized blocks and malformed gzip fail without
+changing live settings. No external process or service is used.
+
+The native test covers synthetic OPN2 port-one and OPM logs, repeated
+key-ons, PCM block framing, gzip round trips, malformed files, wrong
+chip selection, and rendering. The OBS keyboard test exercises loading,
+staging, applying, audio output and persistent library import. Real
+commercial game log coverage and cross-platform packaging remain
+unqualified.
+
 ## Persistent local patch library
 
 Open **Sound design → Patch library…** on a supported four-operator FM
-instrument. Import a local OPM/TFI/VGI file or recursively scan a folder.
+instrument. Import a local OPM/TFI/VGI/VGM/VGZ file or recursively scan a folder.
 Optional game and instrument-category tags apply to that import batch.
 Search by name, bank path, game or category; favorites appear first and
 can be filtered separately. Stage a selected patch, then Apply sound

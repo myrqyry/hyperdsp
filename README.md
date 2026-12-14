@@ -389,7 +389,7 @@ The local FM patch importer in the instrument keyboard accepts VOPM
 (.opm), TFM Music Maker (.tfi) and VGM Music Maker (.vgi) files for
 compatible four-operator chips. Filter, stage, apply and audition patches
 using native registers; unsupported modulation fields are flagged.
-A persistent local patch library supports folder import, exact register deduplication, game/category tags, search and favorites. No third-party game bank is bundled. See
+VGM/VGZ logs can also yield playable partial OPN2/OPM instrument snapshots at note-on (VGZ requires build-time zlib). A persistent local patch library supports folder import, exact register deduplication, game/category tags, search and favorites. No third-party game bank is bundled. See
 [local FM patch banks](docs/chip-lab.md#local-fm-patch-banks).
 
 ### LV2 qualification (Linux)

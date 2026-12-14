@@ -30,7 +30,63 @@ static std::array<double,2> stereo_rms(ChipInstrument& s,unsigned blocks){
     }
     for(auto& v:e)v=std::sqrt(v/(480*blocks));return e;
 }
+static void put32(std::string& bytes,size_t pos,uint32_t v){
+    for(unsigned i=0;i<4;++i)bytes[pos+i]=char(v>>(8*i));
+}
+static std::string vgm_fixture(bool opm){
+    std::string data(64,0);data.replace(0,4,"Vgm ");put32(data,8,0x150);
+    put32(data,opm?0x30:0x2c,opm?3579545:7670454);
+    auto append=[&](std::initializer_list<unsigned> values){for(auto b:values)data+=char(b);};
+    auto wr=[&](unsigned r,unsigned v){append({opm?0x54u:0x53u,r,v});};
+    for(unsigned op=0;op<4;++op){
+        unsigned slot=op*(opm?8:4);
+        wr((opm?0x40:0x30)+slot,op+1);
+        wr((opm?0x60:0x40)+slot,12+op);
+        wr((opm?0x80:0x50)+slot,31);
+        wr((opm?0xa0:0x60)+slot,8);
+        wr((opm?0xc0:0x70)+slot,3);
+        wr((opm?0xe0:0x80)+slot,0x37);
+    }
+    wr(opm?0x20:0xb0,opm?0xd7:0x17);
+    if(!opm)wr(0xb4,0xc0);
+    append({0x67,0x66,0,3,0,0,0,0x52,0x28,0xf0});
+    if(opm)append({0x54,8,0x78});else append({0x52,0x28,0xf4});
+    append({0x61,0x44,0xac});
+    if(opm)append({0x54,8,0,0x54,8,0x78});else append({0x52,0x28,4,0x52,0x28,0xf4});
+    append({0x66});put32(data,4,uint32_t(data.size()-4));return data;
+}
 int main(){
+    for(bool opm:{false,true}){
+        auto k=opm?ChipKind::YM2151:ChipKind::YM2612;
+        auto fixture=vgm_fixture(opm);std::string error;
+        auto patches=import_chip_patches(k,"vgm","Synthetic log",fixture,error);
+        if(patches.size()!=1||patches[0].settings.values[unsigned(CS::Op2Multiple)]!=2||
+            patches[0].settings.values[unsigned(CS::Op4Decay2)]!=3||patches[0].settings.values[unsigned(CS::FmAlgorithm)]!=7){
+            std::printf("VGM_EXTRACT_FAIL %s\n",error.c_str());return 110;
+        }
+        ChipInstrument chip(k,48000,.6f,0,patches[0].settings);chip.midi({0x90,60,110});
+        if(rms(render(chip,12000,317))<.001)return 111;
+#ifdef HYPERDSP_VGM_ZLIB
+        z_stream z{};std::string packed(1024,'\0');
+        if(deflateInit2(&z,Z_BEST_SPEED,Z_DEFLATED,16+MAX_WBITS,8,Z_DEFAULT_STRATEGY)!=Z_OK)return 113;
+        z.next_in=reinterpret_cast<Bytef*>(fixture.data());z.avail_in=unsigned(fixture.size());
+        z.next_out=reinterpret_cast<Bytef*>(packed.data());z.avail_out=unsigned(packed.size());
+        int status=deflate(&z,Z_FINISH);packed.resize(z.total_out);deflateEnd(&z);
+        if(status!=Z_STREAM_END)return 114;
+        auto gz=import_chip_patches(k,"vgz","Synthetic log",packed,error);
+        if(gz.size()!=1||gz[0].settings!=patches[0].settings)return 115;
+        packed.pop_back();if(!import_chip_patches(k,"vgz","Truncated gzip",packed,error).empty())return 116;
+#endif
+        auto wrong=import_chip_patches(opm?ChipKind::YM2612:ChipKind::YM2151,"vgm","Wrong chip",fixture,error);
+        if(!wrong.empty())return 117;
+        // Keep EOF valid but corrupt the data block's length.
+        auto bad=fixture;auto block=bad.find(std::string("\x67\x66",2),64);
+        if(block==std::string::npos)return 118;
+        put32(bad,block+3,0x70000000);
+        if(!import_chip_patches(k,"vgm","Invalid data block",bad,error).empty())return 119;
+        fixture.pop_back();if(!import_chip_patches(k,"vgm","Truncated",fixture,error).empty())return 112;
+    }
+
     {
         std::string error;
         std::string tfi(42,0);tfi[0]=7;tfi[1]=2;

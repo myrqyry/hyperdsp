@@ -1,3 +1,20 @@
+## Native VGM/VGZ FM patch extraction (2026-12-14)
+
+Added bounded VGM command parsing with independent chip/port register
+state and key-on snapshot deduplication for OPN2 and OPM targets.
+Optional zlib gzip path; no external services. The local bank loader
+and persistent patch library accept VGM/VGZ. All snapshots are partial;
+full music playback and dynamic sound-effect automation are out of scope.
+Original synthetic OPN2/OPM fixtures render successfully; gzip round trip,
+wrong chip, truncation and PCM block framing covered. Linux full build,
+9/9 focused matrix and final expanded OBS keyboard test passed (native
+VGM audio RMS 0.0272166, persistent library import passed). No real
+commercial log corpus, cross-platform package qualification or full
+regression rerun for this increment. No live install or push.
+Logs on Windows drive via /tmp/hyperdsp-vgm-current.
+
+---
+
 ## Persistent Chip Lab patch library (2026-12-14)
 
 Added local multi-bank file/folder import, search by name/path/game/category,

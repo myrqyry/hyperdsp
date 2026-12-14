@@ -122,7 +122,7 @@ public:
         report={};error.clear();
         if(!chip_import_supported(chip)||!labelValid(game)||!labelValid(category)){error="Invalid target chip or metadata.";return false;}
         QFileInfo root(input);if(!root.exists()||root.isSymLink()){error="Choose a local patch file or folder.";return false;}
-        QStringList paths;auto supported=[](const QFileInfo& f){auto ext=f.suffix().toLower();return ext=="opm"||ext=="tfi"||ext=="vgi";};
+        QStringList paths;auto supported=[](const QFileInfo& f){auto ext=f.suffix().toLower();return ext=="opm"||ext=="tfi"||ext=="vgi"||ext=="vgm"||ext=="vgz";};
         if(root.isDir()){
             QDirIterator iter(root.absoluteFilePath(),QDir::Files|QDir::NoSymLinks,QDirIterator::Subdirectories);
             unsigned scanned=0;
@@ -132,15 +132,17 @@ public:
             }
             paths.sort(Qt::CaseInsensitive);
         }else if(root.isFile()&&supported(root))paths.append(root.absoluteFilePath());
-        if(paths.isEmpty()){error="No supported OPM, TFI or VGI files found.";return false;}
+        if(paths.isEmpty()){error="No supported OPM, TFI, VGI, VGM or VGZ files found.";return false;}
         Entries pending;qsizetype bytesRead=0,originCount=0;
         auto skipped=[&](const QString& file,const QString& why){++report.skipped;if(report.errors.size()<6)report.errors.append(file+": "+why);};
         for(const auto& path:paths){
             QFile f(path);QFileInfo info(f);
-            if(info.isSymLink()||!f.open(QIODevice::ReadOnly)||f.size()>2*1024*1024){skipped(info.fileName(),"Cannot read file (2 MiB limit)");continue;}
-            auto bytes=f.read(2*1024*1024+1);bytesRead+=bytes.size();if(bytesRead>byteLimit){report.capped=true;break;}
+            const auto format=info.suffix().toLower().toStdString();
+            const auto limit=chip_vgm_format(format)?qint64(chip_vgm_limit):qint64(2*1024*1024);
+            if(info.isSymLink()||!f.open(QIODevice::ReadOnly)||f.size()>limit){skipped(info.fileName(),"Cannot read file or file exceeds format limit");continue;}
+            auto bytes=f.read(limit+1);bytesRead+=bytes.size();if(bytesRead>byteLimit){report.capped=true;break;}
             std::string err;
-            auto patches=import_chip_patches(chip,info.suffix().toLower().toStdString(),info.completeBaseName().toStdString(),std::string_view(bytes.constData(),size_t(bytes.size())),err);
+            auto patches=import_chip_patches(chip,format,info.completeBaseName().toStdString(),std::string_view(bytes.constData(),size_t(bytes.size())),err);
             if(patches.empty()){skipped(info.fileName(),QString::fromStdString(err));continue;}
             ++report.files;
             for(const auto& p:patches){

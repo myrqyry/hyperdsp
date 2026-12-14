@@ -71,10 +71,12 @@ class InstrumentVisuals final:public QGroupBox{
         imported_.clear();importEngine_=0;importFile_.clear();filterImports();
         if(!valid(draft_)||!chip_import_supported(kind(draft_)))return;
         QFile file(importPath_->text());QFileInfo info(file);
-        if(!file.open(QIODevice::ReadOnly)||file.size()>2*1024*1024){importStatus_->setText("Cannot read patch file (2 MiB limit).");return;}
-        const auto bytes=file.read(2*1024*1024+1);
+        const auto format=info.suffix().toLower().toStdString();
+        const auto limit=chip_vgm_format(format)?qint64(chip_vgm_limit):qint64(2*1024*1024);
+        if(!file.open(QIODevice::ReadOnly)||file.size()>limit){importStatus_->setText("Cannot read patch file or file exceeds format limit.");return;}
+        const auto bytes=file.read(limit+1);
         std::string error;
-        imported_=import_chip_patches(kind(draft_),info.suffix().toLower().toStdString(),info.completeBaseName().toStdString(),
+        imported_=import_chip_patches(kind(draft_),format,info.completeBaseName().toStdString(),
             std::string_view(bytes.constData(),size_t(bytes.size())),error);
         if(imported_.empty()){importStatus_->setText(QString::fromStdString(error));return;}
         importEngine_=draft_.engine;importFile_=info.fileName();filterImports();
@@ -323,7 +325,7 @@ public:
         auto* titleRow=new QHBoxLayout;auto* importTitle=new QLabel("Local FM patch bank");titleRow->addWidget(importTitle);
         titleRow->addStretch();auto* library=new QPushButton("Patch library…");library->setObjectName("visualChipLibrary");titleRow->addWidget(library);
         imports->addLayout(titleRow);connect(library,&QPushButton::clicked,this,[this]{openLibrary();});
-        auto* pathRow=new QHBoxLayout;importPath_=new QLineEdit;importPath_->setObjectName("visualImportPath");importPath_->setPlaceholderText("OPM, TFI or VGI file");
+        auto* pathRow=new QHBoxLayout;importPath_=new QLineEdit;importPath_->setObjectName("visualImportPath");importPath_->setPlaceholderText("OPM, TFI, VGI, VGM or VGZ file");
         auto* browse=new QPushButton("Browse…");auto* load=new QPushButton("Load");load->setObjectName("visualImportLoad");
         pathRow->addWidget(importPath_,1);pathRow->addWidget(browse);pathRow->addWidget(load);imports->addLayout(pathRow);
         importFilter_=new QLineEdit;importFilter_->setObjectName("visualImportFilter");importFilter_->setPlaceholderText("Filter instruments by name");imports->addWidget(importFilter_);
@@ -345,7 +347,7 @@ public:
         });
         importStatus_=new QLabel("Local files only · import does not replace the factory bank.");importStatus_->setWordWrap(true);importStatus_->setTextFormat(Qt::PlainText);imports->addWidget(importStatus_);
         importOrigin_=new QLabel;importOrigin_->setWordWrap(true);importOrigin_->setTextFormat(Qt::PlainText);imports->addWidget(importOrigin_);
-        connect(browse,&QPushButton::clicked,this,[this]{auto path=QFileDialog::getOpenFileName(this,"Open local FM patches",importPath_->text(),"FM patches (*.opm *.tfi *.vgi)");if(!path.isEmpty()){importPath_->setText(path);loadImports();}});
+        connect(browse,&QPushButton::clicked,this,[this]{auto path=QFileDialog::getOpenFileName(this,"Open local FM patches",importPath_->text(),"FM patches (*.opm *.tfi *.vgi *.vgm *.vgz)");if(!path.isEmpty()){importPath_->setText(path);loadImports();}});
         connect(load,&QPushButton::clicked,this,[this]{loadImports();});
         connect(importFilter_,&QLineEdit::textChanged,this,[this]{filterImports();});
         connect(importStage_,&QPushButton::clicked,this,[this]{stageImport();});

@@ -123,7 +123,7 @@ public:
         auto* buttons=new QHBoxLayout;favorite_=new QPushButton("Add favorite");favorite_->setObjectName("chipLibraryFavorite");
         stage_=new QPushButton("Stage selected patch");stage_->setObjectName("chipLibraryStage");auto* reload=new QPushButton("Reload library");
         buttons->addWidget(reload);buttons->addStretch();buttons->addWidget(favorite_);buttons->addWidget(stage_);layout->addLayout(buttons);
-        connect(file,&QPushButton::clicked,this,[this]{auto f=QFileDialog::getOpenFileName(this,"Choose a patch bank",path_->text(),"FM patches (*.opm *.tfi *.vgi)");if(!f.isEmpty())path_->setText(f);});
+        connect(file,&QPushButton::clicked,this,[this]{auto f=QFileDialog::getOpenFileName(this,"Choose a patch bank",path_->text(),"FM patches (*.opm *.tfi *.vgi *.vgm *.vgz)");if(!f.isEmpty())path_->setText(f);});
         connect(folder,&QPushButton::clicked,this,[this]{auto f=QFileDialog::getExistingDirectory(this,"Choose a patch folder",path_->text());if(!f.isEmpty())path_->setText(f);});
         connect(import,&QPushButton::clicked,this,[this]{add();});
         connect(reload,&QPushButton::clicked,this,[this]{load();});
