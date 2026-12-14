@@ -61,7 +61,15 @@ do not download models automatically.
 Native CTest: neural-core, neural-model-format, neural-obs, graph-core,
 effect-library, library-cli and the required catalog fixture. The
 OBS test verifies real stereo output, a custom HNN1 model, status
-telemetry, invalid-file rejection and dry mix.
+telemetry, invalid-file rejection and dry mix. Model changes must not emit
+`update_properties` synchronously inside source update: older OBS frontend
+dropdown handlers can continue using widgets destroyed by the reentrant
+refresh. The modified callbacks instead update the existing status description
+and request a frontend-owned deferred refresh. Reload and Refresh model status
+use the same safe property path. The native regression checks zero synchronous
+refresh notifications; `tests/verify-neural-frontend.sh build/hyperdsp.so`
+also exercises all three dropdown selections and visible status in isolated
+real OBS.
 
 For optional independent qualification, compile the offline probe and
 run the PyTorch comparison:

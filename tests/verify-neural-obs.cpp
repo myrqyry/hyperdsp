@@ -87,7 +87,9 @@ int main(int argc,char**argv){
     if(!source||!filter)return 6;
     auto* props=obs_source_properties(filter);
     bool controls=props&&obs_property_list_item_count(obs_properties_get(props,"mode"))==4&&
-        obs_properties_get(props,"model_path")&&obs_properties_get(props,"status");
+        obs_properties_get(props,"model_path")&&obs_properties_get(props,"status")&&obs_properties_get(props,"refresh_status")&&
+        obs_property_modified(obs_properties_get(props,"mode"),settings)&&
+        obs_property_modified(obs_properties_get(props,"model_path"),settings);
     if(props)obs_properties_destroy(props);
     obs_source_filter_add(source,filter);obs_set_output_source(1,source);
     obs_source_set_audio_mixers(source,1);obs_source_inc_active(source);obs_source_set_audio_active(source,true);
@@ -98,6 +100,11 @@ int main(int argc,char**argv){
         return std::array<double,2>{std::sqrt(stats.sum_l.load()/std::max<uint64_t>(1,stats.samples.load())),std::sqrt(stats.sum_r.load()/std::max<uint64_t>(1,stats.samples.load()))};
     };
     bool ok=controls;
+    // OBS 32's properties view may synchronously rebuild itself on this
+    // signal while a dropdown callback is still using the old widget.
+    unsigned synchronous_refreshes=0;
+    auto refresh_signal=[](void* ptr,calldata_t*){++*static_cast<unsigned*>(ptr);};
+    signal_handler_connect(obs_source_get_signal_handler(filter),"update_properties",refresh_signal,&synchronous_refreshes);
     for(unsigned mode=1;mode<=3;++mode){
         obs_data_set_int(settings,"mode",mode);obs_source_update(filter,settings);
         auto wet=measure(12);
@@ -129,6 +136,9 @@ int main(int argc,char**argv){
     obs_data_set_double(settings,"mix",0);obs_source_update(filter,settings);auto dry=measure();
     bool dry_ok=std::abs(dry[0]-.4/std::sqrt(2.))<.003&&std::abs(dry[1]-.16/std::sqrt(2.))<.003;
     std::printf("NEURAL_DRY rms=%g,%g pass=%d\n",dry[0],dry[1],dry_ok);ok&=dry_ok;
+    signal_handler_disconnect(obs_source_get_signal_handler(filter),"update_properties",refresh_signal,&synchronous_refreshes);
+    const bool safe_refresh=synchronous_refreshes==0;
+    std::printf("NEURAL_PROPERTIES_REENTRANCY count=%u pass=%d\n",synchronous_refreshes,safe_refresh);ok&=safe_refresh;
     obs_source_filter_remove(source,filter);obs_set_output_source(1,nullptr);
     obs_source_dec_active(source);obs_source_release(filter);obs_source_release(source);obs_data_release(settings);
     obs_shutdown();return ok?0:1;

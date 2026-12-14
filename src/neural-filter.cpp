@@ -44,10 +44,8 @@ void apply(void* ptr,obs_data_t* s,bool force){
     obs_audio_info ai{};if(!obs_get_audio_info(&ai))return;
     const auto channels=get_audio_channels(ai.speakers);
     if(!channels||channels>8)return;
-    bool refresh=false;
     {
         std::lock_guard lock(f->control);
-        const auto previous=f->status;
         try{
             NeuralSettings settings;settings.mode=unsigned(obs_data_get_int(s,"mode"));
             if(settings.mode>3)throw std::runtime_error("Unknown model selection");
@@ -98,9 +96,10 @@ void apply(void* ptr,obs_data_t* s,bool force){
             f->status=std::string("Rejected: ")+e.what()+"; previous compatible processor retained";
             blog(LOG_WARNING,"[HyperDSP Neural] %s",f->status.c_str());
         }
-        refresh=previous!=f->status;
     }
-    if(refresh&&f->source)obs_source_update_properties(f->source);
+    // Do not emit update_properties from the synchronous source update:
+    // OBS 32 may destroy the WidgetInfo currently dispatching the edit.
+    // Modified callbacks request a frontend-owned deferred refresh.
 }
 void update(void* ptr,obs_data_t* s){apply(ptr,s,false);}
 void status(void* ptr,calldata_t* data){
@@ -117,17 +116,26 @@ void* create(obs_data_t* s,obs_source_t* source){
     proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_neural_status_v1(out bool available, out string status, out float activity_left, out float activity_right)",status,f.get());
     return f.release();
 }
-bool reload(obs_properties_t*,obs_property_t*,void* ptr){
-    auto* f=static_cast<Source*>(ptr);if(!f||!f->source)return false;
-    auto* s=obs_source_get_settings(f->source);if(s){apply(f,s,true);obs_data_release(s);}return false;
+bool refresh_status(obs_properties_t* props,obs_property_t*,void* ptr){
+    auto* f=static_cast<Source*>(ptr);if(!f)return true;
+    std::lock_guard lock(f->control);
+    if(auto* label=obs_properties_get(props,"status"))obs_property_set_description(label,f->status.c_str());
+    return true;
 }
+bool reload(obs_properties_t* props,obs_property_t* prop,void* ptr){
+    auto* f=static_cast<Source*>(ptr);if(!f||!f->source)return false;
+    auto* s=obs_source_get_settings(f->source);if(s){apply(f,s,true);obs_data_release(s);}return refresh_status(props,prop,ptr);
+}
+bool model_modified(void* ptr,obs_properties_t* props,obs_property_t* prop,obs_data_t*){return refresh_status(props,prop,ptr);}
 void destroy(void* p){delete static_cast<Source*>(p);}
 const char* name(void*){return "HyperDSP Neural Audio";}
 obs_properties_t* properties(void* ptr){
     auto* p=obs_properties_create();
     auto* mode=obs_properties_add_list(p,"mode","NNComp model",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
     add_native_modes(mode,neural_modes);
+    obs_property_set_modified_callback2(mode,model_modified,ptr);
     auto* path=obs_properties_add_path(p,"model_path","Custom model (overrides preset)",OBS_PATH_FILE,"HyperDSP weights (*.hnn);;All files (*.*)",nullptr);
+    obs_property_set_modified_callback2(path,model_modified,ptr);
     obs_property_set_long_description(path,"Data-only HNN1 weights. Clear this path to use a built-in model. 48 kHz only.");
     for(auto& spec:neural_parameters)obs_parameters::add(p,spec);
     std::string status="48 kHz; select an NNComp preset or HNN1 file";
@@ -136,6 +144,7 @@ obs_properties_t* properties(void* ptr){
         auto* f=static_cast<Source*>(ptr);std::lock_guard lock(f->control);status=f->status;
     }
     obs_properties_add_text(p,"status",status.c_str(),OBS_TEXT_INFO);
+    obs_properties_add_button2(p,"refresh_status","Refresh model status",refresh_status,ptr);
     return p;
 }
 obs_audio_data* process(void* ptr,obs_audio_data* audio){
