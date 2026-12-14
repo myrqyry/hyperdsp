@@ -352,3 +352,17 @@ installation added only the ten new graph files and atomically replaced the
 module, preserving a rollback binary. The installed binary and installed
 graph directory passed the same production graph fixture (22/22).
 No physical listening or Windows/macOS runtime qualification is claimed.
+
+
+## Modern electronic Chip Lab collection (2026-12-14)
+
+13 appended register recipes preserve all 140 existing entries at their
+original indices. The chip fixture renders 505 chip/program combinations
+with constructor/MIDI equivalence and duplicate rejection. SID filter
+inheritance initially failed with a zero difference from explicit bypass;
+24 recipe probes across four SID models now pass with matching explicit
+settings and measurable differences from bypass. The shared physical filter
+uses the last started note's recipe, with explicit overrides taking precedence.
+Full configured Linux rebuild and focused CTest: 9/9, including native OBS
+capture of five new programs, chip mono, Composer, shape, keyboard, and graph
+presets. No new full-suite, live installation, or physical listening result.

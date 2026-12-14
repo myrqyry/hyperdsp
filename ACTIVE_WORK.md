@@ -1,3 +1,23 @@
+## Modern electronic Chip Lab collection (2026-12-14)
+
+Appended 13 hardware register recipes across FM4, OPL, SID, Game Boy and
+VRC6; 153 bank entries across families, 505 mode/program combinations.
+All 140 previous recipe entries retain their exact indices and definitions.
+Fixed a directly discovered SID preset bug: the shared hardware filter now
+inherits mode, cutoff and resonance from the last started note's recipe
+unless explicitly overridden. Program changes alone do not retune active notes;
+the physical filter is shared by all voices.
+Red inventory and SID filter tests reproduced missing patches and ignored
+factory filter registers. Full configured module/target rebuild succeeded.
+Focused native matrix: 9/9, including all 505 chip/program renders, 24 SID
+filter comparisons, real OBS properties/audio for one new patch per expanded
+family, mono, Composer, shape, keyboard and all 28 graph presets.
+No live installation or push. Full CTest rerun, physical listening, and
+other platform qualification remain outstanding.
+See [Chip Lab](docs/chip-lab.md).
+
+---
+
 ## Creative graph preset follow-up (2026-12-14)
 
 Six new portable native graph recipes: Pocket Choir, Afterimage, Clockwork Gate,

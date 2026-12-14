@@ -308,7 +308,27 @@ int main(){
         ChipSettings bounds;bounds.set(ChipSetting::Op1Attack,999);
         if(bounds.get(ChipKind::YM2612,ChipSetting::Op1Attack,0)!=31||bounds.get(ChipKind::OPL3,ChipSetting::Op1Attack,0)!=15||bounds.get(ChipKind::SID6581,ChipSetting::Op1Attack,3)!=3)return 68;
     }
-    if(std::size(bank_sid)!=15||std::size(bank_fm4)!=14||std::size(bank_opl)!=13)return 72;
+    if(std::size(bank_sid)!=18||std::size(bank_fm4)!=17||std::size(bank_opl)!=16||std::size(bank_gb)!=10||std::size(bank_vrc6)!=10){std::puts("Missing modern factory patches");return 72;}
+    // The SID's one physical filter is shared by all voices. A factory
+    // recipe must actually program it; explicit settings still win.
+    for(auto k:{ChipKind::SID6581,ChipKind::SID8580,ChipKind::SID6581NTSC,ChipKind::SID8580NTSC}){
+        for(unsigned program:{12u,13u,14u,15u,16u,17u}){
+            const auto& recipe=bank_sid[program].registers;
+            ChipSettings explicit_filter,bypass;
+            for(auto field:{CS::SidFilter,CS::SidCutoff,CS::SidResonance})
+                explicit_filter.set(field,recipe.values[unsigned(field)]);
+            bypass.set(CS::SidFilter,0);
+            ChipInstrument a(k,48000,.6f,program),b(k,48000,.6f,0),c(k,48000,.6f,program,explicit_filter),d(k,48000,.6f,program,bypass);
+            b.midi({0xc0,program,0});
+            for(auto* synth:{&a,&b,&c,&d})synth->midi({0x90,60,110});
+            auto x=render(a,12000,317),y=render(b,12000,1),z=render(c,12000,317),dry=render(d,12000,317);
+            double delta=0;for(unsigned i=0;i<x.size();++i)delta+=std::pow(x[i]-dry[i],2);
+            delta=std::sqrt(delta/x.size());
+            if(x!=y||x!=z||delta<.0001){
+                std::printf("SID_FACTORY_FILTER_FAIL chip=%u program=%u delta=%g explicit=%d midi=%d\n",unsigned(k),program,delta,x==z,x==y);return 73;
+            }
+        }
+    }
     unsigned entries=0;
     for(unsigned i=0;i<chip_count;++i){
         auto k=ChipKind(i);auto bank=chip_presets(k);

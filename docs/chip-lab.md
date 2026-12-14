@@ -129,22 +129,23 @@ are necessary.
 
 ## Instrument libraries
 
-36 selectable modes expose 441 chip/preset combinations (297 entries
-beyond the original four per mode). These are not 441 unique
+36 selectable modes expose 505 chip/preset combinations (361 entries
+beyond the original four per mode). These are not 505 unique
 patch designs: compatible chips share register recipes; OPLL variants
 use their own existing instrument tables.
 
 | Family | Entries per mode | New examples |
 |---|---:|---|
-| OPN/OPM/OPZ | 14 | Rubber Bass, Glass Keys, Electric Piano, Arcade Brass, Digital Organ, Soft Pad, Metal Pluck, Hollow Lead, Parallel Bell Choir, Dual-Stack FM Clav |
-| OPL | 13 | DOS Keys, Arcade Organ, FM Guitar, Analog Brass, Glass Bell, Reed Lead, Soft Organ, Crunch Bass, Additive Chime |
+| OPN/OPM/OPZ | 17 | Rubber Bass, Glass Keys, Electric Piano, Arcade Brass, Digital Organ, Soft Pad, Metal Pluck, Hollow Lead, Parallel Bell Choir, Dual-Stack FM Clav, Candy Glass, Chrome Reese, Stardust Keys |
+| OPL | 16 | DOS Keys, Arcade Organ, FM Guitar, Analog Brass, Glass Bell, Reed Lead, Soft Organ, Crunch Bass, Additive Chime, Digital Harp, Plastic Organ, Razor Pluck |
 | OPLL/VRC7 | 16 | Shared custom instrument plus all 15 core-specific instrument table selections |
-| SID | 15 | Narrow Pulse Bass, Wide Pulse Lead, Triangle Pluck, Slow Saw Pad, Pulse Keys, Noise Burst, Soft Triangle, Bright Saw Bass, Acid Filtered Saw, Bandpass Hollow Lead, Notch Space Pad |
-| NES/GB | 8 | Pulse/level/wave combinations and dedicated noise-channel selections |
+| SID | 18 | Narrow Pulse Bass, Wide Pulse Lead, Triangle Pluck, Slow Saw Pad, Pulse Keys, Noise Burst, Soft Triangle, Bright Saw Bass, Acid Filtered Saw, Bandpass Hollow Lead, Notch Space Pad, Velvet Sub, Neon Needle, Hollow Stab |
+| NES | 8 | Pulse/level/wave combinations and dedicated noise-channel selections |
+| Game Boy | 10 | Pulse and wave patches, Pixel Hi-Hat and Cartridge Snare noise recipes |
 | PC Engine | 10 | Wave/level variations and two noise selections |
 | SCC/N163 | 8 | Four original wave shapes and four quieter variations |
 | YM2149/SN76489 | 8 | Shared tone/noise period, white and periodic noise |
-| VRC6 | 8 | Additional native pulse duties and saw-rate variations |
+| VRC6 | 10 | Additional native pulse duties and saw-rate variations, Bubble Pulse and Pocket Rave |
 | POKEY/TIA | 8 | Additional polynomial modes or quieter variants |
 | Sunsoft 5B | 8 | Tone attenuation variants; no noise/envelope support |
 
@@ -221,8 +222,11 @@ manual. Explicit FM total-level overrides are base attenuation plus
 the adapter's MIDI attenuation; OPLL modulator TL is shared and
 does not include that additional per-voice attenuation. SID sustain
 scales by MIDI velocity/volume/expression. The SID filter is shared
-and routes all three voices when a nonzero mode is selected; filter
-mode -1 or 0 bypasses it. Modes 1, 2, 4 are LP/BP/HP and may be
+and routes all three voices when a nonzero mode is selected. The most
+recently started note selects the shared filter recipe; changing a MIDI
+program without starting a note does not change the filter. Explicit
+cutoff, resonance and mode overrides win; mode -1 inherits the recipe,
+and mode 0 bypasses it. Modes 1, 2, 4 are LP/BP/HP and may be
 combined. Certain extreme register values, oscillator combinations,
 envelopes and raw TIA modes can be silent; this is intentional.
 Standard SCC D/E retain their fixed shared square wave. No generic
@@ -475,12 +479,14 @@ kernels instrumented and unchanged core objects reused.
 
 ### Register editor and instrument bank qualification
 
-The standalone fixture renders all 441 chip/program pairs, verifies
+The standalone fixture renders all 505 chip/program pairs, verifies
 identical constructor-selected and MIDI-program-selected audio across
 1/317-sample blocks, nonzero RMS, and rejects exact duplicate new entries
 at the test note. This is numerical distinction, not listening-based
 patch quality or uniqueness across different chip models. One duplicate
-GB recipe was corrected. Each of the 36 modes also has a measured
+GB recipe was corrected. The 24 SID filter probes additionally compare
+factory selection, MIDI selection, explicit matching filter registers
+and explicit bypass across all four SID modes. Each of the 36 modes also has a measured
 register-override audio difference. A real libobs properties fixture
 checks bank counts, applicable controls and ranges, measures FM level
 edits and distinct Digital Organ/Glass Keys output, and invokes MIDI

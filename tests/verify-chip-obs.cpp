@@ -53,9 +53,9 @@ int main(int argc,char**argv){
         auto* p=obs_source_properties(source);obs_properties_apply_settings(p,s);
         auto* bank=obs_properties_get(p,"chip_preset");
         unsigned expected=engine==0?0:engine>=27&&engine<=30?16:
-            engine>=21&&engine<=24?15:
-            engine==3||(engine>=7&&engine<=10)?13:
-            engine<=15||engine==31?14:engine==20?10:8;
+            engine>=21&&engine<=24?18:
+            engine==3||(engine>=7&&engine<=10)?16:
+            engine<=15||engine==31?17:engine==19||engine==20||engine==32?10:8;
         auto* mono=obs_properties_get(p,"chip_mono");
         bool passed=bank&&obs_property_list_item_count(bank)==expected&&mono&&obs_property_visible(mono)==(engine>0);
         for(const auto &e:settings_checks)if(e.engine==engine){
@@ -149,6 +149,23 @@ int main(int argc,char**argv){
     double glass=measure(300);
     std::printf("CHIP_OBS_BANK organ=%g glass=%g pass=%d\n",organ,glass,organ>.005&&glass>.001&&std::abs(organ-glass)>.0005);
     ok=ok&&organ>.005&&glass>.001&&std::abs(organ-glass)>.0005;
+    // Exercise the appended factory programs through actual OBS audio.
+    struct ModernPatch {unsigned engine,program;const char* name;};
+    for(const auto& modern:std::array<ModernPatch,5>{{{1,14,"Candy Glass"},{3,13,"Digital Harp"},{22,15,"Velvet Sub"},{19,8,"Pixel Hi-Hat"},{32,8,"Bubble Pulse"}}}){
+        obs_data_set_int(s,"engine",modern.engine);obs_data_set_int(s,"chip_preset",modern.program);
+        obs_source_update(source,s);
+        bool ready=wait_ready();
+        auto* properties=obs_source_properties(source);
+        auto* bank=obs_properties_get(properties,"chip_preset");
+        bool named=bank&&obs_property_list_item_count(bank)>modern.program&&
+            std::string(obs_property_list_item_name(bank,modern.program))==modern.name;
+        obs_properties_destroy(properties);
+        bool admitted=ready&&midi(0x90,60,110);double level=measure(350);
+        bool passed=named&&admitted&&level>.0005;
+        std::printf("CHIP_OBS_MODERN %s rms=%g pass=%d\n",modern.name,level,passed);
+        ok=ok&&passed;ok=action("panic")&&ok;
+    }
+    obs_data_set_int(s,"engine",1);
     // Real poly versus mono capture: two non-harmonically-related notes,
     // followed by last-note restoration. Project both pitches from actual
     // output frames rather than interpreting loudness as polyphony.

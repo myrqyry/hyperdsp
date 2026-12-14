@@ -199,6 +199,9 @@ inline constexpr ChipPreset bank_fm4[]={
     chip_preset("Hollow Lead",3,{{CS::FmFeedback,1},{CS::Op1Multiple,3},{CS::Op1Level,24},{CS::Op2Level,16},{CS::Op4Release,8}},100,false,-1),
     chip_preset("Parallel Bell Choir",2,{{CS::FmAlgorithm,5},{CS::FmFeedback,2},{CS::Op1Multiple,1},{CS::Op2Multiple,2},{CS::Op3Multiple,4},{CS::Op4Multiple,7},{CS::Op1Level,26},{CS::Op2Level,18},{CS::Op3Level,22},{CS::Op4Release,6}},100,false,-1),
     chip_preset("Dual-Stack FM Clav",1,{{CS::FmAlgorithm,2},{CS::FmFeedback,6},{CS::Op1Multiple,1},{CS::Op2Multiple,3},{CS::Op1Level,16},{CS::Op2Level,24},{CS::Op4Decay,16},{CS::Op4Sustain,11},{CS::Op4Release,10}},100,false,-1),
+    chip_preset("Candy Glass",2,{{CS::FmAlgorithm,6},{CS::FmFeedback,1},{CS::Op1Multiple,7},{CS::Op2Multiple,2},{CS::Op3Multiple,3},{CS::Op4Multiple,1},{CS::Op1Level,38},{CS::Op2Level,20},{CS::Op3Level,29},{CS::Op4Decay,13},{CS::Op4Sustain,7},{CS::Op4Release,8}},90,false,-1),
+    chip_preset("Chrome Reese",1,{{CS::FmAlgorithm,1},{CS::FmFeedback,7},{CS::Op1Multiple,1},{CS::Op2Multiple,2},{CS::Op3Multiple,1},{CS::Op4Multiple,1},{CS::Op1Level,10},{CS::Op2Level,22},{CS::Op3Level,19},{CS::Op4Decay,5},{CS::Op4Sustain,2},{CS::Op4Release,12}},85,false,-1),
+    chip_preset("Stardust Keys",2,{{CS::FmAlgorithm,7},{CS::FmFeedback,0},{CS::Op1Multiple,1},{CS::Op2Multiple,2},{CS::Op3Multiple,3},{CS::Op4Multiple,1},{CS::Op1Level,18},{CS::Op2Level,29},{CS::Op3Level,41},{CS::Op4Level,12},{CS::Op1Attack,26},{CS::Op2Attack,21},{CS::Op3Attack,18},{CS::Op4Attack,25},{CS::Op1Decay,12},{CS::Op2Decay,16},{CS::Op3Decay,19},{CS::Op4Decay,9},{CS::Op4Release,7}},90,false,-1),
 };
 inline constexpr ChipPreset bank_opl[]={
     chip_preset("Sine",0,{},100,false,-1),
@@ -214,6 +217,9 @@ inline constexpr ChipPreset bank_opl[]={
     chip_preset("Soft Organ",0,{{CS::Op1Level,24},{CS::Op1Multiple,3},{CS::Op2Level,14}},100,false,-1),
     chip_preset("Crunch Bass",3,{{CS::FmFeedback,7},{CS::Op1Multiple,1},{CS::Op1Level,7},{CS::Op2Level,9}},100,false,-1),
     chip_preset("Additive Chime",2,{{CS::FmAlgorithm,1},{CS::FmFeedback,4},{CS::Op1Multiple,5},{CS::Op2Multiple,1},{CS::Op1Level,14},{CS::Op2Decay,6},{CS::Op2Sustain,9},{CS::Op2Release,7}},100,false,-1),
+    chip_preset("Digital Harp",2,{{CS::FmAlgorithm,0},{CS::FmFeedback,1},{CS::Op1Multiple,8},{CS::Op1Level,32},{CS::Op2Multiple,1},{CS::Op1Decay,10},{CS::Op2Decay,8},{CS::Op2Sustain,12},{CS::Op2Release,8}},90,false,-1),
+    chip_preset("Plastic Organ",0,{{CS::FmAlgorithm,1},{CS::FmFeedback,3},{CS::Op1Multiple,2},{CS::Op2Multiple,1},{CS::Op1Level,16},{CS::Op2Level,11},{CS::Op1Attack,13},{CS::Op2Attack,12},{CS::Op2Release,9}},90,false,-1),
+    chip_preset("Razor Pluck",3,{{CS::FmAlgorithm,0},{CS::FmFeedback,7},{CS::Op1Multiple,5},{CS::Op1Level,8},{CS::Op1Decay,12},{CS::Op1Sustain,11},{CS::Op2Decay,10},{CS::Op2Sustain,10},{CS::Op2Release,13}},85,false,-1),
 };
 inline constexpr ChipPreset bank_sid[]={
     chip_preset("Sawtooth",0,{},100,false,-1),
@@ -231,6 +237,9 @@ inline constexpr ChipPreset bank_sid[]={
     chip_preset("Acid Filtered Saw",0,{{CS::SidWave,2},{CS::SidDecay,5},{CS::SidSustain,6},{CS::SidRelease,4},{CS::SidFilter,1},{CS::SidCutoff,620},{CS::SidResonance,12}},100,false,-1),
     chip_preset("Bandpass Hollow Lead",1,{{CS::SidWave,6},{CS::SidPulse,1600},{CS::SidAttack,1},{CS::SidRelease,5},{CS::SidFilter,2},{CS::SidCutoff,1100},{CS::SidResonance,9}},100,false,-1),
     chip_preset("Notch Space Pad",2,{{CS::SidWave,5},{CS::SidPulse,2048},{CS::SidAttack,8},{CS::SidDecay,6},{CS::SidSustain,10},{CS::SidRelease,9},{CS::SidFilter,5},{CS::SidCutoff,900},{CS::SidResonance,10}},100,false,-1),
+    chip_preset("Velvet Sub",2,{{CS::SidWave,1},{CS::SidAttack,2},{CS::SidDecay,7},{CS::SidSustain,12},{CS::SidRelease,6},{CS::SidFilter,1},{CS::SidCutoff,1300},{CS::SidResonance,3}},100,false,-1),
+    chip_preset("Neon Needle",1,{{CS::SidWave,4},{CS::SidPulse,320},{CS::SidAttack,0},{CS::SidDecay,3},{CS::SidSustain,9},{CS::SidRelease,3},{CS::SidFilter,4},{CS::SidCutoff,550},{CS::SidResonance,7}},100,false,-1),
+    chip_preset("Hollow Stab",0,{{CS::SidWave,2},{CS::SidAttack,0},{CS::SidDecay,4},{CS::SidSustain,2},{CS::SidRelease,4},{CS::SidFilter,2},{CS::SidCutoff,1480},{CS::SidResonance,11}},100,false,-1),
 };
 inline constexpr ChipPreset bank_opll[]={
     chip_preset("Shared user sine",0,{},100,false,0),
@@ -269,6 +278,8 @@ inline constexpr ChipPreset bank_gb[]={
     chip_preset("Bubbly Lead",1,{{CS::Duty,3},{CS::Wave,3}},80,false,-1),
     chip_preset("Short polynomial noise",0,{{CS::GbNoiseWidth,1},{CS::GbNoiseShift,4},{CS::ConsoleNoise,2}},100,true,-1),
     chip_preset("Long polynomial noise",0,{{CS::GbNoiseShift,6},{CS::ConsoleNoise,5}},100,true,-1),
+    chip_preset("Pixel Hi-Hat",0,{{CS::GbNoiseWidth,1},{CS::GbNoiseShift,1},{CS::ConsoleNoise,1}},75,true,-1),
+    chip_preset("Cartridge Snare",0,{{CS::GbNoiseWidth,0},{CS::GbNoiseShift,3},{CS::ConsoleNoise,3}},90,true,-1),
 };
 inline constexpr ChipPreset bank_waves[]={
     chip_preset("Square wave",0,{},100,false,-1),
@@ -321,6 +332,8 @@ inline constexpr ChipPreset bank_vrc6[]={
     chip_preset("31.25% pulse",0,{{CS::Duty,4},{CS::VrcSaw,54}},100,false,-1),
     chip_preset("43.75% pulse",0,{{CS::Duty,6},{CS::VrcSaw,20}},100,false,-1),
     chip_preset("Soft narrow pulse",2,{{CS::VrcSaw,16}},50,false,-1),
+    chip_preset("Bubble Pulse",0,{{CS::Duty,3},{CS::VrcSaw,38}},85,false,-1),
+    chip_preset("Pocket Rave",0,{{CS::Duty,7},{CS::VrcSaw,62}},85,false,-1),
 };
 inline constexpr ChipPreset bank_pokey[]={
     chip_preset("Pure tone",0,{},100,false,-1),
@@ -699,6 +712,16 @@ class ChipInstrument final:public Instrument {
         const auto& voice=voices_[v];
         return voice.channel==9?0x80:voice_param(v,ChipSetting::SidWave,std::array<unsigned,4>{2,4,1,8}[voice.patch])<<4;
     }
+    // SID has one physical filter, not one per oscillator. The most
+    // recently started note selects its recipe; explicit settings win.
+    void sid_filter(unsigned program){
+        const auto& recipe=preset(program).registers;
+        const auto value=[&](CS field,unsigned fallback){return param(field,recipe.get(kind_,field,fallback));};
+        const unsigned mode=value(CS::SidFilter,0),cutoff=value(CS::SidCutoff,mode?1024:0);
+        write(0x15,cutoff&7);write(0x16,cutoff>>3);
+        write(0x17,(value(CS::SidResonance,0)<<4)|(mode?7:0));
+        write(0x18,(mode<<4)|15);
+    }
     void sid_controls(unsigned v,bool on){
         const auto& voice=voices_[v];const auto& c=channels_[voice.channel];
         double level=voice.velocity/127.*c.volume/127.*c.expression/127.*voice_level(v);
@@ -906,6 +929,7 @@ class ChipInstrument final:public Instrument {
         if(voices_[v].note>=0)off(v);
         voices_[v]={int(note),ch,velocity,preset(program).base,true,false,key_delay_,++age_,program};
         if(layout_==Layout::SCC)scc_wave(v);
+        if(layout_==Layout::SID)sid_filter(program);
         console_wave(v);patch(v);frequency(v,false);key(v,false);
     }
     void select_mono(bool retrigger=false){
