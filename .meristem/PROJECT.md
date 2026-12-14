@@ -36,6 +36,12 @@ Standalone deterministic audio effects, DSP plugin host and native music instrum
 
 Latest receipts are maintained in [docs/ci.md](../docs/ci.md#sample-performance-qualification-2026-12-13). The installed 027a3f6 snapshot passed 133/133 configured Linux tests; the subsequent 6bc64b8 Composer snapshot passed its 12-test focused matrix. These are distinct receipts.
 
+## Current factory library and property lifecycle qualification (2026-12-14)
+
+- Installed factory library at `b82327c`: 22 bundled graph presets, nine Bass Finger programs, 140 shared chip recipes exposed as 441 chip/program combinations. Existing graph assets and in-range program indices preserved. See [preset guide](../docs/presets.md), [Bass Finger](../docs/bass-finger.md) and [Chip Lab](../docs/chip-lab.md). Neural Warmth Parallel requires 48 kHz; Spectral Shimmer Freeze and Mastering Glue Bus require stereo.
+- Property lifecycle fixes at `243e9ed` and `fe3b639`: Neural Audio uses frontend-owned modified-callback refreshes; Convolution, Csound, Faust and Graph send notifications through a bounded weak-source worker. Avoid inline property rebuilds from native UI update paths. Actual isolated OBS reproduced the prior Graph edit crash and passed after repair. Host-side defensive queuing remains separate.
+- Latest full configured Linux build and CTest: 134/134; installed graph fixture: 22/22. Physical listening, hosted CI at the new revision and other platform runtime qualification are separate. See [CI evidence](../docs/ci.md#factory-preset-expansion-qualification-2026-12-14).
+
 ## Historical local qualification (2026-12-07)
 
 At a9245a7 the configured Linux Release suite passed 96/96, the isolated actual OBS frontend fixture passed 10/10 (including inline sampler, native OK/Cancel and transfer), and the installed libobs composer/sequencer audio fixture passed. Themed native interfaces were inspected. This is local evidence, not a new hosted cross-platform qualification. Earlier hosted CI results below are historical. No physical listening, live cross-source pattern synchronization or independent overlapping-note support is established.

@@ -1,3 +1,21 @@
+## Latest checkpoint — factory presets and property safety (2026-12-14)
+
+Installed and locally committed the factory preset expansion (`b82327c`)
+on top of the Neural Audio and shared refresh fixes (`243e9ed`, `fe3b639`).
+22 graph presets, nine Bass Finger programs, 140 chip-family recipes and
+441 chip/program combinations. All twelve previous graph assets and
+in-range saved program indices preserved. Full configured Linux CTest
+134/134 passed after rebuilding all dependent targets; installed production
+graph fixture 22/22 passed. The earlier isolated frontend Graph crash
+regression passed with the shared deferred notification fix. Documentation:
+[presets](docs/presets.md), [CI receipts](docs/ci.md).
+
+Remaining: actual listening and desktop audition, other platform runtime
+qualification, and host-level property view protection in OBS Studio Pro.
+Do not treat these local results as a new hosted CI or release result.
+
+---
+
 # Cold-start UX remediation (2026-12-10)
 
 Outcome: make each HyperDSP source/filter approachable without removing professional controls or changing source IDs, saved setting keys, or graph schema. Audit scope FP-01 through FP-10. Preserve explicit saved settings; older scenes omitting default values inherit new defaults, as with any OBS default change.
