@@ -184,6 +184,21 @@ int main(int argc,char** argv){
             reload->click();factory->click();apply->click();ok=ok&&readWave("chip_custom_gb").empty();
             patch=obs_data_create();obs_data_set_int(patch,"chip_mono",false);obs_source_update(source,patch);obs_data_release(patch);
         }
+        // Named wave recipes are shown without materializing an override.
+        patch=obs_data_create();obs_data_set_int(patch,"engine",19);obs_data_set_int(patch,"chip_preset",10);
+        obs_data_set_int(patch,"chip_wave",-1);obs_source_update(source,patch);obs_data_release(patch);
+        events.qWait(250);
+        auto* sampleIndex=dialog->findChild<QSpinBox*>("visualWaveIndex");
+        if(sampleIndex&&sample&&apply&&factory){
+            sampleIndex->setValue(0);
+            bool waveOk=sample->value()==8&&readWave("chip_custom_gb").empty();
+            sampleIndex->setValue(8);
+            waveOk=waveOk&&sample->value()!=0&&sample->value()!=15&&readWave("chip_custom_gb").empty();
+            factory->click();apply->click();
+            waveOk=waveOk&&readWave("chip_custom_gb").empty();
+            std::printf("FACTORY_WAVE_EDITOR pass=%d\n",waveOk);
+            ok=ok&&waveOk;
+        }else ok=false;
         // Restore fast FM for the established keyboard/audio checks.
         patch=obs_data_create();obs_data_set_int(patch,"engine",1);obs_data_set_int(patch,"chip_preset",0);obs_data_set_int(patch,"chip_fmalgorithm",-1);obs_source_update(source,patch);obs_data_release(patch);
         events.qWait(250);

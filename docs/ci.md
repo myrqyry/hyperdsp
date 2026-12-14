@@ -366,3 +366,14 @@ uses the last started note's recipe, with explicit overrides taking precedence.
 Full configured Linux rebuild and focused CTest: 9/9, including native OBS
 capture of five new programs, chip mono, Composer, shape, keyboard, and graph
 presets. No new full-suite, live installation, or physical listening result.
+
+
+## Pocket Textures native wavetable collection (2026-12-14)
+
+Four quantized 32-sample recipes, 16 added chip/program combinations,
+521 total. Full configured Linux rebuild and focused 9/9 CTest passed.
+Native renders compare factory selection to explicit copied wave
+sample-for-sample; flat and explicit shape overrides are measured.
+Four real OBS source captures and Qt wave editor selection passed.
+Composer respects the Game Boy single wave channel. Existing recipe
+indices retained; Namco 163 unchanged. No live install or full-suite rerun.

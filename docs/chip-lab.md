@@ -129,8 +129,8 @@ are necessary.
 
 ## Instrument libraries
 
-36 selectable modes expose 505 chip/preset combinations (361 entries
-beyond the original four per mode). These are not 505 unique
+36 selectable modes expose 521 chip/preset combinations (377 entries
+beyond the original four per mode). These are not 521 unique
 patch designs: compatible chips share register recipes; OPLL variants
 use their own existing instrument tables.
 
@@ -141,9 +141,10 @@ use their own existing instrument tables.
 | OPLL/VRC7 | 16 | Shared custom instrument plus all 15 core-specific instrument table selections |
 | SID | 18 | Narrow Pulse Bass, Wide Pulse Lead, Triangle Pluck, Slow Saw Pad, Pulse Keys, Noise Burst, Soft Triangle, Bright Saw Bass, Acid Filtered Saw, Bandpass Hollow Lead, Notch Space Pad, Velvet Sub, Neon Needle, Hollow Stab |
 | NES | 8 | Pulse/level/wave combinations and dedicated noise-channel selections |
-| Game Boy | 10 | Pulse and wave patches, Pixel Hi-Hat and Cartridge Snare noise recipes |
-| PC Engine | 10 | Wave/level variations and two noise selections |
-| SCC/N163 | 8 | Four original wave shapes and four quieter variations |
+| Game Boy | 14 | Pulse, noise and four Pocket Textures wavetable patches |
+| PC Engine | 14 | Wave/level variations, two noise selections and four Pocket Textures patches |
+| SCC/SCC+ | 12 | Four original wave shapes, four quieter variations and four Pocket Textures patches |
+| Namco 163 | 8 | Four original shared wave shapes and four quieter variations |
 | YM2149/SN76489 | 8 | Shared tone/noise period, white and periodic noise |
 | VRC6 | 10 | Additional native pulse duties and saw-rate variations, Bubble Pulse and Pocket Rave |
 | POKEY/TIA | 8 | Additional polynomial modes or quieter variants |
@@ -159,6 +160,27 @@ hardware sounds, not drum samples or synthesized drum envelopes.
 SID patches use static pulse widths, not PWM or filter modulation.
 Names describe intended timbral character; no claim of exact
 instrument likeness or physical listening qualification.
+
+### Pocket Textures: native wavetable instruments
+
+Four original, single-cycle 32-sample recipes: Sugar Glass (bright upper
+harmonics), Velvet Vowel (formant-like harmonic balance), Toy Piano
+(odd-harmonic keyboard tone) and Prism Fold (angular harmonic texture).
+These are static sustained waveforms, not sample-based instruments, dynamic
+wavetable sweeps or envelope models. Each normalized table is quantized into
+4-bit Game Boy, 5-bit PC Engine or 8-bit SCC/SCC+ RAM. The editor displays
+the actual quantized samples; editing a sample creates a user override,
+while Use preset clears the override and restores the chosen recipe.
+An explicit Wave register overrides the named table; a custom drawn wave
+takes priority over both. Existing preset IDs and saved settings are unchanged.
+
+Game Boy named wave patches use its single wave channel even in poly mode;
+Composer limits those programs to one pitch per chord. The standard SCC
+allocates named waves only to A–C, keeping D/E's shared legacy waveform
+unchanged. SCC+ can use its independent banks; PC Engine uses its native
+pitched voices. Namco 163 retains its four existing shared tables to avoid
+overwriting other sounding notes. No extra chip instances or generic
+oscillators are created.
 
 ## Instrument properties layout
 
@@ -479,7 +501,7 @@ kernels instrumented and unchanged core objects reused.
 
 ### Register editor and instrument bank qualification
 
-The standalone fixture renders all 505 chip/program pairs, verifies
+The standalone fixture renders all 521 chip/program pairs, verifies
 identical constructor-selected and MIDI-program-selected audio across
 1/317-sample blocks, nonzero RMS, and rejects exact duplicate new entries
 at the test note. This is numerical distinction, not listening-based

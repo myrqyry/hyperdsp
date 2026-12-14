@@ -178,7 +178,9 @@ class InstrumentVisuals final:public QGroupBox{
     std::array<unsigned,32> waveData()const{
         std::array<unsigned,32> data{};
         if(decode_chip_wave(kind(draft_),draft_.customWave,data))return data;
-        for(unsigned i=0;i<data.size();++i)data[i]=chip_factory_wave(kind(draft_),effective(32),i);
+        auto k=kind(draft_);auto bank=chip_presets(k);
+        const auto& preset=bank[std::clamp<int64_t>(draft_.preset,0,bank.size()-1)];
+        for(unsigned i=0;i<data.size();++i)data[i]=chip_preset_wave(k,preset,effective(32),draft_.raw[32]>=0,i);
         return data;
     }
     void renderMemory(){
@@ -187,7 +189,7 @@ class InstrumentVisuals final:public QGroupBox{
         samples_->setSamples(values,max);
         QSignalBlocker b(sampleValue_);sampleValue_->setRange(0,int(max));sampleValue_->setValue(int(data[unsigned(sampleIndex_->value())]));
         QString detail;
-        if(kind(draft_)==ChipKind::GameBoy)detail=" Wave channel only; mono mode uses that channel for pitched notes.";
+        if(kind(draft_)==ChipKind::GameBoy)detail=" Wave channel only; named wavetable patches use that channel even in poly mode.";
         else if(kind(draft_)==ChipKind::SCC)detail=" Voices A–C use custom wave; shared D/E retain their fixed wave.";
         else if(kind(draft_)==ChipKind::Namco163)detail=" All notes use the custom shared wave in RAM bank 0.";
         memoryInfo_->setText(QString("%1 · 32 samples · %2-bit%3").arg(draft_.customWave.empty()?"Preset":"Custom waveform").arg(max==255?8:max==31?5:4).arg(detail));

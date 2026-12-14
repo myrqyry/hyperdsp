@@ -147,6 +147,14 @@ int main(int argc,char** argv){
     groove.patterns[0][0][1]={60,100,4,SongChord::Major};
     Song decoded;if(!decode_song(encode_song(groove),decoded)||decoded!=groove)return 70;
     if(song_tick(0,0,100)!=0||song_tick(1,0,100)!=180||song_tick(2,0,100)!=240||song_tick(1,4,100)!=240||song_tick(1,3,0)!=210)return 71;
+    {
+        SongTrack wave=groove.tracks[0];
+        wave.engine=unsigned(ChipKind::GameBoy)+1;wave.preset=10;
+        if(song_chord_capacity(wave)!=1)return 74;
+        wave.preset=0;if(song_chord_capacity(wave)!=3)return 74;
+        wave.engine=unsigned(ChipKind::SCC)+1;wave.preset=8;
+        if(song_chord_capacity(wave)!=3)return 74;
+    }
     auto pitches=song_pitches(groove.tracks[0],groove.patterns[0][0][1]);
     if(pitches!=std::array<int,3>{60,64,67})return 72;
     auto single=groove;single.patterns[0][0][1].chord=SongChord::Single;

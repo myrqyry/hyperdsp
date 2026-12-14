@@ -103,7 +103,8 @@ inline unsigned song_chord_capacity(const SongTrack& track){
     auto k=ChipKind(track.engine-1);
     switch(k){
     case ChipKind::SN76489:case ChipKind::NES:case ChipKind::GameBoy:case ChipKind::PCEngine:
-        if(chip_presets(k)[std::min<unsigned>(track.preset,chip_presets(k).size()-1)].noise)return 1;
+        if(const auto& patch=chip_presets(k)[std::min<unsigned>(track.preset,chip_presets(k).size()-1)];
+           patch.noise||(k==ChipKind::GameBoy&&chip_has_factory_wave(patch)))return 1;
         return 3;
     case ChipKind::TIA:return 2;
     default:return 3;

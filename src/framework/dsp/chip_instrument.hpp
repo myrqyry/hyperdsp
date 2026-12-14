@@ -176,6 +176,7 @@ struct ChipPreset {
     bool noise=false;
     int opll=-1;
     ChipSettings registers;
+    int wavetable=-1; // index into the original normalized factory tables
 };
 using CS=ChipSetting;
 constexpr ChipPreset chip_preset(const char* name,unsigned base,
@@ -184,6 +185,24 @@ constexpr ChipPreset chip_preset(const char* name,unsigned base,
     for(auto [f,v]:registers)p.registers.set(f,v);
     return p;
 }
+// Original one-cycle harmonic recipes, normalized at authoring time.
+// Quantize directly to hardware RAM; no oscillator synthesis in the callback.
+inline constexpr unsigned factory_wavetables[][32]={
+    {128,217,255,246,228,223,220,207,196,197,201,199,202,221,236,207,128,48,19,34,53,56,54,58,59,48,35,32,27,9,0,38},
+    {128,204,250,255,231,201,184,183,190,192,184,165,141,121,111,115,127,140,144,134,114,90,71,63,65,72,71,54,24,0,5,51},
+    {128,220,255,236,213,213,224,225,223,225,224,213,213,236,255,220,128,35,0,19,42,42,31,30,32,30,31,42,42,19,0,35},
+    {128,157,180,199,219,241,255,254,245,237,230,207,153,85,43,60,127,195,212,170,102,48,25,18,10,1,0,14,36,56,75,98},
+};
+constexpr ChipPreset chip_wave_preset(const char* name,unsigned table){
+    ChipPreset p=chip_preset(name,0);
+    p.wavetable=int(table);return p;
+}
+inline unsigned chip_preset_wave(ChipKind k,const ChipPreset& p,unsigned shape,bool explicit_shape,unsigned i){
+    if(p.wavetable>=0&&!explicit_shape)
+        return (factory_wavetables[unsigned(p.wavetable)][i]*unsigned(chip_wave_max(k))+127)/255;
+    return chip_factory_wave(k,shape,i);
+}
+inline constexpr bool chip_has_factory_wave(const ChipPreset& p){return p.wavetable>=0;}
 inline constexpr ChipPreset bank_fm4[]={
     chip_preset("Sine",0,{},100,false,-1),
     chip_preset("FM Bass",1,{},100,false,-1),
@@ -280,6 +299,10 @@ inline constexpr ChipPreset bank_gb[]={
     chip_preset("Long polynomial noise",0,{{CS::GbNoiseShift,6},{CS::ConsoleNoise,5}},100,true,-1),
     chip_preset("Pixel Hi-Hat",0,{{CS::GbNoiseWidth,1},{CS::GbNoiseShift,1},{CS::ConsoleNoise,1}},75,true,-1),
     chip_preset("Cartridge Snare",0,{{CS::GbNoiseWidth,0},{CS::GbNoiseShift,3},{CS::ConsoleNoise,3}},90,true,-1),
+    chip_wave_preset("Sugar Glass",0),
+    chip_wave_preset("Velvet Vowel",1),
+    chip_wave_preset("Toy Piano",2),
+    chip_wave_preset("Prism Fold",3),
 };
 inline constexpr ChipPreset bank_waves[]={
     chip_preset("Square wave",0,{},100,false,-1),
@@ -291,6 +314,17 @@ inline constexpr ChipPreset bank_waves[]={
     chip_preset("Soft Triangle",2,{},55,false,-1),
     chip_preset("Soft Ramp",3,{},70,false,-1),
 };
+// SCC/SCC+ can load per-voice wave RAM; N163 retains its four
+// shared fixed banks. Copy the original index prefix unchanged.
+inline constexpr auto bank_scc=[]{
+    std::array<ChipPreset,std::size(bank_waves)+4> p{};
+    for(unsigned i=0;i<std::size(bank_waves);++i)p[i]=bank_waves[i];
+    p[8]=chip_wave_preset("Sugar Glass",0);
+    p[9]=chip_wave_preset("Velvet Vowel",1);
+    p[10]=chip_wave_preset("Toy Piano",2);
+    p[11]=chip_wave_preset("Prism Fold",3);
+    return p;
+}();
 inline constexpr ChipPreset bank_hes[]={
     chip_preset("Square wave",0,{},100,false,-1),
     chip_preset("Narrow pulse",1,{},100,false,-1),
@@ -302,6 +336,10 @@ inline constexpr ChipPreset bank_hes[]={
     chip_preset("Soft Ramp",3,{},70,false,-1),
     chip_preset("Low noise",0,{{CS::ConsoleNoise,7}},100,true,-1),
     chip_preset("Bright noise",0,{{CS::ConsoleNoise,27}},100,true,-1),
+    chip_wave_preset("Sugar Glass",0),
+    chip_wave_preset("Velvet Vowel",1),
+    chip_wave_preset("Toy Piano",2),
+    chip_wave_preset("Prism Fold",3),
 };
 inline constexpr ChipPreset bank_ssg[]={
     chip_preset("Pulse",0,{},100,false,-1),
@@ -370,7 +408,8 @@ inline constexpr std::span<const ChipPreset> chip_presets(ChipKind k){
     if(chip_opl(k))return bank_opl;
     if(chip_fm(k))return bank_fm4;
     if(chip_sid(k))return bank_sid;
-    if(chip_scc(k)||k==ChipKind::Namco163)return bank_waves;
+    if(chip_scc(k))return bank_scc;
+    if(k==ChipKind::Namco163)return bank_waves;
     switch(k){
     case ChipKind::NES:return bank_nes;
     case ChipKind::GameBoy:return bank_gb;
@@ -626,6 +665,10 @@ class ChipInstrument final:public Instrument {
     }
     unsigned voice_op(unsigned v,unsigned op,unsigned field,unsigned fallback)const{return voice_param(v,ChipSetting(unsigned(ChipSetting::Op1Multiple)+op*6+field),fallback);}
     double voice_level(unsigned v)const{return preset(voices_[v].program).level/100.;}
+    unsigned voice_wave(unsigned v,unsigned i)const{
+        return chip_preset_wave(kind_,preset(voices_[v].program),
+            voice_param(v,CS::Wave,voices_[v].patch),settings_.values[unsigned(CS::Wave)]>=0,i);
+    }
     uint64_t age_=0;
     int64_t host_=0,native_=0;
     RetroSinc<32> sinc_;
@@ -697,13 +740,13 @@ class ChipInstrument final:public Instrument {
         if(layout_==Layout::GB&&v==2){
             write(0xff1a,0);
             for(unsigned i=0;i<16;++i){
-                auto shape=[&](unsigned x){return settings_.custom_wave?std::min(settings_.wave[x],15u):chip_factory_wave(kind_,voice_param(v,ChipSetting::Wave,voices_[v].patch),x);};
+                auto shape=[&](unsigned x){return settings_.custom_wave?std::min(settings_.wave[x],15u):voice_wave(v,x);};
                 write(0xff30+i,(shape(i*2)<<4)|shape(i*2+1));
             }
         }else if(layout_==Layout::HES&&v<5){
             write(0x800,v);write(0x804,0x40);write(0x804,0);
             for(unsigned i=0;i<32;++i){
-                unsigned p=voice_param(v,ChipSetting::Wave,voices_[v].patch);unsigned val=settings_.custom_wave?std::min(settings_.wave[i],31u):chip_factory_wave(kind_,p,i);
+                unsigned val=settings_.custom_wave?std::min(settings_.wave[i],31u):voice_wave(v,i);
                 write(0x806,val);
             }
         }
@@ -740,10 +783,10 @@ class ChipInstrument final:public Instrument {
     void scc_wave(unsigned v){
         // SCC D/E share wave RAM. Use a fixed shared wave in standard
         // mode so changing one voice never silently rewrites its neighbor.
-        unsigned p=kind_==ChipKind::SCC&&v>=3?0:voice_param(v,ChipSetting::Wave,voices_[v].patch);
+        const bool shared=kind_==ChipKind::SCC&&v>=3;
         unsigned bank=kind_==ChipKind::SCC&&v==4?3:v;
         for(unsigned i=0;i<32;++i){
-            int val=int(settings_.custom_wave&&(kind_==ChipKind::SCCPlus||v<3)?std::min(settings_.wave[i],255u):chip_factory_wave(kind_,p,i))-128;
+            int val=int(shared?chip_factory_wave(kind_,0,i):settings_.custom_wave?std::min(settings_.wave[i],255u):voice_wave(v,i))-128;
             write(bank*32+i,unsigned(uint8_t(int8_t(val))));
         }
     }
@@ -923,7 +966,7 @@ class ChipInstrument final:public Instrument {
     void off(unsigned v){key(v,false);voices_[v].held=voices_[v].sustained=voices_[v].pending=false;}
     unsigned mono_voice(unsigned ch,unsigned program)const{
         if((layout_==Layout::SN||is_console())&&(ch==9||preset(program).noise))return count_-1;
-        return layout_==Layout::GB&&settings_.custom_wave?2:0;
+        return layout_==Layout::GB&&(settings_.custom_wave||chip_has_factory_wave(preset(program)))?2:0;
     }
     void start_voice(unsigned v,unsigned ch,unsigned note,unsigned velocity,unsigned program){
         if(voices_[v].note>=0)off(v);
@@ -953,10 +996,13 @@ class ChipInstrument final:public Instrument {
     void note_on(unsigned ch,unsigned note,unsigned velocity){
         if(mono_){mono_keys_[ch][note]={++age_,velocity,channels_[ch].patch,true};select_mono(true);return;}
         unsigned v=0;
+        const bool wave=chip_has_factory_wave(preset(channels_[ch].patch));
+        const unsigned tones=kind_==ChipKind::SCC&&wave?3:tone_count_;
         if((layout_==Layout::SN||is_console())&&(ch==9||preset(channels_[ch].patch).noise)){v=count_-1;goto chosen;}
-        for(unsigned i=0;i<tone_count_;++i)if(voices_[i].note==int(note)&&voices_[i].channel==ch&&(voices_[i].held||voices_[i].sustained)){v=i;goto chosen;}
-        for(unsigned i=0;i<tone_count_;++i)if(voices_[i].note<0){v=i;goto chosen;}
-        for(unsigned i=1;i<tone_count_;++i){
+        if(layout_==Layout::GB&&wave){v=2;goto chosen;}
+        for(unsigned i=0;i<tones;++i)if(voices_[i].note==int(note)&&voices_[i].channel==ch&&(voices_[i].held||voices_[i].sustained)){v=i;goto chosen;}
+        for(unsigned i=0;i<tones;++i)if(voices_[i].note<0){v=i;goto chosen;}
+        for(unsigned i=1;i<tones;++i){
             auto active=[](const Voice& x){return x.held||x.sustained;};
             if((active(voices_[v])&&!active(voices_[i]))||(active(voices_[v])==active(voices_[i])&&voices_[i].age<voices_[v].age))v=i;
         }

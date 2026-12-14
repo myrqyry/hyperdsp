@@ -1,3 +1,24 @@
+## Pocket Textures native wavetable collection (2026-12-14)
+
+Four original 32-sample harmonic recipes (Sugar Glass, Velvet Vowel,
+Toy Piano, Prism Fold) on Game Boy, PC Engine, SCC and SCC+; 521 total
+chip/program combinations. Prior 153 recipe definitions and indices
+preserved, including Namco 163's shared four-wave RAM bank.
+Quantization uses native 4/5/8-bit memory. GB factory wave programs use
+the single wave channel, including in poly mode; Composer limits chords
+to one pitch for these programs. Standard SCC allocates named waves on
+A–C only; shared D/E legacy behavior is unchanged. Explicit waveform
+selection and custom user wave overrides retain priority. The editor
+shows actual quantized samples without materializing an override.
+Red inventory regression, full configured rebuild, focused 9/9 CTest.
+Native core rendered all 521 combinations and verified 16 factory versus
+copied wave, flat and explicit shape comparisons; native OBS capture
+passed one new recipe per chip and the Qt editor regression passed.
+No live installation, push, subjective listening or full-suite rerun.
+See [Chip Lab](docs/chip-lab.md#pocket-textures-native-wavetable-instruments).
+
+---
+
 ## Modern electronic Chip Lab collection (2026-12-14)
 
 Appended 13 hardware register recipes across FM4, OPL, SID, Game Boy and

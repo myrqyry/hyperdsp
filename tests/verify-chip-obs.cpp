@@ -55,7 +55,7 @@ int main(int argc,char**argv){
         unsigned expected=engine==0?0:engine>=27&&engine<=30?16:
             engine>=21&&engine<=24?18:
             engine==3||(engine>=7&&engine<=10)?16:
-            engine<=15||engine==31?17:engine==19||engine==20||engine==32?10:8;
+            engine<=15||engine==31?17:engine==19||engine==20?14:engine==25||engine==26?12:engine==32?10:8;
         auto* mono=obs_properties_get(p,"chip_mono");
         bool passed=bank&&obs_property_list_item_count(bank)==expected&&mono&&obs_property_visible(mono)==(engine>0);
         for(const auto &e:settings_checks)if(e.engine==engine){
@@ -151,7 +151,7 @@ int main(int argc,char**argv){
     ok=ok&&organ>.005&&glass>.001&&std::abs(organ-glass)>.0005;
     // Exercise the appended factory programs through actual OBS audio.
     struct ModernPatch {unsigned engine,program;const char* name;};
-    for(const auto& modern:std::array<ModernPatch,5>{{{1,14,"Candy Glass"},{3,13,"Digital Harp"},{22,15,"Velvet Sub"},{19,8,"Pixel Hi-Hat"},{32,8,"Bubble Pulse"}}}){
+    for(const auto& modern:std::array<ModernPatch,9>{{{1,14,"Candy Glass"},{3,13,"Digital Harp"},{22,15,"Velvet Sub"},{19,8,"Pixel Hi-Hat"},{32,8,"Bubble Pulse"},{19,10,"Sugar Glass"},{20,11,"Velvet Vowel"},{25,10,"Toy Piano"},{26,11,"Prism Fold"}}}){
         obs_data_set_int(s,"engine",modern.engine);obs_data_set_int(s,"chip_preset",modern.program);
         obs_source_update(source,s);
         bool ready=wait_ready();
