@@ -1,3 +1,19 @@
+## Persistent Chip Lab patch library (2026-12-14)
+
+Added local multi-bank file/folder import, search by name/path/game/category,
+favorite-first sorting, favorites-only filtering, exact chip/register
+deduplication with all distinct origin labels retained, and staged apply.
+Atomic versioned index with lock and fail-closed corruption handling.
+Actual OBS keyboard regression passed, full configured build and focused
+9/9 matrix passed. External isolated X68000 library probe: 1,288 banks,
+6,909 entries, 3,768 distinct recipes, all 6,909 origins retained; reimport
+added zero recipes/aliases and preserved favorites. No commercial banks
+bundled or installed to user library. No live installation or push; full
+suite and cross-platform checks not repeated for this increment.
+Logs on Windows drive via /tmp/hyperdsp-chip-library-current.
+
+---
+
 ## Local FM patch bank importer (2026-12-14)
 
 Implemented staged, searchable local OPM/TFI/VGI loading in the instrument

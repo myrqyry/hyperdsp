@@ -264,6 +264,37 @@ These are parser/render checks, not listening comparisons against games.
 No third-party instrument collections are shipped. User-supplied game-derived
 patch files remain local; verify their redistribution rights before sharing.
 
+## Persistent local patch library
+
+Open **Sound design → Patch library…** on a supported four-operator FM
+instrument. Import a local OPM/TFI/VGI file or recursively scan a folder.
+Optional game and instrument-category tags apply to that import batch.
+Search by name, bank path, game or category; favorites appear first and
+can be filtered separately. Stage a selected patch, then Apply sound
+in the keyboard to audition it. The browser shows only the current chip.
+
+Exact duplicate native register recipes for the same chip share one
+entry and one favorite flag. All distinct origin labels are retained,
+including source path, patch name, tags and partial-import status.
+This is deduplication of supported register settings, not a claim that
+the original full patches or their audio are identical. The original
+files are never modified. Reimport is idempotent for identical metadata.
+
+The versioned local index is stored under the OBS module config directory
+in chip-patch-library/patches-v1.json. Atomic writes and a lock protect
+updates; malformed existing indexes are preserved rather than overwritten.
+The library is bounded to 20,000 recipes, 100,000 origins and 64 MiB,
+with a maximum of 2,048 supported files per import. Folder scanning
+and storage run synchronously on explicit user action. No remote downloads,
+automatic game classification, or third-party patches are bundled.
+
+Validation on the selected X68000 reference collection: 6,909 patch
+entries from 1,288 nonempty files reduced to 3,768 distinct supported
+recipes, retaining all 6,909 origin labels. Reimport added zero entries
+or aliases and preserved favorites; corrupt-index mutation was rejected.
+The OBS keyboard test covers folder import, search by alternate origin
+and category, staging/applying, reopening favorites and corruption safety.
+
 ## Native chip controls
 
 Select an engine in the OBS source properties. The native FM routing,

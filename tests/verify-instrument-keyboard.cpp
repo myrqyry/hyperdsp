@@ -8,6 +8,8 @@
 #include <QLineEdit>
 #include <QTemporaryDir>
 #include <QFile>
+#include <QListWidget>
+#include <QCheckBox>
 #include "ui/controls/curve_canvas.hpp"
 #include "ui/controls/signal_diagram.hpp"
 #include <QPointer>
@@ -28,6 +30,9 @@ struct Capture{
 };
 int main(int argc,char** argv){
     QApplication app(argc,argv);WidgetEvents events;
+    QTemporaryDir patchLibraryRoot;
+    if(!patchLibraryRoot.isValid())return 14;
+    qputenv("HYPERDSP_CHIP_LIBRARY_ROOT",patchLibraryRoot.path().toUtf8());
     // Reusable controls are independent of OBS source ownership.
     using hyperdsp::ui::PianoKeys;
     std::vector<int> actions;
@@ -268,6 +273,74 @@ int main(int argc,char** argv){
                         std::string(obs_data_get_string(restoredSettings,"chip_import_origin")).empty();
                     obs_data_release(restoredSettings);
                 }
+                // Persist two equivalent recipes under separate origin labels.
+                QFile second(bankDir.filePath("other-game.opm"));
+                if(second.open(QIODevice::WriteOnly)){second.write("@:0 Third\n"+row);second.close();}
+                auto* library=dialog->findChild<QPushButton*>("visualChipLibrary");
+                bool lib=library!=nullptr;
+                if(library){
+                    library->click();events.qWait(30);
+                    QPointer<QDialog> browser=dialog->findChild<QDialog*>("chipPatchLibrary");
+                    lib=browser!=nullptr;
+                    if(browser){
+                        auto* libraryPath=browser->findChild<QLineEdit*>("chipLibraryPath");
+                        auto* import=browser->findChild<QPushButton*>("chipLibraryImport");
+                        auto* search=browser->findChild<QLineEdit*>("chipLibrarySearch");
+                        auto* list=browser->findChild<QListWidget*>("chipLibraryList");
+                        auto* favorite=browser->findChild<QPushButton*>("chipLibraryFavorite");
+                        auto* select=browser->findChild<QPushButton*>("chipLibraryStage");
+                        auto* only=browser->findChild<QCheckBox*>("chipLibraryFavoritesOnly");
+                        lib=lib&&libraryPath&&import&&search&&list&&favorite&&select&&only;
+                        if(lib){
+                            auto* game=browser->findChild<QLineEdit*>("chipLibraryGame");
+                            auto* category=browser->findChild<QLineEdit*>("chipLibraryCategory");
+                            lib=lib&&game&&category;
+                            if(game&&category){game->setText("Synthetic game");category->setText("Bass");}
+                            libraryPath->setText(bankDir.path());import->click();
+                            lib=lib&&list->count()==1;
+                            search->setText("Third Bass");lib=lib&&list->count()==1;
+                            list->setCurrentRow(0);favorite->click();only->setChecked(true);
+                            lib=lib&&list->count()==1;
+                            select->click();events.qWait(50);
+                            lib=lib&&read("chip_fmalgorithm")==-1&&apply->isEnabled();
+                            apply->click();events.qWait(250);
+                            auto* persisted=obs_source_get_settings(source);
+                            lib=lib&&read("chip_fmalgorithm")==7&&std::string(obs_data_get_string(persisted,"chip_import_origin")).find("Third")!=std::string::npos;
+                            obs_data_release(persisted);
+                        }
+                        if(browser)browser->close();events.qWait(30);
+                    }
+                    library->click();events.qWait(30);
+                    auto* reopened=dialog->findChild<QDialog*>("chipPatchLibrary");
+                    if(reopened){
+                        auto* list=reopened->findChild<QListWidget*>("chipLibraryList");
+                        auto* only=reopened->findChild<QCheckBox*>("chipLibraryFavoritesOnly");
+                        lib=lib&&list&&only;
+                        if(list&&only){
+                            only->setChecked(true);lib=lib&&list->count()==1;
+                            auto* pathAgain=reopened->findChild<QLineEdit*>("chipLibraryPath");
+                            auto* importAgain=reopened->findChild<QPushButton*>("chipLibraryImport");
+                            auto* gameAgain=reopened->findChild<QLineEdit*>("chipLibraryGame");
+                            auto* categoryAgain=reopened->findChild<QLineEdit*>("chipLibraryCategory");
+                            lib=lib&&pathAgain&&importAgain&&gameAgain&&categoryAgain;
+                            if(pathAgain&&importAgain&&gameAgain&&categoryAgain){
+                                pathAgain->setText(bankDir.path());gameAgain->setText("Synthetic game");categoryAgain->setText("Bass");
+                                importAgain->click();lib=lib&&list->count()==1;
+                                QFile index(patchLibraryRoot.filePath("patches-v1.json"));
+                                if(index.open(QIODevice::ReadOnly)){
+                                    auto before=index.readAll();index.close();
+                                    lib=lib&&before.contains("other-game.opm")&&before.contains("original-test.opm")&&before.contains("Synthetic game");
+                                    if(index.open(QIODevice::WriteOnly)){index.write("{broken");index.close();}else lib=false;
+                                    importAgain->click();
+                                    if(index.open(QIODevice::ReadOnly)){lib=lib&&index.readAll()=="{broken";index.close();}else lib=false;
+                                }else lib=false;
+                            }
+                        }
+                        reopened->close();events.qWait(30);
+                    }else lib=false;
+                }
+                std::printf("CHIP_LIBRARY_UI pass=%d\n",lib);
+                imported=imported&&lib;
                 std::printf("CHIP_IMPORT_UI audio=%g pass=%d\n",sound,imported);
             }
             ok=ok&&imported;

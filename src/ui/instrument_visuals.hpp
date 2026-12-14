@@ -3,6 +3,8 @@
 #include "controls/signal_diagram.hpp"
 #include "controls/sample_canvas.hpp"
 #include "framework/dsp/chip_patch_import.hpp"
+#include "chip_patch_library_dialog.hpp"
+#include <QPointer>
 #include <obs-module.h>
 #include <QGroupBox>
 #include <QComboBox>
@@ -78,21 +80,35 @@ class InstrumentVisuals final:public QGroupBox{
         importEngine_=draft_.engine;importFile_=info.fileName();filterImports();
         importStatus_->setText(QString("%1 patches · choose one and stage it. No live changes yet.").arg(imported_.size()));
     }
-    void stageImport(){
-        if(importEngine_!=draft_.engine||importChoices_->currentIndex()<0)return;
-        const auto i=importChoices_->currentData().toInt();
-        if(i<0||size_t(i)>=imported_.size())return;
-        const auto& patch=imported_[size_t(i)];
+    QPointer<ui::ChipPatchLibraryDialog> libraryDialog_;
+    void stagePatch(const ImportedChipPatch& patch,const QString& origin){
         for(unsigned j=0;j<draft_.raw.size();++j){
             auto f=field(j);
             if(f==CS::FmAlgorithm||f==CS::FmFeedback||unsigned(f)>=unsigned(CS::Op1Multiple))
                 if(chip_setting_max(kind(draft_),f)>=0)draft_.raw[j]=patch.settings.values[unsigned(f)];
         }
-        draft_.importedFrom=(importFile_+" · "+QString::fromStdString(patch.name)+(patch.approximate?" [partial]":"")).toStdString();
+        draft_.importedFrom=origin.toStdString();
         sync();
         importStatus_->setText(patch.approximate?
             "Staged with omissions: LFO/AM, noise, slot mask or chip-specific fields. Apply to audition; edits remain available.":
             "Staged native register values. Apply to audition; edits remain available.");
+    }
+    void stageImport(){
+        if(importEngine_!=draft_.engine||importChoices_->currentIndex()<0)return;
+        const auto i=importChoices_->currentData().toInt();
+        if(i<0||size_t(i)>=imported_.size())return;
+        const auto& patch=imported_[size_t(i)];
+        stagePatch(patch,importFile_+" · "+QString::fromStdString(patch.name)+(patch.approximate?" [partial]":""));
+    }
+    void openLibrary(){
+        if(!valid(draft_)||!chip_import_supported(kind(draft_)))return;
+        if(libraryDialog_){libraryDialog_->show();libraryDialog_->raise();return;}
+        const auto target=draft_.engine;
+        libraryDialog_=new ui::ChipPatchLibraryDialog(kind(draft_),importPath_->text(),[this,target](const ImportedChipPatch& p,const QString& origin){
+            if(draft_.engine!=target)return false;
+            stagePatch(p,origin);return true;
+        },this);
+        libraryDialog_->show();
     }
     int logicalOperator_=0;
     unsigned slot()const{return unsigned(operator_->currentData().toInt());}
@@ -304,7 +320,9 @@ public:
         auto* layout=new QVBoxLayout(this);
         fm_=new QWidget(this);auto* f=new QVBoxLayout(fm_);f->setContentsMargins(0,0,0,0);f->setSpacing(8);
         importPanel_=new QWidget(fm_);auto* imports=new QVBoxLayout(importPanel_);imports->setContentsMargins(0,0,0,0);
-        auto* importTitle=new QLabel("Local FM patch bank");imports->addWidget(importTitle);
+        auto* titleRow=new QHBoxLayout;auto* importTitle=new QLabel("Local FM patch bank");titleRow->addWidget(importTitle);
+        titleRow->addStretch();auto* library=new QPushButton("Patch library…");library->setObjectName("visualChipLibrary");titleRow->addWidget(library);
+        imports->addLayout(titleRow);connect(library,&QPushButton::clicked,this,[this]{openLibrary();});
         auto* pathRow=new QHBoxLayout;importPath_=new QLineEdit;importPath_->setObjectName("visualImportPath");importPath_->setPlaceholderText("OPM, TFI or VGI file");
         auto* browse=new QPushButton("Browse…");auto* load=new QPushButton("Load");load->setObjectName("visualImportLoad");
         pathRow->addWidget(importPath_,1);pathRow->addWidget(browse);pathRow->addWidget(load);imports->addLayout(pathRow);
