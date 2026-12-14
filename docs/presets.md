@@ -1,6 +1,6 @@
 # Bundled graph presets
 
-Load from the Effect Builder's Presets tab, or import the plain graph JSON in examples/graphs. These are editable native effect chains, not external plugins. They use exposed normalized macros, including coordinated multi-parameter mappings. Audition first, adjust for the source, then select a target and Apply. Twenty of the 22 presets end with a full-wet sample-peak limiter, with a ceiling of -2 or -3 dBFS (Mastering Glue Bus allows -6 to -2 dBFS); this is not a true-peak limiter or a loudness normalization guarantee.
+Load from the Effect Builder's Presets tab, or import the plain graph JSON in examples/graphs. These are editable native effect chains, not external plugins. They use exposed normalized macros, including coordinated multi-parameter mappings. Audition first, adjust for the source, then select a target and Apply. Twenty-six of the 28 presets end with a full-wet sample-peak limiter, with a ceiling of -2 or -3 dBFS (Mastering Glue Bus allows -6 to -2 dBFS); this is not a true-peak limiter or a loudness normalization guarantee.
 
 | Preset | Processing and intended use | Exposed controls |
 | --- | --- | --- |
@@ -26,6 +26,14 @@ Load from the Effect Builder's Presets tab, or import the plain graph JSON in ex
 | Neural Warmth Parallel | Recurrent GRU coloration and shelf EQ mixed with dry audio; 48 kHz only | Neural Input Drive, Parallel Warmth |
 | Glitch Stutter And Pitch | Beat repeat, retro pitch and spectral frequency shift with mid-band follower | Stutter Trigger, Retro Pitch, Frequency Shift |
 | Phase Cancel Resonator | All-pass and comb branch with negative weight and swept frequencies | Phase Sweep, Resonance & Comb |
+| Pocket Choir | Parallel spectral octave-down and fifth-up voices with aligned dry path and reverb; 1024 samples fixed latency | Choir level, Upper interval, Room |
+| Afterimage | Band-limited parallel ping-pong echo with input-envelope ducking | Echo bloom, Echo trails, Echo spacing |
+| Clockwork Gate | Compound free-running formula LFO shapes gain while a second LFO opens the filter; small room | Gate opening, Tone motion, Room |
+| Rubber Orbit | Eight-stage phaser, flanger and treble-responsive phaser center | Orbit center, Elastic motion, Resonance, Flange blend |
+| Bass Translator | Parallel low-band soft clipping with band-limited harmonic return mixed with dry signal | Harmonic layer, Harmonic drive, Harmonic tone |
+| Soft Focus | Transient softening, two dynamic EQ bands and a high shelf for gentle tone shaping | Transient softness, Harshness reduction, Air |
+
+Pocket Choir uses fixed chromatic pitch offsets, not key-aware harmonization. Clockwork Gate is free-running, not transport synchronized. Afterimage's echo level follows the original input envelope; it is not external sidechaining. Bass Translator adds filtered harmonic content rather than reconstructing missing fundamentals. Soft Focus is not a noise remover. These recipes support mono and stereo at 44.1, 48 and 96 kHz in the native regression; audition against the intended source before use.
 
 Vocal De Esser is a threshold-based dynamic band cut, not speech recognition. Tune its 4–9 kHz frequency control and threshold to the voice and input level; it can also react to other loud sounds in that band. Voice Foundation's expander requires appropriately set thresholds and release time; sustained background sound may not be attenuated. Spectral Dream is an artistic effect with 1024 samples of known algorithmic latency, not a voice-restoration tool. Tape Echo's time changes can move pitch during adjustment. The reactive presets use local envelope, LFO or band-energy analysis, with no dependency on Sight/Sound or LADSPA.
 

@@ -1,3 +1,17 @@
+## Creative graph preset follow-up (2026-12-14)
+
+Six new portable native graph recipes: Pocket Choir, Afterimage, Clockwork Gate,
+Rubber Orbit, Bass Translator and Soft Focus. Existing 22 recipes unchanged.
+Inventory regression failed on precisely the six missing assets before authoring;
+after authoring, the actual native graph preset test passed for all 28.
+Focused Linux integration: 7/7 including Builder, Audition, storage and catalog
+fixtures. Staged CMake install on Windows storage contains 28 byte-identical
+graph JSON files. No processing code or persisted schema change.
+No live installation, push, subjective listening, or new full 134-test run.
+See [preset guide](docs/presets.md) for controls and limitations.
+
+---
+
 ## Latest checkpoint — factory presets and property safety (2026-12-14)
 
 Installed and locally committed the factory preset expansion (`b82327c`)

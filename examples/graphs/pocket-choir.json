@@ -1,0 +1,158 @@
+{
+  "schema": 1,
+  "nodes": [
+    {
+      "effect": "native:hyperdsp_spectral_filter:4",
+      "params": {
+        "pitch": -12,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": -1,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_spectral_filter:4",
+      "params": {
+        "pitch": 7,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": -1,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "effect": "gain",
+      "params": {
+        "gain_db": -8
+      },
+      "inputs": [
+        {
+          "source": 0,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "effect": "gain",
+      "params": {
+        "gain_db": -8
+      },
+      "inputs": [
+        {
+          "source": 1,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "effect": "gain",
+      "params": {
+        "gain_db": 0
+      },
+      "inputs": [
+        {
+          "source": -1,
+          "weight": 0.82
+        },
+        {
+          "source": 2,
+          "weight": 0.6
+        },
+        {
+          "source": 3,
+          "weight": 0.6
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_space_filter:2",
+      "params": {
+        "predelay": 18,
+        "decay": 1.5,
+        "damping": 0.55,
+        "mix": 0.15
+      },
+      "inputs": [
+        {
+          "source": 4,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_dynamics_filter:4",
+      "params": {
+        "threshold": -2,
+        "release": 80,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": 5,
+          "weight": 1
+        }
+      ]
+    }
+  ],
+  "output": 6,
+  "controls": [
+    {
+      "id": "pc_choir",
+      "name": "Choir level",
+      "default": 0.55,
+      "bindings": [
+        {
+          "node": 2,
+          "parameter": "gain_db",
+          "low": -24,
+          "high": 0
+        },
+        {
+          "node": 3,
+          "parameter": "gain_db",
+          "low": -24,
+          "high": 0
+        }
+      ]
+    },
+    {
+      "id": "pc_interval",
+      "name": "Upper interval",
+      "default": 0.0,
+      "bindings": [
+        {
+          "node": 1,
+          "parameter": "pitch",
+          "low": 7,
+          "high": 12
+        }
+      ]
+    },
+    {
+      "id": "pc_room",
+      "name": "Room",
+      "default": 0.35,
+      "bindings": [
+        {
+          "node": 5,
+          "parameter": "mix",
+          "low": 0,
+          "high": 0.5
+        },
+        {
+          "node": 5,
+          "parameter": "decay",
+          "low": 0.4,
+          "high": 3.2
+        }
+      ]
+    }
+  ]
+}

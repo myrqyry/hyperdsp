@@ -1,0 +1,139 @@
+{
+  "schema": 1,
+  "nodes": [
+    {
+      "effect": "native:hyperdsp_transient_filter:1",
+      "params": {
+        "attack_db": -3,
+        "sustain_db": 1,
+        "attack_ms": 12,
+        "sustain_ms": 140,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": -1,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_dynamic_eq_filter:1",
+      "params": {
+        "frequency": 2400,
+        "q": 0.9,
+        "threshold": -37,
+        "ratio": 3,
+        "range_db": -4,
+        "attack_ms": 6,
+        "release_ms": 120
+      },
+      "inputs": [
+        {
+          "source": 0,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_dynamic_eq_filter:1",
+      "params": {
+        "frequency": 6500,
+        "q": 2,
+        "threshold": -40,
+        "ratio": 4,
+        "range_db": -4,
+        "attack_ms": 2,
+        "release_ms": 100
+      },
+      "inputs": [
+        {
+          "source": 1,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_native_filter:7",
+      "params": {
+        "frequency": 8500,
+        "gain_db": -2,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": 2,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_dynamics_filter:4",
+      "params": {
+        "threshold": -2,
+        "release": 80,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": 3,
+          "weight": 1
+        }
+      ]
+    }
+  ],
+  "output": 4,
+  "controls": [
+    {
+      "id": "sf_softness",
+      "name": "Transient softness",
+      "default": 0.35,
+      "bindings": [
+        {
+          "node": 0,
+          "parameter": "attack_db",
+          "low": 0,
+          "high": -9
+        },
+        {
+          "node": 0,
+          "parameter": "sustain_db",
+          "low": 0,
+          "high": 2
+        }
+      ]
+    },
+    {
+      "id": "sf_harshness",
+      "name": "Harshness reduction",
+      "default": 0.45,
+      "bindings": [
+        {
+          "node": 1,
+          "parameter": "range_db",
+          "low": 0,
+          "high": -10
+        },
+        {
+          "node": 2,
+          "parameter": "range_db",
+          "low": 0,
+          "high": -9
+        }
+      ]
+    },
+    {
+      "id": "sf_air",
+      "name": "Air",
+      "default": 0.5,
+      "bindings": [
+        {
+          "node": 3,
+          "parameter": "gain_db",
+          "low": -5,
+          "high": 4
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,130 @@
+{
+  "schema": 1,
+  "nodes": [
+    {
+      "effect": "native:hyperdsp_space_filter:1",
+      "params": {
+        "center": 900,
+        "depth": 1.8,
+        "rate_hz": 0.4,
+        "feedback": 0.36,
+        "stages": 8,
+        "mix": 0.55
+      },
+      "inputs": [
+        {
+          "source": -1,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_time_filter:4",
+      "params": {
+        "delay_ms": 3,
+        "depth_ms": 1.2,
+        "rate_hz": 0.23,
+        "feedback": 0.32,
+        "stereo": 0.8,
+        "mix": 0.4
+      },
+      "inputs": [
+        {
+          "source": 0,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_dynamics_filter:4",
+      "params": {
+        "threshold": -2,
+        "release": 80,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": 1,
+          "weight": 1
+        }
+      ]
+    }
+  ],
+  "output": 2,
+  "controls": [
+    {
+      "id": "ro_center",
+      "name": "Orbit center",
+      "default": 0.32,
+      "bindings": [
+        {
+          "node": 0,
+          "parameter": "center",
+          "low": 240,
+          "high": 3800
+        }
+      ]
+    },
+    {
+      "id": "ro_motion",
+      "name": "Elastic motion",
+      "default": 0.45,
+      "bindings": [
+        {
+          "node": 0,
+          "parameter": "depth",
+          "low": 0.25,
+          "high": 3.2
+        },
+        {
+          "node": 1,
+          "parameter": "depth_ms",
+          "low": 0.1,
+          "high": 2.4
+        }
+      ]
+    },
+    {
+      "id": "ro_resonance",
+      "name": "Resonance",
+      "default": 0.45,
+      "bindings": [
+        {
+          "node": 0,
+          "parameter": "feedback",
+          "low": 0.02,
+          "high": 0.7
+        },
+        {
+          "node": 1,
+          "parameter": "feedback",
+          "low": 0.02,
+          "high": 0.68
+        }
+      ]
+    },
+    {
+      "id": "ro_mix",
+      "name": "Flange blend",
+      "default": 0.45,
+      "bindings": [
+        {
+          "node": 1,
+          "parameter": "mix",
+          "low": 0,
+          "high": 0.8
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "control": "ro_center",
+      "source": 5,
+      "amount": 0.48,
+      "attack": 12,
+      "release": 180,
+      "sensitivity": 12
+    }
+  ]
+}

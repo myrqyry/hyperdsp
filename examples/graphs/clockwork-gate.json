@@ -1,0 +1,117 @@
+{
+  "schema": 1,
+  "nodes": [
+    {
+      "effect": "gain",
+      "params": {
+        "gain_db": -6
+      },
+      "inputs": [
+        {
+          "source": -1,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_native_filter:1",
+      "params": {
+        "frequency": 4500,
+        "q": 0.8
+      },
+      "inputs": [
+        {
+          "source": 0,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_space_filter:2",
+      "params": {
+        "decay": 0.65,
+        "damping": 0.68,
+        "mix": 0.14
+      },
+      "inputs": [
+        {
+          "source": 1,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_dynamics_filter:4",
+      "params": {
+        "threshold": -2,
+        "release": 80,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": 2,
+          "weight": 1
+        }
+      ]
+    }
+  ],
+  "output": 3,
+  "controls": [
+    {
+      "id": "cg_pulse",
+      "name": "Gate opening",
+      "default": 0.55,
+      "bindings": [
+        {
+          "node": 0,
+          "parameter": "gain_db",
+          "low": -24,
+          "high": 0
+        }
+      ]
+    },
+    {
+      "id": "cg_tone",
+      "name": "Tone motion",
+      "default": 0.5,
+      "bindings": [
+        {
+          "node": 1,
+          "parameter": "frequency",
+          "low": 550,
+          "high": 10500
+        }
+      ]
+    },
+    {
+      "id": "cg_space",
+      "name": "Room",
+      "default": 0.3,
+      "bindings": [
+        {
+          "node": 2,
+          "parameter": "mix",
+          "low": 0,
+          "high": 0.4
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "control": "cg_pulse",
+      "source": 1,
+      "shape": 4,
+      "formula": "0.65*cos(8*pi*p)+0.35*cos(14*pi*p)",
+      "rate": 1.25,
+      "amount": 0.48
+    },
+    {
+      "control": "cg_tone",
+      "source": 1,
+      "shape": 1,
+      "rate": 0.7,
+      "amount": 0.28
+    }
+  ]
+}

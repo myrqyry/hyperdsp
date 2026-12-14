@@ -1,0 +1,139 @@
+{
+  "schema": 1,
+  "nodes": [
+    {
+      "effect": "native:hyperdsp_native_filter:2",
+      "params": {
+        "frequency": 220,
+        "stages": 1
+      },
+      "inputs": [
+        {
+          "source": -1,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_native_filter:1",
+      "params": {
+        "frequency": 4300
+      },
+      "inputs": [
+        {
+          "source": 0,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_time_filter:2",
+      "params": {
+        "delay_ms": 280,
+        "feedback": 0.46,
+        "damping": 0.52,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": 1,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "effect": "gain",
+      "params": {
+        "gain_db": -8
+      },
+      "inputs": [
+        {
+          "source": 2,
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "effect": "gain",
+      "params": {
+        "gain_db": 0
+      },
+      "inputs": [
+        {
+          "source": -1,
+          "weight": 0.85
+        },
+        {
+          "source": 3,
+          "weight": 0.7
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_dynamics_filter:4",
+      "params": {
+        "threshold": -2,
+        "release": 80,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": 4,
+          "weight": 1
+        }
+      ]
+    }
+  ],
+  "output": 5,
+  "controls": [
+    {
+      "id": "ai_tail",
+      "name": "Echo bloom",
+      "default": 0.78,
+      "bindings": [
+        {
+          "node": 3,
+          "parameter": "gain_db",
+          "low": -24,
+          "high": 0
+        }
+      ]
+    },
+    {
+      "id": "ai_feedback",
+      "name": "Echo trails",
+      "default": 0.45,
+      "bindings": [
+        {
+          "node": 2,
+          "parameter": "feedback",
+          "low": 0.16,
+          "high": 0.76
+        }
+      ]
+    },
+    {
+      "id": "ai_time",
+      "name": "Echo spacing",
+      "default": 0.35,
+      "bindings": [
+        {
+          "node": 2,
+          "parameter": "delay_ms",
+          "low": 90,
+          "high": 630
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "control": "ai_tail",
+      "source": 2,
+      "amount": -0.72,
+      "attack": 5,
+      "release": 260,
+      "sensitivity": 12
+    }
+  ]
+}
