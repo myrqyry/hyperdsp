@@ -78,7 +78,7 @@ register-quantized, not a melodic oscillator. YM2149 noise period is shared
 across its channels; SN76489 has three tone voices and one noise voice. These are original register
 patches, not commercial preset banks. MIDI program changes map modulo the selected chip bank size; the initial
 preset applies to all 16 logical MIDI channels. Existing preset IDs 0–3
-remain compatible. Programs are stored with each allocated voice so a
+remain compatible. Expanded banks append entries, preserving in-range saved program indices; MIDI program numbers beyond the former bank size can now map differently. Programs are stored with each allocated voice so a
 program change on a channel affects subsequent notes, not held notes.
 Use the existing OBS MIDI procedures, Audition, Panic and optional ALSA
 input. Note-on/off, velocity, 2-semitone pitch bend, sustain, volume,
@@ -129,17 +129,17 @@ are necessary.
 
 ## Instrument libraries
 
-36 selectable modes expose 402 chip/preset combinations (258 new entries
-beyond the original four per mode). These are not 402 unique
+36 selectable modes expose 441 chip/preset combinations (297 entries
+beyond the original four per mode). These are not 441 unique
 patch designs: compatible chips share register recipes; OPLL variants
 use their own existing instrument tables.
 
 | Family | Entries per mode | New examples |
 |---|---:|---|
-| OPN/OPM/OPZ | 12 | Rubber Bass, Glass Keys, Electric Piano, Arcade Brass, Digital Organ, Soft Pad, Metal Pluck, Hollow Lead |
-| OPL | 12 | DOS Keys, Arcade Organ, FM Guitar, Analog Brass, Glass Bell, Reed Lead, Soft Organ, Crunch Bass |
+| OPN/OPM/OPZ | 14 | Rubber Bass, Glass Keys, Electric Piano, Arcade Brass, Digital Organ, Soft Pad, Metal Pluck, Hollow Lead, Parallel Bell Choir, Dual-Stack FM Clav |
+| OPL | 13 | DOS Keys, Arcade Organ, FM Guitar, Analog Brass, Glass Bell, Reed Lead, Soft Organ, Crunch Bass, Additive Chime |
 | OPLL/VRC7 | 16 | Shared custom instrument plus all 15 core-specific instrument table selections |
-| SID | 12 | Narrow Pulse Bass, Wide Pulse Lead, Triangle Pluck, Slow Saw Pad, Pulse Keys, Noise Burst, Soft Triangle, Bright Saw Bass |
+| SID | 15 | Narrow Pulse Bass, Wide Pulse Lead, Triangle Pluck, Slow Saw Pad, Pulse Keys, Noise Burst, Soft Triangle, Bright Saw Bass, Acid Filtered Saw, Bandpass Hollow Lead, Notch Space Pad |
 | NES/GB | 8 | Pulse/level/wave combinations and dedicated noise-channel selections |
 | PC Engine | 10 | Wave/level variations and two noise selections |
 | SCC/N163 | 8 | Four original wave shapes and four quieter variations |
@@ -475,7 +475,7 @@ kernels instrumented and unchanged core objects reused.
 
 ### Register editor and instrument bank qualification
 
-The standalone fixture renders all 402 chip/program pairs, verifies
+The standalone fixture renders all 441 chip/program pairs, verifies
 identical constructor-selected and MIDI-program-selected audio across
 1/317-sample blocks, nonzero RMS, and rejects exact duplicate new entries
 at the test note. This is numerical distinction, not listening-based

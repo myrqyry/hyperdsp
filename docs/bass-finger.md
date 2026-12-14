@@ -7,7 +7,7 @@ emulator. The stable engine ID is 1000, outside the current chip IDs.
 Existing explicit saved chip engines and presets remain unchanged. Bass Finger is the default for new MIDI Instrument sources. Enable Show advanced preset overrides to reveal the groups below; labels show the selected recipe values without materializing overrides.
 
 Six original recipe presets: Finger Bass, Round Sub, Pick Attack,
-Warm Motown, Driven Bass and Soft Fretless. Names describe intended
+Warm Motown, Driven Bass and Soft Fretless. Three additional recipes append Palm Mute Thump, Slap Clank and Synth Sub Lock without renumbering the original six. Names describe intended
 timbres, not measured instrument replicas. The synth uses a triangle
 and a sine sub one octave lower, dynamic low-pass filtering, ADSR,
 compression, three EQ bands and deterministic finger noise/humanization.
@@ -45,7 +45,7 @@ changes needed when switching an existing instrument.
 
 ## Evidence
 
-Standalone core: six presets at each of 8, 44.1, 48 and 96 kHz,
+Standalone core: nine presets at each of 8, 44.1, 48 and 96 kHz,
 constructor and Program Change exact sample parity with 1/317-sample
 partitions, nonzero finite output, distinct preset waveforms, register
 override effect, sustain/release, panic, channel isolation, note

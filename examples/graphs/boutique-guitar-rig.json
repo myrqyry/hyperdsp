@@ -1,0 +1,155 @@
+{
+  "schema": 1,
+  "nodes": [
+    {
+      "effect": "native:hyperdsp_pedal_filter:8",
+      "params": {
+        "amount": 0.35,
+        "tone": 0.55,
+        "expression": 0.45,
+        "bpm": 120,
+        "mix": 0.6
+      },
+      "inputs": [
+        {
+          "source": -1,
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_pedal_filter:1",
+      "params": {
+        "amount": 0.45,
+        "tone": 0.58,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": 0,
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_amp_filter:2",
+      "params": {
+        "drive": 11,
+        "bass": 0.52,
+        "mid": 0.62,
+        "treble": 0.58,
+        "presence": 0.55,
+        "power_drive": 2,
+        "output_db": -6,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": 1,
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_time_filter:3",
+      "params": {
+        "delay_ms": 14,
+        "depth_ms": 2.8,
+        "rate_hz": 0.45,
+        "stereo": 0.9,
+        "mix": 0.25
+      },
+      "inputs": [
+        {
+          "source": 2,
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_space_filter:2",
+      "params": {
+        "predelay": 12,
+        "decay": 1.35,
+        "damping": 0.45,
+        "size": 0.85,
+        "width": 0.8,
+        "mix": 0.22
+      },
+      "inputs": [
+        {
+          "source": 3,
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_dynamics_filter:4",
+      "params": {
+        "threshold": -2,
+        "release": 80,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": 4,
+          "weight": 1.0
+        }
+      ]
+    }
+  ],
+  "output": 5,
+  "controls": [
+    {
+      "id": "rig_gain",
+      "name": "Rig Gain",
+      "default": 0.45,
+      "bindings": [
+        {
+          "node": 1,
+          "parameter": "amount",
+          "low": 0.15,
+          "high": 0.85
+        },
+        {
+          "node": 2,
+          "parameter": "drive",
+          "low": 4,
+          "high": 22
+        }
+      ]
+    },
+    {
+      "id": "wah_mix",
+      "name": "Performance Wah",
+      "default": 0.4,
+      "bindings": [
+        {
+          "node": 0,
+          "parameter": "mix",
+          "low": 0,
+          "high": 1
+        }
+      ]
+    },
+    {
+      "id": "rig_space",
+      "name": "Chorus & Reverb",
+      "default": 0.35,
+      "bindings": [
+        {
+          "node": 3,
+          "parameter": "mix",
+          "low": 0,
+          "high": 0.55
+        },
+        {
+          "node": 4,
+          "parameter": "mix",
+          "low": 0,
+          "high": 0.5
+        }
+      ]
+    }
+  ]
+}

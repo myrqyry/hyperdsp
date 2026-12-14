@@ -45,7 +45,7 @@ int main(int argc,char**argv){
     auto* presets=obs_properties_get(props,"bass_preset");
     auto* tone=obs_properties_get(props,"bass_tone");auto* chip=obs_properties_get(props,"chip_preset");
     auto* mono=obs_properties_get(props,"chip_mono");
-    ok=ok&&mono&&!obs_property_visible(mono)&&presets&&obs_property_visible(presets)&&obs_property_list_item_count(presets)==6&&tone&&!obs_property_visible(tone)&&chip&&!obs_property_visible(chip);
+    ok=ok&&mono&&!obs_property_visible(mono)&&presets&&obs_property_visible(presets)&&obs_property_list_item_count(presets)==9&&tone&&!obs_property_visible(tone)&&chip&&!obs_property_visible(chip);
     obs_data_set_bool(s,"show_register_overrides",true);obs_properties_apply_settings(props,s);
     ok=ok&&obs_property_visible(tone)&&std::string(obs_property_description(tone)).find("0.38")!=std::string::npos;
     obs_data_set_int(s,"bass_preset",1);
@@ -73,7 +73,7 @@ int main(int argc,char**argv){
     for(unsigned i=0;i<100&&!refreshes;++i)std::this_thread::sleep_for(10ms);
     ok=ok&&refreshes>0;
     signal_handler_disconnect(signals,"update_properties",refresh,&refreshes);
-    for(unsigned p=0;p<6;++p){
+    for(unsigned p=0;p<9;++p){
         obs_data_set_int(s,"bass_preset",p);obs_source_update(source,s);
         bool ready=wait_ready();bool admitted=ready&&midi(0x90,45,110);
         double energy=measure(350);

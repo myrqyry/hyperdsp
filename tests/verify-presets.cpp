@@ -23,7 +23,7 @@ int main(int argc,char** argv){
     auto* source=obs_source_create("preset_test_source","Preset test",nullptr,nullptr);
     auto* filter=obs_source_create_private("hyperdsp_graph_filter","Graph",nullptr);
     obs_source_filter_add(source,filter);
-    std::set<std::string> expected={"parallel-color","vowel-space","voice-foundation","parallel-punch","radio-transmission","tape-echo","envelope-wah","rhythmic-pulse","spectral-dream","stereo-chorus","vocal-de-esser","stream-leveler"};
+    std::set<std::string> expected={"parallel-color","vowel-space","voice-foundation","parallel-punch","radio-transmission","tape-echo","envelope-wah","rhythmic-pulse","spectral-dream","stereo-chorus","vocal-de-esser","stream-leveler","broadcast-voice-channel","parallel-drum-smash","formula-acid-formant","spectral-shimmer-freeze","boutique-guitar-rig","lofi-tape-and-crush","mastering-glue-bus","neural-warmth-parallel","glitch-stutter-and-pitch","phase-cancel-resonator"};
     bool ok=true;unsigned files=0;
     for(auto& entry:std::filesystem::directory_iterator(std::string(argv[2])+"/examples/graphs")){
         if(entry.path().extension()!=".json")continue;
@@ -35,7 +35,10 @@ int main(int argc,char** argv){
         pass=pass&&audition.ok&&audition.peak<=2;
         for(unsigned rate:{44100u,48000u,96000u})for(unsigned channels:{1u,2u}){
             auto engine=PreparedGraph::prepare(spec,rate,channels,error);
-            if(!engine){pass=false;continue;}
+            const bool restricted=(stem=="neural-warmth-parallel"&&rate!=48000)||
+                ((stem=="spectral-shimmer-freeze"||stem=="mastering-glue-bus")&&channels!=2);
+            if(restricted){pass=pass&&!engine;continue;}
+            if(!engine){std::cerr<<stem<<" "<<rate<<"/"<<channels<<": "<<error<<"\n";pass=false;continue;}
             std::array<std::array<float,256>,2> samples{};float* p[]={samples[0].data(),samples[1].data()};
             // Exercise default and all exposed controls at both endpoints.
             for(double value:{-1.,0.,1.}){
@@ -68,9 +71,12 @@ int main(int argc,char** argv){
                 std::array<std::array<float,256>,2> buf{};float* p[]={buf[0].data(),buf[1].data()};
                 for(unsigned block=0;block<256;++block){
                     for(unsigned j=0;j<256;++j){
-                        double n=block*256+j,amp=block<48?.5:.012;
+                        // A stereo width control needs actual side information;
+                        // a limiter ceiling needs a signal reaching its threshold.
+                        const bool mastering=stem=="mastering-glue-bus";
+                        const double n=block*256+j,amp=block<48?(mastering&&control.id=="ceiling"?1.6:.5):.012;
                         float x=float(amp*(.45*std::sin(2*std::numbers::pi*180*n/48000)+.35*std::sin(2*std::numbers::pi*1100*n/48000)+.2*std::sin(2*std::numbers::pi*6500*n/48000)));
-                        buf[0][j]=x;buf[1][j]=x;
+                        buf[0][j]=x;buf[1][j]=mastering&&control.id=="width"?float(.3*x+.2*std::sin(2*std::numbers::pi*770*n/48000)):x;
                     }
                     engine->process(p,2,256);
                     result.insert(result.end(),buf[0].begin(),buf[0].end());

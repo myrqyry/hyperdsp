@@ -53,7 +53,9 @@ int main(int argc,char**argv){
         auto* p=obs_source_properties(source);obs_properties_apply_settings(p,s);
         auto* bank=obs_properties_get(p,"chip_preset");
         unsigned expected=engine==0?0:engine>=27&&engine<=30?16:
-            engine<=15||engine>=21&&engine<=24||engine==31?12:engine==20?10:8;
+            engine>=21&&engine<=24?15:
+            engine==3||(engine>=7&&engine<=10)?13:
+            engine<=15||engine==31?14:engine==20?10:8;
         auto* mono=obs_properties_get(p,"chip_mono");
         bool passed=bank&&obs_property_list_item_count(bank)==expected&&mono&&obs_property_visible(mono)==(engine>0);
         for(const auto &e:settings_checks)if(e.engine==engine){

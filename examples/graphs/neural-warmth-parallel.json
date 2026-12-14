@@ -1,0 +1,104 @@
+{
+  "schema": 1,
+  "nodes": [
+    {
+      "effect": "native:hyperdsp_neural_filter:2",
+      "params": {
+        "input_db": 3,
+        "mix": 1,
+        "output_db": -1.5
+      },
+      "inputs": [
+        {
+          "source": -1,
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_native_filter:7",
+      "params": {
+        "frequency": 6000,
+        "gain_db": 2.5,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": 0,
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "effect": "gain",
+      "params": {
+        "gain_db": -3
+      },
+      "inputs": [
+        {
+          "source": 1,
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "effect": "gain",
+      "params": {
+        "gain_db": 0
+      },
+      "inputs": [
+        {
+          "source": -1,
+          "weight": 0.7
+        },
+        {
+          "source": 2,
+          "weight": 0.5
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_dynamics_filter:4",
+      "params": {
+        "threshold": -2,
+        "release": 80,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": 3,
+          "weight": 1.0
+        }
+      ]
+    }
+  ],
+  "output": 4,
+  "controls": [
+    {
+      "id": "neural_drive",
+      "name": "Neural Input Drive",
+      "default": 0.45,
+      "bindings": [
+        {
+          "node": 0,
+          "parameter": "input_db",
+          "low": -6,
+          "high": 12
+        }
+      ]
+    },
+    {
+      "id": "neural_blend",
+      "name": "Parallel Warmth",
+      "default": 0.65,
+      "bindings": [
+        {
+          "node": 2,
+          "parameter": "gain_db",
+          "low": -24,
+          "high": 3
+        }
+      ]
+    }
+  ]
+}

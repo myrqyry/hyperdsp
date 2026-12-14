@@ -308,6 +308,7 @@ int main(){
         ChipSettings bounds;bounds.set(ChipSetting::Op1Attack,999);
         if(bounds.get(ChipKind::YM2612,ChipSetting::Op1Attack,0)!=31||bounds.get(ChipKind::OPL3,ChipSetting::Op1Attack,0)!=15||bounds.get(ChipKind::SID6581,ChipSetting::Op1Attack,3)!=3)return 68;
     }
+    if(std::size(bank_sid)!=15||std::size(bank_fm4)!=14||std::size(bank_opl)!=13)return 72;
     unsigned entries=0;
     for(unsigned i=0;i<chip_count;++i){
         auto k=ChipKind(i);auto bank=chip_presets(k);

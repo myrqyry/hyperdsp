@@ -1,0 +1,133 @@
+{
+  "schema": 1,
+  "nodes": [
+    {
+      "effect": "native:mic_modeler_filter:1",
+      "params": {
+        "vibe": 0.5,
+        "resonance": 0.707
+      },
+      "inputs": [
+        {
+          "source": -1,
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_native_filter:2",
+      "params": {
+        "frequency": 85,
+        "stages": 2,
+        "alignment": 1,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": 0,
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_dynamic_eq_filter:1",
+      "params": {
+        "frequency": 6500,
+        "q": 3,
+        "threshold": -24,
+        "ratio": 4,
+        "range_db": -6,
+        "knee": 3,
+        "attack_ms": 1.5,
+        "release_ms": 60,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": 1,
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_dynamics_filter:1",
+      "params": {
+        "threshold": -18,
+        "ratio": 3.2,
+        "knee": 6,
+        "attack": 8,
+        "release": 110,
+        "makeup": 3.5,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": 2,
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_dynamics_filter:4",
+      "params": {
+        "threshold": -2,
+        "release": 80,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": 3,
+          "weight": 1.0
+        }
+      ]
+    }
+  ],
+  "output": 4,
+  "controls": [
+    {
+      "id": "presence",
+      "name": "Presence Sweep",
+      "default": 0.5,
+      "bindings": [
+        {
+          "node": 0,
+          "parameter": "vibe",
+          "low": 0.35,
+          "high": 0.65
+        }
+      ]
+    },
+    {
+      "id": "de_ess",
+      "name": "De-Esser Depth",
+      "default": 0.5,
+      "bindings": [
+        {
+          "node": 2,
+          "parameter": "range_db",
+          "low": 0,
+          "high": -12
+        }
+      ]
+    },
+    {
+      "id": "punch",
+      "name": "Compression Punch",
+      "default": 0.45,
+      "bindings": [
+        {
+          "node": 3,
+          "parameter": "threshold",
+          "low": -10,
+          "high": -28
+        },
+        {
+          "node": 3,
+          "parameter": "makeup",
+          "low": 0,
+          "high": 7
+        }
+      ]
+    }
+  ]
+}

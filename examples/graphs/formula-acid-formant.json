@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "nodes": [
+    {
+      "effect": "native:hyperdsp_formant_filter:1",
+      "params": {
+        "from": 0,
+        "to": 2,
+        "morph": 0.5,
+        "shift": 0,
+        "width": 0.85,
+        "mix": 0.85
+      },
+      "inputs": [
+        {
+          "source": -1,
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_color_filter:6",
+      "params": {
+        "drive": 6,
+        "oversample": 2,
+        "mix": 0.8,
+        "output_db": -2
+      },
+      "inputs": [
+        {
+          "source": 0,
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_time_filter:2",
+      "params": {
+        "delay_ms": 375,
+        "feedback": 0.42,
+        "damping": 0.35,
+        "retime_mode": 0,
+        "tempo_division": 0,
+        "mix": 0.32
+      },
+      "inputs": [
+        {
+          "source": 1,
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_dynamics_filter:4",
+      "params": {
+        "threshold": -2,
+        "release": 80,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": 2,
+          "weight": 1.0
+        }
+      ]
+    }
+  ],
+  "output": 3,
+  "controls": [
+    {
+      "id": "vowel_morph",
+      "name": "Vowel Morph",
+      "default": 0.5,
+      "bindings": [
+        {
+          "node": 0,
+          "parameter": "morph",
+          "low": 0,
+          "high": 1
+        }
+      ]
+    },
+    {
+      "id": "fold_drive",
+      "name": "Wavefold Drive",
+      "default": 0.3,
+      "bindings": [
+        {
+          "node": 1,
+          "parameter": "drive",
+          "low": 0,
+          "high": 20
+        }
+      ]
+    },
+    {
+      "id": "echo_mix",
+      "name": "Ping-Pong Mix",
+      "default": 0.32,
+      "bindings": [
+        {
+          "node": 2,
+          "parameter": "mix",
+          "low": 0,
+          "high": 0.7
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "control": "vowel_morph",
+      "source": 1,
+      "shape": 4,
+      "rate": 0.35,
+      "amount": 0.48,
+      "formula": "sin(2*pi*p)^3"
+    },
+    {
+      "control": "fold_drive",
+      "source": 3,
+      "amount": 0.65,
+      "attack": 8,
+      "release": 140,
+      "sensitivity": 6
+    }
+  ]
+}

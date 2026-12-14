@@ -327,3 +327,28 @@ refreshes outside the native property-edit stack. The OBS 32 frontend
 can synchronously reload on its own UI thread; the OBS UI-task API with
 AutoConnection is not inherently deferred. Host-level defensive queuing
 in both source and filter dialogs remains a separate integration task.
+
+
+## Factory preset expansion qualification (2026-12-14)
+
+Preserved all 12 previous bundled graph files byte-for-byte and appended ten
+new graphs, three Bass Finger programs and six chip-family register recipes.
+Factory bank indices within the previous ranges are unchanged. New graphs
+use the existing native graph loader and full-wet sample-peak limiters
+consistent with the prior shipped library. Neural Warmth Parallel requires
+48 kHz; Mastering Glue Bus and Spectral Shimmer Freeze require stereo.
+
+Inventory regression was red on the previous build (missing ten graphs,
+three bass programs, six chip recipes). The expanded native graph fixture
+passed all 22 graphs, with actual preparation, audition, macro endpoint
+renders, reactive controls, audio capture and production OBS apply. The
+mastering width probe uses unequal stereo channels and its ceiling probe
+uses a sufficiently loud signal. All nine bass programs rendered at four
+rates; chip core rendered 441 chip/program combinations with distinct
+audible sample output. The native OBS source selector/capture tests passed.
+Full rebuild and Linux CTest: 134/134 passed. CMake staged package contained
+all 22 graphs, original twelve identical to the installed library. Local
+installation added only the ten new graph files and atomically replaced the
+module, preserving a rollback binary. The installed binary and installed
+graph directory passed the same production graph fixture (22/22).
+No physical listening or Windows/macOS runtime qualification is claimed.

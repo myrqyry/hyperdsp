@@ -16,13 +16,16 @@ struct BassSettings {
     bool operator==(const BassSettings&)const=default;
 };
 struct BassPreset {const char* name;BassSettings settings;};
-inline constexpr std::array<BassPreset,6> bass_presets{{
+inline constexpr std::array<BassPreset,9> bass_presets{{
     {"Finger Bass",{.38f,3,120,.75f,.15f,0,.5f,.5f,.5f,.10f,.04f}},
     {"Round Sub",{.12f,7,180,.65f,.25f,0,.75f,.30f,.25f,0,.02f}},
     {"Pick Attack",{.9f,1,70,.95f,.2f,.12f,.48f,.7f,.75f,.65f,.10f}},
     {"Warm Motown",{.27f,4,150,.8f,.4f,.08f,.65f,.57f,.3f,.18f,.12f}},
     {"Driven Bass",{.65f,2,95,.8f,.45f,.65f,.55f,.68f,.60f,.12f,.05f}},
-    {"Soft Fretless",{.32f,28,220,.85f,.12f,.02f,.58f,.52f,.35f,.05f,.20f}}
+    {"Soft Fretless",{.32f,28,220,.85f,.12f,.02f,.58f,.52f,.35f,.05f,.20f}},
+    {"Palm Mute Thump",{.16f,2.5f,38,.70f,.35f,.04f,.72f,.42f,.18f,.04f,.06f}},
+    {"Slap Clank",{.96f,.5f,85,.98f,.30f,.28f,.70f,.22f,.88f,.80f,.08f}},
+    {"Synth Sub Lock",{.06f,2,140,.15f,.80f,.05f,.85f,.30f,.10f,0,0}}
 }};
 struct BassField{const char* key;const char* label;float BassSettings::*member;float min,max,step;};
 inline constexpr BassField bass_fields[]={

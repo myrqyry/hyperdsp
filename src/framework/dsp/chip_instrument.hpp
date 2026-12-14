@@ -197,6 +197,8 @@ inline constexpr ChipPreset bank_fm4[]={
     chip_preset("Soft Pad",0,{{CS::Op1Level,38},{CS::Op2Level,48},{CS::Op3Level,58},{CS::Op2Multiple,2},{CS::Op3Multiple,4},{CS::Op1Attack,13},{CS::Op2Attack,12},{CS::Op3Attack,12},{CS::Op4Attack,15},{CS::Op4Release,5}},100,false,-1),
     chip_preset("Metal Pluck",2,{{CS::FmFeedback,5},{CS::Op1Multiple,11},{CS::Op2Multiple,7},{CS::Op1Level,22},{CS::Op4Decay,22},{CS::Op4Sustain,12},{CS::Op4Release,13}},100,false,-1),
     chip_preset("Hollow Lead",3,{{CS::FmFeedback,1},{CS::Op1Multiple,3},{CS::Op1Level,24},{CS::Op2Level,16},{CS::Op4Release,8}},100,false,-1),
+    chip_preset("Parallel Bell Choir",2,{{CS::FmAlgorithm,5},{CS::FmFeedback,2},{CS::Op1Multiple,1},{CS::Op2Multiple,2},{CS::Op3Multiple,4},{CS::Op4Multiple,7},{CS::Op1Level,26},{CS::Op2Level,18},{CS::Op3Level,22},{CS::Op4Release,6}},100,false,-1),
+    chip_preset("Dual-Stack FM Clav",1,{{CS::FmAlgorithm,2},{CS::FmFeedback,6},{CS::Op1Multiple,1},{CS::Op2Multiple,3},{CS::Op1Level,16},{CS::Op2Level,24},{CS::Op4Decay,16},{CS::Op4Sustain,11},{CS::Op4Release,10}},100,false,-1),
 };
 inline constexpr ChipPreset bank_opl[]={
     chip_preset("Sine",0,{},100,false,-1),
@@ -211,6 +213,7 @@ inline constexpr ChipPreset bank_opl[]={
     chip_preset("Reed Lead",1,{{CS::FmFeedback,4},{CS::Op1Multiple,3},{CS::Op1Level,22}},100,false,-1),
     chip_preset("Soft Organ",0,{{CS::Op1Level,24},{CS::Op1Multiple,3},{CS::Op2Level,14}},100,false,-1),
     chip_preset("Crunch Bass",3,{{CS::FmFeedback,7},{CS::Op1Multiple,1},{CS::Op1Level,7},{CS::Op2Level,9}},100,false,-1),
+    chip_preset("Additive Chime",2,{{CS::FmAlgorithm,1},{CS::FmFeedback,4},{CS::Op1Multiple,5},{CS::Op2Multiple,1},{CS::Op1Level,14},{CS::Op2Decay,6},{CS::Op2Sustain,9},{CS::Op2Release,7}},100,false,-1),
 };
 inline constexpr ChipPreset bank_sid[]={
     chip_preset("Sawtooth",0,{},100,false,-1),
@@ -225,6 +228,9 @@ inline constexpr ChipPreset bank_sid[]={
     chip_preset("Noise Burst",3,{{CS::SidDecay,3},{CS::SidSustain,2},{CS::SidRelease,2}},100,false,-1),
     chip_preset("Soft Triangle",2,{{CS::SidAttack,4},{CS::SidRelease,7}},65,false,-1),
     chip_preset("Bright Saw Bass",0,{{CS::SidAttack,1},{CS::SidSustain,12},{CS::SidRelease,4}},100,false,-1),
+    chip_preset("Acid Filtered Saw",0,{{CS::SidWave,2},{CS::SidDecay,5},{CS::SidSustain,6},{CS::SidRelease,4},{CS::SidFilter,1},{CS::SidCutoff,620},{CS::SidResonance,12}},100,false,-1),
+    chip_preset("Bandpass Hollow Lead",1,{{CS::SidWave,6},{CS::SidPulse,1600},{CS::SidAttack,1},{CS::SidRelease,5},{CS::SidFilter,2},{CS::SidCutoff,1100},{CS::SidResonance,9}},100,false,-1),
+    chip_preset("Notch Space Pad",2,{{CS::SidWave,5},{CS::SidPulse,2048},{CS::SidAttack,8},{CS::SidDecay,6},{CS::SidSustain,10},{CS::SidRelease,9},{CS::SidFilter,5},{CS::SidCutoff,900},{CS::SidResonance,10}},100,false,-1),
 };
 inline constexpr ChipPreset bank_opll[]={
     chip_preset("Shared user sine",0,{},100,false,0),

@@ -1,0 +1,103 @@
+{
+  "schema": 1,
+  "nodes": [
+    {
+      "effect": "native:hyperdsp_multiband_filter:1",
+      "params": {
+        "low_hz": 220,
+        "high_hz": 2800,
+        "low_threshold": -18,
+        "low_ratio": 2.2,
+        "low_makeup": 1,
+        "mid_threshold": -16,
+        "mid_ratio": 2,
+        "mid_makeup": 0,
+        "high_threshold": -18,
+        "high_ratio": 2.5,
+        "high_makeup": 1.2,
+        "attack": 12,
+        "release": 140,
+        "knee": 6,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": -1,
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_stereo_filter:1",
+      "params": {
+        "width": 1.1,
+        "mid_db": 0,
+        "side_db": 0.5,
+        "balance": 0,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": 0,
+          "weight": 1.0
+        }
+      ]
+    },
+    {
+      "effect": "native:hyperdsp_dynamics_filter:4",
+      "params": {
+        "threshold": -2,
+        "release": 60,
+        "mix": 1
+      },
+      "inputs": [
+        {
+          "source": 1,
+          "weight": 1.0
+        }
+      ]
+    }
+  ],
+  "output": 2,
+  "controls": [
+    {
+      "id": "glue",
+      "name": "Multiband Glue",
+      "default": 0.5,
+      "bindings": [
+        {
+          "node": 0,
+          "parameter": "mix",
+          "low": 0,
+          "high": 1
+        }
+      ]
+    },
+    {
+      "id": "width",
+      "name": "Stereo Width",
+      "default": 0.55,
+      "bindings": [
+        {
+          "node": 1,
+          "parameter": "width",
+          "low": 0.6,
+          "high": 1.5
+        }
+      ]
+    },
+    {
+      "id": "ceiling",
+      "name": "Limiter Ceiling",
+      "default": 0.85,
+      "bindings": [
+        {
+          "node": 2,
+          "parameter": "threshold",
+          "low": -6,
+          "high": -2
+        }
+      ]
+    }
+  ]
+}

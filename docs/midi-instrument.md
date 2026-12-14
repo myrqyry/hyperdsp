@@ -101,7 +101,7 @@ hardware backends and SpectMorph independently.
 
 Select **Bass Finger (procedural electric bass)** in the same source. The
 shared worker, MIDI input, source procedures and audition/panic controls
-remain unchanged. See [Bass Finger](bass-finger.md) for the six presets,
+remain unchanged. See [Bass Finger](bass-finger.md) for the nine presets,
 parameters, MIDI semantics and limitations.
 
 ## CLAP synthesizers (Linux)
