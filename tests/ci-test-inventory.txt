@@ -40,6 +40,7 @@ fft
 filter-analysis
 formant
 formant-obs
+formula-curve
 graph-audition
 graph-controls
 graph-core
@@ -84,6 +85,7 @@ pad-svg
 pedal-core
 pedal-obs
 portable-discovery
+properties-refresh-obs
 reactive-source
 realtime-handoff
 realtime-snapshot
