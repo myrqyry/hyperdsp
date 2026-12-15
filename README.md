@@ -341,7 +341,7 @@ upstream kernels. Included in the standard build. See [Retro Space](docs/retro-s
 
 ### MIDI Instrument and external programmable DSP
 
-**HyperDSP MIDI Keyboard** is a native video source for a linked MIDI Instrument / Chip Lab, with configurable keys, live MIDI highlighting and mouse playing via OBS Interact. See [MIDI Instrument](docs/midi-instrument.md#midi-keyboard-video-source).
+**HyperDSP MIDI Keyboard** is a native video source, separate from the instrument's audio. Add both sources to an active scene, select the MIDI Instrument / Chip Lab in the keyboard properties, and right-click the keyboard → **Interact** to play or drag across the keys. Set octave range, height, MIDI channel, velocity and colors; incoming notes accepted by the linked instrument highlight the corresponding keys. The source is included without Qt or browser dependencies. See [MIDI Instrument](docs/midi-instrument.md#midi-keyboard-video-source).
 
 Worker-owned SoundFont instrument, Faust interpreter and Csound/Cabbage
 filters are included in the same HyperDSP module. Third-party executable
@@ -392,7 +392,7 @@ The local FM patch importer in the instrument keyboard accepts VOPM
 compatible four-operator chips. Filter, stage, apply and audition patches
 using native registers; unsupported modulation fields are flagged.
 VGM/VGZ logs can also yield playable partial OPN2/OPM instrument snapshots at note-on (VGZ requires build-time zlib). A persistent local patch library supports folder import, exact register deduplication, game/category tags, search and favorites. No third-party game bank is bundled. See
-[local FM patch banks](docs/chip-lab.md#local-fm-patch-banks).
+[local FM patch banks](docs/chip-lab.md#local-fm-patch-banks), [VGM extraction](docs/chip-lab.md#extract-fm-instruments-from-vgmvgz-logs), and [persistent library](docs/chip-lab.md#persistent-local-patch-library).
 
 ### LV2 qualification (Linux)
 

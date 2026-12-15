@@ -53,6 +53,7 @@ The source procedure handler exposes:
   (including velocity-zero off), poly/channel pressure, controller,
   program, and pitch bend. Bank select uses CC0/32. 0–127 data bytes;
   status 0x80–0xEF. Accepted means enqueued, not successful synthesis.
+- hyperdsp_instrument_notes_v1(out string velocities): 256 hexadecimal characters encoding 128 note velocities, maximum across MIDI channels; a read-only delivered-note snapshot, not a voice/envelope measurement.
 - mqr_source_actions_v1 / mqr_source_action_v1 with audition and panic
   actions, matching the existing Aftermarket/Timeline discovery contract.
 
@@ -143,7 +144,7 @@ the held note. Set starting octave, octave count, height, MIDI channel,
 velocity and key colors in source properties. The video-only source
 does not duplicate the linked instrument's audio.
 
-The target must be active and ready. The keyboard mirrors delivered
+The target must be active and ready. The source uses native OBS graphics and interaction callbacks, independent of the optional Qt editor. Its default is two octaves starting at C4, 840 × 160 pixels, channel 1, velocity 100. Choose a separate MIDI channel if other controllers play overlapping notes. The keyboard mirrors delivered
 MIDI note activity across channels, not the synth's amplitude envelope,
 sustain pedal tail or exact voice allocation. Instrument audio remains
 on its existing worker. The bounded read-only

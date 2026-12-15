@@ -107,3 +107,14 @@ copied library (including real ALSA sequencer input for FluidSynth).
 No historical binary or ROM was added to the repository. The import
 dialog was not manually exercised in the installed desktop OBS; the
 shared import implementation and OBS property registration were tested.
+
+
+## Optional VGZ decompression
+
+Chip Lab's VGM parser is built in and requires no player or external
+service. Compressed VGZ input additionally requires zlib detected by
+CMake at build time (on Debian/Ubuntu/Mint, the development package is
+`zlib1g-dev`). If zlib is unavailable, use a locally decompressed VGM
+file; all other bank formats and native chip engines remain available.
+The importer enforces a 16 MiB decoded-file limit.
+See [VGM extraction](chip-lab.md#extract-fm-instruments-from-vgmvgz-logs).

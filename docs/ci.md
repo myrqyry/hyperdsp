@@ -391,3 +391,44 @@ rebuild and both affected tests. The external reference archive test parsed
 all 1,288 nonempty OPM banks (6,909 entries), rejected 26 header-only files,
 and rendered 23 selected OPM patches and one external TFI patch.
 No external data bundled, live installation or cross-platform qualification.
+
+
+## Expanded native music library and scene keyboard (2026-12-14)
+
+- Six appended graph presets raise the inventory to 28; the native
+  preparation/render/macro/OBS regression passed all 28. Staged graph
+  files matched the source assets.
+- Persistent patch library: the external X68000 OPM collection yielded
+  6,909 entries across 1,288 nonempty banks, 3,768 distinct supported
+  register recipes and all 6,909 origins retained. Reimport added zero
+  recipes or aliases and preserved favorites. Corrupt-index updates
+  failed closed. Native keyboard fixture and focused 9/9 matrix passed.
+- VGM/VGZ: original synthetic OPN2 and OPM fixtures verified framed
+  PCM skipping, register extraction, native render, gzip equivalence,
+  malformed input and wrong-chip rejection. Real OBS loader, staged
+  Apply and persistent library path passed. Focused 9/9 matrix passed.
+- At `0142eaa`, the staged package was installed in the existing
+  Linux user plugin directory using atomic file replacement and a
+  rollback binary. Installed package identity and real OBS fixture
+  verified: idle white/black and highlighted-key OpenGL pixels,
+  note audio RMS 0.0279607, focus-release RMS 6.84828e-6, VGM import
+  and library persistence. No scenes or running OBS process changed.
+  For the optional graphics fixture, run:
+
+      xvfb-run -a env QT_QPA_PLATFORM=offscreen \
+          HYPERDSP_TEST_KEYBOARD_GRAPHICS=/path/to/libobs-opengl.so \
+          build/verify-instrument-keyboard /path/to/hyperdsp.so /path/to/data
+
+These results do not qualify real commercial VGM corpora, physical
+controllers, listening quality or Windows/macOS runtime packaging.
+
+### Pre-publication regression at 0142eaa
+
+Full configured Linux build passed. Parallel CTest completed 133/134
+in 141.65 seconds: composer-obs alone failed at sampler waveform/trim/
+draft checks, with subsequent dependent checks also false. An immediate
+isolated composer-obs rerun passed (1/1, 10.59 seconds). The failure
+was not reproduced in isolation; its cause remains unknown. Do not
+treat the first run as a clean full-suite pass. All other tests,
+including instrument-keyboard and chip-instrument, passed. No tests
+were disabled or changed to obtain the rerun result.

@@ -4,6 +4,9 @@ Standalone conventional audio effects and hosting for OBS, with optional inputs 
 
 ## Verified foundation
 
+- Chip Lab: 36 modes and 521 factory chip/program combinations, nine Bass Finger programs, native quantized custom wave memory, expanded FM operator registers, and a persistent local FM library with exact recipe deduplication, retained origins, tags and favorites. Local OPM/TFI/VGI and partial OPN2/OPM VGM/VGZ key-on snapshots are supported; see [Chip Lab](chip-lab.md).
+- Interactive MIDI Keyboard video source: links to the audio instrument by UUID, mirrors accepted MIDI note activity and sends mouse-played notes through the existing bounded MIDI queue. Native OBS interaction, texture readback and installed audio capture verified on Linux; see [MIDI Instrument](midi-instrument.md).
+
 - Mic DSP extraction (coordinated production migration still pending).
 - Native low/high/band-pass, notch, peak, shelves, comb, all-pass; 12–48 dB/oct resonant and normalized Butterworth cascades for low/high-pass.
 - Native filter LFO, peak-envelope and bass/mid/treble energy cutoff/Q/gain/mix/output bindings (four independent routes).
@@ -63,7 +66,7 @@ Standalone conventional audio effects and hosting for OBS, with optional inputs 
 
 - Persistent local draft and layout recovery, previous-draft slot, bundled examples and named local presets; atomic individual document writes and corrupt recovery archival; Qt restart/layout regression.
 
-- Eleven bundled native graph presets with practical voice and creative reactive chains, independently tested macro endpoints, six sample-format combinations and actual OBS apply/monitor integration.
+- 28 bundled native graph presets with practical voice, production and creative reactive chains, independently tested macro endpoints, six sample-format combinations and actual OBS apply/monitor integration. See [preset guide](presets.md).
 
 - Three-band Linkwitz–Riley compressor with phase-matched internal wet/dry, independent band dynamics and reusable crossover, standalone filter and graph metadata.
 
@@ -137,6 +140,11 @@ sequencer. Existing composer sources retain local pattern editing.
 Both use native Properties, with an inline sampler and native OK/Cancel
 on the verified Linux frontend. MIDI/WAV export and optional local Songsee
 analysis are available; the latter does not publish live musical signals.
+
+Remaining instrument work includes timed register-sequence sound effects,
+real commercial VGM corpus qualification, non-destructive live sound edits,
+and using imported patches in sequencer/composer tracks. Static extraction
+does not implement these features.
 
 Composition remains the priority. Pending: adjustable channel/pattern
 capacity, independent overlapping notes and finer onset timing, richer

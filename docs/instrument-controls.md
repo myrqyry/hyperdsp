@@ -161,3 +161,21 @@ passed. Rollback retained; existing speech assets preserved.
 ## Keyboard editing (2026-12-10)
 
 Tab moves focus normally. In editable curve canvases, comma/period selects a handle and arrow keys move it by 1/16 of the normalized range. In wave memory, Left/Right selects a sample and Up/Down changes its value. FM diagrams use arrows to cycle operators. Sampler trim uses comma/period to select the start or end marker, Left/Right for 0.1% increments and Shift+Left/Right for 1%. Focus indicators identify the selected control. Exact adjacent numeric fields and draft Apply/Save boundaries remain available.
+
+
+## Scene keyboard and imported patches (2026-12-14)
+
+The native **HyperDSP MIDI Keyboard** video source is distinct from
+this Qt audition dialog: it is composited in the scene, configurable
+in ordinary OBS source properties, and playable with OBS Interact.
+It links by UUID to an existing MIDI Instrument / Chip Lab and uses
+the same MIDI admission procedure without duplicating synthesis.
+See [scene keyboard](midi-instrument.md#midi-keyboard-video-source).
+
+The Sound design panel now also loads local OPM, TFI, VGI and supported
+VGM/VGZ logs, filters extracted patches, and stages their register
+overrides. The Patch library window imports folders, searches bank,
+game and category tags, deduplicates exact supported register recipes,
+retains provenance and persists favorites. Only Apply changes the
+audio source; unsupported original fields are flagged partial.
+See [Chip Lab](chip-lab.md#local-fm-patch-banks).

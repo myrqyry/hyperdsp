@@ -231,6 +231,7 @@ keyboard, then **Sound design → Local FM patch bank**.
 | VOPM text bank (.opm) | OPM and OPN | Named multi-patch banks; logical operator labels translated to physical register slots |
 | TFM Music Maker (.tfi) | OPN | One 42-byte patch, signed/biased detune converted to hardware representation |
 | VGM Music Maker (.vgi) | OPN | One 43-byte patch, raw detune, AM/LFO omissions reported |
+| VGM log (.vgm/.vgz) | OPN2 and OPM | Partial key-on register snapshots; VGZ requires zlib |
 
 The bank parser is local and bounded to 2 MiB and 4096 OPM patches. It rejects
 incomplete banks, duplicate IDs, invalid register values and unsupported
@@ -239,9 +240,9 @@ MDX converters is accepted as an unsupported field, never written to
 hardware; header-only banks report that no instruments are present. The loaded bank and name filter
 are session-local; the selected register overrides and originating filename
 and instrument label persist with the OBS source, without requiring the
-original file on subsequent loads. This is one local bank browser, not
-a global indexed library or a per-MIDI-program import bank. Importing
-does not add to or renumber the factory programs.
+original file on subsequent loads. The quick loader is one session-local bank browser; use the separate
+[Patch library](#persistent-local-patch-library) to retain and index many banks.
+Neither path creates a per-MIDI-program import bank or renumbers factory programs.
 
 Fine detune, rate scaling, secondary decay, OPM detune 2 and OPN SSG-EG
 are native register overrides. The OPM/VGI reader marks patches partial

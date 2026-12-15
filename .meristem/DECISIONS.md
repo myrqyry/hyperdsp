@@ -397,3 +397,22 @@ Authority: [DSPark integration](../docs/dspark-integration.md),
 and [YAWN integration](../docs/yawn-integration.md).
 
 Implementation evidence: 8458cfa, 39cb9ef, 027a3f6 and 6bc64b8.
+
+
+## 2026-12-14 — Local FM library and scene MIDI keyboard
+
+- Imported patches remain explicit source register overrides applied
+  through the conflict-checked draft. Keep factory indices unchanged.
+  Deduplicate exact supported register vectors per chip; retain distinct
+  origin labels and partial flags rather than asserting original sound
+  equivalence. Persist user-owned patch data atomically and fail closed
+  on unreadable storage. No remote acquisition or bundled game banks.
+- VGM extraction uses framed command parsing and note-on snapshots,
+  not raw byte search or exact track playback. VGZ is build-time zlib
+  optional. Dynamic registers, timing, clock and playback behavior are
+  not reconstructed; label the snapshots partial.
+- Keep the scene keyboard video-only. Link by source UUID to the existing
+  instrument worker and its bounded MIDI procedure, rather than starting
+  another engine. Publish bounded note-state readback; release mouse
+  notes on focus loss/hide/target change. Keep controller activity
+  distinct from voice/envelope state. See docs/midi-instrument.md.

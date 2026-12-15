@@ -1,3 +1,19 @@
+## Documentation and publication reconciliation (2026-12-14)
+
+Scope: seven implementation commits through installed `0142eaa` and
+the documentation reconciliation. Current inventory: 28 graph presets,
+nine Bass Finger programs and 521 chip/program combinations, plus
+local patch library, VGM/VGZ extraction and scene MIDI Keyboard.
+README, topic guides, runtime requirements, roadmap, CI receipts and
+Meristem continuity reconciled. Full Linux build passed. CTest 133/134:
+composer-obs failed in parallel and passed isolated rerun (1/1);
+cause not established. No source changes in this documentation
+checkpoint. Physical hardware, commercial VGM logs and hosted
+cross-platform runtime checks remain separate. User requested push
+to main; no release or tag requested.
+
+---
+
 ## Native MIDI Keyboard source (2026-12-14)
 
 Added video-only keyboard source linked by UUID to the existing MIDI
@@ -8,7 +24,7 @@ the staged package atomically in the existing user plugin directory,
 backed up previous module and verified installed binary and runtime
 fixture. Running OBS was not restarted. Physical controllers,
 cross-platform packaging and full regression suite not requalified.
-No push. Logs and rollback module on Windows drive.
+The installed checkpoint is `0142eaa`; see the publication reconciliation below. Logs and rollback module on Windows drive.
 
 ---
 
@@ -24,8 +40,8 @@ wrong chip, truncation and PCM block framing covered. Linux full build,
 9/9 focused matrix and final expanded OBS keyboard test passed (native
 VGM audio RMS 0.0272166, persistent library import passed). No real
 commercial log corpus, cross-platform package qualification or full
-regression rerun for this increment. No live install or push.
-Logs on Windows drive via /tmp/hyperdsp-vgm-current.
+regression rerun for this increment. Not installed or published at this intermediate checkpoint; included in the later keyboard installation.
+Logs on Windows drive.
 
 ---
 
@@ -39,9 +55,9 @@ Actual OBS keyboard regression passed, full configured build and focused
 9/9 matrix passed. External isolated X68000 library probe: 1,288 banks,
 6,909 entries, 3,768 distinct recipes, all 6,909 origins retained; reimport
 added zero recipes/aliases and preserved favorites. No commercial banks
-bundled or installed to user library. No live installation or push; full
+bundled or installed to user library. Included in the later keyboard installation; full
 suite and cross-platform checks not repeated for this increment.
-Logs on Windows drive via /tmp/hyperdsp-chip-library-current.
+Logs on Windows drive.
 
 ---
 
