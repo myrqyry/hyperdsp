@@ -2,6 +2,20 @@
 
 The headless PreparedGraph in src/framework/dsp/effect_graph.hpp compiles a single-input, single-output directed acyclic graph of existing deterministic DSP engines. GraphRuntime is a single-threaded owner for offline tests/consumers; the OBS adapter prepares a candidate on its control path and publishes it through a bounded ownership handoff. Control-side updates are serialized; audio adopts the latest prepared graph at the packet boundary without taking that mutex. Invalid candidates retain the accepted graph for the current format. Retired engines are reclaimed off the callback.
 
+## Property refresh lifecycle
+
+Graph structural/status changes, Builder Apply and structural preset
+recall enqueue property refresh requests after releasing the control
+mutex. Convolution, Faust and Csound use the same notification worker
+(`src/framework/obs/deferred_properties.cpp`). The queue holds at most
+256 pending weak source references and coalesces duplicate pending
+requests. The worker checks that sources still exist and are not removed
+before calling OBS property notification. A full queue or unavailable
+worker can drop a request. The worker starts and stops with the module;
+notifications do not run on the audio callback or synchronously rebuild
+properties inside a source update. Neural Audio uses frontend-owned
+modified callbacks instead; see [Neural Audio](neural-audio.md).
+
 ## Contract
 
 The JSON root has schema (integer 1), nodes (array), optional controls and routes (arrays) and output (integer node index, or -1 for an empty pass-through graph). Each node has effect (ID), inputs (array of edge objects), and optional params (object of numeric key/value pairs). CLAP nodes may instead carry a lowercase hex-encoded clap_state string (at most 24 KiB decoded per node, still subject to the 64 KiB total graph JSON limit). Native state and nonempty params are mutually exclusive. Each input has source (index, -1 for original audio) and weight (finite [-4,4], signed, not normalized). The input array represents a weighted sum. Nodes may be in any order; the compiler topologically sorts reachable nodes. All nodes must contribute to output. Cycles, unsupported IDs, unknown/out-of-range parameters, duplicate JSON keys, wrong field types and unknown structural fields are rejected. Limits: 64 KiB JSON, 16 nodes, 32 total edges, 8 inputs and 24 parameter keys per native node (259 for external LADSPA/CLAP nodes, with at most 256 writable CLAP parameters), 8 channels, 8–192 kHz. Empty graph is unprocessed audio.

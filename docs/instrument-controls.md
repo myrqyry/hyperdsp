@@ -43,9 +43,9 @@ cross-platform GUI testing are still open.
 
 ## Visual sound editing
 
-The Performance button is now **Play / edit instrument**. The same
-keyboard dialog adds a Sound design panel for SID and editable
-two/four-operator FM engines. Other engines retain the keyboard.
+**Play / edit instrument** opens a keyboard dialog with a Sound design
+panel for SID, editable two/four-operator FM engines and supported
+wavetable chips. Other engines expose the keyboard.
 FM algorithm diagrams follow ymfm's signal topology in logical
 operator order, not hardware register slot order; feedback is not
 drawn. SID supports named waveform and pulse-width overrides, plus
@@ -87,7 +87,7 @@ editing and arbitrary waveform editing were still future work.
 
 ## FM operator editing
 
-The routing diagram now selects individual logical operators, with
+The routing diagram selects individual logical operators, with
 a native dropdown as a keyboard-accessible alternative. Two-operator
 OPL and four-operator Yamaha families expose the supported multiplier,
 attenuation, attack/decay/sustain/release register values and feedback.
@@ -98,7 +98,7 @@ attenuation = quieter, not SID's time-register direction. It does
 not model exact hardware envelope timing, key scaling, or feedback.
 Each operator's draft remains separate until Apply; native edits
 to the captured register fields or engine/preset prevent stale
-commits. SignalDiagram now has optional caller-supplied node selection
+commits. SignalDiagram has optional caller-supplied node selection
 and hit testing with palette-based selection highlighting. It can
 be reused without any synth-specific dependencies.
 
@@ -125,15 +125,17 @@ the draft, releases held notes, and prepares the existing chip core
 with the new memory. The keyboard is the actual source, not a preview
 oscillator. No settings or audio updates while drawing.
 
-Per-source, per-chip settings use 64 hexadecimal characters encoding
+Per-source, per-chip settings (`chip_custom_gb`, `chip_custom_hes`,
+`chip_custom_scc`, `chip_custom_sccplus`, `chip_custom_n163`) use
+64 hexadecimal characters encoding
 32 bounded unsigned samples. Empty means preset; invalid length,
 hex digits or out-of-range values fall back to the preset. Game Boy
 and Namco use 0–15, PC Engine 0–31, SCC/SCC+ 0–255 (offset by 128
 when written to signed 8-bit RAM). This is a single custom wave per
 engine, not a bank of editable per-MIDI-program waves. Program
-changes retain the custom override. Game Boy mono selects its
-dedicated wave channel; poly mode still allocates its pulse and
-wave channels as before. Standard SCC A–C use custom wave; D/E
+changes retain the custom override. Game Boy mono selects its dedicated wave channel for custom wave
+settings or named wave programs; named wavetable patches use that
+channel in poly mode as well. Standard SCC A–C use custom wave; D/E
 retain the existing fixed shared waveform. SCC+ and PC Engine
 write their per-voice wave memory. Namco uses RAM bank zero for
 all pitched voices without overwriting the channel-register region.
@@ -163,7 +165,7 @@ passed. Rollback retained; existing speech assets preserved.
 Tab moves focus normally. In editable curve canvases, comma/period selects a handle and arrow keys move it by 1/16 of the normalized range. In wave memory, Left/Right selects a sample and Up/Down changes its value. FM diagrams use arrows to cycle operators. Sampler trim uses comma/period to select the start or end marker, Left/Right for 0.1% increments and Shift+Left/Right for 1%. Focus indicators identify the selected control. Exact adjacent numeric fields and draft Apply/Save boundaries remain available.
 
 
-## Scene keyboard and imported patches (2026-12-14)
+## Scene keyboard and imported patches
 
 The native **HyperDSP MIDI Keyboard** video source is distinct from
 this Qt audition dialog: it is composited in the scene, configurable
@@ -172,10 +174,13 @@ It links by UUID to an existing MIDI Instrument / Chip Lab and uses
 the same MIDI admission procedure without duplicating synthesis.
 See [scene keyboard](midi-instrument.md#midi-keyboard-video-source).
 
-The Sound design panel now also loads local OPM, TFI, VGI and supported
+The Sound design panel loads local OPM, TFI, VGI and supported
 VGM/VGZ logs, filters extracted patches, and stages their register
 overrides. The Patch library window imports folders, searches bank,
 game and category tags, deduplicates exact supported register recipes,
 retains provenance and persists favorites. Only Apply changes the
 audio source; unsupported original fields are flagged partial.
-See [Chip Lab](chip-lab.md#local-fm-patch-banks).
+The additional FM detune, rate scaling, secondary decay and chip-specific
+DT2/SSG-EG controls are editable in native properties; importing a patch
+stages these values alongside the basic FM controls. See
+[Chip Lab](chip-lab.md#local-fm-patch-banks).

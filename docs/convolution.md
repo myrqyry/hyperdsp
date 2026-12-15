@@ -17,7 +17,9 @@ loudness measurement. Wet-only pre-delay adds 0–200 ms (rounded to the
 nearest sample); changing it or matrix mode rebuilds the processor.
 The status line reports accepted IR channels, converted sample count, rate
 and coefficient peak; rejected changes display a warning and last accepted
-response. Graph nodes and waveform preview are not yet provided.
+response. Status changes request a deferred property refresh through
+the shared [property notification worker](effect-graph.md#property-refresh-lifecycle).
+Graph nodes and waveform preview are outside this filter interface.
 
 Pinned MIT FFTConvolver uses 128/1024-sample partitions with its built-in
 Ooura FFT. It accepts variable callback sizes. The default two-stage

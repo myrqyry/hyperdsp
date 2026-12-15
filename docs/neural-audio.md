@@ -13,8 +13,14 @@ the control side and adopted at an audio boundary with a 20 ms crossfade
 for compatible active formats. Rapid changes during a pending transition
 are rejected; retry after adoption. Invalid weights retain the previous
 compatible processor. Model selection has a measured per-host admission
-budget, not a hard real-time guarantee. Reload and status controls are
-available in filter properties; the versioned
+budget, not a hard real-time guarantee. Select **NNComp model**
+(`mode`, default 0) or **Custom model (overrides preset)**
+(`model_path`, default empty).
+**Reload model** (`reload_model`) rereads the current model;
+**Refresh model status** (`refresh_status`) updates the status label
+without reloading it. Model-field modified callbacks request a
+frontend-owned property refresh rather than rebuilding properties
+inside the synchronous source update. The versioned
 `hyperdsp_neural_status_v1` procedure provides recent per-channel
 hidden-state activity. A graphical activity meter remains future work.
 

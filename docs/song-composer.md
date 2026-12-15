@@ -24,7 +24,7 @@ their editable instrument/pattern rack.
 
 - Choose an engine and preset for each of the four channel-rack
   rows, and set its level (zero mutes). All 36 native chip modes
-  and six Bass Finger presets are available, alongside WAV one-shots.
+  and nine Bass Finger presets are available, alongside WAV one-shots.
   Each synth track uses a separate native instrument instance, in mono mode unless a playable chord is present.
 - Select one of eight patterns. Set the paint note (MIDI number)
   and velocity, then click steps to add notes; click an active
@@ -469,8 +469,9 @@ edit the stack. The same native chip instance plays its available
 pitched voices; the first/last playable chord changes the track's
 voice mode and requires a new playback start after Save. Existing
 mono songs keep their original voice mode. Bass Finger, sample
-channels and reserved-channel noise patches on console/PSG chips
-play the root only; TIA plays at most two pitches. Pitches above
+channels, reserved-channel noise patches on console/PSG chips and
+named Game Boy wavetable patches play the root only; TIA plays at most
+two pitches. Pitches above
 127 are omitted, not wrapped. This is not a free polyphonic note
 event editor.
 

@@ -1,11 +1,11 @@
 # HyperDSP MIDI Instrument / Chip Lab
 
 Native OBS audio source, separate from Retro Speech, Retro Space
-and filters. The first backend is the real FluidSynth 2.x library. The
-backend interface owns MIDI dispatch, stereo rendering and panic; a single
-source worker owns each synthesizer and its local input port. Future
-hardware and spectral instrument adapters can implement the same interface
-without adding ROM dependencies to existing effects.
+and filters. Built-in Bass Finger, Chip Lab and impulse exciter engines
+share the instrument backend interface with optional FluidSynth 2.x
+SoundFont and Linux CLAP instruments. The interface owns MIDI dispatch,
+stereo rendering and panic; a single source worker owns each synthesizer
+and its local input port.
 
 ## Runtime setup
 
@@ -144,12 +144,35 @@ the held note. Set starting octave, octave count, height, MIDI channel,
 velocity and key colors in source properties. The video-only source
 does not duplicate the linked instrument's audio.
 
-The target must be active and ready. The source uses native OBS graphics and interaction callbacks, independent of the optional Qt editor. Its default is two octaves starting at C4, 840 × 160 pixels, channel 1, velocity 100. Choose a separate MIDI channel if other controllers play overlapping notes. The keyboard mirrors delivered
+The target must be active and ready. The source uses native OBS graphics
+and interaction callbacks, independent of the optional Qt editor.
+Choose a separate MIDI channel if other controllers play overlapping
+notes. The keyboard mirrors delivered
 MIDI note activity across channels, not the synth's amplitude envelope,
 sustain pedal tail or exact voice allocation. Instrument audio remains
 on its existing worker. The bounded read-only
 `hyperdsp_instrument_notes_v1` procedure returns 128 velocities as
 256 hexadecimal characters. No browser or external service is required.
+
+Source ID: `hyperdsp_midi_keyboard`. Its ordinary OBS settings are:
+
+| Key | Default | Accepted values |
+|---|---|---|
+| `target_uuid` | Empty | UUID of a MIDI Instrument / Chip Lab source |
+| `octave` | 4 (C4, MIDI 60) | -1–8 |
+| `octaves` | 2 | 1–5, capped at 9 minus starting octave |
+| `height` | 160 | 80–400 pixels |
+| `channel` | 1 | 1–16 |
+| `velocity` | 100 | 1–127 |
+| `white` | `0xfff4f4f4` | OBS color integer |
+| `black` | `0xff292929` | OBS color integer |
+| `highlight` | `0xffc58548` | OBS color integer |
+
+Key colors are opaque. Width is 420 pixels per effective octave
+(default 840); OBS scene transforms scale the video independently.
+Clicking or dragging plays one mouse-held note at a time; external MIDI
+can highlight multiple notes. If the target is unavailable, the keyboard
+shows idle keys and does not emit audio.
 
 Linux verification: actual OBS source interaction, audio capture, focus
 release and OpenGL texture readback of idle and active keys passed.

@@ -1,13 +1,14 @@
 # Bass Finger
 
 Use **HyperDSP MIDI Instrument / Chip Lab** and select **Bass Finger
-(procedural electric bass)**. This is the AUDIO_DSP BassFingerVoice
-from the existing pinned MIT dependency, not a SoundFont or hardware
+(built-in electric bass)**. This is the AUDIO_DSP BassFingerVoice
+from the pinned MIT dependency, not a SoundFont or hardware
 emulator. The stable engine ID is 1000, outside the current chip IDs.
-Existing explicit saved chip engines and presets remain unchanged. Bass Finger is the default for new MIDI Instrument sources. Enable Show advanced preset overrides to reveal the groups below; labels show the selected recipe values without materializing overrides.
+Explicit engine and preset settings persist with the source. Bass Finger is the default MIDI Instrument engine. Enable Show advanced preset overrides to reveal the groups below; labels show the selected recipe values without materializing overrides.
 
-Six original recipe presets: Finger Bass, Round Sub, Pick Attack,
-Warm Motown, Driven Bass and Soft Fretless. Three additional recipes append Palm Mute Thump, Slap Clank and Synth Sub Lock without renumbering the original six. Names describe intended
+Nine factory programs (IDs 0–8): Finger Bass, Round Sub, Pick Attack,
+Warm Motown, Driven Bass, Soft Fretless, Palm Mute Thump, Slap Clank
+and Synth Sub Lock. Names describe intended
 timbres, not measured instrument replicas. The synth uses a triangle
 and a sine sub one octave lower, dynamic low-pass filtering, ADSR,
 compression, three EQ bands and deterministic finger noise/humanization.
@@ -27,7 +28,7 @@ Monophonic across all 16 logical channels, with last-note priority.
 Held notes resume when the newer note is released; overlapping notes
 use legato (the amplitude envelope is not retriggered). Repeated
 note-on of the current key retriggers. Channel sustain holds released
-keys until pedal-up. MIDI Program Change modulo six selects the
+keys until pedal-up. MIDI Program Change modulo nine selects the
 program for subsequent notes on that channel. A selected key retains
 its program while held. Pitch bend is +/-2 semitones without envelope
 retriggering. Channel volume (CC7), expression (CC11), sustain (CC64),

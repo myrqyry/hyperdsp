@@ -1,8 +1,8 @@
 # HyperDSP Chip Lab
 
-Built into the existing **HyperDSP MIDI Instrument / Chip Lab** source.
-Choose a synthesis engine in its OBS properties. Existing saved source ID
-`hyperdsp_midi_instrument` and explicit saved engine selections are unchanged. New sources default to Bass Finger; SoundFont remains an explicit option. Advanced register overrides are hidden by default unless saved overrides exist. Showing them does not change the sound; labels identify preset values or factory-recipe inheritance.
+Chip Lab is part of the **HyperDSP MIDI Instrument / Chip Lab** source
+(`hyperdsp_midi_instrument`). Choose a synthesis engine in its OBS
+properties. The default engine is Bass Finger; SoundFont is an explicit option. Advanced register overrides are hidden by default unless saved overrides exist. Showing them does not change the sound; labels identify preset values or factory-recipe inheritance.
 The thirty-six selectable chip engines and clock variants need no external runtime, ROM, network or SoundFont.
 
 | Engine | Hardware model / exposed section | Native output rate | Voices |
@@ -69,16 +69,15 @@ measurement of physical chip output or exact bus-cycle timing.
 
 ## Playing
 
-Select an instrument from the chip-specific library. FM engines retain
-Sine, FM Bass, FM Bell and FM Lead and add original register patches.
+Select an instrument from the chip-specific library. FM engines offer
+Sine, FM Bass, FM Bell, FM Lead and other original register patches.
 PSG modes offer pulse, level and hardware noise variations.
 MIDI channel 10 triggers shared noise on YM2149 or the separate noise
 voice on SN76489; other channels use the tone voices. Noise rate is
 register-quantized, not a melodic oscillator. YM2149 noise period is shared
 across its channels; SN76489 has three tone voices and one noise voice. These are original register
 patches, not commercial preset banks. MIDI program changes map modulo the selected chip bank size; the initial
-preset applies to all 16 logical MIDI channels. Existing preset IDs 0–3
-remain compatible. Expanded banks append entries, preserving in-range saved program indices; MIDI program numbers beyond the former bank size can now map differently. Programs are stored with each allocated voice so a
+preset applies to all 16 logical MIDI channels. Saved preset IDs identify entries in the selected bank. Programs are stored with each allocated voice so a
 program change on a channel affects subsequent notes, not held notes.
 Use the existing OBS MIDI procedures, Audition, Panic and optional ALSA
 input. Note-on/off, velocity, 2-semitone pitch bend, sustain, volume,
@@ -96,15 +95,14 @@ replacements, preserving subscriptions. Live in-place automation of operators
 is not yet implemented. The adapter does not emulate the complete console or board:
 no external PCM/DAC data, OPNA/OPNB SSG or ADPCM sections exposed in
 those FM modes, timer-driven CSM/IRQ, OPL3 four-operator pair
-mode, percussion mode, custom register editor or Furnace module loader.
-The chip cores provide those lower-level capabilities where applicable,
-but they are not exposed as supported features yet.
+mode, OPL percussion mode, unrestricted raw-register access or Furnace
+module loading. The supported register overrides are listed under
+[Native chip controls](#native-chip-controls).
 
 ## Monophonic voice mode
 
 Enable **Monophonic (one note at a time)** in the instrument properties
-for any of the 36 chip engines. The default is off, preserving existing
-polyphonic scenes. Mono mode uses last-note priority across all 16
+for any of the 36 chip engines. The default is off (polyphonic). Mono mode uses last-note priority across all 16
 logical MIDI channels; releasing the latest key returns to the newest
 remaining held or sustained key. Each remembered key retains velocity
 and the program selected at its note-on. Channel pitch bend, volume,
@@ -129,12 +127,11 @@ are necessary.
 
 ## Instrument libraries
 
-36 selectable modes expose 521 chip/preset combinations (377 entries
-beyond the original four per mode). These are not 521 unique
+36 selectable modes expose 521 chip/preset combinations. These are not 521 unique
 patch designs: compatible chips share register recipes; OPLL variants
 use their own existing instrument tables.
 
-| Family | Entries per mode | New examples |
+| Family | Entries per mode | Example programs |
 |---|---:|---|
 | OPN/OPM/OPZ | 17 | Rubber Bass, Glass Keys, Electric Piano, Arcade Brass, Digital Organ, Soft Pad, Metal Pluck, Hollow Lead, Parallel Bell Choir, Dual-Stack FM Clav, Candy Glass, Chrome Reese, Stardust Keys |
 | OPL | 16 | DOS Keys, Arcade Organ, FM Guitar, Analog Brass, Glass Bell, Reed Lead, Soft Organ, Crunch Bass, Additive Chime, Digital Harp, Plastic Organ, Razor Pluck |
@@ -195,8 +192,8 @@ and noise/percussion, as supported by the selected chip. Discrete
 waveform, filter, pulse duty, noise and FM routing selectors use
 named choices and an explicit Use preset entry. Numeric register
 controls keep -1 for preset inheritance and hardware-specific ranges.
-No setting keys, preset IDs, register values or synthesis behavior
-are changed. Sound edits still release held notes. Bass Finger shows
+The properties expose persisted register values and preset inheritance.
+Sound edits release held notes. Bass Finger shows
 string character, envelope, dynamics/drive and tone EQ instead.
 
 Qualification: native property tree and choice-value checks across
@@ -239,7 +236,8 @@ formats without changing live settings. Wider OPM slot-mask metadata from
 MDX converters is accepted as an unsupported field, never written to
 hardware; header-only banks report that no instruments are present. The loaded bank and name filter
 are session-local; the selected register overrides and originating filename
-and instrument label persist with the OBS source, without requiring the
+and instrument label persist in the `chip_import_origin` source setting,
+without requiring the
 original file on subsequent loads. The quick loader is one session-local bank browser; use the separate
 [Patch library](#persistent-local-patch-library) to retain and index many banks.
 Neither path creates a per-MIDI-program import bank or renumbers factory programs.
@@ -267,12 +265,16 @@ patch files remain local; verify their redistribution rights before sharing.
 
 ## Extract FM instruments from VGM/VGZ logs
 
-Select a YM2612-compatible OPN2 or YM2151-compatible OPM instrument and
-load a local VGM or VGZ file using the same bank loader or patch library.
+Select YM2612, YM3438, YMF276, YM2151 or YM2164 and load a local
+VGM or VGZ file using the bank loader or patch library. OPN2 targets
+read YM2612 commands; OPM targets read YM2151 commands.
 The extractor follows the [VGM command specification](https://vgmrips.net/wiki/VGM_Specification),
 keeps separate register snapshots for each chip instance and port, and
-captures initialized FM recipes at key-on. Repeated identical register
-snapshots within a track are collapsed. Sample blocks are skipped by
+captures FM recipes at nonzero key-on commands when the channel's
+algorithm/feedback register and at least one nonzero operator attack rate
+have been written. Unwritten register values are zero in the snapshot.
+Identical supported register vectors within a track share the first
+track/chip/channel label. Sample blocks are skipped by
 length, not scanned for apparent register writes. DAC channel playback is
 not treated as an FM instrument.
 
@@ -284,7 +286,9 @@ not reconstructed. Dynamic attenuation can produce multiple recipes
 for one original instrument. No melody, audio recording or ROM is
 converted into a patch by this feature.
 
-VGM and VGZ are bounded to 16 MiB input and 16 MiB decoded size per file,
+VGM header versions 1.00–1.72 are accepted, subject to command framing
+and offset validation. VGM and VGZ are bounded to 16 MiB input and
+16 MiB decoded size per file,
 and 4,096 distinct recipes per track. VGZ requires zlib detected at build
 time; builds without it can import uncompressed VGM. Invalid offsets,
 truncated commands, oversized blocks and malformed gzip fail without
@@ -304,7 +308,10 @@ instrument. Import a local OPM/TFI/VGI/VGM/VGZ file or recursively scan a folder
 Optional game and instrument-category tags apply to that import batch.
 Search by name, bank path, game or category; favorites appear first and
 can be filtered separately. Stage a selected patch, then Apply sound
-in the keyboard to audition it. The browser shows only the current chip.
+in the keyboard to audition it. The browser shows only recipes for the current chip. Use File… or Folder…
+to choose input, Import to index it, Add favorite / Remove favorite to
+change the favorite flag, Reload library to reread storage, and Stage
+selected patch to copy the recipe into the instrument draft.
 
 Exact duplicate native register recipes for the same chip share one
 entry and one favorite flag. All distinct origin labels are retained,
@@ -313,12 +320,24 @@ This is deduplication of supported register settings, not a claim that
 the original full patches or their audio are identical. The original
 files are never modified. Reimport is idempotent for identical metadata.
 
-The versioned local index is stored under the OBS module config directory
-in chip-patch-library/patches-v1.json. Atomic writes and a lock protect
+The version-1 JSON index is stored under the OBS module config directory
+in `chip-patch-library/patches-v1.json`. Set the optional environment
+variable `HYPERDSP_CHIP_LIBRARY_ROOT` to use a different directory;
+the filename stays `patches-v1.json`. The Qt instrument editor provides
+both import interfaces. Atomic writes and a lock protect
 updates; malformed existing indexes are preserved rather than overwritten.
+The root contains `version` (1) and an `entries` array; each entry
+contains `chip` (engine enum index), `registers` (ordered setting values),
+`origins` (objects with `bank`, `name`, `game`, `category`, `partial`)
+and `favorite` (boolean). The index is managed by the application;
+import source files rather than editing register arrays by hand.
 The library is bounded to 20,000 recipes, 100,000 origins and 64 MiB,
-with a maximum of 2,048 supported files per import. Folder scanning
-and storage run synchronously on explicit user action. No remote downloads,
+with a maximum of 2,048 supported files, 10,000 enumerated files and
+64 MiB input bytes per import. Metadata labels accept at most 1,024
+characters and no embedded NUL. Symbolic-link files and directories
+are excluded. Folder scanning and storage run synchronously on explicit
+user action; a capped batch can retain the valid recipes collected within
+the limits. No remote downloads,
 automatic game classification, or third-party patches are bundled.
 
 Validation on the selected X68000 reference collection: 6,909 patch
@@ -376,10 +395,25 @@ gapless automation and require retriggering a held note. A healthy
 ALSA input endpoint survives successful patch/engine/gain edits when
 local ALSA input stays enabled. Pending MIDI is drained around
 replacement. Disable local ALSA when also routing the same controller
-through Aftermarket to avoid double note delivery. Raw bus access,
-operator detune/LFO and waveform controls, full custom waveform
-editing, preset banks, independent engine profiles and in-place
-parameter automation remain follow-up work.
+through Aftermarket to avoid double note delivery. Raw bus access, FM LFO and unsupported operator waveform controls,
+independent per-engine override profiles, per-program custom wave banks
+and in-place parameter automation are outside this interface.
+
+The extra four-operator FM setting keys use the register-slot index
+`N` (1–4). All inherit with -1.
+
+| Source setting | Range excluding inheritance | Targets |
+|---|---:|---|
+| `chip_opNdetune` | 0–7 | OPN/OPM |
+| `chip_opNratescale` | 0–3 | OPN/OPM |
+| `chip_opNdecay2` | 0–31 | OPN/OPM |
+| `chip_opNdetune2` | 0–3 | OPM |
+| `chip_opNssgeg` | 0–15 | OPN |
+
+Here OPM includes YM2164; OPN excludes OPZ and two-operator chips.
+These fields are available in native source properties; the visual FM
+editor exposes the basic operator controls and stages imported extended
+register values.
 
 ## Evidence
 

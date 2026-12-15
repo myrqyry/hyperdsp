@@ -20,7 +20,7 @@ local and hosted results by source checkpoint, and platform limitations.
 
 ## First run
 
-New MIDI Instrument sources start with the built-in Bass Finger engine; select SoundFont or CLAP explicitly for external instruments. Advanced register overrides can be revealed without changing the sound; Bass Finger labels show recipe defaults and Chip Lab labels identify explicit preset values or inherited factory recipes. Open Play / edit instrument for visual editing. See [keyboard and instrument controls](docs/instrument-controls.md). Explicit saved settings retain their values; older scenes that omitted defaults can inherit new defaults. New microphone filters start with the dynamic coloration profile; Surround remains bypassed until explicitly enabled to preserve native multichannel inputs. Retro Speech includes starter text, but never speaks automatically. Native modulation controls are grouped under Modulation & sidechain routes.
+The MIDI Instrument defaults to the built-in Bass Finger engine; select SoundFont or CLAP explicitly for external instruments. Advanced register overrides can be revealed without changing the sound; Bass Finger labels show recipe defaults and Chip Lab labels identify explicit preset values or inherited factory recipes. Open Play / edit instrument for visual editing. See [keyboard and instrument controls](docs/instrument-controls.md). Explicit saved settings take precedence over defaults. Microphone filters default to the dynamic coloration profile; Surround remains bypassed until explicitly enabled to preserve native multichannel inputs. Retro Speech includes starter text, but never speaks automatically. Native modulation controls are grouped under Modulation & sidechain routes.
 
 ## Build and test (Linux)
 
@@ -384,14 +384,14 @@ Game Music Emu, reSID, emu2212 and Stella TIA emulation cores (including SID 658
 PAL/NTSC and Konami SCC/SCC+). No SoundFont,
 external SDK or alternate build required in chip mode. Select the
 synthesis engine and a register-programmed instrument preset in OBS.
-See [Chip Lab](docs/chip-lab.md). All chip modes support an optional monophonic last-note-priority voice mode. Existing scenes remain polyphonic.
+See [Chip Lab](docs/chip-lab.md). All chip modes support an optional monophonic last-note-priority voice mode; the default is polyphonic.
 The chip-specific library offers 521 mode/preset combinations, including all OPLL instrument-table selections and original FM, SID, pulse, wavetable and noise patches. Native register overrides include FM operator envelopes and levels, SID filter/ADSR, pulse duty, waveform and noise controls. Successful sound edits preserve the enabled ALSA input port, although held notes are released.
 
 The local FM patch importer in the instrument keyboard accepts VOPM
 (.opm), TFM Music Maker (.tfi) and VGM Music Maker (.vgi) files for
 compatible four-operator chips. Filter, stage, apply and audition patches
 using native registers; unsupported modulation fields are flagged.
-VGM/VGZ logs can also yield playable partial OPN2/OPM instrument snapshots at note-on (VGZ requires build-time zlib). A persistent local patch library supports folder import, exact register deduplication, game/category tags, search and favorites. No third-party game bank is bundled. See
+VGM/VGZ logs yield partial OPN2/OPM instrument snapshots at note-on. The bank loader and library require the Qt editor; VGZ additionally requires build-time zlib. A persistent local patch library supports folder import, exact register deduplication, game/category tags, search and favorites. No third-party game bank is bundled. See
 [local FM patch banks](docs/chip-lab.md#local-fm-patch-banks), [VGM extraction](docs/chip-lab.md#extract-fm-instruments-from-vgmvgz-logs), and [persistent library](docs/chip-lab.md#persistent-local-patch-library).
 
 ### LV2 qualification (Linux)
