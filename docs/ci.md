@@ -1,7 +1,8 @@
 # CI qualification
 
-The [workflow](../.github/workflows/ci.yml) pins the shared obs-plugin-ci
-engine for SDK provisioning, builds, CTest and archive tooling.
+The [workflow](../.github/workflows/ci.yml) pins shared obs-plugin-ci
+revision `0745c676928b1d0a049d76f57735d6e07f4a56b3` for SDK provisioning,
+builds, CTest and archive tooling.
 Full profile: OBS 32.2.0 and 33.0.3 on Linux x86-64, Windows x64, macOS Intel and macOS Apple Silicon.
 The [caller](../.github/scripts/ci-native.py) requires the
 [exact test inventory](../tests/ci-test-inventory.txt); the JUnit gate rejects
@@ -9,15 +10,60 @@ missing, extra, skipped or failed tests. The caller derives the required
 inventory from tests/ci-test-inventory.txt and its target-specific rules.
 The shared preflight verifies exact configured test names before
 compilation; execution and the independent JUnit gate verify the
-required results. Do not infer hosted-platform coverage from a local
-configured CTest count. Qt Builder, Clock Sync and the
+required results. The common inventory contains 119 cases, including formula-curve and
+properties-refresh-obs. Linux requires 130 and macOS requires 120;
+Windows requires 119. The workflow minimum of 108 is a floor; the exact
+platform inventory is authoritative. The configured local 134-case build
+includes four additional external-runtime tests (Csound/Faust core and
+OBS). Do not infer hosted-platform coverage from a local CTest count. Qt Builder, Clock Sync and the
 LADSPA amplifier fixture are required. The package checks cover the
 staged native module and installed scanner/CLI, bundled speech renderer
-and data, graph presets and license notices. Linux exercises the
+and data, graph presets and exact license/provenance notices, including
+DSPark, NNComp and tinyexpr. Extra or missing archive entries fail closed;
+notice bytes must match their source. Linux exercises the
 extracted archive; Windows checks SDK DLL staging and loads the module
 in a fresh process. Source is exported from HEAD without agent guidance and workspace continuity files; the manifest verifies the binary archive payload.
 
 ## Current qualification
+
+### Hosted inventory and package checkpoint (2026-12-15)
+
+[Run 49479552965](https://github.com/myrqyry/hyperdsp/actions/runs/49479552965)
+at 0b0cd08 reached exact configured-test inventory preflight on all eight
+native targets. No platform completed the entire pipeline.
+
+| Target | OBS 32.2.0 | OBS 33.0.3 |
+| --- | --- | --- |
+| Linux x86-64 | 130/130 tests; archive inventory failed | 129/130; surround partition test failed |
+| Windows x64 | 115/119; two timeouts, two failures | 115/119; same four tests |
+| macOS Intel | 111/120; nine unsuccessful tests | 111/120; same nine tests |
+| macOS Apple Silicon | 111/120; nine unsuccessful tests | 111/120; same nine tests |
+
+The Linux 33 surround report records 184 partition mismatches with
+maximum absolute error 5.96046447754e-08; the exact equality contract
+remains unchanged. Windows failures involve clap-discovery and
+catalog-discovery timeouts, builder-storage and effect-builder. The
+macOS failures involve sound-pad-obs, opus-async, opus-bwe-async,
+opus-async-obs, opus-dred-obs, composer-obs, instrument-keyboard,
+bass-obs and chip-obs. These logs do not establish their root causes.
+
+The Linux archive inventory omission is reproduced on a real local
+CMake stage. The archive gate requires the six DSPark/NNComp/tinyexpr
+license and provenance files, and the native non-Linux staging gate
+requires the NNComp/tinyexpr files in addition to DSPark. The local
+452-file legacy package passes the corrected exact inventory,
+byte comparisons, native speech and catalog fixtures, installed
+scanner/CLI, CLAP/LV2 tools and 28 graph presets. Missing and altered
+tinyexpr notice archives are rejected. The audition helper passed its
+fixture; no accessible audio output backend was available.
+
+The local Linux Release build at 0b0cd08 passes the eight focused
+formula, property refresh, surround, Opus async/BWE, Composer, graph
+preset and instrument keyboard tests (34.56 seconds). Exact inventory
+declaration and report-gate tests pass. A full fresh 134-case run
+was not performed at this checkpoint. Hosted requalification and the
+other failures remain separate work; no tests removed or tolerances
+relaxed. No live installation or release.
 
 ### Sample-performance qualification (2026-12-13)
 

@@ -37,11 +37,15 @@ expected.update(("data/licenses/gme-chip/COPYING", "data/licenses/gme-chip/COPYI
 expected.update(("data/licenses/resid/COPYING", "data/licenses/resid/PROVENANCE.md", "data/licenses/emu2212/LICENSE", "data/licenses/emu2212/PROVENANCE.md"))
 expected.update(("data/licenses/stella-tia/License.txt", "data/licenses/stella-tia/PROVENANCE.md"))
 expected.update(("data/licenses/cvdsp/LICENSE", "data/licenses/cvdsp/PROVENANCE.md"))
+for component in ("dspark", "nncomp", "tinyexpr"):
+    for name in ("LICENSE", "PROVENANCE.md"):
+        expected.add(f"data/licenses/{component}/{name}")
 expected = {f"hyperdsp/{name}" for name in expected}
 with tarfile.open(archive, "r:gz") as tar:
     members = tar.getmembers()
     if any(not m.isfile() for m in members) or len(members) != len(expected) or {m.name for m in members} != expected:
-        raise SystemExit("Unexpected installed package inventory")
+        actual = {m.name for m in members}
+        raise SystemExit(f"Unexpected installed package inventory: missing={sorted(expected-actual)}, extra={sorted(actual-expected)}, entries={len(members)}, expected={len(expected)}")
     output.mkdir()
     tar.extractall(output, filter="data")
 plugin = output / "hyperdsp"
@@ -81,6 +85,10 @@ for name in ("LICENSE", "PROVENANCE.md"):
 for name in ("LICENSE", "PROVENANCE.md"):
     if (plugin / "data/licenses/clap" / name).read_bytes() != (ROOT / "third_party/clap" / name).read_bytes():
         raise SystemExit("CLAP notice mismatch: " + name)
+for component in ("dspark", "nncomp", "tinyexpr"):
+    for name in ("LICENSE", "PROVENANCE.md"):
+        if (plugin / "data/licenses" / component / name).read_bytes() != (ROOT / "third_party" / component / name).read_bytes():
+            raise SystemExit(f"Runtime notice mismatch: {component}/{name}")
 for name, source in runtime_assets.items():
     if (plugin / name).read_bytes() != source.read_bytes():
         raise SystemExit(f"Voice runtime asset mismatch: {name}")

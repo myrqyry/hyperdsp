@@ -28,6 +28,9 @@ Requires a C/C++ toolchain with C++20 support, CMake 3.20 or later, OBS developm
 
 On Linux and macOS (including DSP-only builds), and Windows with the Qt frontend enabled, the default build uses Python 3 to fetch and build the pinned eSpeak NG renderer. For an offline build, configure CMake with `-DHYPERDSP_RETRO_RUNTIME_ARCHIVE=/path/to/espeak-ng-1.52.0.tar.gz` or omit the renderer with `-DHYPERDSP_BUILD_RETRO_RUNTIME=OFF`. These are direct CMake options; `tests/verify.sh` uses the defaults. See [Retro Speech](docs/retro-speech.md#computer-voice-families).
 
+Uncompressed VGM extraction is built in; optional zlib development
+headers enable compressed VGZ import. See [runtime setup](docs/runtime-setup.md#optional-vgz-decompression).
+
 On a headless Linux host with Xvfb available, run `xvfb-run -a tests/verify.sh` to provide a display for libobs.
 
 ### Shared CI packages
@@ -36,7 +39,11 @@ On a headless Linux host with Xvfb available, run `xvfb-run -a tests/verify.sh` 
 with pinned OBS 32.2.0 and 33.0.3 SDKs. The versioned packages include the
 plugin, graph presets, licensing, the bundled speech renderer and the
 effect-library/scanner tools. See [CI qualification](docs/ci.md) for the
-required test inventory and package checks.
+required test inventory and package checks. The exact hosted inventory
+contains 130 Linux, 119 Windows and 120 macOS cases per SDK target;
+optional local external-runtime fixtures increase the configured count.
+See the [December 15 checkpoint](docs/ci.md#hosted-inventory-and-package-checkpoint-2026-12-15)
+for current failures and the verified local package correction.
 OBS32 uses `bin/64bit/hyperdsp.so`; OBS33 uses `hyperdsp.so` at the
 plugin root. For local CMake installs, choose
 `-DHYPERDSP_PACKAGE_LAYOUT=legacy` (default) or `modern` for the

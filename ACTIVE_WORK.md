@@ -1,3 +1,18 @@
+## Hosted inventory and package reconciliation (2026-12-15)
+
+Run 49479552965 at 0b0cd08 passed exact inventory preflight on all eight
+legs but failed the pipelines. Linux 32.2 passed 130/130 tests and failed
+archive verification. Local real 452-file stage reproduced the inventory
+error; corrected Linux verifier requires DSPark/NNComp/tinyexpr notices
+and native staging requires NNComp/tinyexpr as well. Actual archive
+verification and missing/altered notice controls passed. Local rebuild
+and eight focused CTests passed in 34.56 s. Remaining hosted Linux 33
+surround, Windows discovery/Builder and macOS nine-test clusters have
+not been diagnosed. See docs/ci.md for exact evidence. No runtime code
+changed, full fresh 134-case run or live installation.
+
+---
+
 ## Documentation and publication reconciliation (2026-12-14)
 
 Scope: seven implementation commits through installed `0142eaa` and

@@ -43,14 +43,14 @@ ramping remain in force. Valid formula edits retain phase; entering
 or leaving custom waveform mode resets its phase; waveform changes
 are not crossfaded. Invalid formulas remove the route contribution
 immediately in standalone filters. Effect Builder and saved graph routes
-now also support waveform ID 4 (see below). Invalid active graph formulas
+support waveform ID 4 (see below). Invalid active graph formulas
 reject the draft rather than silently disable a route in an accepted rack.
 The legacy LADSPA LFO remains sine-only for saved-scene compatibility.
 
-TinyExpr provenance and license are in third_party/tinyexpr; license
-is installed with the package. Upstream source remains unmodified.
+TinyExpr provenance and license are in third_party/tinyexpr; both
+are required, byte-verified files in the package. Upstream source remains unmodified.
 
-## Verification
+## Historical verification
 
 The new formula unit test checks a full 48k-sample sine cycle, bounded
 results, invalid inputs and disabled-route behavior. Actual libobs

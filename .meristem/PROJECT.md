@@ -32,6 +32,19 @@ Standalone deterministic audio effects, DSP plugin host and native music instrum
 - Each source renders on its own worker. Keep musical timing and DSP off the UI/render callback. Live mixer updates preserve transport and independent draft edits. Legacy schema 1–5 songs remain readable. Local WAV assets stay at their original paths. MIDI/WAV export and optional local Songsee analysis use the same arrangement; analysis is offline, not a live control signal.
 - Current priority is the FruityLoops-inspired composition workflow: expandable channels, independent polyphonic notes, richer arrangement/clip editing, sample library and slicing, per-channel effects and automation. Preserve the separate sequencer/composer workflow; avoid diverting into adjacent analysis tooling. See roadmap and feature requests.
 
+## Hosted inventory and packaging (2026-12-15)
+
+The exact hosted suite includes formula-curve and properties-refresh-obs:
+130 Linux, 119 Windows, 120 macOS cases. Local optional Csound/Faust
+fixtures raise the configured Linux count to 134. At 0b0cd08 the Linux
+32.2 suite passed 130/130 but its archive gate omitted bundled
+DSPark/NNComp/tinyexpr notices. Both archive and native staging gates
+must retain exact inventory and byte checks. The corrected local
+452-file package and eight focused tests passed; missing or changed
+notice controls failed as required. Other hosted failures remain open;
+see [CI evidence](../docs/ci.md#hosted-inventory-and-package-checkpoint-2026-12-15).
+Do not weaken test thresholds or drop required fixtures to qualify a release.
+
 ## Current sample-performance qualification (2026-12-13)
 
 Latest receipts are maintained in [docs/ci.md](../docs/ci.md#sample-performance-qualification-2026-12-13). The installed 027a3f6 snapshot passed 133/133 configured Linux tests; the subsequent 6bc64b8 Composer snapshot passed its 12-test focused matrix. These are distinct receipts.
