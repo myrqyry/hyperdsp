@@ -113,6 +113,7 @@ inline MidiImportPlan plan_midi_import(const Song& original,const std::vector<Im
         }
         ++plan.notes;
     }
+    for(unsigned bar=0;bar<song.bars;++bar)song.order[bar]=bar;
     if(!valid_song(song))throw std::runtime_error("Complete the current instrument settings before importing");
     return plan;
 }

@@ -2,8 +2,15 @@
 #include "framework/dsp/parameter_schema.hpp"
 #include <obs.h>
 #include <cstdio>
+#include <cstdlib>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <set>
 #include <string>
+#ifdef __linux__
+extern "C" obs_module_t* obs_current_module(){return nullptr;}
+#endif
 int main(int argc,char** argv){
     if(argc!=4||!obs_startup("en-US",nullptr,nullptr))return 2;
     obs_audio_info ai{};ai.samples_per_sec=48000;ai.speakers=SPEAKERS_STEREO;
@@ -66,6 +73,28 @@ int main(int argc,char** argv){
     ok=ok&&matched.size()==1&&matched[0].label=="amp_mono";
     matched=hyperdsp::search_effects(entries,"freeze spectral","native");
     ok=ok&&matched.size()==1&&matched[0].mode==2;
+#ifdef __linux__
+    {
+        auto file=std::filesystem::temp_directory_path()/("hyperdsp-clap-catalog-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".json");
+        struct Cleanup{std::filesystem::path path;~Cleanup(){std::error_code ec;std::filesystem::remove(path,ec);}} cleanup{file};
+        const std::string pluginPath="/tmp/hyperdsp-clap-allowlist-fixture.clap";
+        std::ofstream out(file);
+        out<<"{\"schema\":1,\"plugins\":["
+           <<"{\"path\":\""<<pluginPath<<"\",\"id\":\"org.hyperdsp.test.inspected\",\"name\":\"Inspected\",\"vendor\":\"Test\",\"inspected\":true,\"channels\":2,\"parameters\":[],\"instrument\":false},"
+           <<"{\"path\":\""<<pluginPath<<"\",\"id\":\"org.hyperdsp.test.uninspected\",\"name\":\"Uninspected\",\"vendor\":\"Test\",\"inspected\":false,\"channels\":2,\"parameters\":[],\"instrument\":false}]}";
+        out.close();
+        const char* old=std::getenv("HYPERDSP_CLAP_CATALOG");
+        const std::string saved=old?old:"";
+        const bool had=old!=nullptr;
+        bool clap_ok=out.good()&&setenv("HYPERDSP_CLAP_CATALOG",file.c_str(),1)==0;
+        auto parsed=hyperdsp::read_clap_catalog();
+        auto allow=hyperdsp::clap_effect_allowlist();
+        clap_ok=clap_ok&&parsed.size()==2&&allow.size()==1&&
+            allow[0]=="clap:"+pluginPath+"\torg.hyperdsp.test.inspected";
+        if(had)setenv("HYPERDSP_CLAP_CATALOG",saved.c_str(),1);else unsetenv("HYPERDSP_CLAP_CATALOG");
+        ok=ok&&clap_ok;
+    }
+#endif
     std::printf("LIBRARY native=%u external=%u incompatible_mono=%u pass=%d\n",native,external,incompatible,ok);
     obs_shutdown();return ok?0:1;
 }

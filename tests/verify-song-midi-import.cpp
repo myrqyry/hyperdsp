@@ -14,6 +14,9 @@ int main(int argc,char**argv)try{
  require(imported.max_error_ms==0);
  auto split=plan_midi_import(original,{{1.875,2.25,60,90}},120);
  require(split.splits==1&&split.song.bars==2&&split.song.patterns[0][0][15].length==4&&split.song.patterns[1][0][0].length==8);
+ auto gap=plan_midi_import(original,{{0.0,0.1,60,80},{4.0,4.1,67,80}},120);
+ require(gap.song.bars==3&&gap.song.order[0]==0&&gap.song.order[1]==1&&gap.song.order[2]==2);
+ require(gap.song.patterns[0][0][0].note==60&&gap.song.patterns[1][0][0].note==-1&&gap.song.patterns[2][0][0].note==67);
  auto reject=[&](auto fn){try{fn();}catch(const std::exception&){return;}throw std::runtime_error("unexpected admission");};
  reject([&]{decode_midi_notes("MThd");});
  reject([&]{decode_midi_notes(encode_song_midi(original).substr(0,30));});

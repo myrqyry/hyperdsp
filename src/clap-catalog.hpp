@@ -74,7 +74,7 @@ inline std::vector<std::string> clap_instrument_allowlist(){
 inline std::vector<std::string> clap_effect_allowlist(){
     std::vector<std::string> allowed;
 #ifdef __linux__
-    for(const auto& e:read_clap_catalog())if(!e.instrument)allowed.push_back(e.effect_id());
+    for(const auto& e:read_clap_catalog())if(e.inspected&&!e.instrument)allowed.push_back(e.effect_id());
 #endif
     return allowed;
 }
