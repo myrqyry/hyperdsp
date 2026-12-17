@@ -1,9 +1,9 @@
 #pragma once
 #include "graph_json.hpp"
+#include "wav_chunks.hpp"
 #include <cmath>
 #include <numbers>
 #include <cstdint>
-#include <cstring>
 namespace hyperdsp {
 enum class AuditionSignal { Sine, Pink, Sweep, File };
 struct GraphAudition {
@@ -18,18 +18,16 @@ inline bool decode_audition_wav(const std::vector<uint8_t>& bytes,GraphAudition&
     auto fail=[&](const char* s){a.error=s;return false;};
     auto u16=[&](size_t i){return unsigned(bytes[i])|(unsigned(bytes[i+1])<<8);};
     auto u32=[&](size_t i){return uint32_t(u16(i))|(uint32_t(u16(i+2))<<16);};
-    auto tag=[&](size_t i,const char* s){return i<=bytes.size()&&bytes.size()-i>=4&&!std::memcmp(bytes.data()+i,s,4);};
-    if(bytes.size()<12||bytes.size()>audition_file_limit||!tag(0,"RIFF")||!tag(8,"WAVE"))return fail("Expected local PCM16 WAV (up to 32 MiB)");
-    uint64_t end=uint64_t(u32(4))+8;
-    if(end>bytes.size()||end<12)return fail("Truncated WAV");
-    size_t fmt=0,data=0,fmt_size=0,data_size=0;
-    for(size_t at=12;at+8<=end;){
-        size_t len=u32(at+4),start=at+8;
-        if(len>end-start||len+(len&1)>end-start)return fail("Truncated WAV chunk");
-        if(tag(at,"fmt ")&&!fmt){fmt=start;fmt_size=len;}
-        if(tag(at,"data")&&!data){data=start;data_size=len;}
-        at=start+len+(len&1);
+    if(bytes.size()>audition_file_limit)return fail("Expected local PCM16 WAV (up to 32 MiB)");
+    const auto chunks=scan_wav_chunks(bytes);
+    switch(chunks.error){
+        case WavChunkError::InvalidSignature:return fail("Expected local PCM16 WAV (up to 32 MiB)");
+        case WavChunkError::InvalidRiffSize:return fail("Truncated WAV");
+        case WavChunkError::TruncatedChunk:return fail("Truncated WAV chunk");
+        case WavChunkError::None:break;
     }
+    const auto [fmt,fmt_size]=chunks.format;
+    const auto [data,data_size]=chunks.samples;
     if(!fmt||fmt_size<16||!data||u16(fmt)!=1||u16(fmt+14)!=16)return fail("Only uncompressed PCM16 WAV is supported");
     a.channels=u16(fmt+2);a.rate=u32(fmt+4);
     if(a.channels<1||a.channels>2||a.rate<8000||a.rate>192000||u16(fmt+12)!=a.channels*2||

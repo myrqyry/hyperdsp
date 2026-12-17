@@ -30,6 +30,32 @@ int main(){
     auto file=audition_graph(gain,48000,1,AuditionSignal::File,1000,-12,wav);
     ok=ok&&file.ok&&file.rate==8000&&file.channels==2&&file.dry.size()==1600&&std::abs(file.dry[1]+.25)<1e-6;
     wav.pop_back();ok=ok&&!audition_graph(gain,48000,1,AuditionSignal::File,1000,-12,wav).ok;
+    wav.push_back(224); // Restore the final PCM byte.
+    auto put32=[&](size_t offset,uint32_t value){
+        for(unsigned j=0;j<4;++j)wav[offset+j]=static_cast<uint8_t>(value>>(8*j));
+    };
+    // Odd metadata needs a pad byte. First fmt/data win even if duplicated.
+    wav.insert(wav.begin()+12,{'J','U','N','K',1,0,0,0,77,0});
+    wav.insert(wav.end(),{'f','m','t',' ',0,0,0,0,'d','a','t','a',0,0,0,0});
+    // Preserve acceptance of a final partial header and bytes beyond RIFF.
+    wav.insert(wav.end(),{'J','U','N'});
+    put32(4,static_cast<uint32_t>(wav.size()-8));
+    wav.push_back(0xff);
+    GraphAudition padded;
+    ok=ok&&decode_audition_wav(wav,padded)&&padded.dry==file.dry;
+    // Include a final odd chunk in RIFF, but omit its pad.
+    wav.resize(wav.size()-4);
+    wav.insert(wav.end(),{'J','U','N','K',1,0,0,0,77});
+    put32(4,static_cast<uint32_t>(wav.size()-8));
+    GraphAudition missing_pad;
+    ok=ok&&!decode_audition_wav(wav,missing_pad)&&missing_pad.error=="Truncated WAV chunk";
+    // Unlike the sample/IR reader, audition checks the declared byte rate.
+    wav.resize(wav.size()-9);
+    put32(4,static_cast<uint32_t>(wav.size()-8));
+    put32(38,0);
+    GraphAudition wrong_byte_rate;
+    ok=ok&&!decode_audition_wav(wav,wrong_byte_rate)&&
+       wrong_byte_rate.error=="WAV must be mono/stereo, 8–192 kHz, complete PCM16 frames";
     ok=ok&&!audition_graph("{}",48000,2,AuditionSignal::Sine,1000,-12,{}).ok;
     ok=ok&&!audition_graph(R"({"schema":1,"nodes":[{"effect":"ladspa:/no.so\tbad","inputs":[{"source":-1,"weight":1}]}],"output":0})",48000,2,AuditionSignal::Sine,1000,-12,{}).ok;
     std::printf("AUDITION_CORE_PASS=%d ceiling_peak=%d file=%u/%u\n",ok,peak,file.rate,file.channels);

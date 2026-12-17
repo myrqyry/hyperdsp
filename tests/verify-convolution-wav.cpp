@@ -5,6 +5,7 @@
 #include <vector>
 #include <cmath>
 #include <chrono>
+#include <string_view>
 int main(){
     using namespace hyperdsp;
     std::vector<unsigned char> wav={
@@ -50,5 +51,17 @@ int main(){
     // Wrong subformat GUID must not be interpreted as PCM.
     wav[59]=0;write();
     try{load_convolution_wav(path,48000,2,false,true);return 11;}catch(const std::exception&){}
+    // PCM8 mono samples are allowed outside impulse mode. Zero byte rate
+    // is intentionally accepted here, and the odd data chunk needs padding.
+    wav={'R','I','F','F',40,0,0,0,'W','A','V','E',
+         'f','m','t',' ',16,0,0,0,1,0,1,0,128,187,0,0,0,0,0,0,1,0,8,0,
+         'd','a','t','a',3,0,0,0,0,128,192,0};
+    write();
+    auto sample=load_bounded_wav(path,48000,1,false,false,false);
+    if(sample!=std::vector<std::vector<float>>{{-1.f,0.f,.5f}}||!reject(48000,1))return 12;
+    wav[4]=39; // Pad exists in the file, but not within the declared RIFF.
+    write();
+    try{load_bounded_wav(path,48000,1,false,false,false);return 13;}
+    catch(const std::runtime_error& e){if(std::string_view(e.what())!="Truncated WAV chunk")return 14;}
     std::filesystem::remove(path);std::puts("CONVOLUTION_WAV passed");
 }
