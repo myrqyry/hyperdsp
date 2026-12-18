@@ -86,6 +86,8 @@ struct Source {
     uint64_t applied_revision=0; // audio-only
     std::atomic<uint64_t> audio_revision{0},accepted_parameter_revision{0};
     GraphMonitor monitor;
+    std::array<obs_hotkey_id,3> hotkeys{OBS_INVALID_HOTKEY_ID,OBS_INVALID_HOTKEY_ID,OBS_INVALID_HOTKEY_ID};
+    std::atomic<unsigned> last_preset{0};
     std::string accepted,error;
     obs_source_t* source=nullptr;
     // Only immutable graph metadata is inspected by the control thread.
@@ -253,8 +255,12 @@ void write_record(obs_data_t* settings,const char* record,const std::string& gra
     obs_data_set_obj(snapshot,"values",controls);obs_data_release(controls);
     obs_data_set_obj(settings,record,snapshot);obs_data_release(snapshot);
 }
+constexpr const char* hotkey_keys[]={"hyperdsp_graph_recall_a","hyperdsp_graph_recall_b","hyperdsp_graph_toggle_ab"};
 void save(void* ptr,obs_data_t* settings){
     auto* f=static_cast<Source*>(ptr);if(!f||!settings)return;
+    for(unsigned i=0;i<f->hotkeys.size();++i)
+        if(f->hotkeys[i]!=OBS_INVALID_HOTKEY_ID)
+            if(auto* arr=obs_hotkey_save(f->hotkeys[i])){obs_data_set_array(settings,hotkey_keys[i],arr);obs_data_array_release(arr);}
     std::string graph;Parameters values;unsigned budget=0;
     {
         std::lock_guard lock(f->control);
@@ -263,6 +269,12 @@ void save(void* ptr,obs_data_t* settings){
     }
     write_record(settings,recovery_key,graph,values);
     obs_data_set_int(settings,recovery_budget_key,budget);
+}
+void load(void* ptr,obs_data_t* settings){
+    auto* f=static_cast<Source*>(ptr);if(!f||!settings)return;
+    for(unsigned i=0;i<f->hotkeys.size();++i)
+        if(f->hotkeys[i]!=OBS_INVALID_HOTKEY_ID)
+            if(auto* arr=obs_data_get_array(settings,hotkey_keys[i])){obs_hotkey_load(f->hotkeys[i],arr);obs_data_array_release(arr);}
 }
 void update(void* ptr,obs_data_t* settings){
     auto* f=static_cast<Source*>(ptr);if(!f)return;
@@ -487,8 +499,29 @@ void graph_status(void* ptr,calldata_t* data){
 }
 void discover_actions(void*,calldata_t*);
 void invoke_action(void*,calldata_t*);
-void* create(obs_data_t* s,obs_source_t* source){auto p=std::make_unique<Source>();p->source=source;proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_status_v1(out bool available, out bool has_graph, out bool saved_differs, out bool enabled, out bool format_matches, out bool audio_adopted, out bool crossfade_pending, out bool latency_known, out int sample_rate, out int latency_samples, out string accepted_graph, out string last_error)",graph_status,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_apply_v1(in string graph, in bool validate_only, out bool ok, out string status)",builder_apply,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_patch_v1(in string expected_graph, in string graph, out bool ok, out string status)",builder_patch,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v1(in ptr frame, out bool available)",monitor_read,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v2(in ptr frame, out bool available)",monitor_read_v2,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v3(in ptr frame, out bool available)",monitor_read_v3,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void mqr_source_actions_v1(out string json)",discover_actions,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void mqr_source_action_v1(string id, out bool accepted)",invoke_action,p.get());update(p.get(),s);return p.release();}
-void destroy(void* p){delete static_cast<Source*>(p);}
+bool graph_preset_action(Source* f,std::string_view key,obs_properties_t* props=nullptr);
+void hotkey_recall_a(void* ptr,obs_hotkey_id,obs_hotkey_t*,bool pressed){
+    auto* f=static_cast<Source*>(ptr);
+    if(!pressed||!f||!f->source||obs_source_removed(f->source)||!obs_source_enabled(f->source))return;
+    try{graph_preset_action(f,"graph_recall_a");}catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP Graph] Hotkey A failed: %s",e.what());}
+}
+void hotkey_recall_b(void* ptr,obs_hotkey_id,obs_hotkey_t*,bool pressed){
+    auto* f=static_cast<Source*>(ptr);
+    if(!pressed||!f||!f->source||obs_source_removed(f->source)||!obs_source_enabled(f->source))return;
+    try{graph_preset_action(f,"graph_recall_b");}catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP Graph] Hotkey B failed: %s",e.what());}
+}
+void hotkey_toggle_ab(void* ptr,obs_hotkey_id,obs_hotkey_t*,bool pressed){
+    auto* f=static_cast<Source*>(ptr);
+    if(!pressed||!f||!f->source||obs_source_removed(f->source)||!obs_source_enabled(f->source))return;
+    const auto target=f->last_preset.load(std::memory_order_acquire)==0?"graph_recall_b":"graph_recall_a";
+    try{graph_preset_action(f,target);}catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP Graph] Hotkey A/B failed: %s",e.what());}
+}
+void* create(obs_data_t* s,obs_source_t* source){auto p=std::make_unique<Source>();p->source=source;proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_status_v1(out bool available, out bool has_graph, out bool saved_differs, out bool enabled, out bool format_matches, out bool audio_adopted, out bool crossfade_pending, out bool latency_known, out int sample_rate, out int latency_samples, out string accepted_graph, out string last_error)",graph_status,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_apply_v1(in string graph, in bool validate_only, out bool ok, out string status)",builder_apply,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_patch_v1(in string expected_graph, in string graph, out bool ok, out string status)",builder_patch,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v1(in ptr frame, out bool available)",monitor_read,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v2(in ptr frame, out bool available)",monitor_read_v2,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void hyperdsp_graph_monitor_v3(in ptr frame, out bool available)",monitor_read_v3,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void mqr_source_actions_v1(out string json)",discover_actions,p.get());proc_handler_add(obs_source_get_proc_handler(source),"void mqr_source_action_v1(string id, out bool accepted)",invoke_action,p.get());p->hotkeys[0]=obs_hotkey_register_source(source,hotkey_keys[0],"HyperDSP Graph: Recall Preset A",hotkey_recall_a,p.get());p->hotkeys[1]=obs_hotkey_register_source(source,hotkey_keys[1],"HyperDSP Graph: Recall Preset B",hotkey_recall_b,p.get());p->hotkeys[2]=obs_hotkey_register_source(source,hotkey_keys[2],"HyperDSP Graph: Toggle Preset A/B",hotkey_toggle_ab,p.get());update(p.get(),s);return p.release();}
+void destroy(void* p){
+    auto* f=static_cast<Source*>(p);
+    if(f)for(auto& id:f->hotkeys)if(id!=OBS_INVALID_HOTKEY_ID){obs_hotkey_unregister(id);id=OBS_INVALID_HOTKEY_ID;}
+    delete f;
+}
 const char* name(void*){return "HyperDSP Graph";}
 bool restore_working_graph(obs_properties_t*,obs_property_t*,void* ptr){
     auto* f=static_cast<Source*>(ptr);if(!f||!f->source)return false;
@@ -509,7 +542,7 @@ bool restore_working_graph(obs_properties_t*,obs_property_t*,void* ptr){
 // A/B snapshots are versioned complete graph definitions plus accepted
 // target controls, stored with the filter. Revalidate every recall.
 constexpr const char* preset_keys[]={"graph_preset_a","graph_preset_b"};
-bool graph_preset_action(Source* f,std::string_view key,obs_properties_t* props=nullptr){
+bool graph_preset_action(Source* f,std::string_view key,obs_properties_t* props){
     if(!f||!f->source)return false;
     const bool capture=key=="graph_capture_a"||key=="graph_capture_b";
     const unsigned slot=(key=="graph_capture_b"||key=="graph_recall_b"||key=="graph_clear_b")?1:0;
@@ -549,6 +582,7 @@ bool graph_preset_action(Source* f,std::string_view key,obs_properties_t* props=
             f->accept(std::move(next.graph),std::move(next.external),rate,channels,raw,{},settings);
         }
     }catch(const std::exception& e){f->error=e.what();blog(LOG_WARNING,"[HyperDSP Graph] Preset rejected: %s",e.what());return false;}
+    f->last_preset.store(slot,std::memory_order_release);
     obs_data_set_string(settings,"graph_json",raw.c_str());
     for(auto& c:f->accepted_state->graph->controls()){
         obs_data_set_default_double(settings,control_key(c).c_str(),c.initial);
@@ -669,8 +703,7 @@ obs_properties_t* properties(void* p){
 obs_audio_data* process(void* ptr,obs_audio_data* audio){
     auto* f=static_cast<Source*>(ptr);if(!f||!audio)return audio;
     auto* packet=f->handoff.consume();
-    obs_audio_info ai{};
-    if(!packet||!obs_get_audio_info(&ai)||ai.samples_per_sec!=packet->state->rate||get_audio_channels(ai.speakers)!=packet->state->channels){f->monitor.invalidate();return audio;}
+    if(!packet||!packet->state||packet->state->rate<8000||packet->state->rate>192000||!packet->state->channels||packet->state->channels>8){f->monitor.invalidate();return audio;}
     auto& state=*packet->state;
     auto& graph=*state.graph;
     if(f->applied_revision!=state.revision){
@@ -681,6 +714,7 @@ obs_audio_data* process(void* ptr,obs_audio_data* audio){
     std::array<float*,8> p{};for(unsigned c=0;c<state.channels;++c)p[c]=reinterpret_cast<float*>(audio->data[c]);
     const float* right=state.channels==2?p[1]:nullptr;
     bool capture=state.revision==f->revision.load()&&packet->parameters.revision==f->accepted_parameter_revision.load()&&f->monitor.begin(p[0],audio->frames,state.rate,os_gettime_ns(),right);
+    graph.set_profiling(capture);
     graph.external_values(state.external.snapshot());
     auto* fade=packet->crossfade.get();
     if(fade&&fade->begin()){
@@ -712,6 +746,6 @@ obs_audio_data* process(void* ptr,obs_audio_data* audio){
 extern "C" {
 struct obs_source_info graph_filter={
     .id="hyperdsp_graph_filter",.type=OBS_SOURCE_TYPE_FILTER,.output_flags=OBS_SOURCE_AUDIO,
-    .get_name=name,.create=create,.destroy=destroy,.get_defaults=defaults,.get_properties=properties,.update=update,.filter_audio=process,.save=save
+    .get_name=name,.create=create,.destroy=destroy,.get_defaults=defaults,.get_properties=properties,.update=update,.filter_audio=process,.save=save,.load=load
 };
 }

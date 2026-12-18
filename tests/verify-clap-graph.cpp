@@ -112,5 +112,30 @@ int main(int argc,char** argv){
     encoded=json_dumps(document,JSON_COMPACT);GraphSpec invalid;
     ok=ok&&!graph_json::parse(encoded,invalid,error);std::free(encoded);json_decref(document);
     std::printf("CLAP_EFFECT_STATE_PASS=%d\n",ok);
+    {
+        GraphSpec live_before{{{id,{{"param_17",.5}},{{-1,1}}}},0};
+        auto live_graph=PreparedGraph::prepare(live_before,48000,2,error,allowed);
+        bool patch_ok=bool(live_graph);
+        if(live_graph){
+            float pl=.4f,pr=-.16f;float* pp[]={&pl,&pr};
+            live_graph->process(pp,2,1);patch_ok&=std::abs(pl-.2f)<1e-6f;
+            auto live_after=live_before;live_after.nodes[0].params["param_17"]=1.5;
+            PreparedGraph::ParameterSnapshot next{};
+            patch_ok&=PreparedGraph::prepare_parameter_patch(live_before,live_after,live_graph->parameter_snapshot(),next,error,live_graph.get());
+            live_graph->apply_validated_parameters(next);
+            pl=.4f;pr=-.16f;live_graph->process(pp,2,1);patch_ok&=std::abs(pl-.6f)<1e-6f;
+            auto bad_range=live_after;bad_range.nodes[0].params["param_17"]=9.;
+            patch_ok&=!PreparedGraph::prepare_parameter_patch(live_after,bad_range,next,next,error,live_graph.get());
+            auto state_change=live_after;state_change.nodes[0].clap_state=state;
+            patch_ok&=!PreparedGraph::prepare_parameter_patch(live_after,state_change,next,next,error,live_graph.get());
+        }
+        std::printf("CLAP_LIVE_PATCH_PASS=%d\n",patch_ok);ok=ok&&patch_ok;
+    }
+    {
+        GraphSpec parsed_ok,parsed_bad;
+        bool bypass_json_ok=graph_json::parse(R"({"schema":1,"nodes":[{"effect":"gain","bypass":true,"inputs":[{"source":-1,"weight":1}]}],"output":0})",parsed_ok,error)&&parsed_ok.nodes[0].bypass;
+        bypass_json_ok&=!graph_json::parse(R"({"schema":1,"nodes":[{"effect":"gain","bypass":1,"inputs":[{"source":-1,"weight":1}]}],"output":0})",parsed_bad,error);
+        std::printf("SOFT_BYPASS_JSON_PASS=%d\n",bypass_json_ok);ok=ok&&bypass_json_ok;
+    }
     std::printf("CLAP_GRAPH_PASS=%d\n",ok);return ok?0:1;
 }

@@ -48,8 +48,10 @@ struct PadSource {
     unsigned rate=48000;
     uint64_t revision=1,stopEpoch=0;
     bool closing=false;
+    std::array<obs_hotkey_id,8> padHotkeys{};
+    obs_hotkey_id stopHotkey=OBS_INVALID_HOTKEY_ID;
     std::thread worker;
-    explicit PadSource(obs_source_t* s):source(s){gateOwner.fill(noOwner);}
+    explicit PadSource(obs_source_t* s):source(s){gateOwner.fill(noOwner);padHotkeys.fill(OBS_INVALID_HOTKEY_ID);}
     ~PadSource(){{std::lock_guard lock(mutex);closing=true;cv.notify_all();}if(worker.joinable())worker.join();}
     bool active()const{return obs_source_active(source)&&obs_source_enabled(source)&&!obs_source_removed(source);}
     void update(obs_data_t* s){
@@ -81,8 +83,17 @@ struct PadSource {
         auto selected=unsigned(std::clamp<int64_t>(obs_data_get_int(s,"pad_bank"),0,bankCount-1));
         if(bank!=selected){bank=selected;learning=-1;}
         if(next==paths&&r==rate&&prep==preparation)return;
+        if(r!=rate){
+            ready.fill(false);pending.fill({});gateOwner.fill(noOwner);
+        }else{
+            for(unsigned i=0;i<count;++i){
+                if(next[i]!=paths[i]||prep[i]!=preparation[i]){
+                    ready[i]=false;pending[i]={};gateOwner[i]=noOwner;
+                }
+            }
+        }
         preparation=prep;
-        paths=std::move(next);rate=r;++revision;ready.fill(false);pending.fill({});gateOwner.fill(noOwner);cv.notify_all();
+        paths=std::move(next);rate=r;++revision;cv.notify_all();
     }
     void cancelQueued(){
         for(unsigned i=0;i<count;++i)if(pending[i].epoch){pending[i]={};gateOwner[i]=noOwner;}
@@ -159,13 +170,20 @@ struct PadSource {
     }
     void stop(){std::lock_guard lock(mutex);pending.fill({});gateOwner.fill(noOwner);++stopEpoch;learning=-1;cv.notify_all();}
     void run(){
+        using CacheKey=std::tuple<std::string,unsigned,unsigned,unsigned,bool,unsigned,unsigned>;
         std::array<std::shared_ptr<const Sample>,count> samples;
+        std::array<bool,count> loaded{};
+        Paths appliedPaths,plans;
+        std::array<Preparation,count> appliedPrep{};
+        std::array<hyperdsp::PadAnalysis,count> spectra;
+        std::map<CacheKey,std::shared_ptr<const Sample>> cache;
+        std::map<std::string,hyperdsp::PadAnalysis> analysisCache;
         std::array<size_t,count> cursor{},startFrame{},endFrame{};
         std::array<unsigned,count> voiceChoke{},voiceMode{};
         std::array<float,count> gain{};
         std::array<float,1920> left{},right{};
         uint64_t applied=0,seenStop=0,timestamp=0,remainder=0;
-        unsigned r=48000;bool wasActive=false;
+        unsigned r=48000,appliedRate=0;bool wasActive=false;
         auto next=Clock::now();
         for(;;){
             Paths draft;std::array<Preparation,count> draftPrep{};uint64_t rev=0;std::array<Hit,count> events{};std::array<Playback,count> controls{};
@@ -199,16 +217,44 @@ struct PadSource {
                 }
             }
             if(rev){
-                std::array<bool,count> loaded{};
-                size_t bytes=0;Paths plans;std::array<hyperdsp::PadAnalysis,count> spectra;
-                samples.fill(nullptr);
-                std::map<std::tuple<std::string,unsigned,unsigned,unsigned,bool,unsigned,unsigned>,std::shared_ptr<const Sample>> cache;
-                std::map<std::string,hyperdsp::PadAnalysis> analysisCache;
+                const bool rateChanged=r!=appliedRate;
+                if(rateChanged){
+                    cache.clear();analysisCache.clear();
+                    samples.fill(nullptr);loaded.fill(false);
+                    plans={};spectra={};
+                    gain.fill(0);wasActive=false;
+                }else{
+                    for(unsigned i=0;i<count;++i){
+                        if(draft[i]!=appliedPaths[i]||draftPrep[i]!=appliedPrep[i]){
+                            samples[i].reset();loaded[i]=false;
+                            plans[i].clear();spectra[i]={};
+                            gain[i]=0;voiceChoke[i]=0;voiceMode[i]=0;cursor[i]=startFrame[i]=endFrame[i]=0;
+                        }
+                    }
+                    // Retain only samples and analyses still needed by unchanged or incoming slots.
+                    for(auto it=cache.begin();it!=cache.end();){
+                        bool used=false;
+                        for(unsigned i=0;i<count;++i){
+                            const auto& p=draftPrep[i];
+                            if(!draft[i].empty()&&it->first==CacheKey(draft[i],p.percent,p.start,p.end,p.seam,p.beats,p.bpm100)){used=true;break;}
+                        }
+                        if(!used)it=cache.erase(it);else ++it;
+                    }
+                    for(auto it=analysisCache.begin();it!=analysisCache.end();){
+                        bool used=false;
+                        for(unsigned i=0;i<count;++i)if(draft[i]==it->first){used=true;break;}
+                        if(!used)it=analysisCache.erase(it);else ++it;
+                    }
+                }
+                size_t bytes=0;
+                for(const auto& [k,smp]:cache)if(smp)bytes+=smp->pcm.size()*smp->pcm[0].size()*sizeof(float);
+                bool interrupted=false;
                 for(unsigned i=0;i<count;++i){
+                    if(!rateChanged&&draft[i]==appliedPaths[i]&&draftPrep[i]==appliedPrep[i])continue;
                     if(draft[i].empty())continue;
-                    {std::lock_guard lock(mutex);if(closing||revision!=rev)break;}
+                    {std::lock_guard lock(mutex);if(closing||revision!=rev){interrupted=true;break;}}
                     const auto& prep=draftPrep[i];
-                    auto [entry,inserted]=cache.try_emplace(std::make_tuple(draft[i],prep.percent,prep.start,prep.end,prep.seam,prep.beats,prep.bpm100),nullptr);
+                    auto [entry,inserted]=cache.try_emplace(CacheKey(draft[i],prep.percent,prep.start,prep.end,prep.seam,prep.beats,prep.bpm100),nullptr);
                     if(!inserted){samples[i]=entry->second;loaded[i]=bool(samples[i]);if(samples[i]){plans[i]=samples[i]->cuts;spectra[i]=samples[i]->analysis;}continue;}
                     try{
                         auto pcm=hyperdsp::load_bounded_wav(hyperdsp::platform::native_path(draft[i]),r,2,false,false,false);
@@ -248,9 +294,11 @@ struct PadSource {
                         }
                     }catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP] Pad %u: %s",i+1,e.what());}
                 }
-                applied=rev;gain.fill(0);wasActive=false;
-                std::lock_guard lock(mutex);
-                if(revision==rev){ready=loaded;slicePlans=std::move(plans);analyses=std::move(spectra);}
+                if(!interrupted){
+                    applied=rev;appliedPaths=std::move(draft);appliedPrep=draftPrep;appliedRate=r;
+                    std::lock_guard lock(mutex);
+                    if(revision==rev){ready=loaded;slicePlans=plans;analyses=spectra;}
+                }
                 continue;
             }
             const unsigned frames=r/100;
@@ -294,9 +342,51 @@ struct PadSource {
         }
     }
 };
+constexpr std::array<const char*,8> padHotkeyKeys={
+    "hyperdsp_pad_trigger_1","hyperdsp_pad_trigger_2","hyperdsp_pad_trigger_3","hyperdsp_pad_trigger_4",
+    "hyperdsp_pad_trigger_5","hyperdsp_pad_trigger_6","hyperdsp_pad_trigger_7","hyperdsp_pad_trigger_8"
+};
+constexpr const char* padStopHotkeyKey="hyperdsp_pad_stop";
+void registerHotkeys(PadSource* p,obs_source_t* source){
+    for(unsigned i=0;i<p->padHotkeys.size();++i){
+        const auto desc="HyperDSP Sound Pad: Trigger Pad "+std::to_string(i+1);
+        p->padHotkeys[i]=obs_hotkey_register_source(source,padHotkeyKeys[i],desc.c_str(),
+            [](void* data,obs_hotkey_id id,obs_hotkey_t*,bool pressed){
+                if(!pressed||!data)return;
+                auto* pad=static_cast<PadSource*>(data);
+                if(!pad->source||obs_source_removed(pad->source))return;
+                for(unsigned j=0;j<pad->padHotkeys.size();++j)
+                    if(pad->padHotkeys[j]==id){pad->trigger(int64_t(j),127);break;}
+            },p);
+    }
+    p->stopHotkey=obs_hotkey_register_source(source,padStopHotkeyKey,"HyperDSP Sound Pad: Stop All Pads",
+        [](void* data,obs_hotkey_id,obs_hotkey_t*,bool pressed){
+            if(!pressed||!data)return;
+            auto* pad=static_cast<PadSource*>(data);
+            if(!pad->source||obs_source_removed(pad->source))return;
+            pad->stop();
+        },p);
+}
+void save(void* ptr,obs_data_t* settings){
+    auto* p=static_cast<PadSource*>(ptr);if(!p||!settings)return;
+    for(unsigned i=0;i<p->padHotkeys.size();++i)
+        if(p->padHotkeys[i]!=OBS_INVALID_HOTKEY_ID)
+            if(auto* arr=obs_hotkey_save(p->padHotkeys[i])){obs_data_set_array(settings,padHotkeyKeys[i],arr);obs_data_array_release(arr);}
+    if(p->stopHotkey!=OBS_INVALID_HOTKEY_ID)
+        if(auto* arr=obs_hotkey_save(p->stopHotkey)){obs_data_set_array(settings,padStopHotkeyKey,arr);obs_data_array_release(arr);}
+}
+void load(void* ptr,obs_data_t* settings){
+    auto* p=static_cast<PadSource*>(ptr);if(!p||!settings)return;
+    for(unsigned i=0;i<p->padHotkeys.size();++i)
+        if(p->padHotkeys[i]!=OBS_INVALID_HOTKEY_ID)
+            if(auto* arr=obs_data_get_array(settings,padHotkeyKeys[i])){obs_hotkey_load(p->padHotkeys[i],arr);obs_data_array_release(arr);}
+    if(p->stopHotkey!=OBS_INVALID_HOTKEY_ID)
+        if(auto* arr=obs_data_get_array(settings,padStopHotkeyKey)){obs_hotkey_load(p->stopHotkey,arr);obs_data_array_release(arr);}
+}
 void* create(obs_data_t* s,obs_source_t* source){
     try{
         auto p=std::make_unique<PadSource>(source);p->update(s);
+        registerHotkeys(p.get(),source);
         auto* h=obs_source_get_proc_handler(source);
         proc_handler_add(h,"void hyperdsp_pad_trigger_v1(int pad, int velocity, out bool accepted)",[](void* v,calldata_t* d){calldata_set_bool(d,"accepted",static_cast<PadSource*>(v)->trigger(calldata_int(d,"pad"),calldata_int(d,"velocity")));},p.get());
         proc_handler_add(h,"void hyperdsp_pad_event_v1(int slot, int velocity, out bool accepted)",[](void* v,calldata_t* d){calldata_set_bool(d,"accepted",static_cast<PadSource*>(v)->event(calldata_int(d,"slot"),calldata_int(d,"velocity")));},p.get());
@@ -369,7 +459,14 @@ void* create(obs_data_t* s,obs_source_t* source){
         return p.release();
     }catch(...){return nullptr;}
 }
-void destroy(void* p){delete static_cast<PadSource*>(p);}
+void destroy(void* ptr){
+    auto* p=static_cast<PadSource*>(ptr);
+    if(p){
+        for(auto& id:p->padHotkeys)if(id!=OBS_INVALID_HOTKEY_ID){obs_hotkey_unregister(id);id=OBS_INVALID_HOTKEY_ID;}
+        if(p->stopHotkey!=OBS_INVALID_HOTKEY_ID){obs_hotkey_unregister(p->stopHotkey);p->stopHotkey=OBS_INVALID_HOTKEY_ID;}
+    }
+    delete p;
+}
 void update(void* p,obs_data_t* s){static_cast<PadSource*>(p)->update(s);}
 void deactivate(void* p){static_cast<PadSource*>(p)->stop();}
 const char* name(void*){return "HyperDSP Sound Pad";}
@@ -430,5 +527,5 @@ obs_properties_t* properties(void* p){
 }
 }
 extern "C" {
-obs_source_info sound_pad_source={.id="hyperdsp_sound_pad",.type=OBS_SOURCE_TYPE_INPUT,.output_flags=OBS_SOURCE_AUDIO,.get_name=name,.create=create,.destroy=destroy,.get_defaults=defaults,.get_properties=properties,.update=update,.deactivate=deactivate};
+obs_source_info sound_pad_source={.id="hyperdsp_sound_pad",.type=OBS_SOURCE_TYPE_INPUT,.output_flags=OBS_SOURCE_AUDIO,.get_name=name,.create=create,.destroy=destroy,.get_defaults=defaults,.get_properties=properties,.update=update,.deactivate=deactivate,.save=save,.load=load};
 }

@@ -59,8 +59,8 @@ obs_properties_t* properties(void*){
 }
 obs_audio_data* process(void* p,obs_audio_data* audio){
     auto* f=static_cast<Source*>(p);if(!f||!audio)return audio;
-    const auto* state=f->parameters.consume();obs_audio_info ai{};
-    if(!state||!obs_get_audio_info(&ai)||ai.samples_per_sec!=state->rate||get_audio_channels(ai.speakers)!=state->channels)return audio;
+    const auto* state=f->parameters.consume();
+    if(!state||state->rate<8000||state->rate>192000||state->channels<1||state->channels>2)return audio;
     auto& engine=*state->engine;
     if(state->generation!=f->generation){engine.set(state->settings);f->generation=state->generation;}
     std::array<float*,2> planes{};

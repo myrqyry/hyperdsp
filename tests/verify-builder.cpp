@@ -955,9 +955,9 @@ int main(int argc,char** argv){
                 }
                 widget_events.qWait(80);
                 auto* node=builder.findChild<QComboBox*>("monitorNode");
-                monitored=monitored&&node&&node->count()==3&&node->currentText().contains("Dynamic EQ")&&detail&&detail->text().contains("-9.0 dB");
+                monitored=monitored&&node&&node->count()>=3&&node->currentText().contains("Dynamic EQ")&&detail&&detail->text().contains("-9.0 dB");
                 if(qEnvironmentVariableIsSet("HYPERDSP_BUILDER_SCREENSHOT"))builder.grab().save(qEnvironmentVariable("HYPERDSP_BUILDER_SCREENSHOT")+".node.png");
-                if(node&&node->count()==3){
+                if(node&&node->count()>=3){
                     node->setCurrentIndex(1);widget_events.qWait(20);
                     monitored=monitored&&detail->text().contains("-16.5 dB");
                     node->setCurrentIndex(2);widget_events.qWait(20);

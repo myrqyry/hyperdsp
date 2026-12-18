@@ -185,8 +185,7 @@ obs_audio_data* process(void* ptr,obs_audio_data* audio){
     // OBS serializes callbacks for this source and consumes returned buffers
     // before the next callback. Retire previous state only at that boundary.
     auto* state=f->handoff.consume();
-    obs_audio_info ai{};
-    if(!state||!obs_get_audio_info(&ai)||ai.samples_per_sec!=state->config.rate||get_audio_channels(ai.speakers)!=state->config.channels){
+    if(!state||state->config.rate<8000||state->config.rate>192000||!state->config.channels||state->config.channels>8){
         f->interrupted=true;return audio;
     }
     const auto& config=state->config;

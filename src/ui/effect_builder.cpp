@@ -870,8 +870,11 @@ public:
             else if(n.kind==TelemetryKind::Transient)name="Transient shaper";
             else if(n.kind==TelemetryKind::BandTransient)name="Three-band transient";
             else if(n.kind==TelemetryKind::Dynamics)name=QStringList{"Dynamics","Compressor","Expander","Gate","Limiter"}.value(n.mode,"Dynamics");
+            else if(n.process_us>0.f)name=QString("Node %1").arg(i+1);
             else continue;
-            labels<<QString("%1 · %2").arg(i+1).arg(name);ids<<int(i);
+            QString label=QString("%1 · %2").arg(i+1).arg(name);
+            if(n.process_us>0.f)label+=QString(" · %1 µs").arg(n.process_us,0,'f',1);
+            labels<<label;ids<<int(i);
         }
         bool same=node_->count()==labels.size();
         for(int i=0;same&&i<labels.size();++i)same=node_->itemText(i)==labels[i]&&node_->itemData(i).toInt()==ids[i];
@@ -883,12 +886,19 @@ public:
         if(!valid_||view_->currentIndex()==0){detail_->clear();return;}
         if(view_->currentIndex()==3){
             if(node_->currentIndex()<0){nodePlot_->clear();detail_->setText("No supported telemetry nodes in applied graph.");return;}
-            const auto& n=frame_.nodes[node_->currentData().toUInt()];
+            const auto idx=node_->currentData().toUInt();
+            const auto& n=frame_.nodes[idx];
+            if(n.kind==TelemetryKind::None){
+                nodePlot_->clear();
+                detail_->setText(QString("Node %1 · CPU %2 µs").arg(idx+1).arg(n.process_us,0,'f',1));
+                return;
+            }
             nodePlot_->setNode(n,frame_.audio.signal.rate);
             if(n.kind==TelemetryKind::DynamicEq)detail_->setText(QString("Dynamic gain %1 dB · detector %2 dBFS · frozen wet response, excludes mix/trim").arg(n.gain_db[0],0,'f',1).arg(20*std::log10(std::max(n.peak[0],1e-6f)),0,'f',1));
             else if(n.kind==TelemetryKind::Transient||n.kind==TelemetryKind::BandTransient)detail_->setText("Upper: decay ← contour → attack · lower: cut ← wet gain → boost");
             else if(n.kind==TelemetryKind::Multiband)detail_->setText(QString("Crossovers %1 / %2 Hz · detector peaks and gain reduction").arg(n.low_hz,0,'f',0).arg(n.high_hz,0,'f',0));
             else detail_->setText(QString("Smoothed gain %1 dB · detector peak and gain reduction").arg(n.gain_db[0],0,'f',1));
+            if(n.process_us>0.f)detail_->setText(detail_->text()+QString(" · CPU %1 µs").arg(n.process_us,0,'f',1));
             return;
         }
         if(view_->currentIndex()==2){detail_->setText("Observed channel 1 output minus input spectrum; masked quiet bins, not a transfer function.");return;}
@@ -2045,7 +2055,7 @@ void EffectBuilder::redraw(){
     for(int i=0;i<count;++i){
         auto e=metadata(nodes[i].toObject().value("effect").toString());
         QString title=QString::number(i+1)+" · "+effectName(e);
-        if(std::any_of(groups_.begin(),groups_.end(),[&](const auto& g){return builder_edit::member(g,i)&&rack_bypassed(draft_,g);}))title="Bypassed · "+title;
+        if(nodes[i].toObject().value("bypass").toBool(false)||std::any_of(groups_.begin(),groups_.end(),[&](const auto& g){return builder_edit::member(g,i)&&rack_bypassed(draft_,g);}))title="Bypassed · "+title;
         output_->addItem(title,i);
         if(builder_edit::collapsedGroup(groups_,i)<0)card(title,i,156,e.value("format").toString()=="native"?"native":"ladspa");
     }
@@ -2175,6 +2185,16 @@ void EffectBuilder::inspect(){
     if(selected_<0||selected_>=nodes.size()){parameters_->addRow(new QLabel("Select a node to edit its parameters."));return;}
     auto n=nodes[selected_].toObject();auto meta=metadata(n.value("effect").toString());
     auto* heading=new QLabel(effectName(meta));heading->setTextFormat(Qt::PlainText);parameters_->addRow(heading);
+    auto* bypass=new QCheckBox("Bypass (soft crossfade)");bypass->setObjectName("nodeSoftBypass");
+    bypass->setChecked(n.value("bypass").toBool(false));
+    bypass->setToolTip("Smoothly crossfade to dry pass-through without rebuilding the graph.");
+    connect(bypass,&QCheckBox::toggled,this,[this](bool checked){
+        auto nodes=draft_.value("nodes").toArray();if(selected_<0||selected_>=nodes.size())return;
+        auto node=nodes[selected_].toObject();
+        if(checked)node["bypass"]=true;else node.remove("bypass");
+        replaceNode(node,true);redraw();
+    });
+    parameters_->addRow(bypass);
     auto params=n.value("params").toObject();
     const bool frozen=n.contains("clap_state");
     if(n.value("effect").toString().startsWith("clap:")){

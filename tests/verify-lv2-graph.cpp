@@ -120,5 +120,23 @@ int main(int argc,char** argv){
     ok=ok&&dynamic->external_failed();
     for(unsigned j=0;j<dl.size();++j)ok=ok&&dl[j]==0&&dr[j]==0;
     std::printf("LV2_LATENCY_PASS=%d delay=%u fault=%d\n",ok,delayed->latency(),dynamic->external_failed());
+    {
+        GraphSpec live_before{{{id,{{"gain",.5}},{{-1,1}}}},0};
+        auto live_graph=PreparedGraph::prepare(live_before,48000,2,error,allowed);
+        bool patch_ok=bool(live_graph);
+        if(live_graph){
+            float pl=.4f,pr=-.16f;float* pp[]={&pl,&pr};
+            live_graph->process(pp,2,1);patch_ok&=std::abs(pl-.2f)<1e-6f;
+            auto live_after=live_before;live_after.nodes[0].params["gain"]=1.5;
+            PreparedGraph::ParameterSnapshot next{};
+            patch_ok&=PreparedGraph::prepare_parameter_patch(live_before,live_after,live_graph->parameter_snapshot(),next,error,live_graph.get());
+            live_graph->apply_validated_parameters(next);
+            for(unsigned i=0;i<500;++i){pl=.4f;pr=-.16f;live_graph->process(pp,2,1);}
+            patch_ok&=std::abs(pl-.6f)<1e-5f;
+            auto state_change=live_after;state_change.nodes[0].lv2_state=captured;
+            patch_ok&=!PreparedGraph::prepare_parameter_patch(live_after,state_change,next,next,error,live_graph.get());
+        }
+        std::printf("LV2_LIVE_PATCH_PASS=%d\n",patch_ok);ok=ok&&patch_ok;
+    }
     std::printf("LV2_GRAPH_PASS=%d preview=%d audition=%d\n",ok,preview.ok,audition.ok);return ok?0:1;
 }

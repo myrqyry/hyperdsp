@@ -25,6 +25,7 @@ struct Composer{
     int pattern=-1;
     unsigned bar=0,step=0,currentPattern=0;
     std::string message="Preparing instruments";
+    std::array<obs_hotkey_id,3> hotkeys{OBS_INVALID_HOTKEY_ID,OBS_INVALID_HOTKEY_ID,OBS_INVALID_HOTKEY_ID};
     std::thread worker;
     explicit Composer(obs_source_t* s):source(s){}
     ~Composer(){{std::lock_guard lock(mutex);closing=true;cv.notify_all();}if(worker.joinable())worker.join();}
@@ -139,6 +140,19 @@ void action(void* p,calldata_t* d){
     const bool play=a=="play_song"||(seq&&a=="play_pattern");
     calldata_set_bool(d,"accepted",(play||a=="stop_song")&&c->transport(play,seq&&play?0:-1,seq&&play));
 }
+constexpr std::array<const char*,3> hotkeyKeys={"hyperdsp_composer_play_pause","hyperdsp_composer_stop","hyperdsp_composer_restart"};
+void save(void* ptr,obs_data_t* settings){
+    auto* c=static_cast<Composer*>(ptr);if(!c||!settings)return;
+    for(unsigned i=0;i<c->hotkeys.size();++i)
+        if(c->hotkeys[i]!=OBS_INVALID_HOTKEY_ID)
+            if(auto* arr=obs_hotkey_save(c->hotkeys[i])){obs_data_set_array(settings,hotkeyKeys[i],arr);obs_data_array_release(arr);}
+}
+void load(void* ptr,obs_data_t* settings){
+    auto* c=static_cast<Composer*>(ptr);if(!c||!settings)return;
+    for(unsigned i=0;i<c->hotkeys.size();++i)
+        if(c->hotkeys[i]!=OBS_INVALID_HOTKEY_ID)
+            if(auto* arr=obs_data_get_array(settings,hotkeyKeys[i])){obs_hotkey_load(c->hotkeys[i],arr);obs_data_array_release(arr);}
+}
 void* create(obs_data_t* s,obs_source_t* source){
     try{
         auto c=std::make_unique<Composer>(source);c->update(s);
@@ -148,11 +162,41 @@ void* create(obs_data_t* s,obs_source_t* source){
         proc_handler_add(proc,"void hyperdsp_composer_meter_v1(int track, out bool valid, out float left, out float right)",mixer_meter,c.get());
         proc_handler_add(proc,"void mqr_source_actions_v1(out string json)",discover,c.get());
         proc_handler_add(proc,"void mqr_source_action_v1(string id, out bool accepted)",action,c.get());
+        const bool seq=is_sequencer(c.get());
+        c->hotkeys[0]=obs_hotkey_register_source(source,hotkeyKeys[0],seq?"HyperDSP Sequencer: Play/Pause":"HyperDSP Composer: Play/Pause",
+            [](void* data,obs_hotkey_id,obs_hotkey_t*,bool pressed){
+                if(!pressed||!data)return;
+                auto* comp=static_cast<Composer*>(data);
+                if(!comp->source||obs_source_removed(comp->source))return;
+                bool isPlaying=false;{std::lock_guard lock(comp->mutex);isPlaying=comp->playing;}
+                const bool s=is_sequencer(comp);
+                comp->transport(!isPlaying,s&&!isPlaying?0:-1,s&&!isPlaying);
+            },c.get());
+        c->hotkeys[1]=obs_hotkey_register_source(source,hotkeyKeys[1],seq?"HyperDSP Sequencer: Stop":"HyperDSP Composer: Stop",
+            [](void* data,obs_hotkey_id,obs_hotkey_t*,bool pressed){
+                if(!pressed||!data)return;
+                auto* comp=static_cast<Composer*>(data);
+                if(!comp->source||obs_source_removed(comp->source))return;
+                comp->transport(false,-1,false);
+            },c.get());
+        c->hotkeys[2]=obs_hotkey_register_source(source,hotkeyKeys[2],seq?"HyperDSP Sequencer: Restart":"HyperDSP Composer: Restart",
+            [](void* data,obs_hotkey_id,obs_hotkey_t*,bool pressed){
+                if(!pressed||!data)return;
+                auto* comp=static_cast<Composer*>(data);
+                if(!comp->source||obs_source_removed(comp->source))return;
+                const bool s=is_sequencer(comp);
+                comp->transport(false,-1,false);
+                comp->transport(true,s?0:-1,s);
+            },c.get());
         c->worker=std::thread([p=c.get()]{try{p->run();}catch(const std::exception& e){std::lock_guard lock(p->mutex);p->ready=p->playing=false;p->message=e.what();}});
         return c.release();
     }catch(...){return nullptr;}
 }
-void destroy(void* p){delete static_cast<Composer*>(p);}
+void destroy(void* ptr){
+    auto* c=static_cast<Composer*>(ptr);
+    if(c)for(auto& id:c->hotkeys)if(id!=OBS_INVALID_HOTKEY_ID){obs_hotkey_unregister(id);id=OBS_INVALID_HOTKEY_ID;}
+    delete c;
+}
 void deactivate(void* p){static_cast<Composer*>(p)->transport(false,-1,false);}
 const char* name(void*){return "HyperDSP Song Composer";}
 const char* sequencer_name(void*){return "HyperDSP Sequencer";}
@@ -174,10 +218,10 @@ obs_properties_t* properties(void* p){
 extern "C" {
 obs_source_info song_composer_source={
     .id="hyperdsp_song_composer",.type=OBS_SOURCE_TYPE_INPUT,.output_flags=OBS_SOURCE_AUDIO,
-    .get_name=name,.create=create,.destroy=destroy,.get_defaults=defaults,.get_properties=properties,.update=update,.deactivate=deactivate
+    .get_name=name,.create=create,.destroy=destroy,.get_defaults=defaults,.get_properties=properties,.update=update,.deactivate=deactivate,.save=save,.load=load
 };
 obs_source_info sequencer_source={
     .id="hyperdsp_sequencer",.type=OBS_SOURCE_TYPE_INPUT,.output_flags=OBS_SOURCE_AUDIO,
-    .get_name=sequencer_name,.create=create,.destroy=destroy,.get_defaults=defaults,.get_properties=properties,.update=update,.deactivate=deactivate
+    .get_name=sequencer_name,.create=create,.destroy=destroy,.get_defaults=defaults,.get_properties=properties,.update=update,.deactivate=deactivate,.save=save,.load=load
 };
 }

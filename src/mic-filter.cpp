@@ -72,8 +72,7 @@ obs_audio_data* filter_audio(void* ptr, obs_audio_data* frame) {
     auto* data = static_cast<MicFilter*>(ptr);
     if (!data || !frame)return frame;
     auto* state=data->settings.consume();
-    obs_audio_info ai{};
-    if(!state||!obs_get_audio_info(&ai)||ai.samples_per_sec!=state->rate||state->rate<8000||state->rate>192000||get_audio_channels(ai.speakers)!=state->channels)return frame;
+    if(!state||state->rate<8000||state->rate>192000||!state->channels||state->channels>MAX_AUDIO_CHANNELS)return frame;
     if(state->generation!=data->generation){
         const auto& config=state->settings;
         if(data->profile!=config.profile||data->sample_rate!=state->rate){

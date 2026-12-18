@@ -71,6 +71,21 @@ int main(){
     for(unsigned j=0;j<16000;++j){float x=j==0?1:0;float* p[]={&x};e.process(p,1,1);ok=ok&&std::isfinite(x)&&std::abs(x)<6;}
     float invalid=std::numeric_limits<float>::quiet_NaN();float* q[]={&invalid};e.process(q,1,1);ok=ok&&std::isfinite(invalid);
     s.mode=FormantMode::Bypass;e.set(s);float x=.3f;float* p[]={&x};e.process(p,1,1);ok=ok&&x==.3f;
+    // Control-rate decimation: block-size invariance across an active vowel morph ramp.
+    FormantSettings m{};m.mode=FormantMode::Vowel;m.from=0;m.to=2;m.morph=0;
+    Formant one,chunk;one.reset(48000,m);chunk.reset(48000,m);
+    m.morph=1;one.set(m);chunk.set(m);
+    bool ramp_ok=true;
+    std::array<float,19> buf{};
+    for(unsigned b=0;b<40;++b){
+        for(unsigned j=0;j<buf.size();++j)buf[j]=.25f*std::sin(2*std::numbers::pi*270*(b*buf.size()+j)/48000);
+        auto ref=buf;float* pb[]={buf.data()};chunk.process(pb,1,buf.size());
+        for(unsigned j=0;j<buf.size();++j){
+            float y=ref[j];float* py[]={&y};one.process(py,1,1);
+            ramp_ok=ramp_ok&&std::isfinite(y)&&std::isfinite(buf[j])&&std::abs(y-buf[j])<1e-6f;
+        }
+    }
+    ok=ok&&ramp_ok;std::printf("FORMANT_DECIMATION_PASS=%d\n",ramp_ok);
     std::printf("FORMANT_MOD active=%g fallback=%g pass=%d\n",active,fallback,ok);
     return ok?0:1;
 }

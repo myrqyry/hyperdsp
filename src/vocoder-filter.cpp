@@ -16,10 +16,11 @@ using namespace hyperdsp;
 struct PitchFrame {Vocoder::PitchStatus pitch{};uint64_t stamp=0;float consonant_mix=0;};
 constexpr const char* note_keys[]={"note_c","note_cs","note_d","note_ds","note_e","note_f","note_fs","note_g","note_gs","note_a","note_as","note_b"};
 constexpr const char* note_names[]={"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
+struct Packet {VocoderConfig config;unsigned channels=0;};
 struct Source {
     obs_source_t* source=nullptr;
     std::mutex control;
-    RealtimeHandoff<VocoderConfig> config;
+    RealtimeHandoff<Packet> config;
     Vocoder engine;
     RealtimeSnapshot<PitchFrame> telemetry;
     uint64_t published=0,applied=0;
@@ -62,6 +63,7 @@ void defaults(obs_data_t* d){
 void update(void* ptr,obs_data_t* d){
     auto& f=*static_cast<Source*>(ptr);obs_audio_info ai{};
     if(!obs_get_audio_info(&ai)||ai.samples_per_sec<8000||ai.samples_per_sec>192000)return;
+    const auto channels=get_audio_channels(ai.speakers);if(!channels||channels>8)return;
     VocoderSettings s;
     s.bands=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"bands"),4,32));
     s.carrier=unsigned(std::clamp<int64_t>(obs_data_get_int(d,"carrier"),0,3));
@@ -75,8 +77,8 @@ void update(void* ptr,obs_data_t* d){
     for(auto& p:params)s.*p.member=float(obs_data_get_double(d,p.key));
     try{
         std::lock_guard lock(f.control);
-        auto c=std::make_unique<VocoderConfig>(VocoderConfig::prepare(ai.samples_per_sec,s));
-        c->revision=++f.published;f.config.publish(std::move(c));
+        auto c=std::make_unique<Packet>(Packet{VocoderConfig::prepare(ai.samples_per_sec,s),channels});
+        c->config.revision=++f.published;f.config.publish(std::move(c));
     }catch(...){blog(LOG_WARNING,"[HyperDSP Vocoder] Configuration preparation failed");}
 }
 bool read_pitch(Source* f,Vocoder::PitchStatus& out){
@@ -196,10 +198,10 @@ obs_properties_t* properties(void* ptr){
 }
 obs_audio_data* process(void* ptr,obs_audio_data* audio){
     if(!ptr||!audio)return audio;
-    auto& f=*static_cast<Source*>(ptr);auto* c=f.config.consume();obs_audio_info ai{};
-    if(!c||!obs_get_audio_info(&ai)||ai.samples_per_sec!=c->rate)return audio;
-    const auto channels=get_audio_channels(ai.speakers);if(!channels||channels>8)return audio;
-    if(c->revision!=f.applied){f.engine.apply(*c);f.applied=c->revision;}
+    auto& f=*static_cast<Source*>(ptr);auto* c=f.config.consume();
+    if(!c||!c->channels||c->channels>8||c->config.rate<8000||c->config.rate>192000)return audio;
+    const auto channels=c->channels;
+    if(c->config.revision!=f.applied){f.engine.apply(c->config);f.applied=c->config.revision;}
     std::array<float*,8> buffers{};
     for(unsigned j=0;j<channels;++j)buffers[j]=reinterpret_cast<float*>(audio->data[j]);
     f.engine.process(buffers.data(),channels,audio->frames);

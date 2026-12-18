@@ -10,10 +10,11 @@
 #include <variant>
 #include <functional>
 #include <charconv>
+#include <chrono>
 #include <set>
 namespace hyperdsp {
 struct GraphEdge {int source=-1;double weight=1;bool operator==(const GraphEdge&)const=default;};
-struct GraphNode {std::string effect;Parameters params;std::vector<GraphEdge> inputs;ClapState clap_state={};Lv2State lv2_state={};};
+struct GraphNode {std::string effect;Parameters params;std::vector<GraphEdge> inputs;ClapState clap_state={};Lv2State lv2_state={};bool bypass=false;};
 struct GraphBinding {int node;std::string parameter;double low,high;bool operator==(const GraphBinding&)const=default;};
 struct GraphControl {std::string id,name;double initial=0;std::vector<GraphBinding> bindings;bool operator==(const GraphControl&)const=default;};
 struct GraphRoute {std::string control;RouteConfig config;std::string channel,category,formula;bool operator==(const GraphRoute&)const=default;};
@@ -175,8 +176,12 @@ public:
         std::array<float,max_ports> ports{};
         float wet=1,input=0,output=0;
     };
-    using BaseSettings=std::variant<std::monostate,float,NeuralSettings,AmpSettings,PedalSettings,ColorSettings,SpectralSettings,FilterSettings,DynamicsSettings,MultibandSettings,StereoSettings,TransientSettings,BandTransientSettings,DynamicEqSettings,TimeSettings,SpaceSettings,FormantSettings,MicSettings,LadspaBase>;
-    struct ParameterEntry {BaseSettings base;uint64_t version=0;};
+    struct ExternalBase {
+        std::array<float,max_ports> values{};
+        unsigned count=0;
+    };
+    using BaseSettings=std::variant<std::monostate,float,NeuralSettings,AmpSettings,PedalSettings,ColorSettings,SpectralSettings,FilterSettings,DynamicsSettings,MultibandSettings,StereoSettings,TransientSettings,BandTransientSettings,DynamicEqSettings,TimeSettings,SpaceSettings,FormantSettings,MicSettings,LadspaBase,ExternalBase>;
+    struct ParameterEntry {BaseSettings base;uint64_t version=0;bool bypass=false;};
     struct ParameterSnapshot {
         std::array<ParameterEntry,16> nodes{};
         uint64_t revision=0;
@@ -194,9 +199,11 @@ private:
         > engine{GainNode{}};
         std::function<void(const Values&)> apply;
         ParameterEntry parameters;
-        bool mapped=false,bypassed=false;
+        bool mapped=false,bypassed=false,soft_bypass=false;
+        LinearRamp bypass_wet;
+        unsigned bypass_ramp=480;
         std::vector<Edge> inputs;
-        std::vector<float> audio;
+        std::vector<float> audio,dry;
         unsigned latency=0;
     };
     std::vector<Node> nodes_;
@@ -205,6 +212,8 @@ private:
     unsigned channels_=0,latency_=0;
     int output_=-1;
     bool unknown_latency_=false;
+    bool profile_=false;
+    std::array<uint64_t,16> node_ns_{};
     std::vector<GraphControl> controls_;
     Values values_{},current_{},morph_start_{},effective_{},offsets_{},sums_{};
     unsigned morph_total_=0,morph_elapsed_=0,morph_tick_=0;
@@ -283,6 +292,51 @@ private:
         for(const auto& [k,v]:before)if(!after.contains(k)&&!assign(k,v,true))return false;
         return true;
     }
+#ifdef HYPERDSP_CLAP_ENGINE_AVAILABLE
+    static bool patch_clap(ExternalBase& base,const ClapEngine& engine,
+                           const Parameters& before,const Parameters& after){
+        if(base.count>engine.parameters.size()||base.count>max_ports)return false;
+        auto assign=[&](const std::string& k,double v,bool reset){
+            int i=engine.find(k);
+            if(i<0||unsigned(i)>=base.count)return false;
+            const auto& p=engine.parameters[unsigned(i)];
+            if(p.stepped||!p.automatable)return false;
+            if(!reset&&!engine.valid(unsigned(i),v,true))return false;
+            base.values[unsigned(i)]=float(reset?p.initial:v);
+            return true;
+        };
+        for(const auto& [k,v]:after){
+            auto old=before.find(k);
+            if(old!=before.end()&&old->second==v)continue;
+            if(!assign(k,v,false))return false;
+        }
+        for(const auto& [k,v]:before)if(!after.contains(k)&&!assign(k,v,true))return false;
+        return true;
+    }
+#endif
+#ifdef __linux__
+    static bool patch_lv2(ExternalBase& base,const Lv2Engine& engine,
+                          const Parameters& before,const Parameters& after){
+        const auto& controls=engine.controls();
+        if(base.count>controls.size()||base.count>max_ports)return false;
+        auto assign=[&](const std::string& k,double v,bool reset){
+            int i=engine.find(k);
+            if(i<0||unsigned(i)>=base.count)return false;
+            const auto& c=controls[unsigned(i)];
+            if(c.stepped||!c.choices.empty()||c.immediate)return false;
+            if(!reset&&!engine.valid(unsigned(i),v,true))return false;
+            base.values[unsigned(i)]=reset?c.initial:float(v);
+            return true;
+        };
+        for(const auto& [k,v]:after){
+            auto old=before.find(k);
+            if(old!=before.end()&&old->second==v)continue;
+            if(!assign(k,v,false))return false;
+        }
+        for(const auto& [k,v]:before)if(!after.contains(k)&&!assign(k,v,true))return false;
+        return true;
+    }
+#endif
     static bool patch_node(BaseSettings& value,const Parameters& before,const Parameters& after){
         return std::visit([&](auto& base)->bool{
             using S=std::decay_t<decltype(base)>;
@@ -350,18 +404,38 @@ public:
             if(old.effect!=node.effect||old.inputs!=node.inputs||old.clap_state!=node.clap_state||old.lv2_state!=node.lv2_state){
                 error="Graph topology changed";return false;
             }
-            if(old.params==node.params)continue;
-            bool valid=false;
-            if(node.params.size()<=24){
-                if(auto* base=std::get_if<LadspaBase>(&next.nodes[i].base)){
-                    if(prepared&&prepared->nodes_.size()==before.nodes.size()){
-                        auto* e=std::get_if<std::unique_ptr<LadspaEngine>>(&prepared->nodes_[i].engine);
-                        valid=e&&*e&&patch_ladspa(*base,**e,old.params,node.params);
-                    }
-                }else valid=patch_node(next.nodes[i].base,old.params,node.params);
+            if(old.params==node.params&&old.bypass==node.bypass)continue;
+            bool node_changed=false;
+            if(old.bypass!=node.bypass){
+                next.nodes[i].bypass=node.bypass;
+                node_changed=true;
             }
-            if(!valid){error="Invalid or fixed parameter change on node "+std::to_string(i+1);return false;}
-            ++next.nodes[i].version;changed=true;
+            if(old.params!=node.params){
+                bool valid=false;
+                const size_t max_params=(node.effect.starts_with("ladspa:")||node.effect.starts_with("clap:")||node.effect.starts_with("lv2:"))?259:24;
+                if(node.params.size()<=max_params){
+                    if(auto* base=std::get_if<LadspaBase>(&next.nodes[i].base)){
+                        if(prepared&&prepared->nodes_.size()==before.nodes.size()){
+                            auto* e=std::get_if<std::unique_ptr<LadspaEngine>>(&prepared->nodes_[i].engine);
+                            valid=e&&*e&&patch_ladspa(*base,**e,old.params,node.params);
+                        }
+                    }else if(auto* ext=std::get_if<ExternalBase>(&next.nodes[i].base)){
+                        if(prepared&&prepared->nodes_.size()==before.nodes.size()){
+#ifdef HYPERDSP_CLAP_ENGINE_AVAILABLE
+                            if(auto* e=std::get_if<std::unique_ptr<ClapEngine>>(&prepared->nodes_[i].engine))
+                                valid=*e&&patch_clap(*ext,**e,old.params,node.params);
+#endif
+#ifdef __linux__
+                            if(!valid)if(auto* e=std::get_if<std::unique_ptr<Lv2Engine>>(&prepared->nodes_[i].engine))
+                                valid=*e&&patch_lv2(*ext,**e,old.params,node.params);
+#endif
+                        }
+                    }else valid=patch_node(next.nodes[i].base,old.params,node.params);
+                }
+                if(!valid){error="Invalid or fixed parameter change on node "+std::to_string(i+1);return false;}
+                node_changed=true;
+            }
+            if(node_changed){++next.nodes[i].version;changed=true;}
         }
         if(changed)++next.revision;
         result=next;return true;
@@ -371,7 +445,12 @@ public:
         for(unsigned i=0;i<nodes_.size();++i){
             auto& node=nodes_[i];
             if(node.parameters.version==next.nodes[i].version)continue;
+            const bool bypass_changed=node.soft_bypass!=next.nodes[i].bypass;
             node.parameters=next.nodes[i];
+            if(bypass_changed){
+                node.soft_bypass=node.parameters.bypass;
+                node.bypass_wet.set(node.soft_bypass?0.f:1.f,node.bypass_ramp);
+            }
             if(node.apply)node.apply(effective_);
         }
         parameter_revision_=next.revision;
@@ -625,10 +704,17 @@ public:
                 if(sep==std::string::npos||id.find('\t',sep+1)!=std::string::npos)return fail("Invalid CLAP identity");
                 auto engine=std::make_unique<ClapEngine>();
                 if(!engine->open(id.substr(0,sep),id.substr(sep+1),rate,channels,false,spec.clap_state))return fail("Cannot prepare compatible CLAP effect");
+                ExternalBase base{};
+                const bool patchable=engine->parameters.size()<=max_ports;
+                if(patchable){
+                    base.count=unsigned(engine->parameters.size());
+                    for(unsigned j=0;j<base.count;++j)base.values[j]=float(engine->parameters[j].initial);
+                }
                 for(auto& [key,value]:spec.params){
                     int index=engine->find(key);
                     if(index<0||!engine->valid(unsigned(index),value))return fail("Invalid CLAP parameter: "+key);
                     engine->set(unsigned(index),value);
+                    if(patchable)base.values[unsigned(index)]=float(value);
                 }
                 std::vector<std::pair<unsigned,Mapping>> bindings;
                 for(auto& b:mappings[i]){
@@ -636,7 +722,20 @@ public:
                     if(index<0||!engine->valid(unsigned(index),b.lo,true)||!engine->valid(unsigned(index),b.hi,true))return fail("Invalid CLAP macro: "+b.key);
                     bindings.emplace_back(unsigned(index),b);
                 }
-                if(!bindings.empty()){
+                if(patchable){
+                    n.parameters.base=base;
+                    std::vector<float> last(base.values.begin(),base.values.begin()+base.count);
+                    if(spec.clap_state)for(const auto& [idx,b]:bindings)if(idx<last.size())last[idx]=std::numeric_limits<float>::quiet_NaN();
+                    n.apply=[e=engine.get(),bindings,&n,last=std::move(last)](const Values& v)mutable{
+                        const auto& cur=std::get<ExternalBase>(n.parameters.base);
+                        for(unsigned j=0;j<cur.count;++j){
+                            float target=cur.values[j];
+                            for(const auto& [idx,b]:bindings)if(idx==j){target=float(b.value(v));break;}
+                            if(target!=last[j]){e->set(j,target);last[j]=target;}
+                        }
+                    };
+                    if(!bindings.empty()){n.apply(g->values_);n.mapped=true;}
+                }else if(!bindings.empty()){
                     auto apply=[e=engine.get(),bindings](const Values& v){for(auto& [index,b]:bindings)e->set(index,b.value(v));};
                     apply(g->values_);n.mapped=true;n.apply=std::move(apply);
                 }
@@ -651,10 +750,17 @@ public:
                 std::string reason;
                 if(!engine->open(id.substr(0,sep),id.substr(sep+1),rate,channels,reason))return fail("Cannot prepare LV2 effect: "+reason);
                 if(spec.lv2_state&&!engine->restore_state(*spec.lv2_state,reason))return fail("Cannot restore LV2 state: "+reason);
+                ExternalBase base{};
+                const bool patchable=engine->controls().size()<=max_ports;
+                if(patchable){
+                    base.count=unsigned(engine->controls().size());
+                    for(unsigned j=0;j<base.count;++j)base.values[j]=engine->controls()[j].initial;
+                }
                 for(auto& [key,value]:spec.params){
                     int index=engine->find(key);
                     if(index<0||!engine->valid(unsigned(index),value))return fail("Invalid LV2 parameter: "+key);
                     engine->set(unsigned(index),value);
+                    if(patchable)base.values[unsigned(index)]=float(value);
                 }
                 std::vector<std::pair<unsigned,Mapping>> bindings;
                 for(auto& b:mappings[i]){
@@ -662,7 +768,20 @@ public:
                     if(index<0||!engine->valid(unsigned(index),b.lo,true)||!engine->valid(unsigned(index),b.hi,true))return fail("Invalid LV2 macro: "+b.key);
                     bindings.emplace_back(unsigned(index),b);
                 }
-                if(!bindings.empty()){
+                if(patchable){
+                    n.parameters.base=base;
+                    std::vector<float> last(base.values.begin(),base.values.begin()+base.count);
+                    if(spec.lv2_state)for(const auto& [idx,b]:bindings)if(idx<last.size())last[idx]=std::numeric_limits<float>::quiet_NaN();
+                    n.apply=[e=engine.get(),bindings,&n,last=std::move(last)](const Values& v)mutable{
+                        const auto& cur=std::get<ExternalBase>(n.parameters.base);
+                        for(unsigned j=0;j<cur.count;++j){
+                            float target=cur.values[j];
+                            for(const auto& [idx,b]:bindings)if(idx==j){target=float(b.value(v));break;}
+                            if(target!=last[j]){e->set(j,target);last[j]=target;}
+                        }
+                    };
+                    if(!bindings.empty()){n.apply(g->values_);n.mapped=true;}
+                }else if(!bindings.empty()){
                     auto apply=[e=engine.get(),bindings](const Values& v){for(auto& [index,b]:bindings)e->set(index,b.value(v));};
                     apply(g->values_);n.mapped=true;n.apply=std::move(apply);
                 }
@@ -727,7 +846,12 @@ public:
                 // LADSPA has no universal latency contract. Do not invent latency.
             }else return fail("Unsupported graph effect: "+spec.effect);
             n.latency=input_latency+own_latency;
+            n.bypass_ramp=std::max(1u,rate/100);
+            n.soft_bypass=spec.bypass;
+            n.parameters.bypass=spec.bypass;
+            n.bypass_wet.reset(spec.bypass?0.f:1.f);
             n.audio.resize(size_t(channels)*chunk);
+            n.dry.resize(size_t(channels)*chunk);
             for(auto& e:spec.inputs){
                 unsigned delay=input_latency-(e.source<0?0:g->nodes_[e.source].latency);
                 Edge edge{e.source,float(e.weight),delay,{}};
@@ -780,9 +904,15 @@ public:
                     n=band_transient_telemetry(*engine);
                 }
             },nodes_[i].engine);
+            if(profile_&&i<node_ns_.size())n.process_us=float(node_ns_[i])/1000.f;
         }
         return unsigned(nodes_.size());
     }
+    void set_profiling(bool enabled)noexcept{
+        if(profile_&&!enabled)node_ns_.fill(0);
+        profile_=enabled;
+    }
+    bool profiling()const noexcept{return profile_;}
     const std::vector<GraphControl>& controls()const{return controls_;}
     double base_value(unsigned i)const{return i<controls_.size()?values_[i]:0;}
     double effective_value(unsigned i)const{return i<controls_.size()?effective_[i]:0;}
@@ -802,6 +932,7 @@ public:
     void external_values(const std::array<float,modulation_slots>& values){modulation_.external_values(values);}
     void process(float*const* p,unsigned channels,unsigned frames){
         if(!p||channels!=channels_||output_<0)return;
+        if(profile_)node_ns_.fill(0);
         for(unsigned offset=0;offset<frames;){
             unsigned size=std::min(chunk,frames-offset);
             if(reactive_)size=std::min(size,control_quantum-quantum_position_);
@@ -857,11 +988,35 @@ public:
                     if(!std::isfinite(node.audio[c*chunk+j]))node.audio[c*chunk+j]=0;
                 std::array<float*,8> ptr{};
                 for(unsigned c=0;c<channels;++c)ptr[c]=node.audio.data()+c*chunk;
-                if(!node.bypassed)std::visit([&](auto& engine){
-                    using T=std::decay_t<decltype(engine)>;
-                    if constexpr(std::is_same_v<T,GainNode>)engine.process(ptr.data(),channels,size);
-                    else engine->process(ptr.data(),channels,size);
-                },node.engine);
+                const bool settled_bypass=node.soft_bypass&&node.bypass_wet.current()==0.f;
+                const bool needs_fade=!settled_bypass&&(node.soft_bypass||node.bypass_wet.current()!=1.f);
+                if(!node.bypassed&&!settled_bypass){
+                    if(needs_fade)for(unsigned c=0;c<channels;++c)
+                        std::copy_n(node.audio.data()+c*chunk,size,node.dry.data()+c*chunk);
+                    if(profile_){
+                        const auto t0=std::chrono::steady_clock::now();
+                        std::visit([&](auto& engine){
+                            using T=std::decay_t<decltype(engine)>;
+                            if constexpr(std::is_same_v<T,GainNode>)engine.process(ptr.data(),channels,size);
+                            else engine->process(ptr.data(),channels,size);
+                        },node.engine);
+                        const auto t1=std::chrono::steady_clock::now();
+                        if(index<node_ns_.size())
+                            node_ns_[index]+=uint64_t(std::max<int64_t>(0,std::chrono::duration_cast<std::chrono::nanoseconds>(t1-t0).count()));
+                    }else std::visit([&](auto& engine){
+                        using T=std::decay_t<decltype(engine)>;
+                        if constexpr(std::is_same_v<T,GainNode>)engine.process(ptr.data(),channels,size);
+                        else engine->process(ptr.data(),channels,size);
+                    },node.engine);
+                    if(needs_fade){
+                        for(unsigned j=0;j<size;++j){
+                            const float w=node.bypass_wet.next();
+                            const float d=1.f-w;
+                            for(unsigned c=0;c<channels;++c)
+                                ptr[c][j]=d*node.dry[c*chunk+j]+w*ptr[c][j];
+                        }
+                    }
+                }
                 for(unsigned c=0;c<channels;++c)for(unsigned j=0;j<size;++j)
                     if(!std::isfinite(ptr[c][j]))ptr[c][j]=0;
             }

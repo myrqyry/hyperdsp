@@ -207,10 +207,9 @@ obs_audio_data* process(void* ptr,obs_audio_data* audio){
     auto* f=static_cast<NativeSource*>(ptr);
     if(!f||!audio)return audio;
     auto* state=f->parameters.consume();
-    obs_audio_info ai{};
-    if(!state||!obs_get_audio_info(&ai)||ai.samples_per_sec!=state->rate||state->rate<8000||state->rate>192000)return audio;
-    const auto ch=get_audio_channels(ai.speakers);
-    if(!ch||ch>MAX_AUDIO_CHANNELS||ch!=state->channels)return audio;
+    if(!state||state->rate<8000||state->rate>192000)return audio;
+    const auto ch=state->channels;
+    if(!ch||ch>MAX_AUDIO_CHANNELS)return audio;
     if(state->generation!=f->generation){
         if(f->rate!=state->rate){f->rate=state->rate;f->filter.reset(f->rate,state->settings);}
         else f->filter.set(state->settings);

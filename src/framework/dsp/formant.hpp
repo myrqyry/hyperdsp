@@ -20,6 +20,7 @@ inline constexpr std::array<VowelTarget,5> vowel_targets{{
     {{300,870,2240},{60,100,160},{0,-6,-12}}
 }};
 class Formant {
+    static constexpr unsigned svf_control_quantum_=16;
     FormantSettings settings_{};
     std::array<std::array<SvfState,3>,8> state_{};
     std::array<SvfCoefficients,3> coeff_{};
@@ -30,7 +31,7 @@ class Formant {
     LinearRamp morph_,shift_,width_;
     MixModulator mixer_;
     ModulationMatrix matrix_;
-    unsigned rate_=48000,ramp_=480;
+    unsigned rate_=48000,ramp_=480,control_left_=0;
     bool any_route_=false;
     static float bound(double v,double lo,double hi,double fallback){return MixSettings::bounded(v,lo,hi,fallback);}
     void configure(FormantSettings s,bool reset){
@@ -38,7 +39,7 @@ class Formant {
         s.from=std::min(s.from,4u);s.to=std::min(s.to,4u);
         s.morph=bound(s.morph,0,1,0);s.shift=bound(s.shift,-24,24,0);s.width=bound(s.width,.25,4,1);
         const bool topology=reset||s.mode!=settings_.mode;
-        if(topology){state_={};coefficients_ready_={};}
+        if(topology){state_={};coefficients_ready_={};control_left_=0;}
         auto param=[&](LinearRamp& r,float v){if(topology)r.reset(v);else r.set(v,ramp_);};
         const auto& a=vowel_targets[s.from];const auto& b=vowel_targets[s.to];
         for(unsigned j=0;j<3;++j){
@@ -84,27 +85,35 @@ public:
                 mix.wet=std::clamp(mix.wet+mod.sum(3),0.f,1.f);
                 mix.output_gain*=std::max(0.f,1+mod.sum(4));
             }
+            std::array<float,3> a{},b{},ab{},bb{},ag{},bg{};
             for(unsigned j=0;j<3;++j){
-                const float a=f_[j].next(),b=to_f_[j].next(),ab=bw_[j].next(),bb=to_bw_[j].next();
-                const float ag=gain_[j].next(),bg=to_gain_[j].next();
-                if(settings_.mode==FormantMode::Bypass)continue;
-                const float log_f=std::lerp(a,b,morph)+shift/12;
-                const float log_bw=std::lerp(ab,bb,morph)+shift/12;
-                const float offset=any_route_?mod.sum(5+j):0;
-                const float g=bound(std::lerp(ag,bg,morph)+(any_route_?mod.sum(8+j):0),-36,6,0);
-                if(!coefficients_ready_[j]||log_f!=last_log_f_[j]||log_bw!=last_log_bw_[j]||
-                    offset!=last_offset_[j]||width!=last_width_){
-                    const float f=std::clamp(std::exp2(log_f)+offset,40.f,.45f*rate_);
-                    const float bw=std::exp2(log_bw)*width;
-                    coeff_[j]=SvfCoefficients::design(FilterMode::BandPass,rate_,f,std::clamp(f/bw,.25f,80.f),0);
-                    last_log_f_[j]=log_f;last_log_bw_[j]=log_bw;last_offset_[j]=offset;coefficients_ready_[j]=true;
-                }
-                if(g!=last_gain_[j]||weights_[j]==0){
-                    weights_[j]=std::pow(10.f,g/20)/3;last_gain_[j]=g;
-                }
+                a[j]=f_[j].next();b[j]=to_f_[j].next();ab[j]=bw_[j].next();bb[j]=to_bw_[j].next();
+                ag[j]=gain_[j].next();bg[j]=to_gain_[j].next();
             }
-            last_width_=width;
             if(settings_.mode==FormantMode::Bypass)continue;
+            const bool update_coeffs=!coefficients_ready_[0]||!coefficients_ready_[1]||!coefficients_ready_[2]||control_left_==0;
+            if(update_coeffs){
+                for(unsigned j=0;j<3;++j){
+                    const float log_f=std::lerp(a[j],b[j],morph)+shift/12;
+                    const float log_bw=std::lerp(ab[j],bb[j],morph)+shift/12;
+                    const float offset=any_route_?mod.sum(5+j):0;
+                    const float g=bound(std::lerp(ag[j],bg[j],morph)+(any_route_?mod.sum(8+j):0),-36,6,0);
+                    if(!coefficients_ready_[j]||log_f!=last_log_f_[j]||log_bw!=last_log_bw_[j]||
+                        offset!=last_offset_[j]||width!=last_width_){
+                        const float f=std::clamp(std::exp2(log_f)+offset,40.f,.45f*rate_);
+                        const float bw=std::exp2(log_bw)*width;
+                        coeff_[j]=SvfCoefficients::design(FilterMode::BandPass,rate_,f,std::clamp(f/bw,.25f,80.f),0);
+                        last_log_f_[j]=log_f;last_log_bw_[j]=log_bw;last_offset_[j]=offset;coefficients_ready_[j]=true;
+                    }
+                    if(g!=last_gain_[j]||weights_[j]==0){
+                        weights_[j]=std::pow(10.f,g/20)/3;last_gain_[j]=g;
+                    }
+                }
+                last_width_=width;
+                control_left_=svf_control_quantum_-1;
+            }else{
+                --control_left_;
+            }
             for(unsigned c=0;c<count;++c)if(p[c]){
                 const float dry=std::isfinite(p[c][i])?p[c][i]:0;
                 const float in=std::clamp(mix.input(dry),-128.f,128.f);

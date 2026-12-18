@@ -39,9 +39,7 @@ obs_properties_t* properties(void* ptr){
 obs_audio_data* process(void* ptr,obs_audio_data* a){
     auto* f=static_cast<Source*>(ptr);if(!f||!a)return a;
     auto* state=f->parameters.consume();
-    obs_audio_info ai{};
-    if(!state||!obs_get_audio_info(&ai)||ai.samples_per_sec!=state->rate||state->rate<8000||state->rate>192000||
-        get_audio_channels(ai.speakers)!=state->channels||!state->channels||state->channels>MAX_AUDIO_CHANNELS){f->telemetry.invalidate();return a;}
+    if(!state||state->rate<8000||state->rate>192000||!state->channels||state->channels>MAX_AUDIO_CHANNELS){f->telemetry.invalidate();return a;}
     if(state->generation!=f->generation){
         if(f->rate!=state->rate||f->channels!=state->channels){
             f->rate=state->rate;f->channels=state->channels;f->engine.reset(f->rate,state->settings);

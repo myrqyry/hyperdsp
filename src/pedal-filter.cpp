@@ -41,8 +41,8 @@ obs_properties_t* properties(void*){
 }
 obs_audio_data* process(void* ptr,obs_audio_data* audio){
     auto* f=static_cast<Source*>(ptr);if(!f||!audio)return audio;
-    auto* s=f->settings.consume();obs_audio_info ai{};
-    if(!s||!obs_get_audio_info(&ai)||ai.samples_per_sec!=s->rate||get_audio_channels(ai.speakers)!=s->channels)return audio;
+    auto* s=f->settings.consume();
+    if(!s||s->rate<8000||s->rate>192000||!s->channels||s->channels>8)return audio;
     if(f->generation!=s->generation){s->engine->set(s->settings);f->generation=s->generation;}
     std::array<float*,8> p{};for(unsigned c=0;c<s->channels;++c)p[c]=reinterpret_cast<float*>(audio->data[c]);
     s->engine->process(p.data(),s->channels,audio->frames);return audio;

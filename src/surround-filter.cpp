@@ -109,10 +109,9 @@ obs_properties_t* properties(void* ptr){
 }
 obs_audio_data* process(void* ptr,obs_audio_data* a){
     auto* f=static_cast<Source*>(ptr);if(!f||!a||!a->frames)return a;
-    auto* packet=f->params.consume();obs_audio_info ai{};
-    unsigned n=0;
-    if(obs_get_audio_info(&ai))n=ai.speakers==SPEAKERS_5POINT1?6:ai.speakers==SPEAKERS_7POINT1?8:0;
-    if(!packet||!n||packet->channels!=n||packet->rate!=ai.samples_per_sec||packet->rate<8000||packet->rate>192000){f->status.publish({});return a;}
+    auto* packet=f->params.consume();
+    const unsigned n=packet?packet->channels:0;
+    if(!packet||(n!=6&&n!=8)||packet->rate<8000||packet->rate>192000){f->status.publish({});return a;}
     if(packet->generation!=f->generation){
         if(f->rate!=packet->rate||f->channels!=n){f->rate=packet->rate;f->channels=n;f->engine.reset(f->rate,n,packet->settings);}
         else f->engine.set(packet->settings);

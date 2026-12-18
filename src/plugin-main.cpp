@@ -5,6 +5,9 @@
 #include "interop/external_inputs.hpp"
 #include "interop/timeline_tempo.hpp"
 #include "ladspa-catalog.hpp"
+#ifdef HYPERDSP_CLAP_MAIN_OWNER
+#include "framework/dsp/clap_engine.hpp"
+#endif
 #ifdef HYPERDSP_WITH_BUILDER
 #include "ui/effect_builder.hpp"
 #include "ui/vocoder_pitch.hpp"
@@ -55,6 +58,9 @@ bool obs_module_load(void)
     if(char* path=obs_module_config_path("runtimes")){
         hyperdsp::platform::set_runtime_root(hyperdsp::platform::native_path(path));bfree(path);
     }
+#ifdef HYPERDSP_CLAP_MAIN_OWNER
+    hyperdsp::clap_live::Service::instance().bind_main_thread();
+#endif
     hyperdsp::start_properties_refresh();
     hyperdsp::start_external_polling();
     obs_register_source(&retro_speech_source);

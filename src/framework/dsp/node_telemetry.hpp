@@ -14,6 +14,7 @@ struct NodeTelemetry {
     uint32_t mode=0;
     std::array<float,3> peak{},gain_db{};
     float frequency=0,q=0,low_hz=0,high_hz=0;
+    float process_us=0;
 };
 struct FilterTelemetryFrame {
     uint32_t version=1,size=sizeof(FilterTelemetryFrame);

@@ -361,6 +361,62 @@ int main(){
         bypass_ok&=!PreparedGraph::prepare_parameter_patch(patchBefore,rack,initial,next,error);
     }
     std::printf("RACK_BYPASS_CORE_PASS=%d\n",bypass_ok);ok=ok&&bypass_ok;
+    bool profile_ok=false;
+    if(wet){
+        NodeTelemetryArray tel{};
+        std::array<float,256> pl{},pr{};pl.fill(.2f);pr.fill(-.2f);
+        float* pp[]={pl.data(),pr.data()};
+        wet->set_profiling(false);
+        wet->process(pp,2,256);
+        auto count=wet->telemetry(tel);
+        bool zero_when_off=!wet->profiling()&&count==3;
+        for(unsigned i=0;i<count;++i)zero_when_off&=tel[i].process_us==0.f;
+        wet->set_profiling(true);
+        wet->process(pp,2,256);
+        count=wet->telemetry(tel);
+        bool valid_when_on=wet->profiling()&&count==3;
+        float total_us=0;
+        for(unsigned i=0;i<count;++i){valid_when_on&=std::isfinite(tel[i].process_us)&&tel[i].process_us>=0.f;total_us+=tel[i].process_us;}
+        wet->set_profiling(false);
+        count=wet->telemetry(tel);
+        bool cleared_when_off=true;
+        for(unsigned i=0;i<count;++i)cleared_when_off&=tel[i].process_us==0.f;
+        profile_ok=zero_when_off&&valid_when_on&&cleared_when_off;
+        std::printf("GRAPH_PROFILER_PASS=%d total_us=%g\n",profile_ok,total_us);
+    }
+    ok=ok&&profile_ok;
+    bool soft_bypass_ok=false;
+    {
+        GraphSpec sb_before{{{"gain",{{"gain_db",-12}},{{-1,1}}}},0};
+        auto sb_graph=PreparedGraph::prepare(sb_before,48000,2,error);
+        if(sb_graph){
+            const float expected_wet=std::pow(10.f,-12.f/20.f);
+            std::array<float,240> bl{},br{};float* bp[]={bl.data(),br.data()};
+            bl.fill(1.f);br.fill(-1.f);
+            sb_graph->process(bp,2,240);
+            bool active_ok=std::abs(bl.back()-expected_wet)<1e-4f&&std::abs(br.back()+expected_wet)<1e-4f;
+            GraphSpec sb_after=sb_before;sb_after.nodes[0].bypass=true;
+            PreparedGraph::ParameterSnapshot next{};
+            bool patched=PreparedGraph::prepare_parameter_patch(sb_before,sb_after,sb_graph->parameter_snapshot(),next,error,sb_graph.get());
+            sb_graph->apply_validated_parameters(next);
+            bl.fill(1.f);br.fill(-1.f);
+            sb_graph->process(bp,2,240); // half of 480-sample ~10 ms ramp
+            bool mid_ok=bl.back()>expected_wet+.1f&&bl.back()<.95f;
+            bl.fill(1.f);br.fill(-1.f);
+            sb_graph->process(bp,2,240);
+            bl.fill(1.f);br.fill(-1.f);
+            sb_graph->process(bp,2,240); // settled bypassed
+            bool dry_ok=std::abs(bl.back()-1.f)<1e-6f&&std::abs(br.back()+1.f)<1e-6f;
+            PreparedGraph::ParameterSnapshot back{};
+            bool unpatched=PreparedGraph::prepare_parameter_patch(sb_after,sb_before,next,back,error,sb_graph.get());
+            sb_graph->apply_validated_parameters(back);
+            for(int k=0;k<3;++k){bl.fill(1.f);br.fill(-1.f);sb_graph->process(bp,2,240);}
+            bool restored_ok=std::abs(bl.back()-expected_wet)<1e-4f;
+            soft_bypass_ok=active_ok&&patched&&mid_ok&&dry_ok&&unpatched&&restored_ok;
+            std::printf("SOFT_BYPASS_PASS=%d active=%d patched=%d mid=%d dry=%d restored=%d\n",soft_bypass_ok,active_ok,patched,mid_ok,dry_ok,restored_ok);
+        }
+    }
+    ok=ok&&soft_bypass_ok;
     std::printf("GRAPH_CORE cancellation=%g latency=%u pass=%d\n",max_error,g.latency(),ok);
     return ok?0:1;
 }

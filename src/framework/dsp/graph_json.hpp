@@ -31,11 +31,15 @@ inline bool parse(const std::string& raw,GraphSpec& spec,std::string& error){
     json_array_foreach(nodes,index,n){
         auto* effect=json_object_get(n,"effect");auto* inputs=json_object_get(n,"inputs");
         auto* params=json_object_get(n,"params");
-        if(!keys(n,{"effect","inputs","params","clap_state","lv2_state"})||!json_is_string(effect)||json_string_length(effect)>4096||
+        if(!keys(n,{"effect","inputs","params","clap_state","lv2_state","bypass"})||!json_is_string(effect)||json_string_length(effect)>4096||
             !json_is_array(inputs)||json_array_size(inputs)>8||(params&&(!json_is_object(params)||json_object_size(params)>259))){
             error="Invalid node "+std::to_string(index);return false;
         }
         GraphNode node;node.effect=json_string_value(effect);
+        if(auto* bypass=json_object_get(n,"bypass")){
+            if(!json_is_boolean(bypass)){error="Invalid bypass flag";return false;}
+            node.bypass=json_boolean_value(bypass);
+        }
         if(params){
             const char* key;json_t* value;
             json_object_foreach(params,key,value){

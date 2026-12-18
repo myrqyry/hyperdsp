@@ -192,12 +192,10 @@ obs_audio_data* process(void* ptr,obs_audio_data* audio){
     auto* f=static_cast<Source*>(ptr);if(!f||!audio||!audio->frames)return audio;
     const auto start=std::chrono::steady_clock::now();
     auto* p=f->handoff.consume();
-    obs_audio_info ai{};
     auto bypass=Observation::none;
     if(!p)bypass=Observation::no_engine;
     else if(!p->engine&&!p->async)bypass=Observation::unsupported;
-    else if(!obs_get_audio_info(&ai))bypass=Observation::no_format;
-    else if(ai.samples_per_sec!=p->rate||get_audio_channels(ai.speakers)!=p->channels)bypass=Observation::format_changed;
+    else if(p->rate!=48000||(p->channels!=1&&p->channels!=2))bypass=Observation::format_changed;
     else if(!audio->data[0]||(p->channels==2&&!audio->data[1]))bypass=Observation::missing_planes;
     if(bypass!=Observation::none){
         f->contiguous=false;f->async_active=0;publish(*f,{},0);observe(*f,p,bypass);return audio;

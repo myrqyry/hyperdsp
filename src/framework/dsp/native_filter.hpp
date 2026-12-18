@@ -67,7 +67,7 @@ struct SvfState {
     }
 };
 class NativeFilter {
-    static constexpr unsigned channels_=8,stages_=4,delay_size_=16384;
+    static constexpr unsigned channels_=8,stages_=4,delay_size_=16384,svf_control_quantum_=16;
     struct Channel {
         std::array<SvfState,stages_> state{};
         std::array<float,delay_size_> delay{};
@@ -90,7 +90,7 @@ class NativeFilter {
     MixModulator mixer_;
     ModulationMatrix matrix_;
     bool any_route_=false;
-    unsigned rate_=48000,ramp_=480;
+    unsigned rate_=48000,ramp_=480,control_left_=0;
     std::array<SvfCoefficients,stages_> cached_{};
     std::array<double,stages_> stage_q_{};
     FilterMode cached_mode_=FilterMode::Bypass;
@@ -136,6 +136,7 @@ class NativeFilter {
         for(unsigned k=0;k<settings_.stages;++k)
             stage_q_[k]=1./(2.*std::cos(std::numbers::pi*(double(k)+.5)/(2.*settings_.stages)));
         cached_mode_=FilterMode::Bypass;
+        control_left_=0;
     }
     void clear_state(){
         for(auto& v:voices_){v.state={};v.pos=v.history=0;}
@@ -143,7 +144,7 @@ class NativeFilter {
 public:
     void reset(unsigned rate,FilterSettings s){
         rate_=std::clamp(rate,8000u,192000u);ramp_=std::max(1u,rate_/100);
-        settings_=sanitize(s);clear_state();prepare_alignment();cached_hz_=0;
+        settings_=sanitize(s);clear_state();prepare_alignment();cached_hz_=0;control_left_=0;
         frequency_hz_.invalidate();resonance_q_.invalidate();
         frequency_.reset(std::log2(settings_.frequency));q_.reset(std::log2(settings_.q));
         gain_.reset(settings_.gain_db);
@@ -179,18 +180,24 @@ public:
                 mix.wet=std::clamp(mix.wet+frame.sum(int(ModTarget::Mix)),0.f,1.f);
                 mix.output_gain*=std::max(0.f,1+frame.sum(int(ModTarget::Output)));
             }
-            current_hz_=frequency_hz_.get(freq,[this](float v){return std::clamp(std::exp2(v),20.f,max_hz());});
-            const float resonance=settings_.alignment==FilterAlignment::Butterworth?0.f:resonance_q_.get(q,[](float v){return std::clamp(std::exp2(v),.25f,12.f);});
-            gain=std::clamp(gain,-24.f,24.f);
             const auto mode=settings_.mode;
             const float amount=comb_.next();
             if(mode==FilterMode::Bypass)continue;
-            if(mode!=FilterMode::Comb &&
-                (cached_mode_!=mode||cached_hz_!=current_hz_||cached_q_!=resonance||cached_gain_!=gain)){
-                for(unsigned k=0;k<settings_.stages;++k)
-                    cached_[k]=SvfCoefficients::design(mode,rate_,current_hz_,
-                        settings_.alignment==FilterAlignment::Butterworth?stage_q_[k]:resonance,gain);
-                cached_mode_=mode;cached_hz_=current_hz_;cached_q_=resonance;cached_gain_=gain;
+            if(mode==FilterMode::Comb){
+                current_hz_=frequency_hz_.get(freq,[this](float v){return std::clamp(std::exp2(v),20.f,max_hz());});
+            }else if(cached_mode_!=mode||control_left_==0){
+                current_hz_=frequency_hz_.get(freq,[this](float v){return std::clamp(std::exp2(v),20.f,max_hz());});
+                const float resonance=settings_.alignment==FilterAlignment::Butterworth?0.f:resonance_q_.get(q,[](float v){return std::clamp(std::exp2(v),.25f,12.f);});
+                gain=std::clamp(gain,-24.f,24.f);
+                if(cached_mode_!=mode||cached_hz_!=current_hz_||cached_q_!=resonance||cached_gain_!=gain){
+                    for(unsigned k=0;k<settings_.stages;++k)
+                        cached_[k]=SvfCoefficients::design(mode,rate_,current_hz_,
+                            settings_.alignment==FilterAlignment::Butterworth?stage_q_[k]:resonance,gain);
+                    cached_mode_=mode;cached_hz_=current_hz_;cached_q_=resonance;cached_gain_=gain;
+                }
+                control_left_=svf_control_quantum_-1;
+            }else{
+                --control_left_;
             }
             const float delay=mode==FilterMode::Comb?std::clamp(float(rate_)/current_hz_,1.f,float(delay_size_-2)):0.f;
             for(unsigned c=0;c<channels;++c)if(buffers[c]){

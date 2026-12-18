@@ -167,8 +167,8 @@ obs_properties_t* properties(void* ptr){
 }
 obs_audio_data* process(void* p,obs_audio_data* audio){
     auto* f=static_cast<Source*>(p);if(!f||!audio)return audio;
-    auto* state=f->handoff.consume();obs_audio_info ai{};
-    if(!state||!obs_get_audio_info(&ai)||ai.samples_per_sec!=state->rate||get_audio_channels(ai.speakers)!=state->channels)return audio;
+    auto* state=f->handoff.consume();
+    if(!state||state->rate<8000||state->rate>192000||!state->channels||state->channels>MAX_AUDIO_CHANNELS)return audio;
     std::array<float*,MAX_AUDIO_CHANNELS> planes{};
     for(unsigned c=0;c<state->channels;++c)planes[c]=reinterpret_cast<float*>(audio->data[c]);
     f->audio_revision.store(state->revision,std::memory_order_release);

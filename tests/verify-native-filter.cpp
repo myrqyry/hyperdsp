@@ -104,6 +104,32 @@ int main(){
     for(unsigned j=0;j<100;++j){float x=j==0?1:0;float* p[]={&x};f.process(p,1,1);
         float expected=j==0?.5f:j==48?-.5f:0;comb_reset=comb_reset&&std::abs(x-expected)<.00001f;}
     ok=ok&&comb_reset;std::printf("COMB_RESET_PASS=%d\n",comb_reset);
+    // Control-rate decimation: during an active SVF cutoff ramp, cutoff updates
+    // on the 16-sample quantum while settling cleanly at the target, and mode
+    // changes take effect immediately on sample 0.
+    s=FilterSettings{};s.mode=FilterMode::LowPass;s.frequency=200;f.reset(sr,s);
+    s.frequency=4000;f.set(s);
+    bool decimated=true;
+    float first_q=0;
+    for(unsigned j=0;j<16;++j){
+        float x=j==0?.5f:0.f;float* p[]={&x};f.process(p,1,1);
+        decimated=decimated&&std::isfinite(x);
+        if(j==0)first_q=f.current_frequency();
+        else decimated=decimated&&f.current_frequency()==first_q;
+    }
+    float next_q=0;
+    for(unsigned j=0;j<16;++j){
+        float x=0.f;float* p[]={&x};f.process(p,1,1);
+        if(j==0)next_q=f.current_frequency();
+        else decimated=decimated&&f.current_frequency()==next_q;
+    }
+    decimated=decimated&&next_q>first_q;
+    for(unsigned j=0;j<600;++j){float x=0.f;float* p[]={&x};f.process(p,1,1);}
+    decimated=decimated&&std::abs(f.current_frequency()-4000.f)<1.f;
+    // Discrete mode switch updates immediately even mid-quantum.
+    s.mode=FilterMode::HighPass;s.frequency=100;f.set(s);
+    {float x=1.f;float* p[]={&x};f.process(p,1,1);decimated=decimated&&std::isfinite(x)&&f.current_frequency()<4000.f&&f.current_frequency()>3800.f;}
+    ok=ok&&decimated;std::printf("SVF_DECIMATION_PASS=%d\n",decimated);
     std::printf("NATIVE_FILTER low=%g high=%g steep=%g hp=%g,%g bp=%g,%g notch=%g peak=%g shelves=%g,%g,%g,%g comb=%g,%g allpass=%g envelope=%g,%g pass=%d\n",low,high,steep,hp_low,hp_high,bp_center,bp_low,notch,peak,ls_low,ls_high,hs_low,hs_high,comb_notch,comb_pass,allpass,opened,closed,ok);
     return ok?0:1;
 }

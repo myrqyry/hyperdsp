@@ -149,8 +149,8 @@ obs_properties_t* properties(void* ptr){
 }
 obs_audio_data* process(void* ptr,obs_audio_data* audio){
     auto* f=static_cast<Source*>(ptr);if(!f||!audio)return audio;
-    auto* packet=f->handoff.consume();obs_audio_info ai{};
-    if(!packet||!obs_get_audio_info(&ai)||ai.samples_per_sec!=packet->rate||get_audio_channels(ai.speakers)!=packet->channels){f->stamp.store(0,std::memory_order_release);return audio;}
+    auto* packet=f->handoff.consume();
+    if(!packet||packet->rate<8000||packet->rate>192000||!packet->channels||packet->channels>8){f->stamp.store(0,std::memory_order_release);return audio;}
     if(f->generation!=packet->generation){if(packet->engine)packet->engine->set(packet->settings);f->generation=packet->generation;}
     std::array<float*,8> p{};for(unsigned c=0;c<packet->channels;c++)p[c]=reinterpret_cast<float*>(audio->data[c]);
     auto* t=packet->transition.get();

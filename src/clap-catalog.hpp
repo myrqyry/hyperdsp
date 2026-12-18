@@ -66,14 +66,14 @@ inline std::vector<ClapCatalogEntry> read_clap_catalog(){return read_clap_catalo
 // never authorize a new library. This is not a sandbox for native code.
 inline std::vector<std::string> clap_instrument_allowlist(){
     std::vector<std::string> allowed;
-#ifdef __linux__
+#if defined(__linux__) || defined(HYPERDSP_CLAP_MAIN_OWNER)
     for(const auto& e:read_clap_catalog())if(e.inspected&&e.instrument&&(e.channels==1||e.channels==2))allowed.push_back(e.effect_id());
 #endif
     return allowed;
 }
 inline std::vector<std::string> clap_effect_allowlist(){
     std::vector<std::string> allowed;
-#ifdef __linux__
+#if defined(__linux__) || defined(HYPERDSP_CLAP_MAIN_OWNER)
     for(const auto& e:read_clap_catalog())if(e.inspected&&!e.instrument)allowed.push_back(e.effect_id());
 #endif
     return allowed;
