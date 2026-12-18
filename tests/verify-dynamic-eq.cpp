@@ -66,5 +66,18 @@ int main(){
     GraphSpec spec{{{"native:hyperdsp_dynamic_eq_filter:1",{{"frequency",6500}},{{-1,1}}}},0};
     spec.controls.push_back({"depth","Depth",1,{{0,"range_db",0,-12}}});
     std::string error;auto graph=PreparedGraph::prepare(spec,48000,8,error);ok=ok&&graph&&graph->latency()==0;
+    // E-01: Audio-rate sidechain drives DynamicEq detector even with silent main input.
+    {
+        DynamicEqSettings scs;scs.frequency=6500;scs.q=2;scs.threshold=-30;scs.range_db=-9;scs.attack_ms=2;scs.release_ms=80;
+        DynamicEq scEq;scEq.reset(48000,scs);
+        std::vector<float> mainSig(24000,0.f),scSig(24000,0.f);
+        for(unsigned i=0;i<scSig.size();++i)
+            scSig[i]=0.5f*std::sin(2*std::numbers::pi*6500*i/48000);
+        float* sp[]={mainSig.data()};
+        scEq.process(sp,1,unsigned(mainSig.size()),scSig.data(),unsigned(scSig.size()));
+        const float scGain=scEq.dynamic_gain_db();
+        ok=ok&&scGain<-8.f;
+        std::printf("DYNAMIC_EQ_SIDECHAIN gain_db=%g pass=%d\n",scGain,scGain<-8.f);
+    }
     std::printf("DYNAMIC_EQ_PASS=%d\n",ok);return ok?0:1;
 }

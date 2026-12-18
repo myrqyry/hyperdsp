@@ -22,6 +22,7 @@ DynamicsSettings read(obs_data_t* s){
 void defaults(obs_data_t* s){
     DynamicsSettings f;
     obs_data_set_default_int(s,"mode",1);
+    obs_data_set_default_string(s,"sidechain_source","");
     obs_parameters::defaults(s,f,dynamics_parameters);
     obs_routes::defaults(s);
 }
@@ -29,7 +30,13 @@ void update(void* ptr,obs_data_t* s){
     auto* f=static_cast<Source*>(ptr);if(!f)return;
     auto settings=read(s);obs_audio_info ai{};if(!obs_get_audio_info(&ai))return;
     auto channels=get_audio_channels(ai.speakers);
-    try{f->parameters.publish(settings,s,ai.samples_per_sec,channels);f->telemetry.invalidate();}
+    try{
+        f->parameters.publish_with_routes(settings,s,ai.samples_per_sec,channels,[](ExternalInputs& external,obs_data_t* data,const DynamicsSettings& settings){
+            for(unsigned i=0;i<modulation_slots;++i)obs_routes::connect(external,data,i,settings.routes[i].source);
+            external.configure_sidechain(obs_data_get_string(data,"sidechain_source"));
+        });
+        f->telemetry.invalidate();
+    }
     catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP Dynamics] Settings preparation failed: %s",e.what());}
 }
 void* create(obs_data_t* s,obs_source_t* source){auto f=std::make_unique<Source>();f->telemetry.attach(source);update(f.get(),s);return f.release();}
@@ -61,6 +68,9 @@ obs_properties_t* properties(void* ptr){
     obs_parameters::add(p,dynamics_parameters[9]);
     obs_parameters::add(p,dynamics_parameters[10]);
     obs_parameters::add(p,dynamics_parameters[11]);
+    auto* sc=obs_properties_add_list(p,"sidechain_source","Sidechain audio source",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+    audio_source_choices(sc,nullptr);
+    obs_property_set_long_description(sc,"Optional audio-rate sidechain detector input. Empty uses the main input signal.");
     obs_routes::add(p,{"Threshold (dB)","Ratio","Makeup (dB)","Range (dB)","Wet / dry","Output amplitude"},
         "Signed amount in destination units. Threshold ±80 dB, ratio ±19, makeup ±24 dB, range ±100 dB, mix/output ±1 per route. Summed before bounds.");
     obs_property_set_modified_callback(mode,visibility);if(ptr)static_cast<Source*>(ptr)->telemetry.add_button(p);return p;
@@ -80,7 +90,19 @@ obs_audio_data* process(void* p,obs_audio_data* audio){
     const auto epoch=f->telemetry.epoch();
     std::array<float*,MAX_AUDIO_CHANNELS> buffers{};
     for(unsigned c=0;c<f->channels;++c)buffers[c]=reinterpret_cast<float*>(audio->data[c]);
-    f->engine.external_values(state->external.snapshot());f->engine.process(buffers.data(),f->channels,audio->frames);
+    f->engine.external_values(state->external.snapshot());
+    if(state->external.has_sidechain()&&audio->frames){
+        float sc[512];
+        unsigned pos=0;
+        while(pos<audio->frames){
+            const unsigned n=std::min(512u,audio->frames-pos);
+            const unsigned got=state->external.read_sidechain(sc,n);
+            std::array<float*,MAX_AUDIO_CHANNELS> slice{};
+            for(unsigned c=0;c<f->channels;++c)if(buffers[c])slice[c]=buffers[c]+pos;
+            f->engine.process(slice.data(),f->channels,n,got?sc:nullptr,got);
+            pos+=n;
+        }
+    }else f->engine.process(buffers.data(),f->channels,audio->frames);
     if(state->settings.mode!=DynamicsMode::Bypass&&audio->frames&&state->generation==f->parameters.latest_generation())
         f->telemetry.publish(f->rate,[&]{return dynamics_telemetry(f->engine);},epoch);
     return audio;

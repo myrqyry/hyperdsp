@@ -76,8 +76,14 @@ int main(int argc,char** argv){
     ok=ok&&builder_edit::insertRack(imported,bypassed,-2,-1,error);
     ok=ok&&imported.graph.value("bypass_racks").toArray()==QJsonArray{QJsonArray{2}};
     auto beforeLock=imported;
-    ok=ok&&!builder_edit::eraseNode(imported,0,error)&&imported.graph==beforeLock.graph;
-    ok=ok&&!builder_edit::splice(imported,-2,-1,"gain",error)&&imported.graph==beforeLock.graph;
+    ok=ok&&builder_edit::eraseNode(imported,0,error)&&imported.graph.value("bypass_racks").toArray()==QJsonArray{QJsonArray{1}};
+    ok=ok&&builder_edit::splice(imported,-2,-1,"gain",error)&&imported.graph.value("bypass_racks").toArray()==QJsonArray{QJsonArray{1}};
+    BuilderDocument eraseBypassed=beforeLock;
+    ok=ok&&builder_edit::eraseNode(eraseBypassed,2,error)&&!has_rack_bypass(eraseBypassed.graph);
+    BuilderDocument mergedBypass=beforeLock;
+    ok=ok&&builder_edit::insertRack(mergedBypass,bypassed,-2,-1,error)&&
+        mergedBypass.graph.value("bypass_racks").toArray()==QJsonArray{QJsonArray{2},QJsonArray{4}};
+    imported=beforeLock;
     BuilderDocument plain{imported.graph,{},{}};
     ok=ok&&recover_bypass_groups(plain)&&plain.groups.size()==1&&plain.groups[0].members==std::vector<int>{2};
     auto savedBypass=store.savePreset("Bypassed",plain,error);

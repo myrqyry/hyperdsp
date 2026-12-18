@@ -56,6 +56,18 @@ int main(){
         a=std::numeric_limits<float>::quiet_NaN();b=.25f;d.process(p,2,1);
         ok=ok&&a==0&&std::isfinite(b);
     }
+    // E-01: Audio-rate sidechain triggers gain reduction even with silent main input.
+    {
+        DynamicsSettings scs;scs.mode=DynamicsMode::Compressor;scs.threshold=-20;scs.ratio=4;scs.knee=0;scs.attack=1;scs.release=20;
+        Dynamics scd;scd.reset(48000,scs);
+        std::array<float,4800> mainL{},mainR{},scBuf{};
+        scBuf.fill(0.5f);
+        float* sp[]={mainL.data(),mainR.data()};
+        scd.process(sp,2,4800,scBuf.data(),4800);
+        const float scGr=scd.gain_reduction_db();
+        ok=ok&&scGr>10.f;
+        std::printf("DYNAMICS_SIDECHAIN gr_db=%g pass=%d\n",scGr,scGr>10.f);
+    }
     std::printf("DYNAMICS_GATE open=%g hysteresis=%g hold=%g closed=%g\n",opened,hysteresis,held,closed);
     std::printf("DYNAMICS_CORE comp=%g quiet=%g exp=%g gate=%g external=%g pass=%d\n",comp,quiet,exp,gate,external,ok);
     return ok?0:1;

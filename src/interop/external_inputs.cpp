@@ -1,4 +1,5 @@
 #include "external_inputs.hpp"
+#include "../runtime/spsc-ring.hpp"
 #include "../runtime/weak-audio-tap.hpp"
 #include "audience_envelope_v1.hpp"
 #include "music-intent-v1.h"
@@ -20,19 +21,35 @@ static uint64_t now_ms(){return std::chrono::duration_cast<std::chrono::millisec
 // shares only its lifetime, never a strong reference to the OBS source.
 // The source-destroy notification follows OBS's audio callback quiescence.
 struct SidechainTap {
+    static constexpr std::size_t ring_capacity=8192;
     std::atomic<uint64_t> snapshot{0};
+    starter::runtime::SpscRing<float,ring_capacity> audio_ring;
     starter::runtime::WeakAudioTap binding; // exclusively controlled by poll worker
     bool tracked=false;
     static void capture(void* data,obs_source_t*,const audio_data* audio,bool muted){
         auto& tap=*static_cast<SidechainTap*>(data);
         float peak=0;
         if(!muted&&!tap.binding.removed()&&audio&&audio->frames<=8192){
-            for(unsigned c=0;c<MAX_AUDIO_CHANNELS;++c){
-                const auto* samples=reinterpret_cast<const float*>(audio->data[c]);
-                if(samples)for(unsigned i=0;i<audio->frames;++i){
-                    const float v=samples[i];
-                    if(std::isfinite(v))peak=std::max(peak,std::abs(v));
+            float mono[256];
+            unsigned pos=0;
+            while(pos<audio->frames){
+                const unsigned n=std::min(256u,audio->frames-pos);
+                for(unsigned i=0;i<n;++i){
+                    float chosen=0,best=0;
+                    for(unsigned c=0;c<MAX_AUDIO_CHANNELS;++c){
+                        const auto* samples=reinterpret_cast<const float*>(audio->data[c]);
+                        if(!samples)continue;
+                        const float v=samples[pos+i];
+                        if(std::isfinite(v)){
+                            const float a=std::abs(v);
+                            if(a>best){best=a;chosen=v;}
+                        }
+                    }
+                    mono[i]=chosen;
+                    if(best>peak)peak=best;
                 }
+                tap.audio_ring.write(mono,n);
+                pos+=n;
             }
         }
         tap.snapshot.store((now_ms()<<16)|uint64_t(std::lround(std::min(peak,1.f)*65535.f)),std::memory_order_release);
@@ -360,6 +377,23 @@ void ExternalInputs::configure(unsigned slot,int source,const char* channel,cons
         jobs.emplace_back(s);
     }
     wake.notify_one();
+}
+void ExternalInputs::configure_sidechain(const char* channel){
+    std::string c=channel?channel:"";
+    if(c.empty()||c.size()>160u){sidechain_.reset();return;}
+    if(sidechain_&&sidechain_->channel==c)return;
+    {
+        std::lock_guard lock(guard);
+        // Dedicated subscription (not shared across consumers) so SPSC audio_ring
+        // always has a single consumer reading audio-rate samples.
+        sidechain_=std::make_shared<ExternalSubscription>(11,std::move(c),std::string{});
+        jobs.emplace_back(sidechain_);
+    }
+    wake.notify_one();
+}
+unsigned ExternalInputs::read_sidechain(float* dst,unsigned frames)const noexcept{
+    if(!sidechain_||!sidechain_->sidechain||!dst||!frames||sidechain_->sidechain->binding.removed())return 0;
+    return unsigned(sidechain_->sidechain->audio_ring.read(dst,frames));
 }
 std::array<float,modulation_slots> ExternalInputs::snapshot()const{
     std::array<float,modulation_slots> result{};

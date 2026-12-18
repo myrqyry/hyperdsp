@@ -14,6 +14,7 @@ class DynamicEq {
     unsigned rate_=48000,ramp_=480;
     bool enabled_=true;
     std::array<SvfState,8> state_{};
+    SvfState sc_state_{};
     SvfCoefficients coeff_{};
     float cached_hz_=0,cached_q_=0,peak_=0,gain_db_=0;
     float attack_c_=0,release_c_=0,peak_c_=0;
@@ -32,7 +33,7 @@ class DynamicEq {
         attack_c_=time(bound(s.attack_ms,.1,200,2));release_c_=time(bound(s.release_ms,5,2000,80));
         peak_c_=time(10);
         auto mix=MixSettings::from(s.wet,s.input_db,s.output_db);
-        if(reset){state_={};cached_hz_=cached_q_=peak_=gain_db_=0;
+        if(reset){state_={};sc_state_={};cached_hz_=cached_q_=peak_=gain_db_=0;
             frequency_hz_.invalidate();resonance_q_.invalidate();gain_scale_.invalidate();mixer_.reset(rate_,mix);}
         else mixer_.set(mix,{});
     }
@@ -44,6 +45,9 @@ public:
     float current_q()const{return cached_q_;}
     float dynamic_gain_db()const{return gain_db_;}
     void process(float*const* p,unsigned channels,unsigned frames){
+        process(p,channels,frames,nullptr,0);
+    }
+    void process(float*const* p,unsigned channels,unsigned frames,const float* sidechain,unsigned sidechain_frames){
         if(!enabled_||!p||!channels||channels>8)return;
         for(unsigned j=0;j<frames;++j){
             auto mix=mixer_.next();
@@ -59,6 +63,10 @@ public:
                 input[c]=std::isfinite(p[c][j])?mix.input(p[c][j]):0;
                 band[c]=state_[c].run(input[c],coeff_);
                 instant=std::max(instant,std::abs(band[c]));
+            }
+            if(sidechain&&sidechain_frames){
+                const float sc_x=(j<sidechain_frames&&std::isfinite(sidechain[j]))?sidechain[j]:0.f;
+                instant=std::abs(sc_state_.run(sc_x,coeff_));
             }
             peak_=std::max(instant,peak_*peak_c_);if(peak_<1e-20f)peak_=0;
             float level=20*std::log10(std::max(peak_,1e-8f));

@@ -55,8 +55,49 @@ inline void includeInternalInsertion(std::vector<RackGroup>& groups,int from,int
     for(auto& g:groups)if(member(g,from)&&member(g,to))
         for(int n=first;n<end;++n)g.members.push_back(n);
 }
+inline void syncBypassExpansion(QJsonObject& graph,const std::vector<RackGroup>& before,const std::vector<RackGroup>& after){
+    if(!has_rack_bypass(graph)||!graph.value("bypass_racks").isArray())return;
+    const auto oldBypass=graph.value("bypass_racks").toArray();
+    QJsonArray nextBypass;
+    for(const auto& v:oldBypass){
+        if(!v.isArray())continue;
+        auto entry=v.toArray();
+        for(size_t i=0;i<before.size()&&i<after.size();++i){
+            if(before[i].members!=after[i].members&&entry==rack_members_json(before[i].members)){
+                entry=rack_members_json(after[i].members);
+                break;
+            }
+        }
+        nextBypass.append(entry);
+    }
+    if(nextBypass.isEmpty())graph.remove("bypass_racks");
+    else graph["bypass_racks"]=nextBypass;
+}
+inline bool remapBypassErase(QJsonObject& graph,int id,int nodeCount,QString& error){
+    if(!graph.contains("bypass_racks"))return true;
+    if(!graph.value("bypass_racks").isArray()){error="Malformed bypass_racks.";return false;}
+    const auto remap=[id](int i){return i>id?i-1:i;};
+    QJsonArray nextBypass;
+    std::vector<std::vector<int>> seen;
+    for(const auto& v:graph.value("bypass_racks").toArray()){
+        if(!v.isArray())continue;
+        std::vector<int> members;
+        for(const auto& item:v.toArray()){
+            const int n=item.toInt(-1);
+            if(!item.isDouble()||n<0||n>=nodeCount||n==id)continue;
+            members.push_back(remap(n));
+        }
+        std::sort(members.begin(),members.end());
+        members.erase(std::unique(members.begin(),members.end()),members.end());
+        if(members.empty()||std::find(seen.begin(),seen.end(),members)!=seen.end())continue;
+        seen.push_back(members);
+        nextBypass.append(rack_members_json(members));
+    }
+    if(nextBypass.isEmpty())graph.remove("bypass_racks");
+    else graph["bypass_racks"]=nextBypass;
+    return true;
+}
 inline bool eraseNode(BuilderDocument& doc,int id,QString& error){
-    if(has_rack_bypass(doc.graph)){error="Enable bypassed racks before editing graph connections.";return false;}
     auto graph=doc.graph;auto nodes=graph.value("nodes").toArray();
     std::vector<int> depth;
     if(id<0||id>=nodes.size()||!ranks(graph,depth,error))return false;
@@ -142,6 +183,7 @@ inline bool eraseNode(BuilderDocument& doc,int id,QString& error){
         for(auto v:graph.value("routes").toArray())if(!dropped.contains(v.toObject().value("control").toString()))routes.append(v);
         graph["routes"]=routes;
     }
+    if(!remapBypassErase(graph,id,int(nodes.size()),error))return false;
     if(!ranks(graph,depth,error))return false;
     std::map<int,QPointF> positions;
     for(auto [node,pos]:doc.positions)if(node!=id)positions.emplace(remap(node),pos);
@@ -154,7 +196,6 @@ inline bool eraseNode(BuilderDocument& doc,int id,QString& error){
     doc.graph=graph;doc.positions=std::move(positions);doc.groups=std::move(groups);return true;
 }
 inline bool splice(BuilderDocument& doc,int to,int row,const QString& effect,QString& error){
-    if(has_rack_bypass(doc.graph)){error="Enable bypassed racks before editing graph connections.";return false;}
     auto graph=doc.graph;auto nodes=graph.value("nodes").toArray();std::vector<int> depth;
     if(!ranks(graph,depth,error))return false;
     const int id=int(nodes.size());
@@ -191,7 +232,9 @@ inline bool splice(BuilderDocument& doc,int to,int row,const QString& effect,QSt
         }
         if(!found){error="No room near the selected cable. Arrange nodes first.";return false;}
     }
+    const auto beforeGroups=doc.groups;
     includeInternalInsertion(doc.groups,edge.value("source").toInt(),to,id,id+1);
+    syncBypassExpansion(graph,beforeGroups,doc.groups);
     doc.graph=graph;doc.positions[id]=pos;return true;
 }
 inline bool layout(BuilderDocument& doc,QString& error){
@@ -209,7 +252,6 @@ inline bool layout(BuilderDocument& doc,QString& error){
 // Insert a self-contained preset as independent nodes. No external preset
 // reference survives the edit; the normal DSP compiler remains unchanged.
 inline bool insertRack(BuilderDocument& doc,const BuilderDocument& rack,int to,int row,QString& error){
-    if(has_rack_bypass(doc.graph)){error="Enable bypassed racks before editing graph connections.";return false;}
     auto fail=[&](const char* why){error=QString::fromUtf8(why);return false;};
     auto graph=doc.graph;auto nodes=graph.value("nodes").toArray();
     const auto fragment=rack.graph.value("nodes").toArray();
@@ -309,17 +351,20 @@ inline bool insertRack(BuilderDocument& doc,const BuilderDocument& rack,int to,i
     if(!routes.isEmpty()||graph.contains("routes"))graph["routes"]=routes;
     auto sourceRack=rack;
     if(!recover_bypass_groups(sourceRack))return fail("Invalid imported bypass membership.");
+    BuilderDocument candidate=doc;candidate.graph=graph;
+    const auto beforeGroups=candidate.groups;
+    includeInternalInsertion(candidate.groups,edge.value("source").toInt(),to,count,int(nodes.size()));
+    syncBypassExpansion(candidate.graph,beforeGroups,candidate.groups);
     if(has_rack_bypass(sourceRack.graph)){
-        QJsonArray groups;
+        QJsonArray merged=candidate.graph.value("bypass_racks").toArray();
         for(auto v:sourceRack.graph.value("bypass_racks").toArray()){
             QJsonArray mapped;
             for(auto id:v.toArray())mapped.append(offset+id.toInt());
-            groups.append(mapped);
+            if(!merged.contains(mapped))merged.append(mapped);
         }
-        graph["bypass_racks"]=groups;
+        if(merged.isEmpty())candidate.graph.remove("bypass_racks");
+        else candidate.graph["bypass_racks"]=merged;
     }
-    BuilderDocument candidate=doc;candidate.graph=graph;
-    includeInternalInsertion(candidate.groups,edge.value("source").toInt(),to,count,int(nodes.size()));
     for(auto g:sourceRack.groups){
         for(auto& n:g.members)n+=offset;
         candidate.groups.push_back(std::move(g));

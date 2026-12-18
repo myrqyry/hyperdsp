@@ -13,6 +13,7 @@ struct Source{
 void defaults(obs_data_t* s){
     DynamicEqSettings f;
     obs_data_set_default_int(s,"mode",1);
+    obs_data_set_default_string(s,"sidechain_source","");
     obs_parameters::defaults(s,f,dynamic_eq_parameters);
 }
 void update(void* ptr,obs_data_t* s){
@@ -20,7 +21,12 @@ void update(void* ptr,obs_data_t* s){
     DynamicEqSettings settings;settings.enabled=obs_data_get_int(s,"mode")==1;
     obs_parameters::read(s,settings,dynamic_eq_parameters);
     obs_audio_info ai{};if(!obs_get_audio_info(&ai))return;
-    try{f->parameters.publish(settings,s,ai.samples_per_sec,get_audio_channels(ai.speakers));f->telemetry.invalidate();}
+    try{
+        f->parameters.publish_with_routes(settings,s,ai.samples_per_sec,get_audio_channels(ai.speakers),[](ExternalInputs& external,obs_data_t* data,const DynamicEqSettings&){
+            external.configure_sidechain(obs_data_get_string(data,"sidechain_source"));
+        });
+        f->telemetry.invalidate();
+    }
     catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP DynamicEq] Settings preparation failed: %s",e.what());}
 }
 void* create(obs_data_t* s,obs_source_t* source){auto f=std::make_unique<Source>();f->telemetry.attach(source);update(f.get(),s);return f.release();}
@@ -31,6 +37,9 @@ obs_properties_t* properties(void* ptr){
     auto* mode=obs_properties_add_list(p,"mode","Dynamic EQ type",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
     add_native_modes(mode,dynamic_eq_modes);
     for(auto& parameter:dynamic_eq_parameters)obs_parameters::add(p,parameter);
+    auto* sc=obs_properties_add_list(p,"sidechain_source","Sidechain audio source",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
+    audio_source_choices(sc,nullptr);
+    obs_property_set_long_description(sc,"Optional audio-rate sidechain detector input. Empty uses the main input signal.");
     obs_properties_add_text(p,"notice","Frequency-selective linked peak detector. Negative dynamic gain cuts loud bands; positive gain boosts them. Set center near 5–8 kHz for de-essing. No lookahead or peak limiter.",OBS_TEXT_INFO);
     if(ptr)static_cast<Source*>(ptr)->telemetry.add_button(p);
     return p;
@@ -48,7 +57,18 @@ obs_audio_data* process(void* ptr,obs_audio_data* a){
     const auto epoch=f->telemetry.epoch();
     std::array<float*,MAX_AUDIO_CHANNELS> p{};
     for(unsigned c=0;c<f->channels;++c)p[c]=reinterpret_cast<float*>(a->data[c]);
-    f->engine.process(p.data(),f->channels,a->frames);
+    if(state->external.has_sidechain()&&a->frames){
+        float sc[512];
+        unsigned pos=0;
+        while(pos<a->frames){
+            const unsigned n=std::min(512u,a->frames-pos);
+            const unsigned got=state->external.read_sidechain(sc,n);
+            std::array<float*,MAX_AUDIO_CHANNELS> slice{};
+            for(unsigned c=0;c<f->channels;++c)if(p[c])slice[c]=p[c]+pos;
+            f->engine.process(slice.data(),f->channels,n,got?sc:nullptr,got);
+            pos+=n;
+        }
+    }else f->engine.process(p.data(),f->channels,a->frames);
     if(state->settings.enabled&&a->frames&&state->generation==f->parameters.latest_generation())
         f->telemetry.publish(f->rate,[&]{return dynamic_eq_telemetry(f->engine);},epoch);
     return a;

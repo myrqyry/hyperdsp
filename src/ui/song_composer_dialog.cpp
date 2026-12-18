@@ -693,7 +693,30 @@ public:
     bool matches(obs_source_t* s){auto* w=obs_source_get_weak_source(s);bool match=w==weak_;obs_weak_source_release(w);return match;}
 };
 std::vector<QPointer<ComposerDialog>> dialogs;
-QPointer<QTimer> propertyScanner;
+void scanProperties();
+class PropertyWatcher : public QObject {
+    bool pending_=false;
+    void schedule(){
+        if(pending_)return;
+        pending_=true;
+        QTimer::singleShot(0,this,[this]{pending_=false;scanProperties();});
+    }
+public:
+    explicit PropertyWatcher(QObject* parent):QObject(parent){}
+    bool eventFilter(QObject* obj,QEvent* ev)override{
+        const auto type=ev->type();
+        if(type==QEvent::Show){
+            if(obj->inherits("OBSBasicProperties"))schedule();
+        }else if(type==QEvent::ChildAdded){
+            if(auto* child=static_cast<QChildEvent*>(ev)->child();child&&(child->inherits("OBSBasicProperties")||obj->inherits("OBSBasicProperties")))
+                schedule();
+        }else if(type==QEvent::Hide||type==QEvent::Close){
+            if(obj->inherits("OBSBasicProperties"))schedule();
+        }
+        return QObject::eventFilter(obj,ev);
+    }
+};
+QPointer<PropertyWatcher> propertyWatcher;
 struct NativePanel{
     QPointer<QDialog> host;
     QPointer<ComposerDialog> editor;
@@ -778,10 +801,10 @@ void scanProperties(){
 }
 void register_song_properties(){
     auto* app=qobject_cast<QApplication*>(QCoreApplication::instance());
-    if(!app||!obs_frontend_get_main_window()||propertyScanner)return;
-    propertyScanner=new QTimer(app);propertyScanner->setInterval(150);
-    QObject::connect(propertyScanner,&QTimer::timeout,propertyScanner,[]{scanProperties();});
-    propertyScanner->start();
+    if(!app||!obs_frontend_get_main_window()||propertyWatcher)return;
+    propertyWatcher=new PropertyWatcher(app);
+    app->installEventFilter(propertyWatcher);
+    scanProperties();
 }
 void show_song_composer(obs_source_t* source){
     auto* app=qobject_cast<QApplication*>(QCoreApplication::instance());if(!app||!source||QThread::currentThread()!=app->thread())return;
@@ -791,5 +814,5 @@ void show_song_composer(obs_source_t* source){
     std::erase_if(dialogs,[](const auto& p){return p.isNull();});for(auto& d:dialogs)if(d&&d->matches(source)){d->show();d->raise();d->activateWindow();return;}
     auto* d=new ComposerDialog(source);dialogs.emplace_back(d);d->show();
 }
-void close_song_composers(){if(propertyScanner){delete propertyScanner.data();propertyScanner=nullptr;}for(auto& p:panels)removePanel(p);panels.clear();for(auto& d:dialogs)if(d)delete d.data();dialogs.clear();}
+void close_song_composers(){if(propertyWatcher){if(auto* app=QCoreApplication::instance())app->removeEventFilter(propertyWatcher);delete propertyWatcher.data();propertyWatcher=nullptr;}for(auto& p:panels)removePanel(p);panels.clear();for(auto& d:dialogs)if(d)delete d.data();dialogs.clear();}
 }

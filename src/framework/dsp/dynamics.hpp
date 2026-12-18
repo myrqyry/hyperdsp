@@ -75,6 +75,9 @@ public:
     DynamicsMode mode()const{return settings_.mode;}
     float gain_reduction_db()const{return std::max(0.f,-gain_db_);}
     void process(float* const* p,unsigned channels,unsigned frames){
+        process(p,channels,frames,nullptr,0);
+    }
+    void process(float* const* p,unsigned channels,unsigned frames,const float* sidechain,unsigned sidechain_frames){
         if(!p||channels>8)return;
         for(unsigned i=0;i<frames;++i){
             auto mix=mixer_.next();
@@ -89,10 +92,14 @@ public:
                 mix.output_gain*=std::max(0.f,1+f.sum(5));
             }
             if(settings_.mode==DynamicsMode::Bypass)continue;
-            float instant=0;
+            float main_instant=0;
             for(unsigned c=0;c<channels;++c)if(p[c]){
                 const float x=p[c][i];
-                if(std::isfinite(x))instant=std::max(instant,std::abs(mix.input(x)));
+                if(std::isfinite(x))main_instant=std::max(main_instant,std::abs(mix.input(x)));
+            }
+            float instant=main_instant;
+            if(sidechain&&sidechain_frames){
+                instant=(i<sidechain_frames&&std::isfinite(sidechain[i]))?std::abs(sidechain[i]):0.f;
             }
             // Peak detector has instant rise and exponential release.
             peak_=std::max(instant,peak_*release_c_);
@@ -119,7 +126,7 @@ public:
             float g=gain_amp_.get(gain_db_+makeup,amp);
             // The limiter ceiling is for the wet branch, after makeup.
             // Dry mixing and output trim are intentionally outside the ceiling.
-            if(settings_.mode==DynamicsMode::Limiter&&instant>0)g=std::min(g,ceiling_amp_.get(threshold,amp)/instant);
+            if(settings_.mode==DynamicsMode::Limiter&&main_instant>0)g=std::min(g,ceiling_amp_.get(threshold,amp)/main_instant);
             for(unsigned c=0;c<channels;++c)if(p[c]){
                 const float dry=p[c][i];
                 if(!std::isfinite(dry)){p[c][i]=0;continue;}

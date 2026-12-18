@@ -2146,8 +2146,7 @@ bool EffectBuilder::acceptsEdge(int from,int to,int ignoreRow)const{
     return !reaches(from);
 }
 bool EffectBuilder::topologyEditable(){
-    if(!has_rack_bypass(draft_))return true;
-    message("Enable bypassed racks before editing graph connections.",true);return false;
+    return true;
 }
 void EffectBuilder::connectPorts(int from,int to){
     if(!topologyEditable())return;
