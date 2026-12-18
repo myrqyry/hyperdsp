@@ -1,5 +1,7 @@
 # HyperDSP
 
+[Project site](https://myrqyry.github.io/hyperdsp/) · [Effect Builder guide](docs/effect-builder.md) · [CI qualification](docs/ci.md)
+
 Standalone deterministic audio effects and DSP hosting for OBS Studio, the audio counterpart to HyperShader. It is not part of Live Latent Lab.
 
 ## Plugin family

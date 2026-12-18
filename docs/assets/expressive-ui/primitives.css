@@ -1,0 +1,879 @@
+/* Synced from myrqyry/neumorphic-ui web contract. Keep app-specific overrides outside this directory. */
+/*
+ * Opt-in web primitives for Expressive UI.
+ *
+ * They intentionally avoid layout policy. Use these as material/interaction
+ * building blocks and keep each product's own information architecture.
+ */
+
+.eui-surface {
+  color: var(--eui-text);
+  background: var(--eui-surface);
+  border: 1px solid var(--eui-line);
+  border-radius: var(--eui-radius-lg);
+  box-shadow: var(--eui-shadow-soft);
+}
+
+.eui-raised {
+  color: var(--eui-text);
+  background: var(--eui-material-base);
+  background-image: var(--eui-material-face-raised);
+  border: 1px solid transparent;
+  border-radius: var(--eui-radius-md);
+  box-shadow: var(--eui-shadow-material-raised);
+}
+
+.eui-well {
+  color: var(--eui-text);
+  background: var(--eui-material-cavity);
+  background-image: var(--eui-material-face-recessed);
+  border: 1px solid transparent;
+  border-radius: var(--eui-radius-md);
+  box-shadow: var(--eui-shadow-material-well);
+}
+
+.eui-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  text-decoration: none;
+  /* The text fits the visible pill; pointer devices choose target height. */
+  min-height: var(--eui-control-content-height);
+  padding-inline: var(--eui-control-inline-inset);
+  padding-block: 0;
+  color: var(--eui-text);
+  background: var(--eui-material-base);
+  background-image: var(--eui-material-face-raised), var(--eui-material-edge-raised);
+  background-origin: padding-box, padding-box, border-box;
+  background-clip: padding-box, padding-box, border-box;
+  border: 1px solid transparent;
+  border-radius: var(--eui-radius-pill);
+  box-shadow: var(--eui-shadow-material-raised);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    transform var(--eui-duration-settle) var(--eui-motion-spring),
+    background-color var(--eui-duration-normal) ease,
+    border-color var(--eui-duration-normal) ease,
+    box-shadow var(--eui-duration-normal) ease;
+}
+
+.eui-control:hover:not(:disabled) {
+  border-color: transparent;
+  transform: translateY(-2px) scale(1.012);
+  box-shadow: var(--eui-shadow-material-hover);
+}
+
+.eui-control:active:not(:disabled) {
+  transform: translateY(1px) scale(.966);
+  background-image: var(--eui-material-face-recessed), var(--eui-material-edge-recessed);
+  box-shadow: var(--eui-shadow-material-pressed);
+  transition-duration: var(--eui-duration-fast);
+}
+
+.eui-control[aria-pressed='true'],
+.eui-control[aria-selected='true'],
+.eui-control[data-selected='true'] {
+  color: var(--eui-accent-strong);
+  border-color: transparent;
+  background: var(--eui-material-base);
+  background-image: var(--eui-material-face-recessed), var(--eui-material-edge-recessed);
+  box-shadow: var(--eui-shadow-material-pressed);
+}
+
+/* Optional text label for an icon+text capsule: uses every remaining
+   pixel before truncating, without enlarging the button or clipping icons. */
+.eui-control-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.eui-control > svg {
+  flex: none;
+}
+
+.eui-icon-button {
+  width: var(--eui-control-target);
+  height: var(--eui-control-target);
+  min-width: var(--eui-control-target);
+  min-height: var(--eui-control-target);
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.eui-pill {
+  border-radius: var(--eui-radius-pill);
+}
+
+.eui-control:focus-visible,
+.eui-range:focus-visible,
+.eui-switch:focus-visible,
+.eui-field:focus-visible {
+  outline: var(--eui-focus-ring);
+  outline-offset: var(--eui-focus-offset);
+}
+
+.eui-field {
+  min-height: var(--eui-control-content-height);
+  min-width: 0;
+  box-sizing: border-box;
+  padding-inline: var(--eui-field-inline-inset);
+  padding-block: 0;
+  color: var(--eui-text);
+  background: var(--eui-material-cavity);
+  background-image: var(--eui-material-face-recessed), var(--eui-material-edge-recessed);
+  background-origin: padding-box, padding-box, border-box;
+  background-clip: padding-box, padding-box, border-box;
+  border: 1px solid transparent;
+  border-radius: var(--eui-radius-pill);
+  box-shadow: var(--eui-shadow-material-well);
+  font: inherit;
+  transition: box-shadow var(--eui-duration-gentle) ease,
+              background-color var(--eui-duration-normal) ease,
+              border-color var(--eui-duration-normal) ease;
+}
+
+/* Keep the browser's native dropdown arrow legible and distinct
+   from the label's usable text area. */
+select.eui-field {
+  padding-inline-end: var(--eui-select-arrow-clearance);
+}
+
+/* A multiline editing surface is a container, not a single-line capsule. */
+textarea.eui-field {
+  padding: var(--eui-space-3);
+  border-radius: var(--eui-radius-md);
+}
+
+.eui-field::placeholder {
+  color: var(--eui-quiet);
+}
+
+/* The shell and active segments are capsules, while their labels stay compact. */
+.eui-segmented {
+  display: inline-flex;
+  align-items: stretch;
+  gap: var(--eui-space-1);
+  min-width: 0;
+  min-height: var(--eui-control-content-height);
+  max-width: 100%;
+  padding: var(--eui-segment-shell-inset);
+  border: 1px solid transparent;
+  border-radius: var(--eui-radius-pill);
+  background: var(--eui-material-cavity);
+  background-image: var(--eui-material-face-recessed), var(--eui-material-edge-recessed);
+  background-origin: padding-box, padding-box, border-box;
+  background-clip: padding-box, padding-box, border-box;
+  box-shadow: var(--eui-shadow-material-well);
+}
+
+.eui-segment {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--eui-segment-content-height);
+  padding-inline: var(--eui-segment-inline-inset);
+  padding-block: 0;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  border-radius: var(--eui-radius-pill);
+  background: transparent;
+  color: var(--eui-muted);
+  font: inherit;
+  cursor: pointer;
+  transition: transform var(--eui-duration-settle) var(--eui-motion-spring),
+              box-shadow var(--eui-duration-gentle) ease,
+              background-color var(--eui-duration-normal) ease,
+              color var(--eui-duration-normal) ease;
+}
+
+.eui-segment[aria-pressed='true'],
+.eui-segment[aria-selected='true'] {
+  color: var(--eui-text);
+  background: var(--eui-material-base);
+  background-image: var(--eui-material-face-raised), var(--eui-material-edge-raised);
+  background-origin: padding-box, padding-box, border-box;
+  background-clip: padding-box, padding-box, border-box;
+  box-shadow: var(--eui-shadow-material-raised);
+  animation: eui-segment-seat var(--eui-duration-settle) var(--eui-motion-spring);
+}
+
+.eui-segment:hover:not(:disabled) {
+  color: var(--eui-text);
+}
+
+.eui-segment:focus-visible {
+  outline: var(--eui-focus-ring);
+  outline-offset: var(--eui-focus-offset);
+}
+
+.eui-range {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: var(--eui-control-target);
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.eui-range::-webkit-slider-runnable-track {
+  height: var(--eui-slider-rail);
+  border: 1px solid var(--eui-line);
+  border-radius: var(--eui-radius-pill);
+  background: linear-gradient(
+    90deg,
+    var(--eui-accent) 0 var(--eui-range-progress, 0%),
+    var(--eui-material-cavity) var(--eui-range-progress, 0%) 100%
+  );
+  box-shadow: var(--eui-shadow-material-well);
+}
+
+.eui-range::-moz-range-track {
+  height: var(--eui-slider-rail);
+  border: 1px solid var(--eui-line);
+  border-radius: var(--eui-radius-pill);
+  background: var(--eui-material-cavity);
+  box-shadow: var(--eui-shadow-material-well);
+}
+
+.eui-range::-moz-range-progress {
+  height: var(--eui-slider-rail);
+  border-radius: var(--eui-radius-pill);
+  background: var(--eui-accent);
+}
+
+.eui-range::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: var(--eui-slider-thumb);
+  height: var(--eui-slider-thumb);
+  margin-top: -1px;
+  border: 2px solid var(--eui-accent-strong);
+  border-radius: 50%;
+  background: var(--eui-accent);
+  box-shadow: var(--eui-shadow-raised);
+}
+
+.eui-range::-moz-range-thumb {
+  width: calc(var(--eui-slider-thumb) - 4px);
+  height: calc(var(--eui-slider-thumb) - 4px);
+  border: 2px solid var(--eui-accent-strong);
+  border-radius: 50%;
+  background: var(--eui-accent);
+  box-shadow: var(--eui-shadow-raised);
+}
+
+.eui-switch {
+  appearance: none;
+  position: relative;
+  width: 40px;
+  height: 24px;
+  margin: 0;
+  border: 1px solid var(--eui-line);
+  border-radius: var(--eui-radius-pill);
+  background: var(--eui-material-cavity);
+  background-image: var(--eui-material-face-recessed);
+  box-shadow: var(--eui-shadow-material-well);
+  cursor: pointer;
+  transition:
+    box-shadow var(--eui-duration-gentle) ease,
+    background-color var(--eui-duration-normal) ease,
+    border-color var(--eui-duration-normal) ease;
+}
+
+.eui-switch::before {
+  content: '';
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  left: 2px;
+  top: 2px;
+  border-radius: 50%;
+  background: var(--eui-material-base);
+  background-image: var(--eui-material-face-raised);
+  box-shadow: var(--eui-shadow-material-raised);
+  transition:
+    transform var(--eui-duration-settle) var(--eui-motion-spring),
+    background-color var(--eui-duration-normal) ease,
+    box-shadow var(--eui-duration-gentle) ease;
+}
+
+.eui-switch:checked {
+  border-color: color-mix(in srgb, var(--eui-accent) 58%, var(--eui-line));
+  background: color-mix(in srgb, var(--eui-accent) 32%, var(--eui-surface-inset));
+}
+
+.eui-switch:checked::before {
+  transform: translateX(16px);
+  background: var(--eui-accent-strong);
+  background-image: var(--eui-material-face-accent);
+}
+
+.eui-status-success { color: var(--eui-success); }
+.eui-status-warning { color: var(--eui-warning); }
+.eui-status-danger { color: var(--eui-danger); }
+
+@media (prefers-reduced-motion: reduce) {
+  .eui-control,
+  .eui-range,
+  .eui-switch,
+  .eui-switch::before {
+    transition: none !important;
+    animation: none !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* Component variants drawn from the same sculpted material family.
+   All are applied to actual interactive controls, not showcase-only art. */
+.eui-material-raised {
+  background:var(--eui-material-base);
+  background-image:var(--eui-material-face-raised),var(--eui-material-edge-raised);
+  box-shadow:var(--eui-shadow-material-raised);
+}
+.eui-material-recessed {
+  background:var(--eui-material-cavity);
+  background-image:var(--eui-material-face-recessed),var(--eui-material-edge-recessed);
+  box-shadow:var(--eui-shadow-material-well);
+}
+.eui-material-pressed {
+  background:var(--eui-material-base);
+  background-image:var(--eui-material-face-recessed),var(--eui-material-edge-recessed);
+  box-shadow:var(--eui-shadow-material-pressed);
+}
+.eui-material-illuminated {
+  background:var(--eui-material-base);
+  background-image:var(--eui-material-face-raised),var(--eui-material-edge-raised);
+  box-shadow:var(--eui-shadow-material-illuminated);
+}
+.eui-control.eui-material-illuminated:hover:not(:disabled) {box-shadow:var(--eui-shadow-material-illuminated);}
+.eui-material-recessed:hover:not(:disabled) {box-shadow:var(--eui-shadow-material-well);transform:translateY(0);}
+.eui-material-pressed:hover:not(:disabled) {box-shadow:var(--eui-shadow-material-pressed);transform:translateY(0);}
+.eui-control:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: var(--eui-shadow-material-raised);
+}
+.eui-icon-button:hover:not(:disabled) { transform: translateY(-2px) scale(1.06) rotate(4deg); }
+.eui-icon-button:active:not(:disabled) { transform: translateY(1px) scale(.92); }
+.eui-field:hover:not(:disabled) { border-color: var(--eui-line-strong); }
+.eui-field:focus {
+  border-color: var(--eui-accent);
+  background-color: var(--eui-material-cavity);
+  box-shadow: var(--eui-shadow-material-well),
+    inset 0 0 0 1px color-mix(in srgb,var(--eui-accent) 42%,transparent);
+}
+.eui-segmented { box-shadow: var(--eui-shadow-material-well); }
+.eui-segment:hover:not(:disabled):not([aria-pressed='true']):not([aria-selected='true']) {
+  transform: translateY(-1px);
+  background: color-mix(in srgb,var(--eui-accent) 9%,transparent);
+}
+.eui-segment:active:not(:disabled) {
+  transform: scale(.965);
+  background-image: var(--eui-material-face-recessed), var(--eui-material-edge-recessed);
+  box-shadow: var(--eui-shadow-material-pressed);
+}
+.eui-segment[aria-pressed='true'],.eui-segment[aria-selected='true'] {
+  transform: translateY(-1px);
+}
+.eui-range::-webkit-slider-thumb {
+  background-image: var(--eui-material-face-accent);
+  transition: transform var(--eui-duration-settle) var(--eui-motion-spring),
+              box-shadow var(--eui-duration-gentle) ease;
+  box-shadow: var(--eui-shadow-material-raised);
+}
+.eui-range::-moz-range-thumb {
+  background-image: var(--eui-material-face-accent);
+  transition: transform var(--eui-duration-settle) var(--eui-motion-spring),
+              box-shadow var(--eui-duration-gentle) ease;
+  box-shadow: var(--eui-shadow-material-raised);
+}
+.eui-range:hover::-webkit-slider-thumb { transform: scale(1.13); }
+.eui-range:hover::-moz-range-thumb { transform: scale(1.13); }
+.eui-range:active::-webkit-slider-thumb { transform: scale(.94); box-shadow: var(--eui-shadow-material-pressed); }
+.eui-range:active::-moz-range-thumb { transform: scale(.94); box-shadow: var(--eui-shadow-material-pressed); }
+.eui-range::-webkit-slider-runnable-track { box-shadow: var(--eui-shadow-material-well); }
+.eui-range::-moz-range-track { box-shadow: var(--eui-shadow-material-well); }
+.eui-switch::before { box-shadow: var(--eui-shadow-material-raised); }
+.eui-switch:hover:not(:disabled) { box-shadow: var(--eui-shadow-material-well), 0 0 0 2px color-mix(in srgb,var(--eui-accent) 12%,transparent); }
+.eui-switch:active::before { box-shadow: var(--eui-shadow-material-pressed); }
+.eui-switch:checked::before { transform: translateX(16px); background: var(--eui-accent-strong); }
+.eui-switch:disabled,.eui-range:disabled { opacity:.5; cursor:not-allowed; }
+.eui-control:focus-visible,.eui-field:focus-visible,.eui-switch:focus-visible,
+.eui-segment:focus-visible,.eui-range:focus-visible { outline:var(--eui-focus-ring);outline-offset:var(--eui-focus-offset); }
+@keyframes eui-segment-seat {
+  0% { transform: translateY(1px) scale(.96); }
+  65% { transform: translateY(-2px) scale(1.025); }
+  100% { transform: translateY(-1px) scale(1); }
+}
+@media(prefers-reduced-motion:reduce) {
+  .eui-control,.eui-icon-button,.eui-field,.eui-switch,.eui-switch::before,
+  .eui-range::-webkit-slider-thumb,.eui-range::-moz-range-thumb,.eui-segment,
+  .eui-segmented { animation:none!important;transition:none!important; }
+}
+
+
+/* Layered rotary control from the user's dial/ring inspirations.
+   A real native range input owns input/keyboard semantics; the concentric
+   material is reusable and colored by the active semantic Colorway roles. */
+.eui-dial {
+  --eui-dial-arc:112deg;
+  --eui-dial-angle:-18deg;
+  position:relative;
+  display:grid;
+  place-items:center;
+  width:92px;
+  height:92px;
+  flex:0 0 92px;
+  border-radius:50%;
+  background:var(--eui-material-base);
+  background-image:var(--eui-material-face-raised);
+  box-shadow:var(--eui-shadow-material-raised);
+  isolation:isolate;
+}
+.eui-dial::before {
+  content:"";
+  position:absolute;
+  inset:7px;
+  border-radius:50%;
+  background:conic-gradient(from 230deg,
+    var(--eui-accent) 0deg var(--eui-dial-arc),
+    var(--eui-material-cavity) var(--eui-dial-arc) 260deg,
+    transparent 260deg 360deg);
+  box-shadow:var(--eui-shadow-material-well);
+}
+.eui-dial-face {
+  position:absolute;
+  inset:17px;
+  border:1px solid transparent;
+  border-radius:50%;
+  background:var(--eui-material-base);
+  background-image:var(--eui-material-face-raised), var(--eui-material-edge-raised);
+  background-origin:padding-box,padding-box,border-box;
+  background-clip:padding-box,padding-box,border-box;
+  box-shadow:var(--eui-shadow-material-raised);
+}
+.eui-dial-indicator {
+  position:absolute;
+  inset:17px;
+  z-index:1;
+  border-radius:50%;
+  transform:rotate(var(--eui-dial-angle));
+  transition:transform var(--eui-duration-normal) ease;
+  pointer-events:none;
+}
+.eui-dial-indicator::after {
+  content:"";
+  position:absolute;
+  top:7px;
+  left:calc(50% - 2px);
+  width:4px;
+  height:12px;
+  border-radius:4px;
+  background:var(--eui-accent-strong);
+}
+.eui-dial-input {
+  position:absolute;
+  inset:0;
+  z-index:2;
+  width:100%;
+  height:100%;
+  opacity:0;
+  cursor:ew-resize;
+}
+.eui-dial:focus-within {outline:var(--eui-focus-ring);outline-offset:var(--eui-focus-offset);}
+@media(prefers-reduced-motion:reduce){.eui-dial-indicator{transition:none}}
+
+/* Optional, tactile interaction primitives.
+   Radial action fan: only circular controls leave the raised central button. */
+.eui-orbit-menu {
+  position:relative;
+  width:min(100%,260px);
+  height:160px;
+  margin:0 auto;
+  isolation:isolate;
+}
+.eui-orbit-origin {
+  position:absolute;
+  bottom:0;
+  left:50%;
+  transform:translateX(-50%);
+  z-index:2;
+}
+.eui-orbit-trigger { font-size:24px; }
+.eui-orbit-glyph {
+  display:block;
+  line-height:1;
+  transition:transform var(--eui-duration-orbit) var(--eui-motion-spring);
+}
+.eui-orbit-menu.is-open .eui-orbit-glyph { transform:rotate(45deg); }
+.eui-orbit-actions { position:absolute;inset:0;pointer-events:none; }
+.eui-orbit-arm {
+  position:absolute;
+  bottom:0;
+  left:calc(50% - 24px);
+  width:48px;
+  height:48px;
+  opacity:0;
+  transform:translate3d(0,0,0) scale(.7);
+  transition:transform var(--eui-duration-orbit) var(--eui-motion-spring),
+             opacity var(--eui-duration-gentle) ease;
+}
+.eui-orbit-menu.is-open .eui-orbit-arm {
+  opacity:1;
+  transform:translate3d(var(--orbit-x),var(--orbit-y),0) scale(1);
+  transition-delay:var(--orbit-delay,0ms);
+  pointer-events:auto;
+}
+.eui-orbit-arm>.eui-control { width:48px;height:48px; }
+.eui-orbit-arm .eui-control:active { box-shadow:var(--eui-shadow-material-pressed); }
+
+/* Contained pressure wave: at most three expanding material rings on click. */
+.eui-soft-wave {
+  position:relative;
+  width:132px;
+  height:132px;
+  display:grid;
+  place-items:center;
+  isolation:isolate;
+}
+.eui-soft-wave>button { position:relative;z-index:1; }
+.eui-soft-wave-ring {
+  position:absolute;
+  width:51px;
+  height:51px;
+  border-radius:50%;
+  border:1px solid color-mix(in srgb,var(--eui-accent) 35%,transparent);
+  background:transparent;
+  box-shadow:var(--eui-shadow-material-raised);
+  opacity:0;
+  pointer-events:none;
+}
+.eui-soft-wave.is-pulsing .eui-soft-wave-ring {
+  animation:eui-soft-wave var(--eui-duration-wave) var(--eui-motion-gentle) both;
+}
+.eui-soft-wave.is-pulsing .eui-soft-wave-ring:nth-child(2) { animation-delay:var(--eui-duration-wave-stagger); }
+.eui-soft-wave.is-pulsing .eui-soft-wave-ring:nth-child(3) { animation-delay:calc(var(--eui-duration-wave-stagger) * 2); }
+@keyframes eui-soft-wave {
+  0% { opacity:.65; transform:scale(.83); }
+  100% { opacity:0; transform:scale(2.35); }
+}
+
+/* An on-demand material mark reveal, never an automatic page takeover. */
+.eui-reveal {
+  position:relative;
+  width:132px;
+  height:132px;
+  display:grid;
+  place-items:center;
+  isolation:isolate;
+}
+.eui-reveal-ring {
+  position:absolute;
+  border-radius:50%;
+  background:var(--eui-material-base);
+  background-image:var(--eui-material-face-raised);
+  box-shadow:var(--eui-shadow-material-raised);
+  pointer-events:none;
+}
+.eui-reveal-ring:nth-child(1) {width:72px;height:72px;z-index:3;}
+.eui-reveal-ring:nth-child(2) {width:96px;height:96px;z-index:2;}
+.eui-reveal-ring:nth-child(3) {width:120px;height:120px;z-index:1;}
+.eui-reveal-mark {
+  position:relative;
+  z-index:4;
+  display:grid;
+  place-items:center;
+  width:50px;
+  height:50px;
+  border-radius:50%;
+  color:var(--eui-accent-strong);
+  background:var(--eui-material-base);
+  background-image:var(--eui-material-face-raised);
+  box-shadow:var(--eui-shadow-material-pressed);
+  font-size:26px;
+}
+.eui-reveal.is-revealing .eui-reveal-ring {
+  animation:eui-reveal-ring var(--eui-duration-reveal-ring) var(--eui-motion-gentle) both;
+}
+.eui-reveal.is-revealing .eui-reveal-ring:nth-child(2) {animation-delay:var(--eui-duration-reveal-stagger);}
+.eui-reveal.is-revealing .eui-reveal-ring:nth-child(3) {animation-delay:calc(var(--eui-duration-reveal-stagger) * 2);}
+.eui-reveal.is-revealing .eui-reveal-mark {
+  animation:eui-reveal-mark var(--eui-duration-reveal-mark) var(--eui-motion-gentle) both;
+  animation-delay:var(--eui-duration-reveal-mark-delay);
+}
+@keyframes eui-reveal-ring {
+  from { opacity:.25;transform:scale(.28); }
+  to { opacity:1;transform:scale(1); }
+}
+@keyframes eui-reveal-mark {
+  from { opacity:0;transform:scale(.4); }
+  to { opacity:1;transform:scale(1); }
+}
+@media (prefers-reduced-motion:reduce) {
+  .eui-orbit-arm,.eui-orbit-glyph {transition:none!important;}
+  .eui-soft-wave-ring,.eui-reveal-ring,.eui-reveal-mark {animation:none!important;transition:none!important;}
+}
+
+/* Optional hardware material studies derived from supplied MIT CodePen
+   references. They share Loam face, cavity, and contact-shadow tokens;
+   none changes the default shape grammar or runs without user input. */
+.eui-hardware-speaker{
+  position:relative; width:142px; height:142px;
+  display:grid; place-items:center;
+  border-radius:50%;
+}
+.eui-speaker-bezel{
+  width:122px; height:122px; border:1px solid transparent;
+  display:grid; place-items:center; border-radius:50%;
+  background:var(--eui-material-base);
+  background-image:var(--eui-material-face-raised),var(--eui-material-edge-raised);
+  background-origin:padding-box,padding-box,border-box;
+  background-clip:padding-box,padding-box,border-box;
+  box-shadow:var(--eui-shadow-material-raised);
+}
+.eui-speaker-mesh{
+  width:101px; height:101px; border-radius:50%;
+  background-color:var(--eui-material-cavity);
+  background-image:radial-gradient(circle,
+    color-mix(in srgb,var(--eui-text) 47%,transparent) 0 1.1px,
+    transparent 1.25px);
+  background-size:7px 7px;
+  background-position:2px 2px;
+  box-shadow:var(--eui-shadow-material-well);
+  mask-image:radial-gradient(circle,black 64%,transparent 76%);
+}
+.eui-speaker-toggle{
+  position:absolute; right:0; bottom:7px;
+  font-size:17px; width:41px; height:41px; min-width:41px; min-height:41px;
+}
+.eui-hardware-speaker.is-pressed .eui-speaker-bezel{
+  box-shadow:var(--eui-shadow-material-well);
+}
+.eui-hardware-speaker.is-pressed .eui-speaker-toggle{
+  box-shadow:var(--eui-shadow-material-pressed);
+}
+.eui-soft-preloader{
+  min-height:148px; display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:13px;
+}
+.eui-preloader-disc{
+  position:relative; width:98px;height:98px;
+  border-radius:50%;
+  background:var(--eui-material-base);
+  background-image:var(--eui-material-face-raised);
+  box-shadow:var(--eui-shadow-material-raised);
+}
+.eui-loader-square{
+  --shift-x:0px; --shift-y:0px;
+  position:absolute;
+  width:20px;height:20px;border-radius:7px;
+  top:25px;left:25px;
+  border:1px solid transparent;
+  background:var(--eui-material-base);
+  background-image:var(--eui-material-face-raised),var(--eui-material-edge-raised);
+  background-origin:padding-box,padding-box,border-box;
+  background-clip:padding-box,padding-box,border-box;
+  box-shadow:var(--eui-shadow-material-raised);
+}
+.eui-loader-square:nth-child(1){ --shift-x:28px; }
+.eui-loader-square:nth-child(2){ left:53px; --shift-y:28px; }
+.eui-loader-square:nth-child(3){ top:53px;left:53px; --shift-x:-28px; }
+.eui-loader-square:nth-child(4){ top:53px; --shift-y:-28px; }
+.eui-soft-preloader.is-loading .eui-loader-square{
+  animation:eui-loader-relay var(--eui-duration-loader-cycle) var(--eui-motion-gentle) infinite;
+}
+.eui-soft-preloader.is-loading .eui-loader-square:nth-child(2){animation-delay:var(--eui-duration-loader-stagger)}
+.eui-soft-preloader.is-loading .eui-loader-square:nth-child(3){animation-delay:calc(var(--eui-duration-loader-stagger) * 2)}
+.eui-soft-preloader.is-loading .eui-loader-square:nth-child(4){animation-delay:calc(var(--eui-duration-loader-stagger) * 3)}
+@keyframes eui-loader-relay{
+  0%,100%{transform:translate(0,0) scale(1);box-shadow:var(--eui-shadow-material-raised)}
+  25%{transform:translate(0,0) scale(.84);box-shadow:var(--eui-shadow-material-pressed)}
+  55%{transform:translate(var(--shift-x),var(--shift-y)) scale(.78);box-shadow:var(--eui-shadow-material-well)}
+  80%{transform:translate(0,0) scale(1.05);box-shadow:var(--eui-shadow-material-hover)}
+}
+.eui-joystick{
+  --joystick-x:0px; --joystick-y:0px;
+  --joystick-tilt-x:0deg; --joystick-tilt-y:0deg;
+  position:relative; flex:0 0 184px;width:184px;height:184px;
+  border-radius:50%;isolation:isolate;
+  background:var(--eui-material-base);
+  background-image:var(--eui-material-face-raised);
+  box-shadow:var(--eui-shadow-material-raised);
+}
+.eui-joystick-well{
+  position:absolute;inset:18px;border-radius:50%;
+  background:var(--eui-material-cavity);
+  background-image:var(--eui-material-face-recessed);
+  box-shadow:var(--eui-shadow-material-well);
+}
+.eui-joystick-leds{position:absolute;inset:0;pointer-events:none}
+.eui-joystick-led{
+  position:absolute;left:50%;top:50%;
+  width:calc(var(--eui-led-size) - 1px);height:calc(var(--eui-led-size) - 1px);border-radius:50%;
+  background:var(--eui-material-cavity);
+  opacity:var(--eui-led-dim-opacity);
+  transform:translate(-50%,-50%) rotate(calc(var(--led-index) * 45deg)) translateY(-81px);
+  transition:background-color var(--eui-duration-normal) ease,opacity var(--eui-duration-normal) ease,box-shadow var(--eui-duration-normal) ease;
+}
+.eui-joystick-led.is-lit{
+  background:var(--eui-led-color);
+  box-shadow:var(--eui-led-glow);
+  opacity:1;
+}
+.eui-joystick-pad{
+  position:absolute;inset:11px;z-index:2;
+  border:0;border-radius:50%;
+  background:transparent;
+  display:grid;place-items:center;
+  padding:0;cursor:grab;touch-action:none;
+  -webkit-tap-highlight-color:transparent;
+}
+.eui-joystick-pad:active{cursor:grabbing}
+.eui-joystick-pad:focus-visible{
+  outline:var(--eui-focus-ring);
+  outline-offset:var(--eui-focus-offset);
+}
+.eui-joystick-stick{
+  pointer-events:none;
+  position:absolute;left:50%;top:50%;
+  width:82px;height:82px;border-radius:50%;
+  background:var(--eui-material-base);
+  background-image:var(--eui-material-face-raised);
+  box-shadow:var(--eui-shadow-material-raised),
+             inset 0 1px 2px var(--eui-material-edge-light);
+  transform:translate(calc(-50% + var(--joystick-x)),calc(-50% + var(--joystick-y)))
+    perspective(300px) rotateX(var(--joystick-tilt-x)) rotateY(var(--joystick-tilt-y));
+  transition:transform var(--eui-duration-settle) var(--eui-motion-spring),box-shadow var(--eui-duration-normal) ease;
+}
+.eui-joystick-stick::after{
+  content:"";position:absolute;inset:17px;border-radius:50%;
+  box-shadow:inset 2px 2px 5px var(--eui-material-contact),
+             inset -2px -2px 4px var(--eui-material-edge-light);
+}
+.eui-joystick.is-engaged .eui-joystick-stick{transition:none}
+@media(prefers-reduced-motion:reduce){
+  .eui-soft-preloader .eui-loader-square{animation:none!important}
+  .eui-joystick-stick,.eui-joystick-led{transition:none!important}
+}
+
+/* Tiny sunken signal lights, reusable in level bars and state indicators.
+   Pips are aria-hidden: adjacent text and native controls carry meaning. */
+.eui-led-bank {
+  display:inline-flex;
+  align-items:center;
+  justify-content:flex-end;
+  gap:var(--eui-led-gap);
+  flex-shrink:0;
+}
+.eui-led {
+  display:inline-block;
+  flex:none;
+  width:var(--eui-led-size);
+  height:var(--eui-led-size);
+  border-radius:50%;
+  background:color-mix(in srgb,var(--eui-material-cavity) 72%,black);
+  box-shadow:inset 1px 1px 2px color-mix(in srgb,var(--eui-material-shadow) 60%,transparent),
+             0 1px 1px var(--eui-material-edge-light);
+  opacity:var(--eui-led-dim-opacity);
+  transition:background-color var(--eui-duration-gentle) ease,
+             opacity var(--eui-duration-gentle) ease,
+             box-shadow var(--eui-duration-gentle) ease;
+}
+.eui-led.is-lit {
+  background:var(--eui-led-color);
+  opacity:1;
+  box-shadow:inset 0 1px 1px color-mix(in srgb,var(--eui-led-color) 45%,white),
+             var(--eui-led-glow);
+}
+@media(prefers-reduced-motion:reduce){.eui-led {transition:none}}
+
+/* A quiet eight-pip arc around the functional rotary control. No extra panel. */
+.eui-dial-leds{position:absolute;inset:0;pointer-events:none;z-index:1;}
+.eui-dial-leds .eui-led{
+  position:absolute;left:50%;top:50%;
+  width:5px;height:5px;
+  transform:translate(-50%,-50%) rotate(calc(var(--dial-led-index) * 45deg)) translateY(-52px);
+}
+
+/* Source-inspired prismatic loading dial: a chromatic rotor glimpsed through
+   a recessed aperture. All material/pigment comes from active Colorway
+   semantic roles. Unlike the source's .5s infinite spinner, motion is
+   requested, slow, bounded by the controller, and never ambient. */
+.eui-chroma-loader {
+  position:relative; isolation:isolate;
+  width:138px;height:138px;
+  flex:0 0 138px;
+  border-radius:50%;
+  background:var(--eui-material-base);
+  box-shadow:var(--eui-shadow-material-raised);
+}
+.eui-chroma-loader::before {
+  content:"";position:absolute;inset:4px;border-radius:50%;
+  background:var(--eui-material-base);
+  background-image:var(--eui-material-face-raised);
+  box-shadow:inset 0 1px 1px var(--eui-material-edge-light),
+             inset 0 -2px 4px var(--eui-material-shadow);
+  pointer-events:none;
+}
+.eui-chroma-loader-spectrum {
+  position:absolute;inset:11px;border-radius:50%;overflow:hidden;
+  background:var(--eui-material-cavity);
+  box-shadow:var(--eui-shadow-material-well);
+  isolation:isolate;
+}
+.eui-chroma-loader-spectrum::before {
+  content:"";position:absolute;inset:-45%;border-radius:50%;
+  background:conic-gradient(
+    from 15deg,
+    var(--eui-accent) 0deg,
+    var(--eui-success) 76deg,
+    var(--eui-warning) 174deg,
+    var(--eui-danger) 274deg,
+    var(--eui-accent) 360deg
+  );
+  filter:blur(11px);
+  opacity:.70;
+  transform:rotate(0deg);
+  will-change:auto;
+}
+.eui-chroma-loader-face {
+  position:absolute;inset:27px;display:grid;place-items:center;
+  border-radius:50%;
+  background:var(--eui-material-cavity);
+  background-image:var(--eui-material-face-recessed);
+  border:1px solid color-mix(in srgb,var(--eui-line) 45%,transparent);
+  box-shadow:var(--eui-shadow-material-well),
+             inset 0 1px 2px var(--eui-material-edge-light);
+  pointer-events:none;
+}
+.eui-chroma-loader-glyph {
+  font-size:27px;line-height:1;
+  color:var(--eui-accent-strong);
+  filter:drop-shadow(0 2px 3px var(--eui-material-shadow));
+}
+.eui-chroma-loader.is-loading .eui-chroma-loader-spectrum::before {
+  opacity:1;
+  animation:eui-chroma-turn var(--eui-duration-chroma-cycle) linear infinite;
+  will-change:transform;
+}
+@keyframes eui-chroma-turn {
+  to { transform:rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .eui-chroma-loader.is-loading .eui-chroma-loader-spectrum::before {
+    animation:none;will-change:auto;
+  }
+}

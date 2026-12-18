@@ -1,0 +1,268 @@
+/* Synced from myrqyry/neumorphic-ui web contract. Keep app-specific overrides outside this directory. */
+/*
+ * Expressive UI web tokens
+ *
+ * Shared implementation of the visual language described by the
+ * expressive-interface-design skill. These are semantic defaults, not a
+ * mandatory palette. Consumer apps should override role tokens when their
+ * product identity or Colorway palette calls for it.
+ */
+
+:root,
+[data-eui-theme='dark'] {
+  color-scheme: dark;
+
+  --eui-bg: #141b1f;
+  --eui-surface: #192328;
+  --eui-surface-raised: #26343a;
+  --eui-surface-inset: #10191e;
+  --eui-surface-soft: #202a30;
+
+  --eui-line: #36494a;
+  --eui-line-strong: #526c65;
+
+  --eui-text: #dae5df;
+  --eui-muted: #95a9a6;
+  --eui-quiet: #6f8784;
+
+  --eui-accent: #9ec3a9;
+  --eui-accent-strong: #d9efe1;
+  --eui-accent-on: #17211d;
+
+  --eui-success: #8fc5a5;
+  --eui-warning: #d6b26c;
+  --eui-danger: #d78575;
+
+  --eui-font-display: 'Bricolage Grotesque', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --eui-font-ui: 'Bricolage Grotesque', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --eui-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --eui-radius-xs: 6px;
+  --eui-radius-sm: 9px;
+  --eui-radius-md: 12px;
+  --eui-radius-lg: 16px;
+  --eui-radius-xl: 24px;
+  --eui-radius-pill: 999px;
+
+  --eui-space-1: 4px;
+  --eui-space-2: 8px;
+  --eui-space-3: 12px;
+  --eui-space-4: 16px;
+  --eui-space-5: 24px;
+
+  --eui-control-target: 48px;
+  --eui-control-compact: 36px;
+  /* Visible desktop controls fit text, with room for the sculpted edge.
+     Coarse-pointer devices keep larger native hit targets below. */
+  --eui-control-content-height: 38px;
+  --eui-segment-content-height: 32px;
+
+  /* Content-first interiors: don't spend horizontal space on empty cushion.
+     Keep touch height/shape separate from text inset, and reserve space
+     for the native select chevron where needed. */
+  --eui-control-inline-inset: 8px;
+  --eui-field-inline-inset: 10px;
+  --eui-segment-inline-inset: 4px;
+  --eui-segment-shell-inset: 2px;
+  --eui-select-arrow-clearance: 26px;
+  --eui-slider-rail: 20px;
+  --eui-slider-thumb: 20px;
+
+  --eui-shadow-raised:
+    inset 0 1px 0 rgb(255 255 255 / 8%),
+    0 2px 5px rgb(5 11 13 / 44%);
+  --eui-shadow-soft:
+    inset 0 1px 0 rgb(255 255 255 / 5%),
+    0 8px 24px rgb(7 16 19 / 16%);
+  --eui-shadow-inset:
+    inset 0 2px 5px rgb(7 17 21 / 56%),
+    0 1px 0 rgb(255 255 255 / 5%);
+
+  --eui-duration-fast: 120ms;
+  --eui-duration-normal: 170ms;
+  --eui-duration-gentle: 240ms;
+  --eui-motion-tactile: cubic-bezier(.2, .8, .2, 1);
+  --eui-motion-gentle: cubic-bezier(.22, .61, .36, 1);
+  --eui-motion-spring: cubic-bezier(.22, 1.35, .35, 1);
+  --eui-duration-settle: 310ms;
+
+  /* Slower visible movement, without delaying initial button feedback. */
+  --eui-duration-orbit: 390ms;
+  --eui-duration-loader-cycle: 1280ms;
+  --eui-duration-loader-stagger: 170ms;
+  --eui-duration-loader-total: 3400ms;
+  --eui-duration-chroma-cycle: 1800ms;
+  --eui-duration-chroma-total: 3900ms;
+  --eui-duration-wave: 980ms;
+  --eui-duration-wave-stagger: 160ms;
+  --eui-duration-wave-total: 1380ms;
+  --eui-duration-reveal-ring: 740ms;
+  --eui-duration-reveal-mark: 900ms;
+  --eui-duration-reveal-stagger: 115ms;
+  --eui-duration-reveal-mark-delay: 180ms;
+  --eui-duration-reveal-total: 1250ms;
+
+  /* Embedded hardware pips. Low-count semantic lights, not ambient decoration. */
+  --eui-led-size: 7px;
+  --eui-led-gap: 9px;
+  --eui-led-dim-opacity: .42;
+  --eui-led-color: var(--eui-accent);
+  --eui-led-glow: 0 0 7px 1px color-mix(in srgb, var(--eui-led-color) 38%, transparent);
+  --eui-depth-blur: 14px;
+
+  /* Material family distilled from the supplied sculpted references:
+     same-tone clay/porcelain, soft relief, recessed wells and selective chroma.
+     These Colorway-relative roles are the source for real controls AND examples. */
+  --eui-material-base: var(--eui-surface);
+  --eui-material-highlight: color-mix(in srgb,var(--eui-surface) 76%,white);
+  --eui-material-shadow: color-mix(in srgb,var(--eui-surface) 68%,black);
+  --eui-material-cavity: color-mix(in srgb,var(--eui-surface) 92%,black);
+  --eui-material-rim: color-mix(in srgb,var(--eui-material-highlight) 50%,transparent);
+  --eui-material-glow: color-mix(in srgb,var(--eui-accent) 34%,transparent);
+  --eui-material-contact: color-mix(in srgb,var(--eui-material-shadow) 30%,transparent);
+  --eui-material-edge-light: color-mix(in srgb,var(--eui-material-highlight) 28%,transparent);
+
+  /* A narrow directional sidewall around the face, not an inset border:
+     two clipped gradient layers make the capsule/circle roll into its sides.
+     Each stop is relative to Colorway roles so pink/grey/dark all tint it. */
+  --eui-material-edge-raised: linear-gradient(139deg,
+    color-mix(in srgb,var(--eui-material-highlight) 29%,transparent) 0%,
+    color-mix(in srgb,var(--eui-material-highlight) 15%,transparent) 24%,
+    color-mix(in srgb,var(--eui-material-base) 74%,transparent) 48%,
+    color-mix(in srgb,var(--eui-material-shadow) 14%,transparent) 76%,
+    color-mix(in srgb,var(--eui-material-shadow) 28%,transparent) 100%);
+  --eui-material-edge-recessed: linear-gradient(139deg,
+    color-mix(in srgb,var(--eui-material-shadow) 37%,transparent) 0%,
+    color-mix(in srgb,var(--eui-material-shadow) 17%,transparent) 22%,
+    color-mix(in srgb,var(--eui-material-cavity) 74%,transparent) 48%,
+    color-mix(in srgb,var(--eui-material-highlight) 17%,transparent) 76%,
+    color-mix(in srgb,var(--eui-material-highlight) 33%,transparent) 100%);
+  --eui-material-edge-accent: linear-gradient(139deg,
+    color-mix(in srgb,var(--eui-material-accent-highlight) 45%,transparent) 0%,
+    color-mix(in srgb,var(--eui-material-accent-highlight) 25%,transparent) 27%,
+    color-mix(in srgb,var(--eui-accent) 75%,transparent) 50%,
+    color-mix(in srgb,var(--eui-material-accent-shadow) 22%,transparent) 78%,
+    color-mix(in srgb,var(--eui-material-accent-shadow) 42%,transparent) 100%);
+
+  /* Diffuse material face lighting: soft Gaussian-like falloff. The weights
+     approximate e^(-x^2/2) at 0, 1, 2 and 3 sigma (1, .607, .135, .011).
+     These are perceptual shading heuristics, not a 3D light transport model.
+     Keep the upper-left key and lower-right occlusion aligned across states. */
+  --eui-light-falloff-100: color-mix(in srgb,var(--eui-material-highlight) 18%,transparent);
+  --eui-light-falloff-61: color-mix(in srgb,var(--eui-material-highlight) 11%,transparent);
+  --eui-light-falloff-14: color-mix(in srgb,var(--eui-material-highlight) 2.5%,transparent);
+  --eui-light-falloff-1: color-mix(in srgb,var(--eui-material-highlight) .2%,transparent);
+  --eui-dark-falloff-100: color-mix(in srgb,var(--eui-material-shadow) 15%,transparent);
+  --eui-dark-falloff-61: color-mix(in srgb,var(--eui-material-shadow) 9%,transparent);
+  --eui-dark-falloff-14: color-mix(in srgb,var(--eui-material-shadow) 2%,transparent);
+  --eui-dark-falloff-1: color-mix(in srgb,var(--eui-material-shadow) .15%,transparent);
+  --eui-material-face-raised:
+    radial-gradient(ellipse 115% 145% at 3% -12%,
+      var(--eui-light-falloff-100) 0%,
+      var(--eui-light-falloff-61) 33.33%,
+      var(--eui-light-falloff-14) 66.67%,
+      var(--eui-light-falloff-1) 100%),
+    radial-gradient(ellipse 115% 145% at 100% 110%,
+      var(--eui-dark-falloff-100) 0%,
+      var(--eui-dark-falloff-61) 33.33%,
+      var(--eui-dark-falloff-14) 66.67%,
+      var(--eui-dark-falloff-1) 100%);
+  --eui-material-face-recessed:
+    radial-gradient(ellipse 120% 140% at 0% 0%,
+      var(--eui-dark-falloff-100) 0%,
+      var(--eui-dark-falloff-61) 33.33%,
+      var(--eui-dark-falloff-14) 66.67%,
+      var(--eui-dark-falloff-1) 100%),
+    radial-gradient(ellipse 120% 140% at 100% 100%,
+      var(--eui-light-falloff-100) 0%,
+      var(--eui-light-falloff-61) 33.33%,
+      var(--eui-light-falloff-14) 66.67%,
+      var(--eui-light-falloff-1) 100%);
+  --eui-material-accent-highlight: color-mix(in srgb,var(--eui-accent) 66%,white);
+  --eui-material-accent-shadow: color-mix(in srgb,var(--eui-accent) 76%,black);
+  --eui-material-face-accent:
+    radial-gradient(ellipse 125% 150% at 3% -15%,
+      color-mix(in srgb,var(--eui-material-accent-highlight) 17%,transparent) 0%,
+      color-mix(in srgb,var(--eui-material-accent-highlight) 10%,transparent) 33.33%,
+      color-mix(in srgb,var(--eui-material-accent-highlight) 2.3%,transparent) 66.67%,
+      transparent 100%),
+    radial-gradient(ellipse 110% 145% at 100% 108%,
+      color-mix(in srgb,var(--eui-material-accent-shadow) 12%,transparent) 0%,
+      color-mix(in srgb,var(--eui-material-accent-shadow) 7%,transparent) 33.33%,
+      color-mix(in srgb,var(--eui-material-accent-shadow) 1.6%,transparent) 66.67%,
+      transparent 100%);
+  --eui-shadow-material-raised:
+    -7px -6px var(--eui-depth-blur) -5px var(--eui-material-highlight),
+    7px 8px var(--eui-depth-blur) -5px var(--eui-material-shadow),
+    0 2px 3px -2px var(--eui-material-contact),
+    inset 0 1px 2px var(--eui-material-edge-light),
+    inset 0 -1px 1px color-mix(in srgb,var(--eui-material-shadow) 20%,transparent);
+  --eui-shadow-material-hover:
+    -8px -8px calc(var(--eui-depth-blur) + 3px) -5px var(--eui-material-highlight),
+    9px 10px calc(var(--eui-depth-blur) + 3px) -5px var(--eui-material-shadow),
+    0 3px 4px -2px var(--eui-material-contact),
+    inset 0 1px 2px var(--eui-material-edge-light);
+  --eui-shadow-material-pressed:
+    inset 3px 4px 8px -3px var(--eui-material-shadow),
+    inset -3px -3px 7px -2px var(--eui-material-highlight),
+    inset 0 2px 2px -1px var(--eui-material-contact),
+    0 1px 2px var(--eui-material-shadow);
+  --eui-shadow-material-well:
+    inset 6px 6px var(--eui-depth-blur) -4px var(--eui-material-shadow),
+    inset -5px -5px var(--eui-depth-blur) -4px var(--eui-material-highlight),
+    inset 0 2px 3px -1px var(--eui-material-contact);
+  --eui-shadow-material-illuminated:
+    0 0 var(--eui-depth-blur) var(--eui-material-glow),
+    -5px -5px var(--eui-depth-blur) -5px var(--eui-material-highlight),
+    6px 7px var(--eui-depth-blur) -5px var(--eui-material-shadow),
+    0 2px 3px -2px var(--eui-material-contact),
+    inset 0 1px 2px var(--eui-material-edge-light);
+
+  --eui-focus-ring: 2px solid color-mix(in srgb, var(--eui-accent) 78%, white);
+  --eui-focus-offset: 3px;
+}
+
+[data-eui-theme='light'] {
+  color-scheme: light;
+
+  --eui-bg: #e9eef5;
+  --eui-surface: #e5ebf1;
+  --eui-surface-raised: #f0f4f8;
+  --eui-surface-inset: #dbe3eb;
+  --eui-surface-soft: #e2e8ef;
+
+  --eui-line: #b8c5ce;
+  --eui-line-strong: #8ea49d;
+
+  --eui-text: #24312d;
+  --eui-muted: #596c66;
+  --eui-quiet: #71817c;
+
+  --eui-accent: #537765;
+  --eui-accent-strong: #315544;
+  --eui-accent-on: #f3faf6;
+
+  --eui-success: #47735a;
+  --eui-warning: #8d6a2b;
+  --eui-danger: #9b5348;
+
+  --eui-shadow-raised:
+    inset 0 1px 0 rgb(255 255 255 / 80%),
+    0 3px 9px rgb(76 95 108 / 20%);
+  --eui-shadow-soft:
+    inset 0 1px 0 rgb(255 255 255 / 70%),
+    0 10px 28px rgb(75 91 104 / 14%);
+  --eui-shadow-inset:
+    inset 0 2px 6px rgb(116 136 150 / 26%),
+    0 1px 0 rgb(255 255 255 / 70%);
+}
+
+
+/* Touch-focused devices retain 44px text actions and fields even though
+   desktop controls are visually denser; circles remain 48px everywhere. */
+@media (pointer: coarse) {
+  :root {
+    --eui-control-content-height: 44px;
+    --eui-segment-content-height: 38px;
+  }
+}
