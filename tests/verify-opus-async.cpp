@@ -16,15 +16,20 @@ int main(int argc,char**){
     AsyncOpusLab lab(1,cfg);
     CHECK(lab.latency_samples()==direct.latency_samples()+2*frame);
     std::vector<uint64_t> times;
-    auto start=std::chrono::steady_clock::now();
     for(unsigned i=0;i<n;i+=frame){
         std::copy_n(input.data()+i,frame,output.data()+i);
         float* ptr[]={output.data()+i};auto t=std::chrono::steady_clock::now();
         lab.process(ptr,frame);
         times.push_back(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-t).count());
-        std::this_thread::sleep_until(start+std::chrono::milliseconds(20*(i/frame+1)));
+        // Simulate the cadence of a real device, never an artificial
+        // catch-up burst after the CI process wakes late. Deliberate
+        // unpaced stress is tested independently below.
+        std::this_thread::sleep_until(t+std::chrono::milliseconds(20));
     }
     auto stats=lab.health();
+    std::printf("ASYNC_HEALTH frames=%llu missed=%llu dropped=%llu result_drops=%llu worker_max_ns=%llu\n",
+        (unsigned long long)stats.worker_frames,(unsigned long long)stats.missed,(unsigned long long)stats.dropped,
+        (unsigned long long)stats.result_drops,(unsigned long long)stats.worker_max_ns);
     CHECK(stats.missed==0&&stats.dropped==0&&stats.worker_frames>=68);
     CHECK(std::equal(reference.begin(),reference.end()-2*frame,output.begin()+2*frame));
     std::sort(times.begin(),times.end());
