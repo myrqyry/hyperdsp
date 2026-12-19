@@ -50,6 +50,8 @@ Focused CTests: surround, surround-obs-2, surround-obs-6, surround-obs-8.
 Four sample rates from 44.1–192 kHz, both surround layouts, exact delay,
 common/antiphase inputs, fold error <= 5.97e-8, bass response, ramps,
 packet partition equality, nonfinite handling and missing-plane bypass.
+The surround render kernel is compiled without fused multiply-add
+contraction so scalar and packet calls round identically.
 Actual libobs tests include stereo source conversion to 5.1/7.1, native
 multichannel direct trims, disabled and stale meter handling.
 
