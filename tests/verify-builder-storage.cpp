@@ -44,7 +44,13 @@ int main(int argc,char** argv){
     ok=ok&&!builder_edit::insertRack(base,badRack,-2,-1,error)&&base.graph==after.graph;
     ok=ok&&builder_edit::insertRack(base,rack,-2,-1,error)&&base.graph.value("nodes").toArray().size()==7&&base.graph.value("output")==6;
     auto appended=base;ok=ok&&!builder_edit::insertRack(base,rack,99,0,error)&&base.graph==appended.graph;
-    BuilderDocument stateRack{parse(R"({"schema":1,"nodes":[{"effect":"clap:/fixture.clap\\tunittest","params":{},"clap_state":"0012ff","inputs":[{"source":-1,"weight":1}]}],"output":0})"),{},{}};
+    BuilderDocument stateRack{parse(R"({"schema":1,"nodes":[{"effect":"gain","params":{},"clap_state":"0012ff","inputs":[{"source":-1,"weight":1}]}],"output":0})"),{},{}};
+    auto stateNodes=stateRack.graph.value("nodes").toArray();
+    auto stateNode=stateNodes[0].toObject();
+    // A Unix root literal is drive-relative on Windows. Use the real
+    // fixture directory; this checks serialization, not plugin loading.
+    stateNode["effect"]="clap:"+temp.filePath("fixture.clap")+"\tunittest";
+    stateNodes[0]=stateNode;stateRack.graph["nodes"]=stateNodes;
     auto copy=appended;ok=ok&&builder_edit::insertRack(copy,stateRack,-2,-1,error);
     ok=ok&&copy.graph.value("nodes").toArray().last().toObject().value("clap_state")=="0012ff";
     BuilderDocument full{parse(R"({"schema":1,"nodes":[],"output":-1})"),{},{}};
@@ -71,13 +77,13 @@ int main(int argc,char** argv){
     ok=ok&&!store.saveRecovery(malformed,error);
     ok=ok&&builder_edit::eraseNode(nested,2,error)&&nested.groups.size()==1&&nested.groups[0].members==std::vector<int>{2};
     auto bypassed=grouped;
-    bypassed.graph["bypass_racks"]=QJsonArray{QJsonArray{0}};
+    bypassed.graph["bypass_racks"]=QJsonArray{QJsonValue(QJsonArray{0})};
     auto imported=prior;
     ok=ok&&builder_edit::insertRack(imported,bypassed,-2,-1,error);
-    ok=ok&&imported.graph.value("bypass_racks").toArray()==QJsonArray{QJsonArray{2}};
+    ok=ok&&imported.graph.value("bypass_racks").toArray()==QJsonArray{QJsonValue(QJsonArray{2})};
     auto beforeLock=imported;
-    ok=ok&&builder_edit::eraseNode(imported,0,error)&&imported.graph.value("bypass_racks").toArray()==QJsonArray{QJsonArray{1}};
-    ok=ok&&builder_edit::splice(imported,-2,-1,"gain",error)&&imported.graph.value("bypass_racks").toArray()==QJsonArray{QJsonArray{1}};
+    ok=ok&&builder_edit::eraseNode(imported,0,error)&&imported.graph.value("bypass_racks").toArray()==QJsonArray{QJsonValue(QJsonArray{1})};
+    ok=ok&&builder_edit::splice(imported,-2,-1,"gain",error)&&imported.graph.value("bypass_racks").toArray()==QJsonArray{QJsonValue(QJsonArray{1})};
     BuilderDocument eraseBypassed=beforeLock;
     ok=ok&&builder_edit::eraseNode(eraseBypassed,2,error)&&!has_rack_bypass(eraseBypassed.graph);
     BuilderDocument mergedBypass=beforeLock;
