@@ -1172,7 +1172,7 @@ int main(int argc,char** argv){
                         groups->setCurrentRow(0);bypass->click();
                         auto dry=editor.draft();
                         auto response=hyperdsp::preview_graph(QJsonDocument(dry).toJson(QJsonDocument::Compact).toStdString(),48000,2,1000,-12);
-                        rackOk=rackOk&&dry.value("bypass_racks").toArray()==QJsonArray{QJsonArray{0,1}}&&response.ok&&
+                        rackOk=rackOk&&dry.value("bypass_racks").toArray()==QJsonArray{QJsonValue(QJsonArray{0,1})}&&response.ok&&
                             std::abs(response.output_rms_db-response.input_rms_db)<.001;
                         auto* live=obs_source_get_settings(filter);
                         rackOk=rackOk&&accepted==obs_data_get_string(live,"graph_json");obs_data_release(live);

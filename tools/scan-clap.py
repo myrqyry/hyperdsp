@@ -65,6 +65,15 @@ def candidates(roots):
 
 
 def main():
+    if sys.platform == "win32":
+        # These are unattended CLI processes. Pass the setting down to
+        # probes so invalid images and missing DLLs fail without a dialog.
+        import ctypes
+        kernel = ctypes.WinDLL("kernel32")
+        kernel.GetErrorMode.restype = ctypes.c_uint
+        kernel.SetErrorMode.argtypes = [ctypes.c_uint]
+        kernel.SetErrorMode.restype = ctypes.c_uint
+        kernel.SetErrorMode(kernel.GetErrorMode() | 0x0001 | 0x0002)  # FAILCRITICALERRORS | NOGPFAULTERRORBOX
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--probe", type=Path, default=Path(__file__).with_name("hyperdsp-clap-probe.exe" if sys.platform == "win32" else "hyperdsp-clap-probe"))
     parser.add_argument("--output", type=Path, default=default_catalog())
