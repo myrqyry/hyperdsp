@@ -53,15 +53,19 @@ int main(int argc,char**argv){
     CHECK(runtime(bypass?"unsupported_format":"waiting",nominal,0,false));
     obs_source_filter_add(src,f);obs_set_output_source(1,src);obs_source_inc_active(src);obs_source_set_audio_active(src,true);
     Stats s;obs_source_add_audio_capture_callback(src,capture,&s);
-    auto start=os_gettime_ns();auto steady=std::chrono::steady_clock::now();
+    auto start=os_gettime_ns();
     for(unsigned k=0;k<160;++k){
+        const auto blockStart=std::chrono::steady_clock::now();
         std::array<float,480> samples;
         for(unsigned j=0;j<480;++j){double t=(k*480+j)/48000.;samples[j]=dred?float((.18+.08*std::sin(t*8.))*std::sin(t*850.+4*std::sin(t*6.))+.09*std::sin(t*2300.)+.04*std::sin(t*3700.)):.2f*std::sin(860.8*t)+.12f*std::sin(2450.4*t);}
         obs_source_audio a{};
         for(unsigned ch=0;ch<get_audio_channels(ai.speakers);++ch)a.data[ch]=reinterpret_cast<uint8_t*>(samples.data());
         a.frames=ai.samples_per_sec/100;a.speakers=ai.speakers;
         a.format=AUDIO_FORMAT_FLOAT_PLANAR;a.samples_per_sec=ai.samples_per_sec;a.timestamp=start+k*10000000ULL;
-        obs_source_output_audio(src,&a);std::this_thread::sleep_until(steady+std::chrono::milliseconds(10*(k+1)));
+        obs_source_output_audio(src,&a);
+        // Keep timestamp continuity, but do not submit back-to-back blocks
+        // to compensate for a scheduler delay in this synthetic producer.
+        std::this_thread::sleep_until(blockStart+std::chrono::milliseconds(10));
     }
     obs_source_remove_audio_capture_callback(src,capture,&s);
     calldata_t c{};calldata_init(&c);CHECK(proc_handler_call(obs_source_get_proc_handler(f),"hyperdsp_opus_lab_stats_v1",&c));
@@ -74,6 +78,7 @@ int main(int argc,char**argv){
     CHECK(std::strstr(obs_property_description(status),bypass?"Bypass":"Last audio block"));
     CHECK(std::strstr(obs_property_description(status),bypass?"Last block delay: 0.0 ms":dred?"Last block delay: 126.5 ms":async?"Last block delay: 86.5 ms":"Last block delay: 46.5 ms"));
     obs_properties_destroy(props);
+    bool timingOK=true;
     if(bypass){
         CHECK(encoded==0&&lost==0&&latency==0&&s.samples>60000&&s.energy>1);
         std::printf("OPUS_BYPASS_PASS rate=%u channels=%u samples=%u\n",ai.samples_per_sec,get_audio_channels(ai.speakers),s.samples.load());
@@ -86,12 +91,11 @@ int main(int argc,char**argv){
     const auto count=calldata_int(&c,"callback_count"),maxns=calldata_int(&c,"callback_max_ns"),
         misses=calldata_int(&c,"missed"),drops=calldata_int(&c,"dropped"),worker=calldata_int(&c,"worker_frames"),
         workmax=calldata_int(&c,"worker_max_ns"),overruns=calldata_int(&c,"callback_overruns");
-    CHECK(calldata_bool(&c,"async_active")==async&&count>=150&&maxns>0&&overruns==0);
-    if(async)CHECK(worker>=75&&misses==0&&drops==0&&workmax>0);
-    else CHECK(worker==0);
+    timingOK=calldata_bool(&c,"async_active")==async&&count>=150&&maxns>0&&overruns==0&&
+        (async?(worker>=75&&misses==0&&drops==0&&workmax>0):worker==0);
     calldata_free(&c);
     std::printf("OPUS_TIMING async=%d callbacks=%lld max_us=%.3f worker_max_us=%.3f misses=%lld drops=%lld overruns=%lld\n",async,(long long)count,maxns/1000.,workmax/1000.,(long long)misses,(long long)drops,(long long)overruns);
-    std::printf("OPUS_OBS_PASS encoded=%lld lost=%lld plc=%lld fec=%lld latency=%lld samples=%u energy=%g\n",(long long)encoded,(long long)lost,(long long)plc,(long long)fec,(long long)latency,s.samples.load(),s.energy.load());
+    if(timingOK)std::printf("OPUS_OBS_PASS encoded=%lld lost=%lld plc=%lld fec=%lld latency=%lld samples=%u energy=%g\n",(long long)encoded,(long long)lost,(long long)plc,(long long)fec,(long long)latency,s.samples.load(),s.energy.load());
     }
-    obs_set_output_source(1,nullptr);obs_source_dec_active(src);obs_source_filter_remove(src,f);obs_source_release(f);obs_source_release(src);obs_data_release(cfg);obs_queue_task(OBS_TASK_DESTROY,+[](void*){},nullptr,true);obs_shutdown();return 0;
+    obs_set_output_source(1,nullptr);obs_source_dec_active(src);obs_source_filter_remove(src,f);obs_source_release(f);obs_source_release(src);obs_data_release(cfg);obs_queue_task(OBS_TASK_DESTROY,+[](void*){},nullptr,true);obs_shutdown();CHECK(timingOK);return 0;
 }
