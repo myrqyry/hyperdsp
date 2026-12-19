@@ -14,6 +14,7 @@
 #include "transient.hpp"
 #include "band_transient.hpp"
 #include "dynamic_eq.hpp"
+#include "vocoder.hpp"
 #include <map>
 #include <string>
 #include <string_view>
@@ -204,6 +205,35 @@ struct MicSettings {float vibe=.5f,resonance=.707f;};
 inline constexpr FloatParameter<MicSettings> mic_parameters[]={
     {"vibe","Spectral sweep",0,1,.01,"",&MicSettings::vibe},
     {"resonance","Sweep resonance",.1,5,.1,"",&MicSettings::resonance}};
+struct ConvolutionGraphSettings {float mix=.5f,gain=1.f;};
+inline constexpr FloatParameter<ConvolutionGraphSettings> convolution_parameters[]={
+    {"mix","Wet / dry",0,1,.01,"",&ConvolutionGraphSettings::mix},
+    {"gain","Output gain",0,4,.01,"",&ConvolutionGraphSettings::gain}};
+inline constexpr FloatParameter<VocoderSettings> vocoder_parameters[]={
+    {"low","Low frequency",60,1000,1," Hz",&VocoderSettings::low},
+    {"high","High frequency",1500,12000,1," Hz",&VocoderSettings::high},
+    {"width","Band width",.5,2,.01,"",&VocoderSettings::width},
+    {"shift","Formant shift",-12,12,.1," st",&VocoderSettings::shift},
+    {"attack","Attack",1,100,.5," ms",&VocoderSettings::attack},
+    {"release","Release",5,1000,1," ms",&VocoderSettings::release},
+    {"pitch","Carrier pitch",40,400,.5," Hz",&VocoderSettings::pitch},
+    {"noise","Noise blend",0,1,.01,"",&VocoderSettings::noise},
+    {"sensitivity","Sensitivity",.1,16,.1,"",&VocoderSettings::sensitivity},
+    {"wet","Wet / dry",0,1,.01,"",&VocoderSettings::wet},
+    {"output_db","Output gain",-24,12,.1," dB",&VocoderSettings::output_db},
+    {"consonants","Consonant blend",0,1,.01,"",&VocoderSettings::consonants},
+    {"consonant_threshold","Consonant threshold",.1,.8,.01,"",&VocoderSettings::consonant_threshold},
+    {"consonant_attack","Consonant attack",1,30,.5," ms",&VocoderSettings::consonant_attack},
+    {"consonant_release","Consonant release",5,200,1," ms",&VocoderSettings::consonant_release},
+    {"vibrato_rate","Vibrato rate",.1,12,.1," Hz",&VocoderSettings::vibrato_rate},
+    {"vibrato_depth","Vibrato depth",0,200,1," ct",&VocoderSettings::vibrato_depth},
+    {"harmony1_interval","Harmony 1",-24,24,1," st",&VocoderSettings::harmony1_interval},
+    {"harmony2_interval","Harmony 2",-24,24,1," st",&VocoderSettings::harmony2_interval},
+    {"harmony1_level","Harmony 1 level",0,1,.01,"",&VocoderSettings::harmony1_level},
+    {"harmony2_level","Harmony 2 level",0,1,.01,"",&VocoderSettings::harmony2_level},
+    {"tuning","Tuning",415,466,.1," Hz",&VocoderSettings::tuning},
+    {"glide","Glide",0,200,1," ms",&VocoderSettings::glide},
+    {"correction","Pitch correction",0,1,.01,"",&VocoderSettings::correction}};
 inline constexpr unsigned filter_stages[]={1,2,3,4},alignment_choices[]={0,1},space_stages[]={2,4,6,8,10,12},vowel_choices[]={0,1,2,3,4};
 template<size_t N> bool valid_choice(double value,const unsigned(&choices)[N]){
     for(auto v:choices)if(value==v)return true;

@@ -6,6 +6,29 @@
 #include "ladspa_engine.hpp"
 #include "clap_engine.hpp"
 #include "lv2_engine.hpp"
+#ifdef HYPERDSP_RETRO_SPACE_GRAPH
+#include "retro_space.hpp"
+#endif
+#ifdef HYPERDSP_CONVOLUTION_GRAPH
+#include "convolution.hpp"
+#endif
+#ifdef HYPERDSP_FAUST_GRAPH
+#pragma push_macro("signals")
+#undef signals
+#pragma push_macro("slots")
+#undef slots
+#pragma push_macro("emit")
+#undef emit
+#include "faust_effect.hpp"
+#pragma pop_macro("emit")
+#pragma pop_macro("slots")
+#pragma pop_macro("signals")
+#endif
+#ifdef HYPERDSP_CSOUND_GRAPH
+#include "csound_effect.hpp"
+#endif
+#include <fstream>
+#include <filesystem>
 #include <memory>
 #include <variant>
 #include <functional>
@@ -180,7 +203,48 @@ public:
         std::array<float,max_ports> values{};
         unsigned count=0;
     };
-    using BaseSettings=std::variant<std::monostate,float,NeuralSettings,AmpSettings,PedalSettings,ColorSettings,SpectralSettings,FilterSettings,DynamicsSettings,MultibandSettings,StereoSettings,TransientSettings,BandTransientSettings,DynamicEqSettings,TimeSettings,SpaceSettings,FormantSettings,MicSettings,LadspaBase,ExternalBase>;
+#ifdef HYPERDSP_RETRO_SPACE_GRAPH
+    static inline constexpr FloatParameter<RetroSpaceSettings> retro_space_parameters[]={
+        {"reverb_send","Reverb input send",0,1,.01,"",&RetroSpaceSettings::reverb_send},
+        {"chorus_send","Chorus input send",0,1,.01,"",&RetroSpaceSettings::chorus_send},
+        {"mix","Wet / dry",0,1,.01,"",&RetroSpaceSettings::mix},
+        {"input_db","Input gain",-24,24,.1," dB",&RetroSpaceSettings::input_db},
+        {"output_db","Output gain",-24,24,.1," dB",&RetroSpaceSettings::output_db}};
+#endif
+    struct VocoderNode {
+        std::unique_ptr<Vocoder> engine=std::make_unique<Vocoder>();
+        unsigned rate=48000;
+        void reset(unsigned r,const VocoderSettings& s){rate=r;engine->apply(VocoderConfig::prepare(r,s));}
+        void set(const VocoderSettings& s){engine->apply(VocoderConfig::prepare(rate,s));}
+        void process(float*const* p,unsigned ch,unsigned n){engine->process(p,ch,n);}
+    };
+#ifdef HYPERDSP_CONVOLUTION_GRAPH
+    struct ConvolutionNode {
+        std::unique_ptr<Convolution> engine=std::make_unique<Convolution>();
+        float mix=.5f,gain=1.f;
+        void set(const ConvolutionGraphSettings& s){mix=s.mix;gain=s.gain;}
+        void process(float*const* p,unsigned ch,unsigned n){engine->process(p,ch,n,mix,gain);}
+    };
+#endif
+#ifdef HYPERDSP_FAUST_GRAPH
+    struct FaustNode {
+        std::unique_ptr<FaustEffect> engine;
+        std::array<float,FaustEffect::max_controls> values{};
+        void process(float*const* p,unsigned ch,unsigned n){if(engine)engine->process(p,ch,n,values);}
+    };
+#endif
+#ifdef HYPERDSP_CSOUND_GRAPH
+    struct CsoundNode {
+        std::unique_ptr<CsoundEffect> engine;
+        std::array<float,CsoundEffect::max_controls> values{};
+        void process(float*const* p,unsigned ch,unsigned n){if(engine)engine->process(p,ch,n,values);}
+    };
+#endif
+    using BaseSettings=std::variant<std::monostate,float,NeuralSettings,AmpSettings,PedalSettings,ColorSettings,SpectralSettings,FilterSettings,DynamicsSettings,MultibandSettings,StereoSettings,TransientSettings,BandTransientSettings,DynamicEqSettings,TimeSettings,SpaceSettings,FormantSettings,MicSettings,VocoderSettings,ConvolutionGraphSettings
+#ifdef HYPERDSP_RETRO_SPACE_GRAPH
+    ,RetroSpaceSettings
+#endif
+    ,LadspaBase,ExternalBase>;
     struct ParameterEntry {BaseSettings base;uint64_t version=0;bool bypass=false;};
     struct ParameterSnapshot {
         std::array<ParameterEntry,16> nodes{};
@@ -189,7 +253,19 @@ public:
     static_assert(std::is_trivially_copyable_v<ParameterSnapshot>);
 private:
     struct Node {
-        std::variant<GainNode,std::unique_ptr<Neural>,std::unique_ptr<Amp>,std::unique_ptr<Pedal>,std::unique_ptr<Color>,std::unique_ptr<Spectral>,std::unique_ptr<NativeFilter>,std::unique_ptr<Dynamics>,std::unique_ptr<Multiband>,std::unique_ptr<Stereo>,std::unique_ptr<Transient>,std::unique_ptr<BandTransient>,std::unique_ptr<DynamicEq>,std::unique_ptr<TimeEffect>,std::unique_ptr<Space>,std::unique_ptr<Formant>,std::unique_ptr<MicNode>,std::unique_ptr<LadspaEngine>
+        std::variant<GainNode,std::unique_ptr<Neural>,std::unique_ptr<Amp>,std::unique_ptr<Pedal>,std::unique_ptr<Color>,std::unique_ptr<Spectral>,std::unique_ptr<NativeFilter>,std::unique_ptr<Dynamics>,std::unique_ptr<Multiband>,std::unique_ptr<Stereo>,std::unique_ptr<Transient>,std::unique_ptr<BandTransient>,std::unique_ptr<DynamicEq>,std::unique_ptr<TimeEffect>,std::unique_ptr<Space>,std::unique_ptr<Formant>,std::unique_ptr<MicNode>,std::unique_ptr<LadspaEngine>,VocoderNode
+#ifdef HYPERDSP_RETRO_SPACE_GRAPH
+        ,std::unique_ptr<RetroSpace>
+#endif
+#ifdef HYPERDSP_CONVOLUTION_GRAPH
+        ,ConvolutionNode
+#endif
+#ifdef HYPERDSP_FAUST_GRAPH
+        ,FaustNode
+#endif
+#ifdef HYPERDSP_CSOUND_GRAPH
+        ,CsoundNode
+#endif
 #ifdef HYPERDSP_CLAP_ENGINE_AVAILABLE
         ,std::unique_ptr<ClapEngine>
 #endif
@@ -363,6 +439,11 @@ private:
             else if constexpr(std::is_same_v<S,SpaceSettings>)return patch_fields(base,S{},space_parameters,before,after);
             else if constexpr(std::is_same_v<S,FormantSettings>)return patch_fields(base,S{},formant_parameters,before,after);
             else if constexpr(std::is_same_v<S,MicSettings>)return patch_fields(base,S{},mic_parameters,before,after);
+            else if constexpr(std::is_same_v<S,VocoderSettings>)return patch_fields(base,base,vocoder_parameters,before,after);
+            else if constexpr(std::is_same_v<S,ConvolutionGraphSettings>)return patch_fields(base,S{},convolution_parameters,before,after);
+#ifdef HYPERDSP_RETRO_SPACE_GRAPH
+            else if constexpr(std::is_same_v<S,RetroSpaceSettings>)return patch_fields(base,base,retro_space_parameters,before,after);
+#endif
             else if constexpr(std::is_same_v<S,TimeSettings>){
                 S defaults{};const auto mode=int(base.mode);
                 if(mode>=3&&mode<=5)defaults.delay_ms=short_delay_default(mode);
@@ -412,7 +493,7 @@ public:
             }
             if(old.params!=node.params){
                 bool valid=false;
-                const size_t max_params=(node.effect.starts_with("ladspa:")||node.effect.starts_with("clap:")||node.effect.starts_with("lv2:"))?259:24;
+                const size_t max_params=(node.effect.starts_with("ladspa:")||node.effect.starts_with("clap:")||node.effect.starts_with("lv2:"))?259:(node.effect.starts_with("faust:")||node.effect.starts_with("csound:"))?64:24;
                 if(node.params.size()<=max_params){
                     if(auto* base=std::get_if<LadspaBase>(&next.nodes[i].base)){
                         if(prepared&&prepared->nodes_.size()==before.nodes.size()){
@@ -428,6 +509,42 @@ public:
 #ifdef __linux__
                             if(!valid)if(auto* e=std::get_if<std::unique_ptr<Lv2Engine>>(&prepared->nodes_[i].engine))
                                 valid=*e&&patch_lv2(*ext,**e,old.params,node.params);
+#endif
+#ifdef HYPERDSP_FAUST_GRAPH
+                            if(!valid)if(auto* fn=std::get_if<FaustNode>(&prepared->nodes_[i].engine);fn&&fn->engine){
+                                const auto& ctrls=fn->engine->controls();
+                                auto next_ext=*ext;bool ok=true;
+                                for(const auto& [k,v]:node.params){
+                                    auto it=std::find_if(ctrls.begin(),ctrls.end(),[&](const auto& c){return c.label==k;});
+                                    if(it==ctrls.end()||!std::isfinite(v)||v<it->min||v>it->max){ok=false;break;}
+                                    next_ext.values[unsigned(it-ctrls.begin())]=float(v);
+                                }
+                                if(ok){
+                                    for(const auto& [k,v]:old.params)if(!node.params.count(k)){
+                                        auto it=std::find_if(ctrls.begin(),ctrls.end(),[&](const auto& c){return c.label==k;});
+                                        if(it!=ctrls.end())next_ext.values[unsigned(it-ctrls.begin())]=it->initial;
+                                    }
+                                    *ext=next_ext;valid=true;
+                                }
+                            }
+#endif
+#ifdef HYPERDSP_CSOUND_GRAPH
+                            if(!valid)if(auto* cn=std::get_if<CsoundNode>(&prepared->nodes_[i].engine);cn&&cn->engine){
+                                const auto& ctrls=cn->engine->controls();
+                                auto next_ext=*ext;bool ok=true;
+                                for(const auto& [k,v]:node.params){
+                                    auto it=std::find_if(ctrls.begin(),ctrls.end(),[&](const auto& c){return c.name==k;});
+                                    if(it==ctrls.end()||!std::isfinite(v)||v<it->min||v>it->max){ok=false;break;}
+                                    next_ext.values[unsigned(it-ctrls.begin())]=float(v);
+                                }
+                                if(ok){
+                                    for(const auto& [k,v]:old.params)if(!node.params.count(k)){
+                                        auto it=std::find_if(ctrls.begin(),ctrls.end(),[&](const auto& c){return c.name==k;});
+                                        if(it!=ctrls.end())next_ext.values[unsigned(it-ctrls.begin())]=it->initial;
+                                    }
+                                    *ext=next_ext;valid=true;
+                                }
+                            }
 #endif
                         }
                     }else valid=patch_node(next.nodes[i].base,old.params,node.params);
@@ -530,7 +647,7 @@ public:
         unsigned edges=0;
         for(int i=0;i<count;++i){
             auto& n=s.nodes[i];
-            if(n.inputs.empty()||n.inputs.size()>8||n.params.size()>((n.effect.starts_with("ladspa:")||n.effect.starts_with("clap:")||n.effect.starts_with("lv2:"))?259:24))return fail("Invalid node input or parameter count");
+            if(n.inputs.empty()||n.inputs.size()>8||n.params.size()>((n.effect.starts_with("ladspa:")||n.effect.starts_with("clap:")||n.effect.starts_with("lv2:"))?259:(n.effect.starts_with("faust:")||n.effect.starts_with("csound:"))?64:24))return fail("Invalid node input or parameter count");
             if(n.clap_state&&(!n.effect.starts_with("clap:")||!n.params.empty()||n.clap_state->size()>graph_clap_state_limit))return fail("Invalid CLAP native state");
             if(n.lv2_state&&(!n.effect.starts_with("lv2:")||n.lv2_state->empty()||n.lv2_state->size()>graph_lv2_state_limit))return fail("Invalid LV2 native state");
             edges+=n.inputs.size();if(edges>32)return fail("At most 32 edges");
@@ -697,6 +814,182 @@ public:
                 auto engine=std::make_unique<Formant>();
                 if(!bind_native(n,engine.get(),settings,formant_parameters,mappings[i],g->values_))return fail("Invalid continuous parameter binding: "+spec.effect);
                 engine->reset(rate,settings);n.engine=std::move(engine);
+            }else if(spec.effect=="native:hyperdsp_vocoder_filter:1"){
+                VocoderSettings settings;
+                for(auto& [k,v]:spec.params){
+                    if(k=="bands"){if(!std::isfinite(v)||v<4||v>32||std::floor(v)!=v)return fail("Invalid Vocoder bands");settings.bands=unsigned(v);}
+                    else if(k=="carrier"){if(!std::isfinite(v)||v<0||v>3||std::floor(v)!=v)return fail("Invalid Vocoder carrier");settings.carrier=unsigned(v);}
+                    else if(k=="pitch_mode"){if(!std::isfinite(v)||v<0||v>2||std::floor(v)!=v)return fail("Invalid Vocoder pitch_mode");settings.pitch_mode=unsigned(v);}
+                    else if(!assign_parameter(settings,vocoder_parameters,k,v))return fail("Invalid Vocoder parameter: "+k);
+                }
+                VocoderNode vnode;vnode.reset(rate,settings);
+                auto* vraw=vnode.engine.get();
+                for(auto& m:mappings[i]){
+                    auto temp=settings;
+                    if(!assign_parameter(temp,vocoder_parameters,m.key,m.lo)||!assign_parameter(temp,vocoder_parameters,m.key,m.hi))
+                        return fail("Invalid Vocoder binding");
+                }
+                n.parameters.base=settings;
+                n.mapped=!mappings[i].empty();
+                auto resolve=[&n,mappings_i=mappings[i]](const Values& v){
+                    auto out=std::get<VocoderSettings>(n.parameters.base);
+                    for(auto& m:mappings_i)assign_parameter(out,vocoder_parameters,m.key,m.value(v));
+                    return out;
+                };
+                settings=resolve(g->values_);
+                n.apply=[vraw,rate,resolve](const Values& v){
+                    vraw->apply(VocoderConfig::prepare(rate,resolve(v)));
+                };
+                vraw->apply(VocoderConfig::prepare(rate,settings));
+                n.engine=std::move(vnode);
+#ifdef HYPERDSP_RETRO_SPACE_GRAPH
+            }else if(spec.effect=="native:hyperdsp_retro_space_filter:1"){
+                if(channels<1||channels>2)return fail("Retro Space supports mono/stereo only");
+                RetroSpaceSettings settings;
+                auto clamp_u=[](double v,unsigned hi,unsigned& out){
+                    if(!std::isfinite(v)||v<0||v>hi||std::floor(v)!=v)return false;
+                    out=unsigned(v);return true;
+                };
+                for(auto& [k,v]:spec.params){
+                    if(k=="character"){if(!clamp_u(v,7,settings.character))return fail("Invalid Retro Space character");}
+                    else if(k=="reverb_time"){if(!clamp_u(v,127,settings.reverb_time))return fail("Invalid Retro Space reverb_time");}
+                    else if(k=="reverb_feedback"){if(!clamp_u(v,127,settings.reverb_feedback))return fail("Invalid Retro Space reverb_feedback");}
+                    else if(k=="reverb_level"){if(!clamp_u(v,127,settings.reverb_level))return fail("Invalid Retro Space reverb_level");}
+                    else if(k=="reverb_lpf"){if(!clamp_u(v,4,settings.reverb_lpf))return fail("Invalid Retro Space reverb_lpf");}
+                    else if(k=="chorus_rate"){if(!clamp_u(v,127,settings.chorus_rate))return fail("Invalid Retro Space chorus_rate");}
+                    else if(k=="chorus_depth"){if(!clamp_u(v,127,settings.chorus_depth))return fail("Invalid Retro Space chorus_depth");}
+                    else if(k=="chorus_delay"){if(!clamp_u(v,127,settings.chorus_delay))return fail("Invalid Retro Space chorus_delay");}
+                    else if(k=="chorus_feedback"){if(!clamp_u(v,127,settings.chorus_feedback))return fail("Invalid Retro Space chorus_feedback");}
+                    else if(k=="chorus_level"){if(!clamp_u(v,127,settings.chorus_level))return fail("Invalid Retro Space chorus_level");}
+                    else if(k=="chorus_lpf"){if(!clamp_u(v,4,settings.chorus_lpf))return fail("Invalid Retro Space chorus_lpf");}
+                    else if(k=="chorus_to_reverb"){if(!clamp_u(v,127,settings.chorus_to_reverb))return fail("Invalid Retro Space chorus_to_reverb");}
+                    else if(!assign_parameter(settings,retro_space_parameters,k,v))return fail("Invalid Retro Space parameter: "+k);
+                }
+                auto engine=std::make_unique<RetroSpace>();
+                if(!bind_native(n,engine.get(),settings,retro_space_parameters,mappings[i],g->values_))return fail("Invalid Retro Space binding");
+                engine->reset(rate,channels,settings);
+                own_latency=engine->latency();
+                n.engine=std::move(engine);
+#endif
+#ifdef HYPERDSP_CONVOLUTION_GRAPH
+            }else if(spec.effect=="native:hyperdsp_convolution_filter:1"){
+                ConvolutionGraphSettings settings;
+                double decay_ms=250.0,predelay_ms=0.0,damping=0.5;
+                for(auto& [k,v]:spec.params){
+                    if(k=="decay_ms"){if(!std::isfinite(v)||v<20||v>3000)return fail("Invalid Convolution decay_ms");decay_ms=v;}
+                    else if(k=="predelay_ms"){if(!std::isfinite(v)||v<0||v>200)return fail("Invalid Convolution predelay_ms");predelay_ms=v;}
+                    else if(k=="damping"){if(!std::isfinite(v)||v<0||v>1)return fail("Invalid Convolution damping");damping=v;}
+                    else if(!assign_parameter(settings,convolution_parameters,k,v))return fail("Invalid Convolution parameter: "+k);
+                }
+                const unsigned len=std::clamp<unsigned>(unsigned(rate*decay_ms/1000.0),64u,rate*Convolution::max_seconds);
+                std::vector<std::vector<float>> ir(channels,std::vector<float>(len,0.f));
+                uint32_t rng=0x9e3779b9u;
+                const float lp_a=float(0.08+0.82*(1.0-damping));
+                for(unsigned ch=0;ch<channels;++ch){
+                    rng^=(ch+1u)*0x85ebca6bu;
+                    float lp=0.f;
+                    ir[ch][0]=0.5f;
+                    for(unsigned j=1;j<len;++j){
+                        rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;
+                        const float noise=float(rng>>8)*(2.f/16777216.f)-1.f;
+                        lp+=lp_a*(noise-lp);
+                        const float env=std::exp(-6.9f*float(j)/float(len));
+                        ir[ch][j]=lp*env*0.25f;
+                    }
+                }
+                ConvolutionNode cnode;
+                try{cnode.engine->prepare(rate,channels,ir,false,unsigned(predelay_ms));}
+                catch(const std::exception& e){return fail(std::string("Convolution prepare failed: ")+e.what());}
+                cnode.mix=settings.mix;cnode.gain=settings.gain;
+                for(auto& m:mappings[i]){
+                    auto temp=settings;
+                    if(!assign_parameter(temp,convolution_parameters,m.key,m.lo)||!assign_parameter(temp,convolution_parameters,m.key,m.hi))
+                        return fail("Invalid Convolution binding");
+                }
+                n.parameters.base=settings;n.mapped=!mappings[i].empty();
+                n.engine=std::move(cnode);
+                auto* cn=std::get_if<ConvolutionNode>(&n.engine);
+                n.apply=[cn,mappings_i=mappings[i],&n](const Values& v){
+                    auto out=std::get<ConvolutionGraphSettings>(n.parameters.base);
+                    for(auto& m:mappings_i)assign_parameter(out,convolution_parameters,m.key,m.value(v));
+                    cn->set(out);
+                };
+                if(n.mapped)n.apply(g->values_);
+#endif
+#ifdef HYPERDSP_FAUST_GRAPH
+            }else if(spec.effect.starts_with("faust:")){
+                const std::string path=spec.effect.substr(6);
+                std::ifstream in(path,std::ios::binary);
+                if(!in)return fail("Cannot open Faust DSP file: "+path);
+                std::string source((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
+                if(source.empty()||source.size()>256*1024)return fail("Invalid Faust DSP file size");
+                std::string inc=std::filesystem::path(path).parent_path().string();
+                FaustNode fnode;
+                try{fnode.engine=FaustEffect::compile(source,inc,rate,channels);}
+                catch(const std::exception& e){return fail(std::string("Faust compile failed: ")+e.what());}
+                const auto& ctrls=fnode.engine->controls();
+                ExternalBase base{};base.count=unsigned(ctrls.size());
+                for(unsigned j=0;j<base.count;++j){base.values[j]=ctrls[j].initial;fnode.values[j]=ctrls[j].initial;}
+                for(auto& [k,v]:spec.params){
+                    auto it=std::find_if(ctrls.begin(),ctrls.end(),[&](const auto& c){return c.label==k;});
+                    if(it==ctrls.end()||!std::isfinite(v)||v<it->min||v>it->max)return fail("Invalid Faust parameter: "+k);
+                    const unsigned idx=unsigned(it-ctrls.begin());
+                    base.values[idx]=float(v);fnode.values[idx]=float(v);
+                }
+                std::vector<std::pair<unsigned,Mapping>> bindings;
+                for(auto& m:mappings[i]){
+                    auto it=std::find_if(ctrls.begin(),ctrls.end(),[&](const auto& c){return c.label==m.key;});
+                    if(it==ctrls.end()||!std::isfinite(m.lo)||!std::isfinite(m.hi)||m.lo<it->min||m.hi>it->max||m.lo>it->max||m.hi<it->min)
+                        return fail("Invalid Faust binding: "+m.key);
+                    bindings.emplace_back(unsigned(it-ctrls.begin()),m);
+                }
+                n.parameters.base=base;n.mapped=!bindings.empty();
+                n.engine=std::move(fnode);
+                auto* fn=std::get_if<FaustNode>(&n.engine);
+                n.apply=[fn,bindings,&n](const Values& v){
+                    const auto& cur=std::get<ExternalBase>(n.parameters.base);
+                    for(unsigned j=0;j<cur.count;++j)fn->values[j]=cur.values[j];
+                    for(const auto& [idx,b]:bindings)fn->values[idx]=float(b.value(v));
+                };
+                if(n.mapped)n.apply(g->values_);
+#endif
+#ifdef HYPERDSP_CSOUND_GRAPH
+            }else if(spec.effect.starts_with("csound:")){
+                const std::string path=spec.effect.substr(7);
+                std::ifstream in(path,std::ios::binary);
+                if(!in)return fail("Cannot open Csound CSD file: "+path);
+                std::string source((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
+                if(source.empty()||source.size()>256*1024)return fail("Invalid Csound CSD file size");
+                CsoundNode cnode;
+                try{cnode.engine=CsoundEffect::compile(std::move(source),rate,channels);}
+                catch(const std::exception& e){return fail(std::string("Csound compile failed: ")+e.what());}
+                own_latency=cnode.engine->latency();
+                const auto& ctrls=cnode.engine->controls();
+                ExternalBase base{};base.count=unsigned(ctrls.size());
+                for(unsigned j=0;j<base.count;++j){base.values[j]=ctrls[j].initial;cnode.values[j]=ctrls[j].initial;}
+                for(auto& [k,v]:spec.params){
+                    auto it=std::find_if(ctrls.begin(),ctrls.end(),[&](const auto& c){return c.name==k;});
+                    if(it==ctrls.end()||!std::isfinite(v)||v<it->min||v>it->max)return fail("Invalid Csound parameter: "+k);
+                    const unsigned idx=unsigned(it-ctrls.begin());
+                    base.values[idx]=float(v);cnode.values[idx]=float(v);
+                }
+                std::vector<std::pair<unsigned,Mapping>> bindings;
+                for(auto& m:mappings[i]){
+                    auto it=std::find_if(ctrls.begin(),ctrls.end(),[&](const auto& c){return c.name==m.key;});
+                    if(it==ctrls.end()||!std::isfinite(m.lo)||!std::isfinite(m.hi)||m.lo<it->min||m.hi>it->max||m.lo>it->max||m.hi<it->min)
+                        return fail("Invalid Csound binding: "+m.key);
+                    bindings.emplace_back(unsigned(it-ctrls.begin()),m);
+                }
+                n.parameters.base=base;n.mapped=!bindings.empty();
+                n.engine=std::move(cnode);
+                auto* cn=std::get_if<CsoundNode>(&n.engine);
+                n.apply=[cn,bindings,&n](const Values& v){
+                    const auto& cur=std::get<ExternalBase>(n.parameters.base);
+                    for(unsigned j=0;j<cur.count;++j)cn->values[j]=cur.values[j];
+                    for(const auto& [idx,b]:bindings)cn->values[idx]=float(b.value(v));
+                };
+                if(n.mapped)n.apply(g->values_);
+#endif
 #ifdef HYPERDSP_CLAP_ENGINE_AVAILABLE
             }else if(spec.effect.starts_with("clap:")){
                 if(std::find(allowed.begin(),allowed.end(),spec.effect)==allowed.end())return fail("CLAP effect not in the local scanned catalog");
@@ -997,7 +1290,17 @@ public:
                         const auto t0=std::chrono::steady_clock::now();
                         std::visit([&](auto& engine){
                             using T=std::decay_t<decltype(engine)>;
-                            if constexpr(std::is_same_v<T,GainNode>)engine.process(ptr.data(),channels,size);
+                            if constexpr(std::is_same_v<T,GainNode>||std::is_same_v<T,VocoderNode>
+#ifdef HYPERDSP_CONVOLUTION_GRAPH
+                                ||std::is_same_v<T,ConvolutionNode>
+#endif
+#ifdef HYPERDSP_FAUST_GRAPH
+                                ||std::is_same_v<T,FaustNode>
+#endif
+#ifdef HYPERDSP_CSOUND_GRAPH
+                                ||std::is_same_v<T,CsoundNode>
+#endif
+                            )engine.process(ptr.data(),channels,size);
                             else engine->process(ptr.data(),channels,size);
                         },node.engine);
                         const auto t1=std::chrono::steady_clock::now();
@@ -1005,7 +1308,17 @@ public:
                             node_ns_[index]+=uint64_t(std::max<int64_t>(0,std::chrono::duration_cast<std::chrono::nanoseconds>(t1-t0).count()));
                     }else std::visit([&](auto& engine){
                         using T=std::decay_t<decltype(engine)>;
-                        if constexpr(std::is_same_v<T,GainNode>)engine.process(ptr.data(),channels,size);
+                        if constexpr(std::is_same_v<T,GainNode>||std::is_same_v<T,VocoderNode>
+#ifdef HYPERDSP_CONVOLUTION_GRAPH
+                            ||std::is_same_v<T,ConvolutionNode>
+#endif
+#ifdef HYPERDSP_FAUST_GRAPH
+                            ||std::is_same_v<T,FaustNode>
+#endif
+#ifdef HYPERDSP_CSOUND_GRAPH
+                            ||std::is_same_v<T,CsoundNode>
+#endif
+                        )engine.process(ptr.data(),channels,size);
                         else engine->process(ptr.data(),channels,size);
                     },node.engine);
                     if(needs_fade){

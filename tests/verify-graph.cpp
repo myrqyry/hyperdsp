@@ -417,6 +417,85 @@ int main(){
         }
     }
     ok=ok&&soft_bypass_ok;
+    // E-47: Vocoder, RetroSpace, Convolution, Faust, and Csound inside PreparedGraph.
+    bool e47_ok=true;
+    {
+        GraphSpec voc_spec{{{"native:hyperdsp_vocoder_filter:1",{{"bands",12},{"wet",1.0}},{{-1,1}}}},0};
+        auto voc_g=PreparedGraph::prepare(voc_spec,48000,2,error);
+        bool voc_ok=bool(voc_g)&&voc_g->latency()==0;
+        if(voc_ok){
+            std::array<float,512> vl{},vr{};
+            for(unsigned i=0;i<512;++i){vl[i]=vr[i]=0.5f*std::sin(2.0f*3.1415926f*220.0f*i/48000.0f);}
+            float* vp[]={vl.data(),vr.data()};
+            voc_g->process(vp,2,512);
+            double rms=0;for(unsigned i=0;i<512;++i){voc_ok&=std::isfinite(vl[i])&&std::isfinite(vr[i]);rms+=vl[i]*vl[i];}
+            GraphSpec voc_after=voc_spec;voc_after.nodes[0].params["noise"]=0.5;
+            PreparedGraph::ParameterSnapshot next{};
+            voc_ok&=PreparedGraph::prepare_parameter_patch(voc_spec,voc_after,voc_g->parameter_snapshot(),next,error,voc_g.get());
+            voc_g->apply_validated_parameters(next);
+            voc_ok&=rms>1e-5;
+        }
+        std::printf("E47_VOCODER_PASS=%d\n",voc_ok);
+        e47_ok&=voc_ok;
+    }
+#ifdef HYPERDSP_RETRO_SPACE_GRAPH
+    {
+        GraphSpec rs_spec{{{"native:hyperdsp_retro_space_filter:1",{{"character",4},{"mix",0.5}},{{-1,1}}}},0};
+        auto rs_g=PreparedGraph::prepare(rs_spec,48000,2,error);
+        bool rs_ok=bool(rs_g)&&rs_g->latency()>0;
+        if(rs_ok){
+            std::array<float,512> rl{},rr{};rl[0]=rr[0]=0.8f;
+            float* rp[]={rl.data(),rr.data()};
+            rs_g->process(rp,2,512);
+            for(unsigned i=0;i<512;++i)rs_ok&=std::isfinite(rl[i])&&std::isfinite(rr[i]);
+            GraphSpec rs_after=rs_spec;rs_after.nodes[0].params["mix"]=0.8;
+            PreparedGraph::ParameterSnapshot next{};
+            rs_ok&=PreparedGraph::prepare_parameter_patch(rs_spec,rs_after,rs_g->parameter_snapshot(),next,error,rs_g.get());
+            rs_g->apply_validated_parameters(next);
+        }
+        auto bad_ch=PreparedGraph::prepare(rs_spec,48000,6,error);
+        rs_ok&=!bad_ch;
+        std::printf("E47_RETRO_SPACE_PASS=%d\n",rs_ok);
+        e47_ok&=rs_ok;
+    }
+#endif
+#ifdef HYPERDSP_CONVOLUTION_GRAPH
+    {
+        GraphSpec conv_spec{{{"native:hyperdsp_convolution_filter:1",{{"decay_ms",120},{"mix",0.7},{"gain",1.0}},{{-1,1}}}},0};
+        auto conv_g=PreparedGraph::prepare(conv_spec,48000,2,error);
+        bool conv_ok=bool(conv_g)&&conv_g->latency()==0;
+        if(conv_ok){
+            std::array<float,1024> cl{},cr{};cl[0]=cr[0]=1.0f;
+            float* cp[]={cl.data(),cr.data()};
+            conv_g->process(cp,2,1024);
+            double tail=0;for(unsigned i=1;i<1024;++i){conv_ok&=std::isfinite(cl[i])&&std::isfinite(cr[i]);tail+=cl[i]*cl[i];}
+            conv_ok&=tail>1e-6;
+            GraphSpec conv_after=conv_spec;conv_after.nodes[0].params["mix"]=0.25;
+            PreparedGraph::ParameterSnapshot next{};
+            conv_ok&=PreparedGraph::prepare_parameter_patch(conv_spec,conv_after,conv_g->parameter_snapshot(),next,error,conv_g.get());
+            conv_g->apply_validated_parameters(next);
+        }
+        std::printf("E47_CONVOLUTION_PASS=%d\n",conv_ok);
+        e47_ok&=conv_ok;
+    }
+#endif
+#ifdef HYPERDSP_FAUST_GRAPH
+    {
+        GraphSpec f_spec{{{"faust:/nonexistent/hyperdsp_e47_test.dsp",{},{{-1,1}}}},0};
+        bool f_ok=!PreparedGraph::prepare(f_spec,48000,2,error)&&!error.empty();
+        std::printf("E47_FAUST_GUARD_PASS=%d err=%s\n",f_ok,error.c_str());
+        e47_ok&=f_ok;
+    }
+#endif
+#ifdef HYPERDSP_CSOUND_GRAPH
+    {
+        GraphSpec c_spec{{{"csound:/nonexistent/hyperdsp_e47_test.csd",{},{{-1,1}}}},0};
+        bool c_ok=!PreparedGraph::prepare(c_spec,48000,2,error)&&!error.empty();
+        std::printf("E47_CSOUND_GUARD_PASS=%d err=%s\n",c_ok,error.c_str());
+        e47_ok&=c_ok;
+    }
+#endif
+    ok=ok&&e47_ok;
     std::printf("GRAPH_CORE cancellation=%g latency=%u pass=%d\n",max_error,g.latency(),ok);
     return ok?0:1;
 }
