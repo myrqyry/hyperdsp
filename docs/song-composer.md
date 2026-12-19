@@ -133,6 +133,9 @@ bus, one CLAP-native or MIDI 1 note input and zero reported latency.
 Mono is duplicated before the existing stereo mixer. The existing
 SongPlayer schedules notes, chord stacks (up to three pitches per onset),
 gates, pattern loops and arrangement; no new timing engine is introduced.
+The source re-anchors after a short render-worker stall without stopping
+the active pattern or emitting a burst of late packets. A stall at least
+100 ms past the next block deadline still stops playback.
 Each track owns its own instance. Stop/start resets the instrument and
 discards pending notes to prevent stuck voices. A processing failure
 or restart request stops playback with an error; Play retries preparation.

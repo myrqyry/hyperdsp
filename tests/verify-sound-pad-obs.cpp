@@ -12,7 +12,8 @@ struct Capture {
     std::atomic<float> peak{0};
     std::atomic<unsigned> crossings{0};float last=0;
     std::atomic<bool> recording{false};
-    std::atomic<unsigned> captured{0};
+    std::atomic<unsigned> captured{0},stall_ms{0};
+    std::atomic<bool> stalled{false};
     std::array<float,160000> pcm{};
     static void receive(void* p,obs_source_t*,const audio_data* a,bool){
         auto& c=*static_cast<Capture*>(p);
@@ -24,6 +25,14 @@ struct Capture {
             c.captured.store(n,std::memory_order_release);
         }
         c.frames+=a->frames;
+        // Deliberately stall the isolated source's output callback once,
+        // after the loop is audible. The next block must recover its voice.
+        if(x&&std::abs(x[0])>.05f){
+            if(const auto delay=c.stall_ms.exchange(0)){
+                std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+                c.stalled=true;
+            }
+        }
     }
 };
 int main(int argc,char** argv){
@@ -107,6 +116,23 @@ int main(int argc,char** argv){
     mode(0,3);before=c.audible.load();bool loop=trigger(0);std::this_thread::sleep_for(260ms);
     auto loopFrames=c.audible.load()-before;loop=loop&&loopFrames>=9600&&trigger(0);
     std::this_thread::sleep_for(60ms);auto stopped=c.audible.load();std::this_thread::sleep_for(150ms);loop=loop&&c.audible.load()==stopped;
+    c.stalled=false;c.stall_ms=45;
+    const bool restarted=trigger(0);
+    for(int i=0;i<150&&!c.stalled;++i)std::this_thread::sleep_for(5ms);
+    const auto beforeRecovery=c.audible.load();
+    for(int i=0;i<150&&c.audible.load()-beforeRecovery<2400;++i)std::this_thread::sleep_for(5ms);
+    const bool recoveredVoice=restarted&&c.stalled&&c.audible.load()-beforeRecovery>=2400;
+    std::printf("PAD_SCHEDULER_STALL resumed_loop=%d frames=%u\n",recoveredVoice,c.audible.load()-beforeRecovery);
+    ok=ok&&recoveredVoice;
+    c.stalled=false;c.stall_ms=140;
+    for(int i=0;i<200&&!c.stalled;++i)std::this_thread::sleep_for(5ms);
+    const auto afterLongStall=c.audible.load();
+    std::this_thread::sleep_for(160ms);
+    const bool longStallCut=c.stalled&&c.audible.load()==afterLongStall;
+    std::printf("PAD_SCHEDULER_LONG_STALL cut_loop=%d\n",longStallCut);
+    ok=ok&&longStallCut;
+    calldata_t stopStall;calldata_init(&stopStall);proc_handler_call(proc,"hyperdsp_pad_stop_v1",&stopStall);calldata_free(&stopStall);
+    std::this_thread::sleep_for(80ms);
     bool panic=trigger(0);std::this_thread::sleep_for(30ms);calldata_t stop;calldata_init(&stop);panic=panic&&proc_handler_call(proc,"hyperdsp_pad_stop_v1",&stop);calldata_free(&stop);
     std::this_thread::sleep_for(60ms);stopped=c.audible.load();std::this_thread::sleep_for(120ms);panic=panic&&c.audible.load()==stopped;
     std::printf("PAD_MODES gate=%d frames=%u mouse=%d toggle=%d loop=%d frames=%u panic=%d\n",gate,gateFrames,mouse,toggle,loop,loopFrames,panic);

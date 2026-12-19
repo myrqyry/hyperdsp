@@ -61,8 +61,10 @@ The bounded, externally serialized 512-message queue discards pending
 events and requests panic on overflow. No arbitrary SysEx, system-common
 or MIDI-file parsing in this version. Events are applied on worker
 render-block boundaries (nominal 10 ms), not a sample-accurate scheduler.
-The output timestamp advances by rendered sample count; late worker
-stalls re-anchor and request panic rather than emitting a backlog.
+The output timestamp advances by rendered sample count. On a short worker
+stall the clock re-anchors without replaying missed packets or clearing
+held notes. A stall at least 100 ms past the next block deadline still
+requests panic.
 Stereo output is finite checked and clipped to ±1. Disabled/inactive
 sources reject control-note admissions and clear pending notes. Synth
 gain or bank/port settings changes reload the engine; a failed load

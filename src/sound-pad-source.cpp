@@ -1,3 +1,4 @@
+#include "framework/obs/source_audio_pacing.hpp"
 #include <obs-module.h>
 #include <util/platform.h>
 #include "framework/dsp/wav_audio.hpp"
@@ -303,7 +304,12 @@ struct PadSource {
             }
             const unsigned frames=r/100;
             const auto interval=std::chrono::nanoseconds(uint64_t(frames)*1000000000/r);
-            if(!wasActive||Clock::now()>next+interval*2){next=Clock::now();timestamp=os_gettime_ns();remainder=0;if(wasActive)gain.fill(0);}
+            const auto now=Clock::now();
+            const auto pacing=hyperdsp::source_audio_pacing(wasActive,now-next,interval);
+            if(pacing!=hyperdsp::SourceAudioPacing::keep){
+                next=now;timestamp=os_gettime_ns();remainder=0;
+                if(pacing==hyperdsp::SourceAudioPacing::restart)gain.fill(0);
+            }
             wasActive=true;
             // Process same-block hits in arrival order, so the newest hit
             // wins a choke group regardless of slot index.
