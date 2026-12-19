@@ -1,3 +1,4 @@
+#include "framework/obs/source_audio_pacing.hpp"
 #include <obs-module.h>
 #include "framework/obs/runtime_properties.hpp"
 #include <util/platform.h>
@@ -215,9 +216,11 @@ struct State{
             if(!engine||!playing)continue;
             const unsigned frames=cfg.rate/100;
             const auto interval=std::chrono::nanoseconds(uint64_t(frames)*1000000000/cfg.rate);
-            if(!was_active||Clock::now()>next+interval*2){
-                next=Clock::now();timestamp=os_gettime_ns();remainder=0;
-                if(was_active){events.panic();audition_remaining=0;}
+            const auto now=Clock::now();
+            const auto pacing=hyperdsp::source_audio_pacing(was_active,now-next,interval);
+            if(pacing!=hyperdsp::SourceAudioPacing::keep){
+                next=now;timestamp=os_gettime_ns();remainder=0;
+                if(pacing==hyperdsp::SourceAudioPacing::restart){events.panic();audition_remaining=0;}
             }
             was_active=true;
             if(input)input->drain(events);

@@ -46,7 +46,9 @@ sample set, stops current voices and clears queued hits; wait until the
 pad is ready before playing it. No live tempo tracking, seamless
 during-performance warping, separate pitch control or loop seam
 crossfade yet. The Timeline launch grid schedules the prepared PCM
-without running the vocoder in the render loop.
+without running the vocoder in the render loop. A short render-worker stall
+re-anchors the output clock and retains active pad voices. A stall at least
+100 ms past the next block deadline still clears those voices.
 
 The integration uses a pinned, unmodified subset of DSPark's MIT
 headers (see third_party/dspark/PROVENANCE.md) in a separate compilation
