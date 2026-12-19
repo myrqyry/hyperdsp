@@ -157,14 +157,14 @@ int main(int argc,char**argv){
     if(side_props)obs_properties_destroy(side_props);
     // Alternate producer and receiver packets on the same clock, with the
     // opposite-phase right channel larger than the left to catch downmixing.
-    auto side_measure=[&](bool submit,float peak){
+    auto side_measure=[&](bool submit,float peak,float main_peak=.4f){
         Stats stats;
         std::array<float,480> l{},r{},sl{},sr{};
         const auto start=os_gettime_ns();const auto release=std::chrono::steady_clock::now();
         for(unsigned k=0;k<100;++k){
             for(unsigned i=0;i<480;++i){
                 const float wave=std::sin(float(i)*6.283185307179586f/48.f);
-                l[i]=.4f*wave;r[i]=.16f*wave;sl[i]=-.5f*peak*wave;sr[i]=peak*wave;
+                l[i]=main_peak*wave;r[i]=.4f*main_peak*wave;sl[i]=-.5f*peak*wave;sr[i]=peak*wave;
             }
             obs_source_audio a{};a.frames=480;a.speakers=SPEAKERS_STEREO;
             a.format=AUDIO_FORMAT_FLOAT_PLANAR;a.samples_per_sec=48000;a.timestamp=start+uint64_t(k)*10000000;
@@ -195,6 +195,35 @@ int main(int argc,char**argv){
     std::printf("SIDECHAIN_OBS active=%g muted=%g recovered=%g stale=%g again=%g removed=%g destroyed=%g picker=%d pass=%d\n",
         side_active,side_muted,side_recovered,side_stale,side_active_again,side_removed,side_destroyed,side_picker,side_ok);
     ok=ok&&side_ok;
+    side=obs_source_create("test_mic_audio_generator","standalone detector input",nullptr,nullptr);
+    if(!side)return 8;
+    const std::string detector_id=obs_source_get_uuid(side);
+    obs_data_set_int(settings,"route1_source",0);
+    obs_data_set_double(settings,"threshold",-20);
+    obs_data_set_double(settings,"ratio",8);
+    obs_data_set_double(settings,"release",50);
+    obs_data_set_string(settings,"sidechain_source",detector_id.c_str());
+    obs_source_update(filter,settings);
+    auto* detector_props=obs_source_properties(filter);
+    auto* detector_choice=detector_props?obs_properties_get(detector_props,"sidechain_source"):nullptr;
+    bool detector_picker=false;
+    if(detector_choice)for(size_t i=0;i<obs_property_list_item_count(detector_choice);++i){
+        const char* choice=obs_property_list_item_string(detector_choice,i);
+        if(choice&&detector_id==choice)detector_picker=true;
+    }
+    if(detector_props)obs_properties_destroy(detector_props);
+    const auto external_detector=side_measure(true,.8f,.06f);
+    const auto silent_main=side_measure(true,.8f,0.f);
+    obs_source_remove(side);
+    const auto removed_detector=side_measure(false,0,.06f);
+    obs_source_release(side);side=nullptr;
+    const double expected=.06/std::sqrt(2.);
+    const bool detector_ok=detector_picker&&external_detector>0&&external_detector<.65*expected&&
+        silent_main<.0001&&std::abs(removed_detector-expected)<.002;
+    std::printf("AUDIO_RATE_SIDECHAIN active=%g silent_main=%g removed=%g picker=%d pass=%d\n",
+        external_detector,silent_main,removed_detector,detector_picker,detector_ok);
+    ok=ok&&detector_ok;
+    obs_data_set_string(settings,"sidechain_source","");
     // Constant full-wet limiter ceiling while the control writer floods
     // unrelated controls. Every output sample must remain limited.
     obs_data_set_int(settings,"mode",4);obs_data_set_double(settings,"threshold",-20);
