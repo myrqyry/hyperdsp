@@ -4,7 +4,13 @@ Add a **HyperDSP Sequencer** audio source for instruments, patterns,
 piano roll, integrated sampler and live mixer. Add a separate
 **HyperDSP Song Composer** audio source for song arrangement.
 Open either source's OBS Properties directly; on the supported
-Qt frontend the rich editor is embedded in that native window.
+Qt frontend the rich editor is embedded in that native window via an
+event-driven `QApplication` event filter (`PropertyWatcher`, replacing
+the former 150 ms `topLevelWidgets()` polling timer).
+Native OBS transport hotkeys are registered for Play/Pause
+(`hyperdsp_composer_play_pause`), Stop (`hyperdsp_composer_stop`), and
+Restart (`hyperdsp_composer_restart`), persisted in `save`/`load` and
+unregistered on `destroy`.
 Neither source replaces MIDI Instrument / Chip Lab. The playback
 core and source actions also work without the Qt frontend.
 

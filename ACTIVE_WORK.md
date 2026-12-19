@@ -1,3 +1,13 @@
+## Local implementation batches on `main` (unpushed, 2026-12-19)
+
+Three local commits are on `main` ahead of push/wiki publication:
+
+- **`de84193`**: soft bypass (`E-02`), live CLAP/LV2 external parameter patching (`E-04`), incremental SoundPad loading (`E-08`), per-callback `obs_get_audio_info()` removal (`E-21`), 16-sample SVF control decimation (`E-22`), `HYPERDSP_CLAP_MAIN_OWNER` (`E-41`), native OBS hotkeys (`E-66`), and demand-driven per-node CPU `µs` profiler (`E-81`). Full CTest 133/134 (standalone `chip-obs` rerun 1/1).
+- **`fa90532`**: lock-free audio-rate sidechain bus (`E-01`), bypassed-rack topology edits with `bypass_racks` remapping (`E-05`), and event-driven `PropertyWatcher` dialog hook (`E-31`). Targeted CTest 23/23.
+- **`6e6f04c`**: `Vocoder`, `RetroSpace`, `Convolution`, `Faust`, and `Csound` wired into `PreparedGraph` (`E-47`) in both `hyperdsp` and `verify-graph` (`libfaust.so.2` and `libcsound64.so` loaded dynamically at runtime via `dlopen`). Targeted CTest 21/21 + `effect-builder` 4/4.
+
+---
+
 ## Hosted inventory and package reconciliation (2026-12-15)
 
 Run 49479552965 at 0b0cd08 passed exact inventory preflight on all eight

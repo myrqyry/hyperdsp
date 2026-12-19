@@ -243,9 +243,17 @@ LADSPA has no universal latency reporting. Plugins are still validated
 and instantiated during preparation, so bypass does not guarantee
 unavailable plugins can load or eliminate all plugin resource usage.
 A bypassed parent takes precedence over bypassed child racks.
-Topology edits and ungrouping an active bypass are guarded until enabled;
-parameter edits, collapse, rename, undo/redo and preset persistence remain
-available. Invalid bypass candidates cannot replace the accepted graph.
+`eraseNode`, `splice`, and `insertRack` automatically remap `bypass_racks`
+node indices (dropping empty or invalid entries), so topology edits remain
+available when a rack is bypassed. Parameter edits, collapse, rename,
+undo/redo, and preset persistence also remain available. Invalid bypass
+candidates cannot replace the accepted graph.
+
+Individual nodes expose a **Bypass** checkbox in the inspector bound directly
+to `"bypass"` in `GraphSpec`; toggling it live-patches through
+`prepare_parameter_patch` with a smooth ~10 ms crossfade without rebuilding
+the graph. The **Monitor** panel displays per-node CPU `µs` readouts for all
+non-bypassed nodes.
 
 Rack bypass verification: 12 distinct focused tests passed (10 initial and four follow-up, two overlapping after rebuild). Core verified exact cancellation against a parallel dry reference with 1,024 samples of rack latency and signed input. Actual CLAP OBS capture measured dry RMS 0.282843, retained dry 0.282843 after malformed bypass, restored wet 0.212132. Qt bypass toggle/undo/redo and preview, imported bypass membership, presets, native and LADSPA graph regressions passed. Full-suite and platform qualification remain pending.
 

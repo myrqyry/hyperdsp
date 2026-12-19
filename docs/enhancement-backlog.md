@@ -28,3 +28,11 @@ Source: user-supplied 100-candidate HyperDSP enhancement report (December 11, 20
 | E-01 | External audio carrier for Vocoder | Bounded PCM tap, safe lifecycle, explicit format/underrun policy and own-parent rejection. |
 
 Remaining 90 candidates are exploratory; the user-supplied catalog is the reference for their scope. No automatic publication, installation, or expansion into unranked work.
+
+## Local implementation checkpoints (unpushed, 2026-12-19)
+
+The commits below use a separate local batch ID numbering from the December 11 table above:
+
+- **`de84193`**: per-node soft bypass with ~10 ms crossfade and Effect Builder checkbox (`E-02`), live CLAP/LV2 continuous parameter patching (`E-04`), incremental Sound Pad loading (`E-08`), per-callback `obs_get_audio_info()` removal (`E-21`), 16-sample SVF control-rate decimation in `NativeFilter` and `Formant` (`E-22`), `HYPERDSP_CLAP_MAIN_OWNER` wiring (`E-41`), native OBS hotkeys for Graph, Sound Pad, and Sequencer/Composer (`E-66`), and demand-driven per-node CPU `µs` profiler in MonitorPanel (`E-81`).
+- **`fa90532`**: lock-free audio-rate sidechain ring buffer bus wired into `Dynamics` and `DynamicEq` (`E-01`), automatic `bypass_racks` remapping and topology edits with bypassed racks (`E-05`), and event-driven `PropertyWatcher` dialog hook replacing the 150 ms `topLevelWidgets()` timer (`E-31`).
+- **`6e6f04c`**: `Vocoder`, `RetroSpace`, `Convolution`, `Faust`, and `Csound` wired into `PreparedGraph` in both `hyperdsp` and `verify-graph` (`E-47`; `libfaust.so.2` and `libcsound64.so` loaded dynamically at runtime via `dlopen`).

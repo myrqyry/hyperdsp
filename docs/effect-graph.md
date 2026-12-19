@@ -311,3 +311,48 @@ are retained when a parent is bypassed. This is a structural Apply,
 not a scalar patch; original native state and settings are retained in
 JSON, not necessarily the running plugin's DSP history. Old readers
 reject the optional field. See the [Builder](effect-builder.md#rack-audio-bypass).
+
+### Per-node soft bypass, live external patching, and profiling
+
+- **Per-node soft bypass:** Nodes accept an optional boolean `"bypass"` field
+  (default `false`, omitted when false). Toggling it dispatches through the
+  lock-free `prepare_parameter_patch` path with a ~10 ms wet/dry crossfade
+  preserving dry pass-through, without rebuilding the graph. Distinct from
+  compile-time/structural `bypass_racks`.
+- **Live CLAP and LV2 parameter patching:** Continuous/numeric parameters on
+  CLAP and LV2 graph nodes can now be patched in place via
+  `prepare_parameter_patch` alongside LADSPA nodes, keeping running instances,
+  state, and latency intact.
+- **Native OBS hotkeys:** `HyperDSP Graph` registers three source hotkeys
+  (`hyperdsp_graph_recall_a`, `hyperdsp_graph_recall_b`,
+  `hyperdsp_graph_toggle_ab`) persisted in OBS `save`/`load` and unregistered
+  on `destroy`.
+- **Per-node CPU profiling:** Demand-driven per-node `µs` timing is published
+  via node telemetry and displayed for all non-bypassed nodes in the Effect
+  Builder Monitor panel.
+
+### Extended node support (`PreparedGraph`)
+
+`PreparedGraph` now supports five additional engines in both `hyperdsp` and
+`verify-graph`:
+
+- **Vocoder** (`native:hyperdsp_vocoder_filter:1`): header-only, discrete
+  `bands`/`carrier`/`pitch_mode` plus continuous `vocoder_parameters`, bound
+  directly to `Vocoder::apply(VocoderConfig::prepare(...))`.
+- **Retro Space** (`native:hyperdsp_retro_space_filter:1`): mono/stereo only,
+  all 12 integer controls plus continuous sends/mix/trims, reports exact engine
+  latency.
+- **Convolution** (`native:hyperdsp_convolution_filter:1`): prepares a
+  deterministic synthetic room IR from `decay_ms`, `predelay_ms`, and `damping`,
+  with live-patched `mix`/`gain`.
+- **Faust** (`faust:<path>`) and **Csound** (`csound:<path>`): read bounded
+  `.dsp`/`.csd` files (≤ 256 KiB), bind controls for live parameter patching,
+  and report Csound engine latency. Compiled in behind
+  `HYPERDSP_FAUST_GRAPH`/`HYPERDSP_CSOUND_GRAPH`; actual execution loads
+  `libfaust.so.2` and `libcsound64.so` dynamically at runtime via `dlopen`.
+
+Control-rate coefficient decimation (16-sample quantum matching
+`port_control_quantum = 16`) is active in `NativeFilter` and `Formant` during
+ramps/modulation while preserving immediate discrete/rate updates. Per-callback
+`obs_get_audio_info()` lookups have been removed in favor of cached packet
+rate/channels across the standalone filters.
