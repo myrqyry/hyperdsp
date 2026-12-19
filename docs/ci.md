@@ -26,6 +26,43 @@ in a fresh process. Source is exported from HEAD without agent guidance and work
 
 ## Current qualification
 
+### Hosted matrix repair (2026-12-19)
+
+[Run 50498722632](https://github.com/myrqyry/hyperdsp/actions/runs/50498722632)
+at e34b715 passed Linux x86-64 / OBS 32.2.0. Linux / OBS 33.0.3 failed
+Surround; Windows produced two discovery timeouts and two Builder failures;
+the macOS legs had source/playback and Opus failures, with an additional
+LADSPA contention failure on macOS Apple Silicon / OBS 33.0.3.
+
+- GCC 15.2, Release, x86-64-v3 reproduced the exact 184 Surround
+  sample mismatches (max error 5.96046447754e-08). The isolated render
+  kernel with contraction disabled passed the unchanged exact comparison
+  and all three native routed OBS cases.
+- A forced 45 ms delay in the real Sound Pad output callback truncated
+  a looping voice before the pacing fix. Short stalls now re-anchor
+  Sound Pad, MIDI Instrument and Composer without stopping active audio;
+  a forced 140 ms delay still cuts the Sound Pad voice. The local
+  native Composer, Keyboard, Bass and Chip tests passed.
+- Opus synthetic producers retain the nominal per-block cadence instead
+  of compressing the next interval after a scheduler delay. The
+  deliberate overrun and exact PCM comparison still run. All nine
+  local Opus tests passed, including strict missed/dropped checks.
+- Windows discovery children inherit non-interactive error handling.
+  Builder fixtures construct nested JSON arrays explicitly and use a
+  truly absolute native test path. The discovery and Builder tests pass
+  locally on Linux; the Windows-specific branches need hosted verification.
+
+- The throttled LADSPA replacement fixture reached 360,000 of 480,000
+  samples with zero PCM errors before the old batch deadline. A local
+  150 ms writer-throttle stress case reproduced the early stop. The
+  replacement fixture allows a slow batch only while the writer makes
+  progress, retains hard progress and total deadlines, and still requires
+  all updates and all 480,000 matching samples. The same stress case passed.
+
+The focused local Linux OBS 32.2.0 run passed 25/25 configured cases.
+No new hosted run, publication, or live OBS install is implied by this
+checkpoint.
+
 ### Hosted inventory and package checkpoint (2026-12-15)
 
 [Run 49479552965](https://github.com/myrqyry/hyperdsp/actions/runs/49479552965)
