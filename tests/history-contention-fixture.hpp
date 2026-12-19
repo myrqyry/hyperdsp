@@ -70,12 +70,33 @@ inline bool verify(obs_source_t* source,const char* id,obs_data_t* settings,cons
             });
             progress=latency_contention::wait_for_updates(completed,1);
         }
+        // The replacement fixture intentionally throttles the writer and
+        // reopens native libraries. Require the same number of completed
+        // updates, but distinguish a slow batch from a stalled writer.
+        auto wait_for_batch=[&](unsigned target){
+            if(!writer_pause_ms)return latency_contention::wait_for_updates(completed,target);
+            using Clock=std::chrono::steady_clock;
+            const auto deadline=Clock::now()+std::chrono::seconds(8);
+            auto last_progress=Clock::now();
+            auto observed=completed.load(std::memory_order_acquire);
+            while(observed<target){
+                const auto now=Clock::now();
+                if(now>=deadline||now-last_progress>=std::chrono::seconds(2))return false;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                auto current=completed.load(std::memory_order_acquire);
+                if(current!=observed){observed=current;last_progress=Clock::now();}
+            }
+            return true;
+        };
         std::array<float,frames> l{},r{};auto start=os_gettime_ns();
         for(unsigned k=0;progress&&k<blocks;++k){
             if(concurrent&&k&&k%(blocks/4)==0){
                 const unsigned target=completed.load()+((replacement_label&&k==3*blocks/4)?16:4);
-                progress=latency_contention::wait_for_updates(completed,target);
-                if(!progress)break;
+                progress=wait_for_batch(target);
+                if(!progress){
+                    std::fprintf(stderr,"HISTORY_WRITER_TIMEOUT block=%u target=%u observed=%u\n",k,target,completed.load());
+                    break;
+                }
             }
             for(unsigned j=0;j<frames;++j){
                 l[j]=k%40<10?latency_contention::sample(uint64_t(k)*frames+j):0;r[j]=-.4f*l[j];

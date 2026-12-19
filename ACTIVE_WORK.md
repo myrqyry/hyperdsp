@@ -1,3 +1,15 @@
+## Hosted failures repair follow-up (2026-12-19)
+
+The Linux GCC 15.2 Surround failure and short native playback stall
+were reproduced and repaired. The exact Surround test, sustained audio
+and long-stall policy remain verified; Opus fixture pacing and Windows
+scanner/Builder portability are checkpointed. See [CI evidence](docs/ci.md#hosted-matrix-repair-2026-12-19).
+The repair commits are local above two unrelated unpushed commits
+(6e6f04c, 92420de). Keep the unrelated commits out of any narrow hosted
+validation branch unless their inclusion is separately intended.
+
+---
+
 ## Local implementation batches on `main` (unpushed, 2026-12-19)
 
 Three local commits are on `main` ahead of push/wiki publication:
