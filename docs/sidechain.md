@@ -53,7 +53,23 @@ ducking, a live input meter and per-route measured contribution,
 and visual modulation cables to individual graph nodes remain follow-up
 opportunities.
 
-## Example: voice-controlled ducking
+## External detector input
+
+**HyperDSP Dynamics** and **HyperDSP Dynamic EQ** offer a separate
+**Sidechain audio source** control in their standalone OBS properties.
+Add the effect to the source whose sound should change, then select
+the OBS audio input whose signal should drive the detector. For example,
+on a music source choose Compressor in Dynamics and select your mic as
+the detector. Only the music is processed; the mic is not mixed into it.
+
+The detector reads audio samples rather than a single peak for the
+block. An empty selector or an empty sidechain buffer uses the main input
+for that processing chunk. The sidechain crosses between OBS sources using
+a bounded sample queue; it does not guarantee sample alignment. Graph nodes
+do not expose this source selector. Their **Sidechain audio peak**
+modulation routes remain separate.
+
+## Example: voice-controlled ducking with peak modulation
 
 1. Add HyperDSP Dynamics to the music source. Select Compressor; set its
    threshold to 0 dB so ordinary sub-unity music is uncompressed.
