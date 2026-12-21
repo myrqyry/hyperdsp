@@ -78,6 +78,14 @@ int main(){
         const float scGain=scEq.dynamic_gain_db();
         ok=ok&&scGain<-8.f;
         std::printf("DYNAMIC_EQ_SIDECHAIN gain_db=%g pass=%d\n",scGain,scGain<-8.f);
+        // Zero-filled sidechain (e.g. muted/stale/underrun) must detect silence, not fall back to main input.
+        scEq.reset(48000,scs);
+        mainSig=scSig;std::fill(scSig.begin(),scSig.end(),0.f);
+        scEq.process(sp,1,unsigned(mainSig.size()),scSig.data(),unsigned(scSig.size()));
+        const float silentScGain=scEq.dynamic_gain_db();
+        const bool silentScOk=std::abs(silentScGain)<1e-6f;
+        ok=ok&&silentScOk;
+        std::printf("DYNAMIC_EQ_SIDECHAIN_SILENT gain_db=%g pass=%d\n",silentScGain,silentScOk);
     }
     std::printf("DYNAMIC_EQ_PASS=%d\n",ok);return ok?0:1;
 }

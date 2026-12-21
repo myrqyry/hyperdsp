@@ -13,8 +13,8 @@ def default_roots():
     home = Path.home()
     if sys.platform == "win32":
         roots = [
-            Path(os.environ.get("COMMONPROGRAMFILES", "C:/Program Files/Common Files")) / "CLAP",
-            Path(os.environ.get("LOCALAPPDATA", home / "AppData/Local")) / "Programs/Common/CLAP",
+            Path(os.environ.get("COMMONPROGRAMFILES") or "C:/Program Files/Common Files") / "CLAP",
+            Path(os.environ.get("LOCALAPPDATA") or home / "AppData/Local") / "Programs/Common/CLAP",
         ]
     elif sys.platform == "darwin":
         roots = [home / "Library/Audio/Plug-Ins/CLAP", Path("/Library/Audio/Plug-Ins/CLAP")]
@@ -27,11 +27,11 @@ def default_roots():
 def default_catalog():
     home = Path.home()
     if sys.platform == "win32":
-        config = Path(os.environ.get("APPDATA", home / "AppData/Roaming")) / "obs-studio"
+        config = Path(os.environ.get("APPDATA") or home / "AppData/Roaming") / "obs-studio"
     elif sys.platform == "darwin":
         config = home / "Library/Application Support/obs-studio"
     else:
-        config = Path(os.environ.get("XDG_CONFIG_HOME", home / ".config")) / "obs-studio"
+        config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "obs-studio"
     return config / "plugin_config/hyperdsp/clap-catalog.json"
 
 

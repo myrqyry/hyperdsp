@@ -25,18 +25,18 @@ def category(name):
 def default_catalog():
     home = Path.home()
     if sys.platform == "win32":
-        config = Path(os.environ.get("APPDATA", home / "AppData/Roaming")) / "obs-studio"
+        config = Path(os.environ.get("APPDATA") or home / "AppData/Roaming") / "obs-studio"
     elif sys.platform == "darwin":
         config = home / "Library/Application Support/obs-studio"
     else:
-        config = Path(os.environ.get("XDG_CONFIG_HOME", home / ".config")) / "obs-studio"
+        config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "obs-studio"
     return config / "plugin_config/hyperdsp/ladspa-catalog.json"
 
 def default_roots():
     home = Path.home()
     if sys.platform == "win32":
-        return [Path(os.environ.get("LOCALAPPDATA", home / "AppData/Local")) / "LADSPA",
-                Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "LADSPA"]
+        return [Path(os.environ.get("LOCALAPPDATA") or home / "AppData/Local") / "LADSPA",
+                Path(os.environ.get("ProgramFiles") or "C:/Program Files") / "LADSPA"]
     if sys.platform == "darwin":
         return [home / "Library/Audio/Plug-Ins/LADSPA", Path("/Library/Audio/Plug-Ins/LADSPA"),
                 Path("/opt/homebrew/lib/ladspa"), Path("/usr/local/lib/ladspa")]
@@ -135,10 +135,16 @@ def main():
         return 1
     effects.sort(key=lambda e: (e["name"].casefold(), e["path"], e["label"]))
     args.output.parent.mkdir(parents=True,exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w",dir=args.output.parent,delete=False) as f:
-        json.dump(dict(schema=1,effects=effects,failed=failed),f,ensure_ascii=True)
-        temp=f.name
-    os.replace(temp,args.output)
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=args.output.parent, delete=False) as f:
+            temp = f.name
+            json.dump(dict(schema=1, effects=effects, failed=failed), f, ensure_ascii=True)
+        os.replace(temp, args.output)
+        temp = None
+    finally:
+        if temp is not None:
+            Path(temp).unlink(missing_ok=True)
     print(f"{len(effects)} compatible descriptors from {len(paths)} libraries; {len(failed)} probes failed/skipped; {args.output}")
 if __name__ == "__main__":
     sys.exit(main())

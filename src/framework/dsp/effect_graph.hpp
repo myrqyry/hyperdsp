@@ -279,8 +279,8 @@ private:
         LinearRamp bypass_wet;
         unsigned bypass_ramp=480;
         std::vector<Edge> inputs;
-        std::vector<float> audio,dry;
-        unsigned latency=0;
+        std::vector<float> audio,dry,dry_history;
+        unsigned latency=0,own_latency=0,dry_pos=0;
     };
     std::vector<Node> nodes_;
     std::vector<TimeEffect*> tempo_nodes_; // immutable after preparation, audio-owned engines
@@ -439,10 +439,10 @@ private:
             else if constexpr(std::is_same_v<S,SpaceSettings>)return patch_fields(base,S{},space_parameters,before,after);
             else if constexpr(std::is_same_v<S,FormantSettings>)return patch_fields(base,S{},formant_parameters,before,after);
             else if constexpr(std::is_same_v<S,MicSettings>)return patch_fields(base,S{},mic_parameters,before,after);
-            else if constexpr(std::is_same_v<S,VocoderSettings>)return patch_fields(base,base,vocoder_parameters,before,after);
+            else if constexpr(std::is_same_v<S,VocoderSettings>)return patch_fields(base,S{},vocoder_parameters,before,after);
             else if constexpr(std::is_same_v<S,ConvolutionGraphSettings>)return patch_fields(base,S{},convolution_parameters,before,after);
 #ifdef HYPERDSP_RETRO_SPACE_GRAPH
-            else if constexpr(std::is_same_v<S,RetroSpaceSettings>)return patch_fields(base,base,retro_space_parameters,before,after);
+            else if constexpr(std::is_same_v<S,RetroSpaceSettings>)return patch_fields(base,S{},retro_space_parameters,before,after);
 #endif
             else if constexpr(std::is_same_v<S,TimeSettings>){
                 S defaults{};const auto mode=int(base.mode);
@@ -1139,12 +1139,14 @@ public:
                 // LADSPA has no universal latency contract. Do not invent latency.
             }else return fail("Unsupported graph effect: "+spec.effect);
             n.latency=input_latency+own_latency;
+            n.own_latency=own_latency;
             n.bypass_ramp=std::max(1u,rate/100);
             n.soft_bypass=spec.bypass;
             n.parameters.bypass=spec.bypass;
             n.bypass_wet.reset(spec.bypass?0.f:1.f);
             n.audio.resize(size_t(channels)*chunk);
             n.dry.resize(size_t(channels)*chunk);
+            if(own_latency)n.dry_history.assign(size_t(own_latency)*channels,0.f);
             for(auto& e:spec.inputs){
                 unsigned delay=input_latency-(e.source<0?0:g->nodes_[e.source].latency);
                 Edge edge{e.source,float(e.weight),delay,{}};
@@ -1283,8 +1285,23 @@ public:
                 for(unsigned c=0;c<channels;++c)ptr[c]=node.audio.data()+c*chunk;
                 const bool settled_bypass=node.soft_bypass&&node.bypass_wet.current()==0.f;
                 const bool needs_fade=!settled_bypass&&(node.soft_bypass||node.bypass_wet.current()!=1.f);
-                if(!node.bypassed&&!settled_bypass){
-                    if(needs_fade)for(unsigned c=0;c<channels;++c)
+                if(!node.bypassed&&node.own_latency){
+                    for(unsigned c=0;c<channels;++c){
+                        float* hist=node.dry_history.data()+c*node.own_latency;
+                        for(unsigned j=0;j<size;++j){
+                            const unsigned idx=(node.dry_pos+j)%node.own_latency;
+                            const float x=node.audio[c*chunk+j];
+                            node.dry[c*chunk+j]=hist[idx];
+                            hist[idx]=x;
+                        }
+                    }
+                    node.dry_pos=(node.dry_pos+size)%node.own_latency;
+                }
+                if(!node.bypassed&&settled_bypass&&node.own_latency){
+                    for(unsigned c=0;c<channels;++c)
+                        std::copy_n(node.dry.data()+c*chunk,size,node.audio.data()+c*chunk);
+                }else if(!node.bypassed&&!settled_bypass){
+                    if(needs_fade&&!node.own_latency)for(unsigned c=0;c<channels;++c)
                         std::copy_n(node.audio.data()+c*chunk,size,node.dry.data()+c*chunk);
                     if(profile_){
                         const auto t0=std::chrono::steady_clock::now();

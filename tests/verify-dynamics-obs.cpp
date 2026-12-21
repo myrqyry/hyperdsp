@@ -224,6 +224,24 @@ int main(int argc,char**argv){
         external_detector,silent_main,removed_detector,detector_picker,detector_ok);
     ok=ok&&detector_ok;
     obs_data_set_string(settings,"sidechain_source","");
+    // B1: Missing saved sidechain UUID stays visible in properties list.
+    {
+        obs_data_set_string(settings,"sidechain_source","missing-uuid-1234");
+        obs_source_update(filter,settings);
+        auto* mp=obs_source_properties(filter);
+        auto* ml=mp?obs_properties_get(mp,"sidechain_source"):nullptr;
+        bool missing_ok=false;
+        if(ml)for(size_t i=0;i<obs_property_list_item_count(ml);++i){
+            const char* val=obs_property_list_item_string(ml,i);
+            const char* lbl=obs_property_list_item_name(ml,i);
+            if(val&&lbl&&std::string(val)=="missing-uuid-1234"&&std::string(lbl)=="Unavailable saved audio source")
+                missing_ok=true;
+        }
+        if(mp)obs_properties_destroy(mp);
+        std::printf("DYNAMICS_MISSING_SIDECHAIN_PROP pass=%d\n",missing_ok);
+        ok=ok&&missing_ok;
+        obs_data_set_string(settings,"sidechain_source","");
+    }
     // Constant full-wet limiter ceiling while the control writer floods
     // unrelated controls. Every output sample must remain limited.
     obs_data_set_int(settings,"mode",4);obs_data_set_double(settings,"threshold",-20);

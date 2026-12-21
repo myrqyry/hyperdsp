@@ -67,6 +67,14 @@ int main(){
         const float scGr=scd.gain_reduction_db();
         ok=ok&&scGr>10.f;
         std::printf("DYNAMICS_SIDECHAIN gr_db=%g pass=%d\n",scGr,scGr>10.f);
+        // Zero-filled sidechain (e.g. muted/stale/underrun) must detect silence, not fall back to main input.
+        scd.reset(48000,scs);
+        mainL.fill(0.8f);mainR.fill(0.8f);scBuf.fill(0.f);
+        scd.process(sp,2,4800,scBuf.data(),4800);
+        const float silentScGr=scd.gain_reduction_db();
+        const bool silentScOk=silentScGr==0.f;
+        ok=ok&&silentScOk;
+        std::printf("DYNAMICS_SIDECHAIN_SILENT gr_db=%g pass=%d\n",silentScGr,silentScOk);
     }
     std::printf("DYNAMICS_GATE open=%g hysteresis=%g hold=%g closed=%g\n",opened,hysteresis,held,closed);
     std::printf("DYNAMICS_CORE comp=%g quiet=%g exp=%g gate=%g external=%g pass=%d\n",comp,quiet,exp,gate,external,ok);

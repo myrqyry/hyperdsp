@@ -119,7 +119,7 @@ def details(info):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--probe", type=Path, default=Path(__file__).with_name("hyperdsp-lv2-probe"))
-    parser.add_argument("--output", type=Path, default=Path(os.environ.get("XDG_CONFIG_HOME", Path.home()/".config"))/"obs-studio/plugin_config/hyperdsp/lv2-catalog.json")
+    parser.add_argument("--output", type=Path, default=Path(os.environ.get("XDG_CONFIG_HOME") or Path.home()/".config")/"obs-studio/plugin_config/hyperdsp/lv2-catalog.json")
     parser.add_argument("paths", type=Path, nargs="*")
     args = parser.parse_args()
     try:

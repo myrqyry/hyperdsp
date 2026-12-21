@@ -8,6 +8,7 @@ using namespace hyperdsp;
 struct Source{
     RealtimeSettings<DynamicEqSettings> parameters;
     DynamicEq engine;FilterTelemetry telemetry;
+    obs_source_t* source=nullptr;
     unsigned rate=0,channels=0;uint64_t generation=0;
 };
 void defaults(obs_data_t* s){
@@ -29,7 +30,7 @@ void update(void* ptr,obs_data_t* s){
     }
     catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP DynamicEq] Settings preparation failed: %s",e.what());}
 }
-void* create(obs_data_t* s,obs_source_t* source){auto f=std::make_unique<Source>();f->telemetry.attach(source);update(f.get(),s);return f.release();}
+void* create(obs_data_t* s,obs_source_t* source){auto f=std::make_unique<Source>();f->source=source;f->telemetry.attach(source);update(f.get(),s);return f.release();}
 void destroy(void* p){delete static_cast<Source*>(p);}
 const char* name(void*){return "HyperDSP Dynamic EQ";}
 obs_properties_t* properties(void* ptr){
@@ -38,7 +39,12 @@ obs_properties_t* properties(void* ptr){
     add_native_modes(mode,dynamic_eq_modes);
     for(auto& parameter:dynamic_eq_parameters)obs_parameters::add(p,parameter);
     auto* sc=obs_properties_add_list(p,"sidechain_source","Sidechain audio source",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);
-    audio_source_choices(sc,nullptr);
+    auto* f=static_cast<Source*>(ptr);
+    if(f&&f->source){
+        auto* settings=obs_source_get_settings(f->source);
+        audio_source_choices(sc,settings?obs_data_get_string(settings,"sidechain_source"):nullptr);
+        if(settings)obs_data_release(settings);
+    }else audio_source_choices(sc,nullptr);
     obs_property_set_long_description(sc,"Optional audio-rate sidechain detector input. Empty uses the main input signal.");
     obs_properties_add_text(p,"notice","Frequency-selective linked peak detector. Negative dynamic gain cuts loud bands; positive gain boosts them. Set center near 5–8 kHz for de-essing. No lookahead or peak limiter.",OBS_TEXT_INFO);
     if(ptr)static_cast<Source*>(ptr)->telemetry.add_button(p);
@@ -63,9 +69,10 @@ obs_audio_data* process(void* ptr,obs_audio_data* a){
         while(pos<a->frames){
             const unsigned n=std::min(512u,a->frames-pos);
             const unsigned got=state->external.read_sidechain(sc,n);
+            if(got<n)std::fill(sc+got,sc+n,0.f);
             std::array<float*,MAX_AUDIO_CHANNELS> slice{};
             for(unsigned c=0;c<f->channels;++c)if(p[c])slice[c]=p[c]+pos;
-            f->engine.process(slice.data(),f->channels,n,got?sc:nullptr,got);
+            f->engine.process(slice.data(),f->channels,n,sc,n);
             pos+=n;
         }
     }else f->engine.process(p.data(),f->channels,a->frames);

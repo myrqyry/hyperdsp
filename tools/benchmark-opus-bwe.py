@@ -38,6 +38,8 @@ def score(ref, out, lag):
     freq=np.fft.rfftfreq(1920,1/48000)
     # Speech-active frames only; relative spectral floor -80 dB.
     active=a.sum(axis=1)>a.sum(axis=1).max()*1e-4
+    if not np.any(active):
+        raise RuntimeError("No active speech windows after warmup")
     a,b=a[active],b[active]
     floor=np.maximum(a.max(axis=1,keepdims=True)*1e-8,1e-15)
     high=(freq>=8000)&(freq<=20000)

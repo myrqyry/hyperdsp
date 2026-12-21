@@ -2370,7 +2370,6 @@ void EffectBuilder::inspect(){
         for(int i=0;i<std::min<qsizetype>(nodes.size(),16);++i)if(i==e.value("source").toInt(-3)||acceptsEdge(i,selected_,row))from->addItem(QString::number(i+1)+" · "+effectName(metadata(nodes[i].toObject().value("effect").toString())),i);
         from->setCurrentIndex(from->findData(e.value("source").toInt(-2)));
         auto* weight=new QDoubleSpinBox;weight->setRange(-4,4);weight->setSingleStep(.1);weight->setValue(e.value("weight").toDouble());
-        from->setEnabled(!has_rack_bypass(draft_));weight->setEnabled(!has_rack_bypass(draft_));
         auto change=[this,row,from,weight]{
             if(!topologyEditable())return;
             auto nodes=draft_.value("nodes").toArray();if(selected_<0||selected_>=nodes.size()||from->currentIndex()<0)return;

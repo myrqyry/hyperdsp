@@ -496,6 +496,80 @@ int main(){
     }
 #endif
     ok=ok&&e47_ok;
+    // BUG-1: omitting continuous keys in live parameter patches restores defaults while preserving structural fields.
+    bool bug1_ok=true;
+    {
+        GraphSpec voc_spec{{{"native:hyperdsp_vocoder_filter:1",{{"bands",8},{"wet",0.2}},{{-1,1}}}},0};
+        auto voc_g=PreparedGraph::prepare(voc_spec,48000,2,error);
+        bool voc_ok=bool(voc_g);
+        if(voc_ok){
+            GraphSpec voc_after=voc_spec;
+            voc_after.nodes[0].params={{"bands",8}};
+            PreparedGraph::ParameterSnapshot next{};
+            voc_ok&=PreparedGraph::prepare_parameter_patch(voc_spec,voc_after,voc_g->parameter_snapshot(),next,error,voc_g.get());
+            voc_g->apply_validated_parameters(next);
+            const auto& vs=std::get<VocoderSettings>(voc_g->parameter_snapshot().nodes[0].base);
+            voc_ok&=vs.wet==VocoderSettings{}.wet&&vs.bands==8;
+        }
+        std::printf("BUG1_VOCODER_DEFAULT_PASS=%d\n",voc_ok);
+        bug1_ok&=voc_ok;
+    }
+#ifdef HYPERDSP_RETRO_SPACE_GRAPH
+    {
+        GraphSpec rs_spec{{{"native:hyperdsp_retro_space_filter:1",{{"character",4},{"mix",0.1}},{{-1,1}}}},0};
+        auto rs_g=PreparedGraph::prepare(rs_spec,48000,2,error);
+        bool rs_ok=bool(rs_g);
+        if(rs_ok){
+            GraphSpec rs_after=rs_spec;
+            rs_after.nodes[0].params={{"character",4}};
+            PreparedGraph::ParameterSnapshot next{};
+            rs_ok&=PreparedGraph::prepare_parameter_patch(rs_spec,rs_after,rs_g->parameter_snapshot(),next,error,rs_g.get());
+            rs_g->apply_validated_parameters(next);
+            const auto& rss=std::get<RetroSpaceSettings>(rs_g->parameter_snapshot().nodes[0].base);
+            rs_ok&=rss.mix==RetroSpaceSettings{}.mix&&rss.character==4;
+        }
+        std::printf("BUG1_RETRO_SPACE_DEFAULT_PASS=%d\n",rs_ok);
+        bug1_ok&=rs_ok;
+    }
+#endif
+    ok=ok&&bug1_ok;
+    // Soft bypass latency alignment: a latency-bearing soft-bypassed node keeps exact own_latency dry alignment.
+    bool soft_bypass_lat_ok=true;
+    {
+        GraphSpec sb_spec{{{"native:hyperdsp_color_filter:1",{{"oversample",4},{"drive",12}},{{-1,1}}}},0};
+        sb_spec.nodes[0].bypass=true;
+        auto sb_g=PreparedGraph::prepare(sb_spec,48000,2,error);
+        const unsigned lat=sb_g?sb_g->latency():0;
+        bool lat_ok=bool(sb_g)&&lat>0&&lat<2048;
+        if(lat_ok){
+            const unsigned total=lat+256;
+            std::vector<float> l(total,0.f),r(total,0.f);
+            l[0]=1.f;r[0]=-0.75f;
+            float* p[]={l.data(),r.data()};
+            sb_g->process(p,2,total);
+            bool finite=true;
+            for(unsigned i=0;i<total;++i)finite&=std::isfinite(l[i])&&std::isfinite(r[i]);
+            bool before_zero=true;
+            for(unsigned i=0;i<lat;++i)before_zero&=std::abs(l[i])<1e-6f&&std::abs(r[i])<1e-6f;
+            const bool impulse_aligned=std::abs(l[lat]-1.f)<1e-6f&&std::abs(r[lat]+0.75f)<1e-6f;
+            // Toggle back active and verify crossfade stays finite with no dropouts.
+            GraphSpec sb_on=sb_spec;sb_on.nodes[0].bypass=false;
+            PreparedGraph::ParameterSnapshot next{};
+            bool unpatched=PreparedGraph::prepare_parameter_patch(sb_spec,sb_on,sb_g->parameter_snapshot(),next,error,sb_g.get());
+            sb_g->apply_validated_parameters(next);
+            std::vector<float> fl(512,0.25f),fr(512,0.25f);
+            float* fp[]={fl.data(),fr.data()};
+            sb_g->process(fp,2,512);
+            bool fade_finite=true;
+            for(unsigned i=0;i<512;++i)fade_finite&=std::isfinite(fl[i])&&std::isfinite(fr[i]);
+            lat_ok=finite&&before_zero&&impulse_aligned&&unpatched&&fade_finite;
+            std::printf("SOFT_BYPASS_LATENCY_PASS=%d lat=%u aligned=%d before_zero=%d fade_finite=%d\n",lat_ok,lat,impulse_aligned,before_zero,fade_finite);
+        }else{
+            std::printf("SOFT_BYPASS_LATENCY_PASS=0 lat=%u\n",lat);
+        }
+        soft_bypass_lat_ok&=lat_ok;
+    }
+    ok=ok&&soft_bypass_lat_ok;
     std::printf("GRAPH_CORE cancellation=%g latency=%u pass=%d\n",max_error,g.latency(),ok);
     return ok?0:1;
 }
