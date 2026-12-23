@@ -135,6 +135,45 @@ int main() {
     CHECK(!render_sp0256("AA:1.0:4.0 EH:1.2:4.0 OW:0.9:4.0", Sp0256Options{}, default_pcm, [&] { return ++polls < 4; }, &err));
     CHECK(polls == 4 && default_pcm == saved);
 
+    // Invalid allophone error includes a helpful hint.
+    err.clear();
+    CHECK(!render_sp0256("NO_SUCH_ALLO", Sp0256Options{}, default_pcm, {}, &err));
+    CHECK(err.find("RR EH") != std::string::npos);
+
+    // Chip-specific Sp0256Options: formant shift, bandwidth scale, and noise level.
+    Sp0256Options fs_lo, fs_hi;
+    fs_lo.formant_shift = 0.75;
+    fs_hi.formant_shift = 1.35;
+    std::vector<int16_t> p_fl, p_fh;
+    CHECK(render_sp0256("AA:1.0:2.0 IY:1.0:2.0", fs_lo, p_fl, {}, &err));
+    CHECK(render_sp0256("AA:1.0:2.0 IY:1.0:2.0", fs_hi, p_fh, {}, &err));
+    CHECK(p_fl.size() == p_fh.size() && p_fl != p_fh);
+
+    Sp0256Options bw_lo, bw_hi;
+    bw_lo.bandwidth_scale = 0.5;
+    bw_hi.bandwidth_scale = 2.0;
+    std::vector<int16_t> p_bl, p_bh;
+    CHECK(render_sp0256("AA:1.0:2.0 SS:1.0:1.5", bw_lo, p_bl, {}, &err));
+    CHECK(render_sp0256("AA:1.0:2.0 SS:1.0:1.5", bw_hi, p_bh, {}, &err));
+    CHECK(p_bl.size() == p_bh.size() && p_bl != p_bh);
+
+    Sp0256Options nl_lo, nl_hi;
+    nl_lo.noise_level = 0.25;
+    nl_hi.noise_level = 2.0;
+    std::vector<int16_t> p_nl, p_nh;
+    CHECK(render_sp0256("SS:1.0:2.0 AA:1.0:2.0", nl_lo, p_nl, {}, &err));
+    CHECK(render_sp0256("SS:1.0:2.0 AA:1.0:2.0", nl_hi, p_nh, {}, &err));
+    CHECK(p_nl.size() == p_nh.size() && p_nl != p_nh);
+
+    // Out-of-range new options reject without mutating output.
+    Sp0256Options bad_sp;
+    bad_sp.formant_shift = 2.0;
+    CHECK(!render_sp0256("AA", bad_sp, default_pcm, {}, &err) && default_pcm == saved);
+    bad_sp = {}; bad_sp.bandwidth_scale = 0.1;
+    CHECK(!render_sp0256("AA", bad_sp, default_pcm, {}, &err) && default_pcm == saved);
+    bad_sp = {}; bad_sp.noise_level = 3.0;
+    CHECK(!render_sp0256("AA", bad_sp, default_pcm, {}, &err) && default_pcm == saved);
+
     std::printf("RETRO_SP0256_PASS rate=%u default_samples=%zu peak=%d voiced_rms=%.3f unvoiced_rms=%.3f\n",
                 sp0256_rate, default_pcm.size(), int(peak), rms(voiced, 300, 2000), rms(unvoiced, 300, 1700));
     return 0;

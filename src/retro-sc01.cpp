@@ -216,6 +216,18 @@ bool validate_options(const Sc01Options& opts, std::string* error) {
         set_error(error, "SC-01 default inflection must be 0-3");
         return false;
     }
+    if (!std::isfinite(opts.formant_shift) || opts.formant_shift < 0.75 || opts.formant_shift > 1.35) {
+        set_error(error, "SC-01 formant_shift out of range (0.75-1.35)");
+        return false;
+    }
+    if (!std::isfinite(opts.smooth) || opts.smooth < 0.25 || opts.smooth > 2.5) {
+        set_error(error, "SC-01 smooth out of range (0.25-2.5)");
+        return false;
+    }
+    if (!std::isfinite(opts.inflection_depth) || opts.inflection_depth < 0.0 || opts.inflection_depth > 2.0) {
+        set_error(error, "SC-01 inflection_depth out of range (0.0-2.0)");
+        return false;
+    }
     return true;
 }
 
@@ -326,7 +338,7 @@ bool parse_sc01_script(std::string_view script,
             const std::string uname = uppercase(part_tok);
             unsigned p_idx = 0;
             if (!find_phoneme(uname, p_idx)) {
-                set_error(error, "Line " + std::to_string(line_no) + ": unknown phoneme '" + uname + "'");
+                set_error(error, "Line " + std::to_string(line_no) + ": unknown phoneme '" + uname + "' (try e.g. HH:1 EH:2 L:1 OW:2 PA1; vowels AA-UW, nasals M/N/NG, fricatives F-HH, stops P-G, CH/JH, L/R/W/Y, PA0-PA2/SIL)");
                 return false;
             }
 
@@ -403,31 +415,37 @@ bool render_sc01_cues(const std::vector<Sc01Cue>& cues,
         }
     }
 
-    // Gentle formant shift inspired by analog RC clock scaling (clamped safely).
-    const double formant_shift = std::clamp(0.85 + 0.15 * options.rate, 0.85, 1.25);
+    // Gentle formant shift inspired by analog RC clock scaling, scaled by user formant_shift.
+    const double base_shift = std::clamp(0.85 + 0.15 * options.rate, 0.85, 1.25);
+    const double formant_shift = base_shift * options.formant_shift;
 
     // 4-formant analog-modeled cascade filter bank + nasal anti-res/pole shaping.
     Resonator f1, f2, f3, f4, rnp;
     AntiResonator rnz;
-    rnz.set(270.0 * formant_shift, 120.0);
-    rnp.set(250.0 * formant_shift, 85.0);
+    rnz.set(std::min(270.0 * formant_shift, nyquist_hz - 200.0), 120.0);
+    rnp.set(std::min(250.0 * formant_shift, nyquist_hz - 200.0), 85.0);
+
+    auto inflection_ratio = [&](int infl) {
+        if (options.inflection_depth == 1.0) return kInflectionRatio[infl];
+        return std::max(0.5, 1.0 + (kInflectionRatio[infl] - 1.0) * options.inflection_depth);
+    };
 
     // Analog RC transition smoothing state.
     const PhonemeDef& first = kPhonemes[cues.front().phoneme_index];
-    double s_f1 = first.f1 * formant_shift, s_b1 = first.b1;
-    double s_f2 = first.f2 * formant_shift, s_b2 = first.b2;
-    double s_f3 = first.f3 * formant_shift, s_b3 = first.b3;
-    double s_f4 = first.f4 * formant_shift, s_b4 = first.b4;
+    double s_f1 = std::min(first.f1 * formant_shift, nyquist_hz - 200.0), s_b1 = first.b1;
+    double s_f2 = std::min(first.f2 * formant_shift, nyquist_hz - 200.0), s_b2 = first.b2;
+    double s_f3 = std::min(first.f3 * formant_shift, nyquist_hz - 200.0), s_b3 = first.b3;
+    double s_f4 = std::min(first.f4 * formant_shift, nyquist_hz - 120.0), s_b4 = first.b4;
     double s_voice = first.is_pause ? 0.0 : first.voice_amp;
     double s_noise = first.is_pause ? 0.0 : first.noise_amp;
     double s_asp = first.is_pause ? 0.0 : first.asp_amp;
     double s_nasal = first.is_pause ? 0.0 : first.nasal_amp;
-    double s_f0 = options.base_pitch_hz * kInflectionRatio[cues.front().inflection];
+    double s_f0 = options.base_pitch_hz * inflection_ratio(cues.front().inflection);
 
     // RC smoothing coefficients per sample at 10 kHz.
-    const double alpha_formant = 1.0 - std::exp(-sample_period / 0.018); // ~18 ms glide
-    const double alpha_amp     = 1.0 - std::exp(-sample_period / 0.008); // ~8 ms envelope
-    const double alpha_pitch   = 1.0 - std::exp(-sample_period / 0.022); // ~22 ms inflection step
+    const double alpha_formant = 1.0 - std::exp(-sample_period / (0.018 * options.smooth)); // ~18 ms glide
+    const double alpha_amp     = 1.0 - std::exp(-sample_period / (0.008 * options.smooth)); // ~8 ms envelope
+    const double alpha_pitch   = 1.0 - std::exp(-sample_period / (0.022 * options.smooth)); // ~22 ms inflection step
 
     // Clocked pseudo-random noise LFSR (SC-01-inspired shift register feel).
     uint32_t lfsr = 0x5c01a37du;
@@ -452,7 +470,7 @@ bool render_sc01_cues(const std::vector<Sc01Cue>& cues,
         if (end_sample <= samples.size()) continue;
 
         const size_t count = end_sample - samples.size();
-        const double target_f0 = options.base_pitch_hz * kInflectionRatio[cue.inflection];
+        const double target_f0 = options.base_pitch_hz * inflection_ratio(cue.inflection);
         const double tf1 = std::min(ph.f1 * formant_shift, nyquist_hz - 200.0);
         const double tf2 = std::min(ph.f2 * formant_shift, nyquist_hz - 200.0);
         const double tf3 = std::min(ph.f3 * formant_shift, nyquist_hz - 200.0);

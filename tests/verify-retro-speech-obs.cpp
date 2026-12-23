@@ -81,7 +81,7 @@ int main(int argc,char** argv){
     }
     obs_data_set_string(d,"engine","sam");obs_source_update(s,d);
     auto* p=obs_source_properties(s);
-    for(auto key:{"engine","text","pitch","speed","mouth","throat","sing","phonetic","speak","stop","replay","status","repeat_count","repeat_gap","tract_expression","espeak_range","espeak_gap","dac_bits","sample_hold","volume","sequence_mode","sequence","klatt80_script","sc01_script","sc01_pitch","sc01_rate","sp0256_script","sp0256_pitch","sp0256_rate"})CHECK(obs_properties_get(p,key));
+    for(auto key:{"engine","text","pitch","speed","mouth","throat","sing","phonetic","speak","stop","replay","status","repeat_count","repeat_gap","tract_expression","espeak_range","espeak_gap","dac_bits","sample_hold","volume","sequence_mode","sequence","klatt80_script","klatt80_mode","klatt80_pitch_scale","klatt80_rate","klatt80_breathiness","klatt80_preset","klatt80_apply_preset","sc01_script","sc01_pitch","sc01_rate","sc01_formant_shift","sc01_smooth","sc01_inflection_depth","sc01_insert_sample","sp0256_script","sp0256_pitch","sp0256_rate","sp0256_formant_shift","sp0256_bandwidth_scale","sp0256_noise_level","sp0256_insert_sample"})CHECK(obs_properties_get(p,key));
     CHECK(obs_properties_get(p,"sam_runtime_location"));
     CHECK(obs_properties_get(p,"echo_runtime_location"));
 #ifdef HYPERDSP_EXPECT_RUNTIME_BUTTONS
@@ -108,13 +108,13 @@ int main(int argc,char** argv){
     obs_data_set_string(cold,"engine","tms5220_lpc");obs_properties_apply_settings(p,cold);
     CHECK(visible("lpc_frames")&&!visible("klatt80_script")&&!visible("sequence")&&!visible("text")&&visible("speech_mode_conflict"));
     obs_data_set_bool(cold,"sequence_mode",false);obs_data_set_string(cold,"engine","klatt80");obs_properties_apply_settings(p,cold);
-    CHECK(visible("klatt80_script")&&!visible("sc01_script")&&!visible("text")&&!visible("sequence")&&!visible("lpc_frames")&&!visible("tract_score")&&!visible("speech_mode_conflict"));
+    CHECK(visible("klatt80_script")&&visible("klatt80_mode")&&visible("klatt80_pitch_scale")&&visible("klatt80_rate")&&visible("klatt80_breathiness")&&visible("klatt80_preset")&&visible("klatt80_apply_preset")&&!visible("sc01_script")&&!visible("sc01_formant_shift")&&!visible("sp0256_bandwidth_scale")&&!visible("text")&&!visible("sequence")&&!visible("sequence_mode")&&!visible("sing")&&!visible("phonetic")&&!visible("lpc_frames")&&!visible("tract_score")&&!visible("speech_mode_conflict"));
     obs_data_set_string(cold,"engine","sc01_style");obs_properties_apply_settings(p,cold);
-    CHECK(visible("sc01_script")&&visible("sc01_pitch")&&visible("sc01_rate")&&!visible("sp0256_script")&&!visible("klatt80_script")&&!visible("text")&&!visible("sequence")&&!visible("lpc_frames")&&!visible("tract_score")&&!visible("speech_mode_conflict"));
+    CHECK(visible("sc01_script")&&visible("sc01_pitch")&&visible("sc01_rate")&&visible("sc01_formant_shift")&&visible("sc01_smooth")&&visible("sc01_inflection_depth")&&visible("sc01_insert_sample")&&!visible("sp0256_script")&&!visible("klatt80_script")&&!visible("klatt80_mode")&&!visible("text")&&!visible("sequence")&&!visible("sequence_mode")&&!visible("sing")&&!visible("phonetic")&&!visible("lpc_frames")&&!visible("tract_score")&&!visible("speech_mode_conflict"));
     obs_data_set_string(cold,"engine","sp0256_style");obs_properties_apply_settings(p,cold);
-    CHECK(visible("sp0256_script")&&visible("sp0256_pitch")&&visible("sp0256_rate")&&!visible("sc01_script")&&!visible("klatt80_script")&&!visible("text")&&!visible("sequence")&&!visible("lpc_frames")&&!visible("tract_score")&&!visible("speech_mode_conflict"));
+    CHECK(visible("sp0256_script")&&visible("sp0256_pitch")&&visible("sp0256_rate")&&visible("sp0256_formant_shift")&&visible("sp0256_bandwidth_scale")&&visible("sp0256_noise_level")&&visible("sp0256_insert_sample")&&!visible("sc01_script")&&!visible("klatt80_script")&&!visible("klatt80_mode")&&!visible("text")&&!visible("sequence")&&!visible("sequence_mode")&&!visible("sing")&&!visible("phonetic")&&!visible("lpc_frames")&&!visible("tract_score")&&!visible("speech_mode_conflict"));
     obs_data_set_string(cold,"engine","sam");obs_properties_apply_settings(p,cold);
-    CHECK(visible("mouth")&&visible("sam_runtime_location")&&!visible("klatt80_script")&&!visible("sc01_script")&&!visible("sp0256_script")&&!visible("speech_mode_conflict")&&!visible("echo_runtime_location"));
+    CHECK(visible("mouth")&&visible("sam_runtime_location")&&!visible("klatt80_script")&&!visible("klatt80_mode")&&!visible("sc01_script")&&!visible("sc01_formant_shift")&&!visible("sp0256_script")&&!visible("sp0256_bandwidth_scale")&&!visible("speech_mode_conflict")&&!visible("echo_runtime_location"));
     obs_data_release(cold);
     obs_properties_destroy(p);
     CHECK(actions(s).find("speak")!=std::string::npos);
@@ -335,6 +335,21 @@ int main(int argc,char** argv){
     CHECK(c.frames==k80BadBefore);
     CHECK(click(s,"replay"));CHECK(wait_for([&]{return status(s)=="Finished";}));
     CHECK(std::abs(double(c.frames.load()-k80BadBefore)-k80Frames)<300);
+    // Non-default Klatt-80 chip tweaks & explicit preset button produce valid audio.
+    obs_data_set_int(d,"klatt80_mode",1);
+    obs_data_set_double(d,"klatt80_pitch_scale",1.25);
+    obs_data_set_double(d,"klatt80_rate",1.2);
+    obs_data_set_double(d,"klatt80_breathiness",8.0);
+    obs_data_set_int(d,"klatt80_preset",2);
+    obs_source_update(s,d);
+    CHECK(click(s,"klatt80_apply_preset"));
+    auto k80TweakBefore=c.frames.load();
+    CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+    CHECK(c.frames>k80TweakBefore+15000&&c.invalid==0);
+    obs_data_set_int(d,"klatt80_mode",-1);
+    obs_data_set_double(d,"klatt80_pitch_scale",1.0);
+    obs_data_set_double(d,"klatt80_rate",1.0);
+    obs_data_set_double(d,"klatt80_breathiness",0.0);
     std::printf("RETRO_KLATT80_OBS frames=%u pass=1\n",k80Frames);
     // Clean-room SC-01-style analog formant synthesizer (10 kHz native rate).
     obs_data_set_string(d,"engine","sc01_style");
@@ -342,6 +357,7 @@ int main(int argc,char** argv){
     obs_data_set_int(d,"dac_bits",16);obs_data_set_int(d,"sample_hold",1);
     obs_data_set_int(d,"repeat_count",1);obs_data_set_double(d,"volume",1);
     obs_data_set_double(d,"sc01_pitch",110.0);obs_data_set_double(d,"sc01_rate",1.0);
+    obs_data_set_double(d,"sc01_formant_shift",1.0);obs_data_set_double(d,"sc01_smooth",1.0);obs_data_set_double(d,"sc01_inflection_depth",1.0);
     obs_data_set_string(d,"sc01_script",obs_data_get_default_string(d,"sc01_script"));
     obs_source_update(s,d);
     auto sc01Before=c.frames.load(),sc01Nonzero=c.nonzero.load();
@@ -356,6 +372,16 @@ int main(int argc,char** argv){
     CHECK(c.frames==sc01BadBefore);
     CHECK(click(s,"replay"));CHECK(wait_for([&]{return status(s)=="Finished";}));
     CHECK(std::abs(double(c.frames.load()-sc01BadBefore)-sc01Frames)<300);
+    // Non-default SC-01 chip tweaks + sample-script button produce valid audio.
+    CHECK(click(s,"sc01_insert_sample"));
+    obs_data_set_double(d,"sc01_formant_shift",1.15);
+    obs_data_set_double(d,"sc01_smooth",0.5);
+    obs_data_set_double(d,"sc01_inflection_depth",1.5);
+    obs_source_update(s,d);
+    auto sc01TweakBefore=c.frames.load();
+    CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+    CHECK(c.frames>sc01TweakBefore+35000&&c.invalid==0);
+    obs_data_set_double(d,"sc01_formant_shift",1.0);obs_data_set_double(d,"sc01_smooth",1.0);obs_data_set_double(d,"sc01_inflection_depth",1.0);
     std::printf("RETRO_SC01_OBS frames=%u pass=1\n",sc01Frames);
     // Clean-room SP0256-style 12-pole LPC allophone synthesizer (10 kHz native rate).
     obs_data_set_string(d,"engine","sp0256_style");
@@ -363,6 +389,7 @@ int main(int argc,char** argv){
     obs_data_set_int(d,"dac_bits",16);obs_data_set_int(d,"sample_hold",1);
     obs_data_set_int(d,"repeat_count",1);obs_data_set_double(d,"volume",1);
     obs_data_set_double(d,"sp0256_pitch",115.0);obs_data_set_double(d,"sp0256_rate",1.0);
+    obs_data_set_double(d,"sp0256_formant_shift",1.0);obs_data_set_double(d,"sp0256_bandwidth_scale",1.0);obs_data_set_double(d,"sp0256_noise_level",1.0);
     obs_data_set_string(d,"sp0256_script",obs_data_get_default_string(d,"sp0256_script"));
     obs_source_update(s,d);
     auto sp0256Before=c.frames.load(),sp0256Nonzero=c.nonzero.load();
@@ -377,6 +404,16 @@ int main(int argc,char** argv){
     CHECK(c.frames==sp0256BadBefore);
     CHECK(click(s,"replay"));CHECK(wait_for([&]{return status(s)=="Finished";}));
     CHECK(std::abs(double(c.frames.load()-sp0256BadBefore)-sp0256Frames)<300);
+    // Non-default SP0256 chip tweaks + sample-script button produce valid audio.
+    CHECK(click(s,"sp0256_insert_sample"));
+    obs_data_set_double(d,"sp0256_formant_shift",1.2);
+    obs_data_set_double(d,"sp0256_bandwidth_scale",0.65);
+    obs_data_set_double(d,"sp0256_noise_level",1.6);
+    obs_source_update(s,d);
+    auto sp0256TweakBefore=c.frames.load();
+    CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+    CHECK(c.frames>sp0256TweakBefore+28000&&c.invalid==0);
+    obs_data_set_double(d,"sp0256_formant_shift",1.0);obs_data_set_double(d,"sp0256_bandwidth_scale",1.0);obs_data_set_double(d,"sp0256_noise_level",1.0);
     std::printf("RETRO_SP0256_OBS frames=%u pass=1\n",sp0256Frames);
     // Original synthetic LPC frames (no historical vocabulary ROM).
     const char* fixture="c328263cdc1c4f631ad398c634a6318d694c631ad398c634a6118062c223108108442002f0";

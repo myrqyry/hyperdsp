@@ -84,6 +84,7 @@ struct Request {
     bool sequence_mode=false;
     hyperdsp::TractGeometry tract_geometry=hyperdsp::TractGeometry::Illustrative;
     hyperdsp::TractVoice tract_voice;
+    hyperdsp::KlattOptions klatt80_options;
     hyperdsp::Sc01Options sc01_options;
     hyperdsp::Sp0256Options sp0256_options;
     int engine=0; // 0 SAM, 1–5 Klatt, 6 classic eSpeak, 7 Anika Robot, 8 TMS5220 LPC, 9 TMS5220 text, 10 vocal tract, 11 vocal tract text, 12 Echo II, 13 Klatt-80, 14 SC-01-style, 15 SP0256-style, -1 unknown
@@ -539,7 +540,7 @@ void run(State* s){
                     }
                     s->report(g,"Rendering");
                     std::vector<int16_t> candidate;
-                    if(!hyperdsp::render_klatt80(r.klatt80_script,candidate,[&]{return s->current(g);})){
+                    if(!hyperdsp::render_klatt80(r.klatt80_script,r.klatt80_options,candidate,[&]{return s->current(g);})){
                         s->report(g,"Invalid Klatt-80 frame script");continue;
                     }
                     if(!s->current(g))continue;
@@ -662,12 +663,23 @@ void defaults(obs_data_t* d){
     obs_data_set_default_string(d,"text","Hello from HyperDSP.");
     obs_data_set_default_string(d,"lpc_frames","");
     obs_data_set_default_string(d,"klatt80_script",std::string(hyperdsp::klatt_default_script()).c_str());
+    obs_data_set_default_int(d,"klatt80_mode",-1);
+    obs_data_set_default_double(d,"klatt80_pitch_scale",1.0);
+    obs_data_set_default_double(d,"klatt80_rate",1.0);
+    obs_data_set_default_double(d,"klatt80_breathiness",0.0);
+    obs_data_set_default_int(d,"klatt80_preset",0);
     obs_data_set_default_string(d,"sc01_script",std::string(hyperdsp::sc01_default_script()).c_str());
     obs_data_set_default_double(d,"sc01_pitch",110.0);
     obs_data_set_default_double(d,"sc01_rate",1.0);
+    obs_data_set_default_double(d,"sc01_formant_shift",1.0);
+    obs_data_set_default_double(d,"sc01_smooth",1.0);
+    obs_data_set_default_double(d,"sc01_inflection_depth",1.0);
     obs_data_set_default_string(d,"sp0256_script",std::string(hyperdsp::sp0256_default_script()).c_str());
     obs_data_set_default_double(d,"sp0256_pitch",115.0);
     obs_data_set_default_double(d,"sp0256_rate",1.0);
+    obs_data_set_default_double(d,"sp0256_formant_shift",1.0);
+    obs_data_set_default_double(d,"sp0256_bandwidth_scale",1.0);
+    obs_data_set_default_double(d,"sp0256_noise_level",1.0);
     obs_data_set_default_string(d,"tract_geometry","illustrative");
     obs_data_set_default_bool(d,"tract_radiation",false);
     obs_data_set_default_bool(d,"tract_lateral",false);
@@ -689,14 +701,34 @@ void defaults(obs_data_t* d){
 }
 Request read_request(obs_data_t* d){
     Request r;r.text=obs_data_get_string(d,"text");r.lpc_frames=obs_data_get_string(d,"lpc_frames");r.tract_score=obs_data_get_string(d,"tract_score");r.klatt80_script=obs_data_get_string(d,"klatt80_script");r.sc01_script=obs_data_get_string(d,"sc01_script");r.sp0256_script=obs_data_get_string(d,"sp0256_script");
+    const int64_t klatt80_mode=obs_data_get_int(d,"klatt80_mode");
+    r.klatt80_options.mode=(klatt80_mode==0||klatt80_mode==1)?int(klatt80_mode):-1;
+    const double klatt80_pitch_scale=obs_data_get_double(d,"klatt80_pitch_scale");
+    const double klatt80_rate=obs_data_get_double(d,"klatt80_rate");
+    const double klatt80_breathiness=obs_data_get_double(d,"klatt80_breathiness");
+    r.klatt80_options.pitch_scale=std::isfinite(klatt80_pitch_scale)?std::clamp(klatt80_pitch_scale,0.5,2.0):1.0;
+    r.klatt80_options.rate=std::isfinite(klatt80_rate)?std::clamp(klatt80_rate,0.5,2.0):1.0;
+    r.klatt80_options.breathiness_db=std::isfinite(klatt80_breathiness)?std::clamp(klatt80_breathiness,-20.0,20.0):0.0;
     const double sc01_pitch=obs_data_get_double(d,"sc01_pitch");
     const double sc01_rate=obs_data_get_double(d,"sc01_rate");
+    const double sc01_formant_shift=obs_data_get_double(d,"sc01_formant_shift");
+    const double sc01_smooth=obs_data_get_double(d,"sc01_smooth");
+    const double sc01_infl_depth=obs_data_get_double(d,"sc01_inflection_depth");
     r.sc01_options.base_pitch_hz=std::isfinite(sc01_pitch)?std::clamp(sc01_pitch,50.,320.):110.;
     r.sc01_options.rate=std::isfinite(sc01_rate)?std::clamp(sc01_rate,0.5,2.0):1.0;
+    r.sc01_options.formant_shift=std::isfinite(sc01_formant_shift)?std::clamp(sc01_formant_shift,0.75,1.35):1.0;
+    r.sc01_options.smooth=std::isfinite(sc01_smooth)?std::clamp(sc01_smooth,0.25,2.5):1.0;
+    r.sc01_options.inflection_depth=std::isfinite(sc01_infl_depth)?std::clamp(sc01_infl_depth,0.0,2.0):1.0;
     const double sp0256_pitch=obs_data_get_double(d,"sp0256_pitch");
     const double sp0256_rate=obs_data_get_double(d,"sp0256_rate");
+    const double sp0256_formant_shift=obs_data_get_double(d,"sp0256_formant_shift");
+    const double sp0256_bw_scale=obs_data_get_double(d,"sp0256_bandwidth_scale");
+    const double sp0256_noise_level=obs_data_get_double(d,"sp0256_noise_level");
     r.sp0256_options.base_pitch_hz=std::isfinite(sp0256_pitch)?std::clamp(sp0256_pitch,50.,320.):115.;
     r.sp0256_options.rate=std::isfinite(sp0256_rate)?std::clamp(sp0256_rate,0.5,2.0):1.0;
+    r.sp0256_options.formant_shift=std::isfinite(sp0256_formant_shift)?std::clamp(sp0256_formant_shift,0.75,1.35):1.0;
+    r.sp0256_options.bandwidth_scale=std::isfinite(sp0256_bw_scale)?std::clamp(sp0256_bw_scale,0.5,2.0):1.0;
+    r.sp0256_options.noise_level=std::isfinite(sp0256_noise_level)?std::clamp(sp0256_noise_level,0.25,2.0):1.0;
     const std::string_view geometry=obs_data_get_string(d,"tract_geometry");
     if(geometry=="measured_anchors")r.tract_geometry=hyperdsp::TractGeometry::MeasuredAnchors;
     else if(geometry=="measured_high_resolution")r.tract_geometry=hyperdsp::TractGeometry::MeasuredHighResolution;
@@ -742,6 +774,32 @@ bool replay(obs_properties_t* props,obs_property_t* prop,void* p){
     Request r=read_request(d);obs_data_release(d);
     s->enqueue(true,std::move(r));return refresh(props,prop,p);
 }
+bool apply_klatt80_preset(obs_properties_t*,obs_property_t*,void* p){
+    auto* s=static_cast<State*>(p);if(!s)return false;
+    auto* d=obs_source_get_settings(s->source);if(!d)return false;
+    const int64_t raw=obs_data_get_int(d,"klatt80_preset");
+    const size_t idx=raw>=0&&size_t(raw)<hyperdsp::klatt_preset_count?size_t(raw):0;
+    obs_data_set_string(d,"klatt80_script",std::string(hyperdsp::klatt_preset_script(idx)).c_str());
+    obs_source_update(s->source,d);
+    obs_data_release(d);
+    return true;
+}
+bool insert_sc01_sample(obs_properties_t*,obs_property_t*,void* p){
+    auto* s=static_cast<State*>(p);if(!s)return false;
+    auto* d=obs_source_get_settings(s->source);if(!d)return false;
+    obs_data_set_string(d,"sc01_script",std::string(hyperdsp::sc01_default_script()).c_str());
+    obs_source_update(s->source,d);
+    obs_data_release(d);
+    return true;
+}
+bool insert_sp0256_sample(obs_properties_t*,obs_property_t*,void* p){
+    auto* s=static_cast<State*>(p);if(!s)return false;
+    auto* d=obs_source_get_settings(s->source);if(!d)return false;
+    obs_data_set_string(d,"sp0256_script",std::string(hyperdsp::sp0256_default_script()).c_str());
+    obs_source_update(s->source,d);
+    obs_data_release(d);
+    return true;
+}
 bool stop(obs_properties_t* props,obs_property_t* prop,void* p){
     if(!p)return false;
     static_cast<State*>(p)->stop();return refresh(props,prop,p);
@@ -754,9 +812,13 @@ bool speech_visibility(obs_properties_t* props,obs_property_t*,obs_data_t* d){
     for(auto suffix:{"runtime_location","runtime_import","runtime_download","runtime_folder"}){
         show((std::string("sam_")+suffix).c_str(),sam);show((std::string("echo_")+suffix).c_str(),echo);
     }
-    show("lpc_frames",r.engine==8);show("tract_score",r.engine==10);show("klatt80_script",r.engine==13);
-    show("sc01_script",r.engine==14);show("sc01_pitch",r.engine==14);show("sc01_rate",r.engine==14);
-    show("sp0256_script",r.engine==15);show("sp0256_pitch",r.engine==15);show("sp0256_rate",r.engine==15);
+    show("lpc_frames",r.engine==8);show("tract_score",r.engine==10);
+    for(auto key:{"klatt80_script","klatt80_mode","klatt80_pitch_scale","klatt80_rate","klatt80_breathiness","klatt80_preset","klatt80_apply_preset"})
+        show(key,r.engine==13);
+    for(auto key:{"sc01_script","sc01_pitch","sc01_rate","sc01_formant_shift","sc01_smooth","sc01_inflection_depth","sc01_insert_sample"})
+        show(key,r.engine==14);
+    for(auto key:{"sp0256_script","sp0256_pitch","sp0256_rate","sp0256_formant_shift","sp0256_bandwidth_scale","sp0256_noise_level","sp0256_insert_sample"})
+        show(key,r.engine==15);
     show("tract_geometry",tract);show("tract_voice",tract);show("tract_expression",r.engine==11);
     show("espeak_range",espeak);show("espeak_gap",espeak);
     show("sequence_mode",!manual||r.sequence_mode);
@@ -790,15 +852,46 @@ obs_properties_t* properties(void* p){
     auto* lpc=obs_properties_add_text(props,"lpc_frames","TMS5220 LPC bytes (hex)",OBS_TEXT_MULTILINE);
     obs_property_set_long_description(lpc,"Native 8 kHz chip synthesis from LSB-first SPEAK EXTERNAL frames, including a stop frame; not text-to-speech. Use 16-bit DAC to retain the native output.");
     auto* klatt80=obs_properties_add_text(props,"klatt80_script","Klatt-80 frame script",OBS_TEXT_MULTILINE);
-    obs_property_set_long_description(klatt80,"One frame per line with key=value pairs (inherited across lines; # comments allowed). Keys: dur/ms (5–2000), f0 (0 or 40–500 Hz), av/avs/ah/af/ab/a1–a6 (0–80 dB), f1–f6/fnz/fnp (50–4950 Hz), b1–b6/bnz/bnp (10–2000 Hz), sw (0 cascade, 1 parallel). Up to 256 frames / 9 seconds at 10 kHz native rate. Clean-room implementation from Klatt (1980) JASA equations.");
+    obs_property_set_long_description(klatt80,"One frame per line of key=value pairs (unspecified keys inherit; # comments allowed). Example: dur=160 f0=125 av=62 ah=18 f1=720 f2=1180 f3=2520 sw=0. Keys: dur/ms (5–2000), f0 (0 or 40–500 Hz), av/avs/ah/af/ab/a1–a6 (0–80 dB), f1–f6/fnz/fnp (50–4950 Hz), b1–b6/bnz/bnp (10–2000 Hz), sw (0 cascade, 1 parallel). Max 256 frames / 9 s at 10 kHz.");
+    auto* k80mode=obs_properties_add_list(props,"klatt80_mode","Klatt-80 vocal tract mode",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+    obs_property_list_add_int(k80mode,"Follow script (sw)",-1);
+    obs_property_list_add_int(k80mode,"Force cascade (sw=0)",0);
+    obs_property_list_add_int(k80mode,"Force all-parallel (sw=1)",1);
+    obs_property_set_long_description(k80mode,"Overrides each frame's sw switch without editing the script. Follow script preserves the original frame behavior.");
+    auto* k80pitch=obs_properties_add_float_slider(props,"klatt80_pitch_scale","Klatt-80 pitch scale",0.5,2.0,0.05);
+    obs_property_set_long_description(k80pitch,"Multiplies non-zero voiced f0 values (clamped to 40–500 Hz). Default 1.0 leaves script pitch unchanged.");
+    auto* k80rate=obs_properties_add_float_slider(props,"klatt80_rate","Klatt-80 rate scale",0.5,2.0,0.05);
+    obs_property_set_long_description(k80rate,"Scales frame playback speed (>1 faster, <1 slower; max 9 s total). Default 1.0 leaves script timing unchanged.");
+    auto* k80breath=obs_properties_add_float_slider(props,"klatt80_breathiness","Klatt-80 breathiness (ah offset)",-20.0,20.0,1.0);
+    obs_property_float_set_suffix(k80breath," dB");
+    obs_property_set_long_description(k80breath,"Adds an aspiration (ah) dB offset to every frame, clamped safely to 0–80 dB. Default 0 dB leaves aspiration unchanged.");
+    auto* k80preset=obs_properties_add_list(props,"klatt80_preset","Klatt-80 example preset",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_INT);
+    for(size_t i=0;i<hyperdsp::klatt_preset_count;++i)
+        obs_property_list_add_int(k80preset,hyperdsp::klatt_preset_label(i),int64_t(i));
+    obs_property_set_long_description(k80preset,"Select an example frame script, then click Load selected preset to replace the script box. Selecting alone never overwrites your script.");
+    obs_properties_add_button2(props,"klatt80_apply_preset","Load selected Klatt-80 preset",apply_klatt80_preset,p);
     auto* sc01=obs_properties_add_text(props,"sc01_script","SC-01-style phoneme script",OBS_TEXT_MULTILINE);
-    obs_property_set_long_description(sc01,"Whitespace-separated tokens: TOKEN, TOKEN:inflection(0–3), or TOKEN:inflection:dur_mult(0.25–4.0). Optional directives: pitch=50..320, rate/clock=0.5..2.0, infl=0..3; # comments allowed. Up to 128 tokens / 9 seconds at 10 kHz native rate. Clean-room SC-01-style model with original phoneme tables (no ROMs).");
+    obs_property_set_long_description(sc01,"Whitespace-separated TOKEN[:infl(0–3)[:dur_mult(0.25–4.0)]]. Example: HH:1 EH:2 L:1 OW:2 PA1 R:1 OW:2 B:1 AA:2 T:0. Classes: vowels AA–UW, nasals M/N/NG, fricatives F–HH, stops P–G, affricates CH/JH, liquids L/R/W/Y, pauses PA0–PA2/SIL. Directives: pitch=50..320, rate/clock=0.5..2.0, infl=0..3. Max 128 tokens / 9 s at 10 kHz.");
     obs_properties_add_float_slider(props,"sc01_pitch","SC-01 base pitch (Hz)",50.0,320.0,1.0);
     obs_properties_add_float_slider(props,"sc01_rate","SC-01 clock / rate scale",0.5,2.0,0.05);
+    auto* sc01fs=obs_properties_add_float_slider(props,"sc01_formant_shift","SC-01 formant shift",0.75,1.35,0.01);
+    obs_property_set_long_description(sc01fs,"Multiplies vocal-tract formant frequencies (clamped safely below Nyquist). Default 1.0 preserves baseline analog clock scaling.");
+    auto* sc01sm=obs_properties_add_float_slider(props,"sc01_smooth","SC-01 RC smoothing",0.25,2.5,0.05);
+    obs_property_set_long_description(sc01sm,"Scales RC transition smoothing time constants (<1 snappier, >1 smoother glides). Default 1.0.");
+    auto* sc01id=obs_properties_add_float_slider(props,"sc01_inflection_depth","SC-01 inflection depth",0.0,2.0,0.05);
+    obs_property_set_long_description(sc01id,"Scales 2-bit pitch inflection step spread (0 monotone, 1.0 standard, 2.0 exaggerated).");
+    obs_properties_add_button2(props,"sc01_insert_sample","Insert SC-01 sample script",insert_sc01_sample,p);
     auto* sp0256=obs_properties_add_text(props,"sp0256_script","SP0256-style allophone script",OBS_TEXT_MULTILINE);
-    obs_property_set_long_description(sp0256,"Whitespace-separated tokens: TOKEN, TOKEN:pitch_mult(0.5–2.0), or TOKEN:pitch_mult:dur_mult(0.25–4.0). Optional directives: pitch=50..320, rate/clock=0.5..2.0; # comments allowed. Up to 128 tokens / 9 seconds at 10 kHz native rate. Clean-room 12-pole (6-stage) LPC model with original allophone tables (no ROMs).");
+    obs_property_set_long_description(sp0256,"Whitespace-separated TOKEN[:pitch_mult(0.5–2.0)[:dur_mult(0.25–4.0)]]. Example: RR EH DD YY PA3 PP LL EY PA2. Classes: pauses PA1–PA5/SIL, vowels AA–UW, nasals MM/NN/NG, fricatives FF–HH, stops PP–GG, affricates CH/JH, liquids LL/RR/WW/YY. Directives: pitch=50..320, rate/clock=0.5..2.0. Max 128 tokens / 9 s at 10 kHz.");
     obs_properties_add_float_slider(props,"sp0256_pitch","SP0256 base pitch (Hz)",50.0,320.0,1.0);
     obs_properties_add_float_slider(props,"sp0256_rate","SP0256 clock / rate scale",0.5,2.0,0.05);
+    auto* spfs=obs_properties_add_float_slider(props,"sp0256_formant_shift","SP0256 formant shift",0.75,1.35,0.01);
+    obs_property_set_long_description(spfs,"Multiplies allophone formant frequencies prior to pole conversion and Schur clamping. Default 1.0.");
+    auto* spbw=obs_properties_add_float_slider(props,"sp0256_bandwidth_scale","SP0256 bandwidth scale",0.5,2.0,0.05);
+    obs_property_set_long_description(spbw,"Scales pole bandwidths (<1 sharper ringing, >1 softer damped poles; pole radius always <= 0.990). Default 1.0.");
+    auto* spnl=obs_properties_add_float_slider(props,"sp0256_noise_level","SP0256 noise level",0.25,2.0,0.05);
+    obs_property_set_long_description(spnl,"Scales deterministic LFSR frication and unvoiced excitation amplitude. Default 1.0.");
+    obs_properties_add_button2(props,"sp0256_insert_sample","Insert SP0256 sample script",insert_sp0256_sample,p);
     auto* tract=obs_properties_add_text(props,"tract_score","Vocal tract phoneme score",OBS_TEXT_MULTILINE);
     obs_property_set_long_description(tract,"PHONE:milliseconds:pitchHz or PHONE:milliseconds:startHz:endHz for a linear pitch glide, separated by spaces. AA AH AE EH IY IH OW UW UH L W Y HH S SH F M N NG Z ZH V TH DH P B T D K G R ER AO SIL. 20–2000 ms, 50–500 Hz; up to 64 cues / 9 seconds. Experimental original area shapes, not the recovered IBM 704/Dandy voice.");
     auto* geometry=obs_properties_add_list(props,"tract_geometry","Vocal tract geometry",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);

@@ -24,8 +24,11 @@ struct Sp0256Cue {
 
 // Global tuning controls for the clean-room SP0256-style synthesizer.
 struct Sp0256Options {
-    double base_pitch_hz = 115.0; // Base F0 (50..320 Hz)
-    double rate = 1.0;            // Clock/rate scale (0.5..2.0; >1 faster)
+    double base_pitch_hz = 115.0;  // Base F0 (50..320 Hz)
+    double rate = 1.0;             // Clock/rate scale (0.5..2.0; >1 faster)
+    double formant_shift = 1.0;    // Formant frequency multiplier before pole conversion (0.75..1.35)
+    double bandwidth_scale = 1.0;  // Pole bandwidth scale (0.5..2.0; <1 sharper, >1 softer, r <= 0.990)
+    double noise_level = 1.0;      // LFSR frication/aspiration excitation scale (0.25..2.0)
 };
 
 // Short original default allophone script ("READY PLAY").

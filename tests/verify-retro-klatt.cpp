@@ -123,6 +123,73 @@ int main() {
     CHECK(!render_klatt80("dur=1000 f0=125 av=62\n", default_pcm, [&] { return ++polls < 4; }, &err));
     CHECK(polls == 4 && default_pcm == saved);
 
+    // Chip-specific KlattOptions: neutral defaults match raw render byte-for-byte.
+    std::vector<int16_t> opt_default;
+    CHECK(render_klatt80(klatt_default_script(), KlattOptions{}, opt_default, {}, &err));
+    CHECK(opt_default == default_pcm);
+
+    // Mode override: force parallel vs force cascade on the same script.
+    KlattOptions mode_cas, mode_par;
+    mode_cas.mode = 0;
+    mode_par.mode = 1;
+    std::vector<int16_t> forced_cas, forced_par;
+    const char* mode_script = "dur=200 f0=125 av=62 a1=55 a2=50 a3=45 a4=40 f1=500 f2=1500 f3=2500 sw=0\n";
+    CHECK(render_klatt80(mode_script, mode_cas, forced_cas, {}, &err));
+    CHECK(render_klatt80(mode_script, mode_par, forced_par, {}, &err));
+    CHECK(forced_cas == cascade_pcm);
+    CHECK(forced_par == parallel_pcm);
+    CHECK(forced_cas != forced_par);
+
+    // Pitch scale changes voiced fundamental placement.
+    KlattOptions pitch_up, pitch_dn;
+    pitch_up.pitch_scale = 2.0;
+    pitch_dn.pitch_scale = 0.5;
+    std::vector<int16_t> k_hi, k_lo;
+    CHECK(render_klatt80("dur=250 f0=120 av=62 f1=500 f2=1500 f3=2500\n", pitch_up, k_hi, {}, &err));
+    CHECK(render_klatt80("dur=250 f0=120 av=62 f1=500 f2=1500 f3=2500\n", pitch_dn, k_lo, {}, &err));
+    CHECK(spectral_mag(k_hi, 400, 2000, 240.0) > spectral_mag(k_hi, 400, 2000, 60.0) * 2.0);
+    CHECK(spectral_mag(k_lo, 400, 2000, 60.0) > spectral_mag(k_lo, 400, 2000, 240.0) * 1.5);
+
+    // Rate scale changes output duration proportionally.
+    KlattOptions slow_opt, fast_opt;
+    slow_opt.rate = 0.5;
+    fast_opt.rate = 2.0;
+    std::vector<int16_t> k_slow, k_fast;
+    CHECK(render_klatt80("dur=200 f0=125 av=62\n", slow_opt, k_slow, {}, &err));
+    CHECK(render_klatt80("dur=200 f0=125 av=62\n", fast_opt, k_fast, {}, &err));
+    CHECK(k_slow.size() == 4000 && k_fast.size() == 1000);
+
+    // Breathiness offset clamps safely and alters output at extremes.
+    KlattOptions breath_hi, breath_lo;
+    breath_hi.breathiness_db = 20.0;
+    breath_lo.breathiness_db = -20.0;
+    std::vector<int16_t> k_bh, k_bl;
+    CHECK(render_klatt80("dur=200 f0=125 av=50 ah=35 f1=500 f2=1500 f3=2500\n", breath_hi, k_bh, {}, &err));
+    CHECK(render_klatt80("dur=200 f0=125 av=50 ah=35 f1=500 f2=1500 f3=2500\n", breath_lo, k_bl, {}, &err));
+    CHECK(k_bh != k_bl);
+    // Clamping at 80 dB / 0 dB stays bounded and finite.
+    CHECK(render_klatt80("dur=100 f0=125 av=40 ah=75\n", breath_hi, k_bh, {}, &err));
+    CHECK(render_klatt80("dur=100 f0=125 av=40 ah=5\n", breath_lo, k_bl, {}, &err));
+
+    // Built-in presets all parse and render cleanly.
+    for (size_t i = 0; i < klatt_preset_count; ++i) {
+        std::vector<int16_t> preset_pcm;
+        CHECK(klatt_preset_label(i) != nullptr);
+        CHECK(render_klatt80(klatt_preset_script(i), KlattOptions{}, preset_pcm, {}, &err));
+        CHECK(!preset_pcm.empty());
+    }
+
+    // Invalid KlattOptions reject without mutating output.
+    KlattOptions bad_opt;
+    bad_opt.mode = 2;
+    CHECK(!render_klatt80(klatt_default_script(), bad_opt, default_pcm, {}, &err) && default_pcm == saved);
+    bad_opt = {}; bad_opt.pitch_scale = 3.0;
+    CHECK(!render_klatt80(klatt_default_script(), bad_opt, default_pcm, {}, &err) && default_pcm == saved);
+    bad_opt = {}; bad_opt.rate = 0.1;
+    CHECK(!render_klatt80(klatt_default_script(), bad_opt, default_pcm, {}, &err) && default_pcm == saved);
+    bad_opt = {}; bad_opt.breathiness_db = 30.0;
+    CHECK(!render_klatt80(klatt_default_script(), bad_opt, default_pcm, {}, &err) && default_pcm == saved);
+
     std::printf("RETRO_KLATT_PASS rate=%u default_samples=%zu peak=%d voiced_rms=%.3f unvoiced_rms=%.3f\n",
                 klatt_rate, default_pcm.size(), int(peak), rms(voiced, 200, 1800), rms(unvoiced, 200, 1800));
     return 0;

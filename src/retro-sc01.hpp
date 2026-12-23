@@ -24,9 +24,12 @@ struct Sc01Cue {
 
 // Optional global controls matching SC-01-style clock/pitch tuning.
 struct Sc01Options {
-    double base_pitch_hz = 110.0; // Base F0 for inflection step 1 (50..320 Hz)
-    double rate = 1.0;            // Clock/rate scale (0.5..2.0; >1 faster & slightly higher formants)
-    int default_inflection = 1;   // Default 2-bit inflection step (0..3) when omitted on a token
+    double base_pitch_hz = 110.0;    // Base F0 for inflection step 1 (50..320 Hz)
+    double rate = 1.0;               // Clock/rate scale (0.5..2.0; >1 faster & slightly higher formants)
+    int default_inflection = 1;      // Default 2-bit inflection step (0..3) when omitted on a token
+    double formant_shift = 1.0;      // Extra formant frequency multiplier (0.75..1.35, clamped below Nyquist)
+    double smooth = 1.0;             // RC transition smoothing time-constant scale (0.25..2.5)
+    double inflection_depth = 1.0;   // Pitch inflection step spread scale around 1.0 (0.0..2.0)
 };
 
 // Short original default phoneme script ("HELLO ROBOT" with stepped inflection).

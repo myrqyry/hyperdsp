@@ -49,8 +49,22 @@ struct KlattFrame {
     int sw = 0; // 0 = cascade vocal tract, 1 = parallel vocal tract
 };
 
+// Optional global user-tweakable overrides for the clean-room Klatt-80 engine.
+// Neutral defaults are a strict no-op relative to the raw frame script.
+struct KlattOptions {
+    int mode = -1;               // -1 = follow script sw, 0 = force cascade, 1 = force all-parallel
+    double pitch_scale = 1.0;    // Multiplier for non-zero f0 (0.5..2.0, clamped to 40..500 Hz)
+    double rate = 1.0;           // Playback/frame rate scale (0.5..2.0; >1 faster)
+    double breathiness_db = 0.0; // Aspiration (ah) dB offset (-20..+20, clamped to 0..80 dB)
+};
+
 // Short original default frame sequence (fricative + vowel glide + nasal).
 std::string_view klatt_default_script();
+
+// Built-in example presets for quick experimentation (count >= 1).
+constexpr size_t klatt_preset_count = 3;
+const char* klatt_preset_label(size_t index);
+std::string_view klatt_preset_script(size_t index);
 
 // Parse a line-oriented key=value frame script into validated frames.
 bool parse_klatt80_script(std::string_view script,
@@ -64,8 +78,20 @@ bool render_klatt80_frames(const std::vector<KlattFrame>& frames,
                            const std::function<bool()>& keep_going = {},
                            std::string* error = nullptr);
 
+bool render_klatt80_frames(const std::vector<KlattFrame>& frames,
+                           const KlattOptions& options,
+                           std::vector<int16_t>& out,
+                           const std::function<bool()>& keep_going = {},
+                           std::string* error = nullptr);
+
 // Parse and render a Klatt-80 frame script in one call.
 bool render_klatt80(std::string_view script,
+                    std::vector<int16_t>& out,
+                    const std::function<bool()>& keep_going = {},
+                    std::string* error = nullptr);
+
+bool render_klatt80(std::string_view script,
+                    const KlattOptions& options,
                     std::vector<int16_t>& out,
                     const std::function<bool()>& keep_going = {},
                     std::string* error = nullptr);

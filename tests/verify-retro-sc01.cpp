@@ -133,6 +133,49 @@ int main() {
     CHECK(!render_sc01("AA:1:4.0 EH:2:4.0 OW:1:4.0", Sc01Options{}, default_pcm, [&] { return ++polls < 4; }, &err));
     CHECK(polls == 4 && default_pcm == saved);
 
+    // Invalid phoneme error includes a helpful hint.
+    err.clear();
+    CHECK(!render_sc01("NO_SUCH_PHONE", Sc01Options{}, default_pcm, {}, &err));
+    CHECK(err.find("HH:1") != std::string::npos);
+
+    // Chip-specific Sc01Options: formant shift, RC smoothing, and inflection depth.
+    Sc01Options fs_lo, fs_hi;
+    fs_lo.formant_shift = 0.75;
+    fs_hi.formant_shift = 1.35;
+    std::vector<int16_t> s_fl, s_fh;
+    CHECK(render_sc01("AA:1:2.0 IY:1:2.0", fs_lo, s_fl, {}, &err));
+    CHECK(render_sc01("AA:1:2.0 IY:1:2.0", fs_hi, s_fh, {}, &err));
+    CHECK(s_fl.size() == s_fh.size() && s_fl != s_fh);
+
+    Sc01Options sm_lo, sm_hi;
+    sm_lo.smooth = 0.25;
+    sm_hi.smooth = 2.5;
+    std::vector<int16_t> s_sl, s_sh;
+    CHECK(render_sc01("AA:0:1.5 IY:3:1.5", sm_lo, s_sl, {}, &err));
+    CHECK(render_sc01("AA:0:1.5 IY:3:1.5", sm_hi, s_sh, {}, &err));
+    CHECK(s_sl.size() == s_sh.size() && s_sl != s_sh);
+
+    Sc01Options id_flat, id_wide;
+    id_flat.inflection_depth = 0.0;
+    id_wide.inflection_depth = 2.0;
+    std::vector<int16_t> s_flat, s_wide;
+    CHECK(render_sc01("AA:0:2.0", id_flat, s_flat, {}, &err));
+    std::vector<int16_t> s_flat3;
+    CHECK(render_sc01("AA:3:2.0", id_flat, s_flat3, {}, &err));
+    // Monotone inflection depth 0 makes step 0 and step 3 identical.
+    CHECK(s_flat == s_flat3);
+    CHECK(render_sc01("AA:3:2.0", id_wide, s_wide, {}, &err));
+    CHECK(s_wide != s_flat);
+
+    // Out-of-range new options reject without mutating output.
+    Sc01Options bad_sc;
+    bad_sc.formant_shift = 2.0;
+    CHECK(!render_sc01("AA", bad_sc, default_pcm, {}, &err) && default_pcm == saved);
+    bad_sc = {}; bad_sc.smooth = 0.1;
+    CHECK(!render_sc01("AA", bad_sc, default_pcm, {}, &err) && default_pcm == saved);
+    bad_sc = {}; bad_sc.inflection_depth = 3.0;
+    CHECK(!render_sc01("AA", bad_sc, default_pcm, {}, &err) && default_pcm == saved);
+
     std::printf("RETRO_SC01_PASS rate=%u default_samples=%zu peak=%d voiced_rms=%.3f unvoiced_rms=%.3f\n",
                 sc01_rate, default_pcm.size(), int(peak), rms(voiced, 300, 2000), rms(unvoiced, 300, 1700));
     return 0;

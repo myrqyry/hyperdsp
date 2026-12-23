@@ -238,6 +238,38 @@ std::string_view klatt_default_script() {
         "dur=60 f0=100 av=0 ah=0 af=0\n";
 }
 
+const char* klatt_preset_label(size_t index) {
+    switch (index) {
+    case 0: return "Default vowel glide (cascade)";
+    case 1: return "Breathy whisper (cascade)";
+    case 2: return "Robotic monotone (all-parallel)";
+    default: return "Default vowel glide (cascade)";
+    }
+}
+
+std::string_view klatt_preset_script(size_t index) {
+    switch (index) {
+    case 1:
+        return
+            "# Breathy whisper contour (cascade, high aspiration)\n"
+            "dur=120 f0=0 av=0 ah=54 af=28 ab=20 f1=520 f2=1500 f3=2500 b1=90 b2=120 b3=180 sw=0\n"
+            "dur=180 f0=115 av=36 ah=52 af=0 ab=0 f1=700 f2=1160 f3=2520\n"
+            "dur=180 f0=118 av=32 ah=50 f1=320 f2=2200 f3=2940\n"
+            "dur=140 f0=108 av=24 ah=48 f1=420 f2=1020 f3=2360\n"
+            "dur=60 f0=0 av=0 ah=0 af=0\n";
+    case 2:
+        return
+            "# All-parallel robotic monotone with alternating polarity branches\n"
+            "dur=140 f0=120 av=60 ah=0 af=18 ab=10 a1=58 a2=54 a3=48 a4=44 a5=36 a6=32 f1=680 f2=1200 f3=2500 f4=3300 b1=60 b2=90 b3=140 sw=1\n"
+            "dur=140 f0=120 f1=320 f2=2260 f3=2960\n"
+            "dur=140 f0=120 f1=500 f2=1500 f3=2500\n"
+            "dur=140 f0=120 f1=340 f2=920 f3=2300\n"
+            "dur=60 f0=120 av=0 af=0 a1=0 a2=0 a3=0 a4=0 a5=0 a6=0\n";
+    default:
+        return klatt_default_script();
+    }
+}
+
 bool parse_klatt80_script(std::string_view script,
                           std::vector<KlattFrame>& out,
                           std::string* error) {
@@ -306,7 +338,35 @@ bool parse_klatt80_script(std::string_view script,
     return true;
 }
 
+bool validate_options(const KlattOptions& opts, std::string* error) {
+    if (opts.mode != -1 && opts.mode != 0 && opts.mode != 1) {
+        set_error(error, "Klatt-80 mode must be -1 (script), 0 (cascade), or 1 (parallel)");
+        return false;
+    }
+    if (!check_range(opts.pitch_scale, 0.5, 2.0)) {
+        set_error(error, "Klatt-80 pitch_scale out of range (0.5-2.0)");
+        return false;
+    }
+    if (!check_range(opts.rate, 0.5, 2.0)) {
+        set_error(error, "Klatt-80 rate out of range (0.5-2.0)");
+        return false;
+    }
+    if (!check_range(opts.breathiness_db, -20.0, 20.0)) {
+        set_error(error, "Klatt-80 breathiness_db out of range (-20 to +20 dB)");
+        return false;
+    }
+    return true;
+}
+
 bool render_klatt80_frames(const std::vector<KlattFrame>& frames,
+                           std::vector<int16_t>& out,
+                           const std::function<bool()>& keep_going,
+                           std::string* error) {
+    return render_klatt80_frames(frames, KlattOptions{}, out, keep_going, error);
+}
+
+bool render_klatt80_frames(const std::vector<KlattFrame>& frames,
+                           const KlattOptions& options,
                            std::vector<int16_t>& out,
                            const std::function<bool()>& keep_going,
                            std::string* error) {
@@ -315,6 +375,7 @@ bool render_klatt80_frames(const std::vector<KlattFrame>& frames,
         set_error(error, "Cancelled");
         return false;
     }
+    if (!validate_options(options, error)) return false;
     if (frames.empty() || frames.size() > klatt_max_frames) {
         set_error(error, "Frame count must be 1-" + std::to_string(klatt_max_frames));
         return false;
@@ -323,12 +384,22 @@ bool render_klatt80_frames(const std::vector<KlattFrame>& frames,
     double total_ms = 0.0;
     for (size_t i = 0; i < frames.size(); ++i) {
         if (!validate_frame(frames[i], error, i)) return false;
-        total_ms += frames[i].duration_ms;
+        total_ms += frames[i].duration_ms / options.rate;
         if (total_ms > double(klatt_max_ms)) {
             set_error(error, "Total duration exceeds " + std::to_string(klatt_max_ms) + " ms");
             return false;
         }
     }
+
+    // Apply global user overrides on a local copy so neutral defaults stay bit-identical.
+    auto apply_options = [&](KlattFrame f) {
+        if (options.mode == 0 || options.mode == 1) f.sw = options.mode;
+        if (f.f0 > 0.0 && options.pitch_scale != 1.0)
+            f.f0 = std::clamp(f.f0 * options.pitch_scale, 40.0, 500.0);
+        if (options.breathiness_db != 0.0)
+            f.ah = std::clamp(f.ah + options.breathiness_db, 0.0, max_db);
+        return f;
+    };
 
     // Resonator bank matching published Klatt (1980) topology.
     Resonator rgp;       // glottal low-pass resonator
@@ -353,11 +424,11 @@ bool render_klatt80_frames(const std::vector<KlattFrame>& frames,
     uint32_t rng = 0x51a77c80u;
     double elapsed_ms = 0.0;
 
-    KlattFrame prev_frame = frames.front();
+    KlattFrame prev_frame = apply_options(frames.front());
 
     for (size_t idx = 0; idx < frames.size(); ++idx) {
-        const KlattFrame& target = frames[idx];
-        elapsed_ms += target.duration_ms;
+        const KlattFrame target = apply_options(frames[idx]);
+        elapsed_ms += target.duration_ms / options.rate;
         const size_t end_sample = size_t(std::llround(elapsed_ms * double(klatt_rate) / 1000.0));
         if (end_sample <= samples.size()) {
             prev_frame = target;
@@ -526,9 +597,17 @@ bool render_klatt80(std::string_view script,
                     std::vector<int16_t>& out,
                     const std::function<bool()>& keep_going,
                     std::string* error) {
+    return render_klatt80(script, KlattOptions{}, out, keep_going, error);
+}
+
+bool render_klatt80(std::string_view script,
+                    const KlattOptions& options,
+                    std::vector<int16_t>& out,
+                    const std::function<bool()>& keep_going,
+                    std::string* error) {
     std::vector<KlattFrame> frames;
     if (!parse_klatt80_script(script, frames, error)) return false;
-    return render_klatt80_frames(frames, out, keep_going, error);
+    return render_klatt80_frames(frames, options, out, keep_going, error);
 }
 
 } // namespace hyperdsp

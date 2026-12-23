@@ -109,6 +109,13 @@ previous frame; `#` starts a comment): `dur`/`ms` (5–2000), `f0` (0 or
 the cached render. Sequence, singing, and SAM phonetic modes are rejected for
 this manual frame engine.
 
+Global overrides leave the script untouched when set to their neutral defaults:
+`klatt80_mode` (`-1` follow script, `0` force cascade, `1` force all-parallel),
+`klatt80_pitch_scale` (`0.5`–`2.0`, default `1.0`), `klatt80_rate` (`0.5`–`2.0`,
+default `1.0`), and `klatt80_breathiness` (`-20` to `+20` dB offset on `ah`,
+clamped to `0`–`80` dB, default `0`). Selecting an entry in `klatt80_preset`
+never overwrites the script box until you click **Load selected Klatt-80 preset**.
+
 ## SC-01-style analog formant synthesizer
 
 **SC-01-style — clean-room analog formants** (engine ID `sc01_style`) is a
@@ -136,6 +143,14 @@ vowels (`AA`–`UW`), nasals (`M`, `N`, `NG`), fricatives (`F`–`HH`), plosives
 pauses (`PA0`, `PA1`, `PA2`, `SIL`). Malformed or out-of-range scripts are
 rejected without replacing the cached render. Sequence, singing, and SAM
 phonetic modes are rejected for this manual phoneme engine.
+
+Chip-specific controls leave default output unchanged at neutral settings:
+`sc01_pitch` (`50`–`320` Hz, default `110`), `sc01_rate` (`0.5`–`2.0`, default
+`1.0`), `sc01_formant_shift` (`0.75`–`1.35`, default `1.0`, clamped safely
+below Nyquist), `sc01_smooth` (`0.25`–`2.5`, default `1.0`, scales RC transition
+smoothing time constants), and `sc01_inflection_depth` (`0.0`–`2.0`, default
+`1.0`, scales 2-bit pitch inflection step spread). **Insert SC-01 sample script**
+loads the starter phrase on click.
 
 ## SP0256-style 12-pole LPC allophone synthesizer
 
@@ -167,6 +182,14 @@ override defaults; `#` starts a comment. Supported classes include pauses
 (`LL`, `RR`, `WW`, `YY`). Malformed or out-of-range scripts are rejected
 without replacing the cached render. Sequence, singing, and SAM phonetic modes
 are rejected for this manual allophone engine.
+
+Chip-specific controls leave default output unchanged at neutral settings:
+`sp0256_pitch` (`50`–`320` Hz, default `115`), `sp0256_rate` (`0.5`–`2.0`,
+default `1.0`), `sp0256_formant_shift` (`0.75`–`1.35`, default `1.0`, applied
+before pole conversion and Schur clamping), `sp0256_bandwidth_scale`
+(`0.5`–`2.0`, default `1.0`, always clamped to pole radius `<= 0.990`), and
+`sp0256_noise_level` (`0.25`–`2.0`, default `1.0`, scales LFSR excitation).
+**Insert SP0256 sample script** loads the starter phrase on click.
 
 ## Kelly–Lochbaum oral tract (experimental)
 

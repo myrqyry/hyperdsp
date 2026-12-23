@@ -199,6 +199,18 @@ bool validate_options(const Sp0256Options& opts, std::string* error) {
         set_error(error, "SP0256 rate out of range (0.5-2.0)");
         return false;
     }
+    if (!std::isfinite(opts.formant_shift) || opts.formant_shift < 0.75 || opts.formant_shift > 1.35) {
+        set_error(error, "SP0256 formant_shift out of range (0.75-1.35)");
+        return false;
+    }
+    if (!std::isfinite(opts.bandwidth_scale) || opts.bandwidth_scale < 0.5 || opts.bandwidth_scale > 2.0) {
+        set_error(error, "SP0256 bandwidth_scale out of range (0.5-2.0)");
+        return false;
+    }
+    if (!std::isfinite(opts.noise_level) || opts.noise_level < 0.25 || opts.noise_level > 2.0) {
+        set_error(error, "SP0256 noise_level out of range (0.25-2.0)");
+        return false;
+    }
     return true;
 }
 
@@ -315,7 +327,7 @@ bool parse_sp0256_script(std::string_view script,
             const std::string uname = uppercase(part_tok);
             unsigned a_idx = 0;
             if (!find_allophone(uname, a_idx)) {
-                set_error(error, "Line " + std::to_string(line_no) + ": unknown allophone '" + uname + "'");
+                set_error(error, "Line " + std::to_string(line_no) + ": unknown allophone '" + uname + "' (try e.g. RR EH DD YY PA3 PP LL EY; PA1-PA5/SIL, vowels AA-UW, MM/NN/NG, fricatives FF-HH, stops PP-GG, CH/JH, LL/RR/WW/YY)");
                 return false;
             }
 
@@ -398,7 +410,8 @@ bool render_sp0256_cues(const std::vector<Sp0256Cue>& cues,
     std::array<PolePair, kStages> cur_poles{};
     const AllophoneDef& first = kAllophones[cues.front().allophone_index];
     for (size_t s = 0; s < kStages; ++s) {
-        cur_poles[s] = pole_from_fb(first.freq[s], first.bw[s]);
+        cur_poles[s] = pole_from_fb(first.freq[s] * options.formant_shift,
+                                    first.bw[s] * options.bandwidth_scale);
     }
 
     double cur_amp = first.is_pause ? 0.0 : first.amp;
@@ -432,7 +445,8 @@ bool render_sp0256_cues(const std::vector<Sp0256Cue>& cues,
         const double target_period = double(sp0256_rate) / target_hz;
         std::array<PolePair, kStages> target_poles{};
         for (size_t s = 0; s < kStages; ++s) {
-            target_poles[s] = pole_from_fb(ph.freq[s], ph.bw[s]);
+            target_poles[s] = pole_from_fb(ph.freq[s] * options.formant_shift,
+                                           ph.bw[s] * options.bandwidth_scale);
         }
         const size_t closure_samples = size_t(double(count) * ph.closure);
 
@@ -486,7 +500,7 @@ bool render_sp0256_cues(const std::vector<Sp0256Cue>& cues,
             // Pseudo-random LFSR noise excitation.
             const uint32_t bit = ((lfsr >> 0) ^ (lfsr >> 2) ^ (lfsr >> 3) ^ (lfsr >> 5)) & 1u;
             lfsr = (lfsr >> 1) | (bit << 15);
-            const double noise = ((lfsr & 1u) ? 1.0 : -1.0) * 0.28;
+            const double noise = ((lfsr & 1u) ? 1.0 : -1.0) * 0.28 * options.noise_level;
 
             double sig = cur_amp * (cur_voice_mix * voiced + (1.0 - cur_voice_mix) * noise);
 
