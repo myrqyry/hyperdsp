@@ -1615,6 +1615,49 @@ int main(int argc,char** argv){
         std::printf("BUILDER_ATTACH_PASS=%d\n",attached);ok&=attached;
         if(parent)obs_source_release(parent);
     }
+    {
+        bool engines_ok=true;
+        hyperdsp::EffectBuilder catalogBuilder;
+        auto* search=catalogBuilder.findChild<QLineEdit*>("search");
+        auto* lib=catalogBuilder.findChild<QListWidget*>("library");
+        auto* add=catalogBuilder.findChild<QPushButton*>("addNode");
+        auto hasEntry=[&](const QString& q,const QString& expectedId){
+            if(!search||!lib)return false;
+            search->setText(q);
+            for(int i=0;i<lib->count();++i)
+                if(lib->item(i)->data(Qt::UserRole).toString()==expectedId&&lib->item(i)->flags()&Qt::ItemIsEnabled)return true;
+            return false;
+        };
+        engines_ok&=hasEntry("vocoder","native:hyperdsp_vocoder_filter:1");
+        if(engines_ok&&add){
+            search->setText("vocoder");
+            for(int i=0;i<lib->count();++i)if(lib->item(i)->data(Qt::UserRole).toString()=="native:hyperdsp_vocoder_filter:1"){lib->setCurrentRow(i);break;}
+            add->click();
+            engines_ok&=catalogBuilder.findChild<QDoubleSpinBox*>("param_bands")&&
+                        catalogBuilder.findChild<QComboBox*>("param_carrier")&&
+                        catalogBuilder.findChild<QComboBox*>("param_pitch_mode")&&
+                        catalogBuilder.findChild<QDoubleSpinBox*>("param_wet");
+            auto nodes=catalogBuilder.draft().value("nodes").toArray();
+            engines_ok&=!nodes.isEmpty()&&nodes.last().toObject().value("effect").toString()=="native:hyperdsp_vocoder_filter:1";
+        }
+#ifdef HYPERDSP_RETRO_SPACE_GRAPH
+        engines_ok&=hasEntry("retro space","native:hyperdsp_retro_space_filter:1");
+#endif
+#ifdef HYPERDSP_CONVOLUTION_GRAPH
+        engines_ok&=hasEntry("convolution","native:hyperdsp_convolution_filter:1");
+#endif
+#ifdef HYPERDSP_FAUST_GRAPH
+        engines_ok&=hasEntry("faust","faust:");
+#endif
+#ifdef HYPERDSP_CSOUND_GRAPH
+        engines_ok&=hasEntry("csound","csound:");
+#endif
+        bool staleHint=false;
+        for(auto* label:catalogBuilder.findChildren<QLabel*>())
+            if(label->text().contains("Enable bypassed racks before editing connections"))staleHint=true;
+        engines_ok&=!staleHint;
+        std::printf("BUILDER_GRAPH_ENGINES_PASS=%d\n",engines_ok);ok&=engines_ok;
+    }
     obs_source_filter_remove(source,filter);obs_source_release(filter);obs_source_release(source);obs_shutdown();
     std::printf("BUILDER_WIDGET_PASS=%d\n",ok);return ok?0:1;
 }

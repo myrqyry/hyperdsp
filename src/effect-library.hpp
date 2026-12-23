@@ -179,6 +179,51 @@ inline void append_lv2_effects(std::vector<EffectEntry>& entries,const std::vect
         entries.push_back(std::move(e));
     }
 }
+inline void append_graph_effects(std::vector<EffectEntry>& entries,unsigned channels){
+    {
+        EffectEntry e;e.id="native:hyperdsp_vocoder_filter:1";e.name="Vocoder";e.category="Vocoder";
+        e.description="Channel vocoder with internal carrier, pitch tracking, and harmony";
+        e.format="native";e.source="hyperdsp_vocoder_filter";e.mode=1;e.maker="HyperDSP";
+        e.compatible=channels>=1&&channels<=8;
+        entries.push_back(std::move(e));
+    }
+#ifdef HYPERDSP_RETRO_SPACE_GRAPH
+    {
+        EffectEntry e;e.id="native:hyperdsp_retro_space_filter:1";e.name="Retro Space (SC-55)";e.category="Delay / Reverb";
+        e.description="EmuSC hardware-effect reverb and chorus model (mono/stereo only)";
+        e.format="native";e.source="hyperdsp_retro_space_filter";e.mode=1;e.maker="HyperDSP";
+        e.compatible=channels>=1&&channels<=2;
+        entries.push_back(std::move(e));
+    }
+#endif
+#ifdef HYPERDSP_CONVOLUTION_GRAPH
+    {
+        EffectEntry e;e.id="native:hyperdsp_convolution_filter:1";e.name="Convolution Reverb";e.category="Delay / Reverb";
+        e.description="Procedural partitioned convolution reverb";
+        e.format="native";e.source="hyperdsp_convolution_filter";e.mode=1;e.maker="HyperDSP";
+        e.compatible=channels>=1&&channels<=8;
+        entries.push_back(std::move(e));
+    }
+#endif
+#ifdef HYPERDSP_FAUST_GRAPH
+    {
+        EffectEntry e;e.id="faust:";e.name="Faust DSP script";e.category="External effects";
+        e.description="Compile a local Faust .dsp script node in the graph";
+        e.format="faust";e.source="hyperdsp_graph_filter";e.maker="HyperDSP";
+        e.compatible=channels>=1&&channels<=8;
+        entries.push_back(std::move(e));
+    }
+#endif
+#ifdef HYPERDSP_CSOUND_GRAPH
+    {
+        EffectEntry e;e.id="csound:";e.name="Csound CSD script";e.category="External effects";
+        e.description="Compile a local Csound .csd script node in the graph";
+        e.format="csound";e.source="hyperdsp_graph_filter";e.maker="HyperDSP";
+        e.compatible=channels>=1&&channels<=8;
+        entries.push_back(std::move(e));
+    }
+#endif
+}
 inline std::vector<EffectEntry> search_effects(const std::vector<EffectEntry>& entries,const std::string& query,const std::string& format=""){
     std::vector<EffectEntry> result;
     for(auto& e:entries){

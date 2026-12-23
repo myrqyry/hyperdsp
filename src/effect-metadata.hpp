@@ -26,11 +26,22 @@ template<size_t N> inline void choice_parameter(obs_data_array_t* items,const ch
 }
 inline void graph_metadata(obs_data_t* item,const hyperdsp::EffectEntry& e,unsigned rate){
     using namespace hyperdsp;
-    const bool supported=e.format=="native"||e.format=="ladspa"||e.format=="clap"||e.format=="lv2";
+    const bool supported=e.format=="native"||e.format=="ladspa"||e.format=="clap"||e.format=="lv2"||e.format=="faust"||e.format=="csound";
     obs_data_set_bool(item,"latency_known",e.format=="native");
     obs_data_set_bool(item,"graph_supported",supported);
     if(!supported)return;
     auto* params=obs_data_array_create();
+    auto labeled=[&](const char* key,const char* name,unsigned initial,const auto& labels){
+        auto* p=obs_data_create();obs_data_set_string(p,"key",key);obs_data_set_string(p,"name",name);
+        obs_data_set_string(p,"type","choice");obs_data_set_int(p,"default",initial);
+        auto* choices=obs_data_array_create();
+        for(unsigned i=0;i<std::size(labels);++i){
+            auto* c=obs_data_create();obs_data_set_int(c,"value",i);obs_data_set_string(c,"label",labels[i]);
+            obs_data_array_push_back(choices,c);obs_data_release(c);
+        }
+        obs_data_set_array(p,"choices",choices);obs_data_array_release(choices);
+        obs_data_array_push_back(params,p);obs_data_release(p);
+    };
     if(e.format=="clap"){
         for(auto& p:e.clap_parameters){
             if(p.flags&(CLAP_PARAM_IS_HIDDEN|CLAP_PARAM_IS_READONLY))continue;
@@ -113,19 +124,8 @@ inline void graph_metadata(obs_data_t* item,const hyperdsp::EffectEntry& e,unsig
     }else if(e.source=="hyperdsp_time_filter"){
         TimeSettings settings;
         if(e.mode==1||e.mode==2||e.mode==7){
-            auto labeled=[&](const char* key,const char* name,const auto& labels){
-                auto* p=obs_data_create();obs_data_set_string(p,"key",key);obs_data_set_string(p,"name",name);
-                obs_data_set_string(p,"type","choice");obs_data_set_int(p,"default",0);
-                auto* choices=obs_data_array_create();
-                for(unsigned i=0;i<std::size(labels);++i){
-                    auto* c=obs_data_create();obs_data_set_int(c,"value",i);obs_data_set_string(c,"label",labels[i]);
-                    obs_data_array_push_back(choices,c);obs_data_release(c);
-                }
-                obs_data_set_array(p,"choices",choices);obs_data_array_release(choices);
-                obs_data_array_push_back(params,p);obs_data_release(p);
-            };
-            labeled("tempo_division","Delay timing",time_tempo_labels);
-            if(e.mode!=7)labeled("retime_mode","Delay changes",time_retime_labels);
+            labeled("tempo_division","Delay timing",0,time_tempo_labels);
+            if(e.mode!=7)labeled("retime_mode","Delay changes",0,time_retime_labels);
         }
         for(auto& p:time_parameters){
             const auto key=std::string_view(p.key);
@@ -144,6 +144,50 @@ inline void graph_metadata(obs_data_t* item,const hyperdsp::EffectEntry& e,unsig
         parameter_list(params,FormantSettings{},formant_parameters);
         choice_parameter(params,"from","From vowel",0,vowel_choices);
         choice_parameter(params,"to","To vowel",2,vowel_choices);
+    }else if(e.source=="hyperdsp_vocoder_filter"){
+        static constexpr const char* carrier_labels[]={"Saw — classic robot","Pulse — hollow","Triangle — soft","Noise — whisper"};
+        static constexpr const char* pitch_mode_labels[]={"Fixed carrier note","Follow voice pitch","Snap voice pitch to scale"};
+        VocoderSettings settings;
+        number_parameter(params,"bands","Number of bands",4,32,1,settings.bands,"",false);
+        labeled("carrier","Carrier sound",settings.carrier,carrier_labels);
+        labeled("pitch_mode","Carrier pitch mode",settings.pitch_mode,pitch_mode_labels);
+        parameter_list(params,settings,vocoder_parameters);
+#ifdef HYPERDSP_RETRO_SPACE_GRAPH
+    }else if(e.source=="hyperdsp_retro_space_filter"){
+        static constexpr const char* character_labels[]={"Room 1","Room 2","Room 3","Hall 1","Hall 2","Plate","Delay","Panning delay"};
+        labeled("character","Reverb character",4,character_labels);
+        number_parameter(params,"reverb_time","Reverb time",0,127,1,64,"",false);
+        number_parameter(params,"reverb_feedback","Delay feedback",0,127,1,0,"",false);
+        number_parameter(params,"reverb_level","Reverb level",0,127,1,64,"",false);
+        number_parameter(params,"reverb_lpf","Reverb pre-LPF",0,4,1,0,"",false);
+        number_parameter(params,"chorus_rate","Chorus rate",0,127,1,3,"",false);
+        number_parameter(params,"chorus_depth","Chorus depth",0,127,1,19,"",false);
+        number_parameter(params,"chorus_delay","Chorus delay",0,127,1,80,"",false);
+        number_parameter(params,"chorus_feedback","Chorus feedback",0,127,1,8,"",false);
+        number_parameter(params,"chorus_level","Chorus level",0,127,1,64,"",false);
+        number_parameter(params,"chorus_lpf","Chorus pre-LPF",0,4,1,0,"",false);
+        number_parameter(params,"chorus_to_reverb","Chorus to reverb",0,127,1,0,"",false);
+        number_parameter(params,"reverb_send","Reverb input send",0,1,.01,1,"",true);
+        number_parameter(params,"chorus_send","Chorus input send",0,1,.01,0,"",true);
+        number_parameter(params,"mix","Wet / dry",0,1,.01,.35,"",true);
+        number_parameter(params,"input_db","Input gain",-24,24,.1,0," dB",true);
+        number_parameter(params,"output_db","Output gain",-24,24,.1,0," dB",true);
+#endif
+#ifdef HYPERDSP_CONVOLUTION_GRAPH
+    }else if(e.source=="hyperdsp_convolution_filter"){
+        number_parameter(params,"decay_ms","Decay",20,3000,1,250," ms",false);
+        number_parameter(params,"predelay_ms","Pre-delay",0,200,1,0," ms",false);
+        number_parameter(params,"damping","Damping",0,1,.01,.5,"",false);
+        parameter_list(params,ConvolutionGraphSettings{},convolution_parameters);
+#endif
+#ifdef HYPERDSP_FAUST_GRAPH
+    }else if(e.format=="faust"){
+        // Faust script controls are discovered on Apply/Validate.
+#endif
+#ifdef HYPERDSP_CSOUND_GRAPH
+    }else if(e.format=="csound"){
+        // Csound script controls are discovered on Apply/Validate.
+#endif
     }
     obs_data_set_array(item,"parameters",params);obs_data_array_release(params);
 }

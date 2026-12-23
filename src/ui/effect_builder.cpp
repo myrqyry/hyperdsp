@@ -1569,8 +1569,23 @@ void EffectBuilder::insertNode(){
         to=item->data(0).toInt();row=item->data(2).toInt();break;
     }
     if(to==-3){message("Select a cable, then choose an effect to insert.",true);return;}
+    QString effectId=effect->data(Qt::UserRole).toString();
+#ifdef HYPERDSP_FAUST_GRAPH
+    if(effectId=="faust:"){
+        const auto path=QFileDialog::getOpenFileName(this,"Select Faust DSP script",{},"Faust DSP (*.dsp);;All files (*)");
+        if(path.isEmpty())return;
+        effectId="faust:"+path;
+    }
+#endif
+#ifdef HYPERDSP_CSOUND_GRAPH
+    if(effectId=="csound:"){
+        const auto path=QFileDialog::getOpenFileName(this,"Select Csound CSD script",{},"Csound CSD (*.csd);;All files (*)");
+        if(path.isEmpty())return;
+        effectId="csound:"+path;
+    }
+#endif
     auto next=document();QString error;
-    if(!builder_edit::splice(next,to,row,effect->data(Qt::UserRole).toString(),error)){message(error,true);return;}
+    if(!builder_edit::splice(next,to,row,effectId,error)){message(error,true);return;}
     rememberDraft();draft_=std::move(next.graph);positions_=std::move(next.positions);groups_=std::move(next.groups);
     selected_=draft_.value("nodes").toArray().size()-1;
     redraw();inspect();message("Effect inserted on cable. Original weight retained before it. Live filter unchanged.");
@@ -1627,7 +1642,7 @@ bool EffectBuilder::replaceDocument(const BuilderDocument& incoming){
 }
 QWidget* EffectBuilder::makeRackPanel(){
     auto* panel=new QWidget;auto* layout=new QVBoxLayout(panel);layout->setContentsMargins(3,3,3,3);
-    auto* hint=new QLabel("Collapse racks to simplify the canvas. Bypass replaces the rack with its latency-aligned dry input after Apply. Enable bypassed racks before editing connections.");
+    auto* hint=new QLabel("Collapse racks to simplify the canvas. Bypass replaces the rack with its latency-aligned dry input after Apply. Removing or inserting nodes remaps rack bypass indices.");
     hint->setWordWrap(true);layout->addWidget(hint);
     rackGroups_=new QListWidget;rackGroups_->setObjectName("rackGroupList");layout->addWidget(rackGroups_,1);
     auto* row=new QHBoxLayout;auto* toggle=button("Collapse / expand","toggleRackGroup",panel);
@@ -1986,6 +2001,7 @@ QJsonArray EffectBuilder::inventory()const{
     if(obs_get_audio_info(&ai)){rate=ai.samples_per_sec;channels=get_audio_channels(ai.speakers);}
     QJsonArray out;
     auto entries=effect_library(read_catalog(),channels);
+    append_graph_effects(entries,channels);
     append_clap_effects(entries,read_clap_catalog(),channels);
     append_lv2_effects(entries,read_lv2_catalog(),channels);
     for(auto& e:entries){
@@ -2012,6 +2028,18 @@ void EffectBuilder::refreshLibrary(){
 }
 QJsonObject EffectBuilder::metadata(const QString& id)const{
     for(auto e:inventory_)if(e.toObject().value("id").toString()==id)return e.toObject();
+#ifdef HYPERDSP_FAUST_GRAPH
+    if(id.startsWith("faust:")&&id.size()>6){
+        const auto file=QFileInfo(id.mid(6)).fileName();
+        return {{"id",id},{"name","Faust · "+(file.isEmpty()?id.mid(6):file)},{"category","External effects"},{"format","faust"},{"graph_supported",true}};
+    }
+#endif
+#ifdef HYPERDSP_CSOUND_GRAPH
+    if(id.startsWith("csound:")&&id.size()>7){
+        const auto file=QFileInfo(id.mid(7)).fileName();
+        return {{"id",id},{"name","Csound · "+(file.isEmpty()?id.mid(7):file)},{"category","External effects"},{"format","csound"},{"graph_supported",true}};
+    }
+#endif
     return {{"id",id},{"name",id}};
 }
 void EffectBuilder::setDraft(const QJsonObject& d){disarmLiveEdit();undoHistory_.clear();redoHistory_.clear();refreshHistory();draft_=d;positions_.clear();groups_.clear();BuilderDocument recovered{d,{}, {}};if(recover_bypass_groups(recovered))groups_=std::move(recovered.groups);{QSignalBlocker b(macros_);macros_->clear();}selected_=d.value("output").toInt(-1);redraw();inspect();fitCanvas();refreshAppliedStatus();}
@@ -2195,6 +2223,59 @@ void EffectBuilder::inspect(){
     });
     parameters_->addRow(bypass);
     auto params=n.value("params").toObject();
+    const QString nodeEffect=n.value("effect").toString();
+#if defined(HYPERDSP_FAUST_GRAPH) || defined(HYPERDSP_CSOUND_GRAPH)
+    bool isScript=false;QString scriptPrefix,scriptFilter,scriptKind;
+#ifdef HYPERDSP_FAUST_GRAPH
+    if(nodeEffect.startsWith("faust:")){isScript=true;scriptPrefix="faust:";scriptFilter="Faust DSP (*.dsp);;All files (*)";scriptKind="Faust DSP";}
+#endif
+#ifdef HYPERDSP_CSOUND_GRAPH
+    if(!isScript&&nodeEffect.startsWith("csound:")){isScript=true;scriptPrefix="csound:";scriptFilter="Csound CSD (*.csd);;All files (*)";scriptKind="Csound CSD";}
+#endif
+    if(isScript){
+        auto* pathEdit=new QLineEdit(nodeEffect.mid(scriptPrefix.size()));pathEdit->setObjectName("scriptPath");pathEdit->setReadOnly(true);
+        auto* browse=button("Browse…","browseScript",this);
+        auto* pathRow=new QHBoxLayout;pathRow->addWidget(pathEdit,1);pathRow->addWidget(browse);
+        parameters_->addRow(scriptKind,pathRow);
+        connect(browse,&QPushButton::clicked,this,[this,scriptPrefix,scriptFilter,scriptKind]{
+            auto nodes=draft_.value("nodes").toArray();if(selected_<0||selected_>=nodes.size())return;
+            auto cur=nodes[selected_].toObject();
+            const auto chosen=QFileDialog::getOpenFileName(this,"Select "+scriptKind+" script",cur.value("effect").toString().mid(scriptPrefix.size()),scriptFilter);
+            if(chosen.isEmpty())return;
+            cur["effect"]=scriptPrefix+chosen;
+            replaceNode(cur);redraw();inspect();
+        });
+        auto* note=new QLabel("Control labels/names and ranges are validated on Validate/Apply. Live parameters stay draft-only until compiled control metadata is exposed.");
+        note->setWordWrap(true);parameters_->addRow(note);
+        for(auto it=params.begin();it!=params.end();++it){
+            if(!it.value().isDouble())continue;
+            const QString key=it.key();
+            auto* spin=new QDoubleSpinBox;spin->setObjectName("param_"+key);spin->setDecimals(4);spin->setRange(-1e6,1e6);spin->setSingleStep(.01);spin->setValue(it.value().toDouble());
+            connect(spin,&QDoubleSpinBox::valueChanged,this,[this,key](double v){
+                auto nodes=draft_.value("nodes").toArray();if(selected_<0||selected_>=nodes.size())return;
+                auto cur=nodes[selected_].toObject();auto p=cur.value("params").toObject();p[key]=v;cur["params"]=p;replaceNode(cur,false);
+            });
+            auto* rm=button("−","removeScriptParam",this);rm->setObjectName("removeScriptParam_"+key);
+            connect(rm,&QPushButton::clicked,this,[this,key]{
+                auto nodes=draft_.value("nodes").toArray();if(selected_<0||selected_>=nodes.size())return;
+                auto cur=nodes[selected_].toObject();auto p=cur.value("params").toObject();p.remove(key);cur["params"]=p;replaceNode(cur,false);inspect();
+            });
+            auto* row=new QHBoxLayout;row->addWidget(spin,1);row->addWidget(rm);
+            parameters_->addRow(key,row);
+        }
+        auto* newKey=new QLineEdit;newKey->setObjectName("scriptParamKey");newKey->setPlaceholderText("Control name");
+        auto* newVal=new QDoubleSpinBox;newVal->setObjectName("scriptParamValue");newVal->setDecimals(4);newVal->setRange(-1e6,1e6);newVal->setSingleStep(.01);
+        auto* addP=button("+ Param","addScriptParam",this);
+        connect(addP,&QPushButton::clicked,this,[this,newKey,newVal]{
+            const QString key=newKey->text().trimmed();
+            if(key.isEmpty()){message("Enter a control label/name.",true);return;}
+            auto nodes=draft_.value("nodes").toArray();if(selected_<0||selected_>=nodes.size())return;
+            auto cur=nodes[selected_].toObject();auto p=cur.value("params").toObject();p[key]=newVal->value();cur["params"]=p;replaceNode(cur,false);inspect();
+        });
+        auto* addRow=new QHBoxLayout;addRow->addWidget(newKey,1);addRow->addWidget(newVal);addRow->addWidget(addP);
+        parameters_->addRow("Add override",addRow);
+    }
+#endif
     const bool frozen=n.contains("clap_state");
     if(n.value("effect").toString().startsWith("clap:")){
         auto* native=button("Open native plugin editor","clapNativeEffectEditor",this);parameters_->addRow(native);
@@ -2809,8 +2890,23 @@ void EffectBuilder::addNode(){
     if(!topologyEditable())return;
     auto* item=library_->currentItem();if(!item||!(item->flags()&Qt::ItemIsEnabled))return;
     auto nodes=draft_.value("nodes").toArray();if(nodes.size()>=16){message("16-node limit.",true);return;}
+    QString effectId=item->data(Qt::UserRole).toString();
+#ifdef HYPERDSP_FAUST_GRAPH
+    if(effectId=="faust:"){
+        const auto path=QFileDialog::getOpenFileName(this,"Select Faust DSP script",{},"Faust DSP (*.dsp);;All files (*)");
+        if(path.isEmpty())return;
+        effectId="faust:"+path;
+    }
+#endif
+#ifdef HYPERDSP_CSOUND_GRAPH
+    if(effectId=="csound:"){
+        const auto path=QFileDialog::getOpenFileName(this,"Select Csound CSD script",{},"Csound CSD (*.csd);;All files (*)");
+        if(path.isEmpty())return;
+        effectId="csound:"+path;
+    }
+#endif
     int previous=draft_.value("output").toInt(-1);
-    nodes.append(QJsonObject{{"effect",item->data(Qt::UserRole).toString()},{"params",QJsonObject{}},{"inputs",QJsonArray{QJsonObject{{"source",previous},{"weight",1}}}}});
+    nodes.append(QJsonObject{{"effect",effectId},{"params",QJsonObject{}},{"inputs",QJsonArray{QJsonObject{{"source",previous},{"weight",1}}}}});
     rememberDraft();selected_=nodes.size()-1;
     const QPointF defaultNew(142+(selected_%3)*188,28+(selected_/3)*110);
     if(positions_.contains(output_id)&&positions_[output_id]==defaultNew)
