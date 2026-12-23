@@ -1,6 +1,9 @@
 #include <obs-module.h>
 #include "framework/obs/runtime_properties.hpp"
 #include "retro-lpc.hpp"
+#include "retro-klatt.hpp"
+#include "retro-sc01.hpp"
+#include "retro-sp0256.hpp"
 #include "retro-tract.hpp"
 #include <util/platform.h>
 #include <callback/proc.h>
@@ -77,11 +80,13 @@ struct Backend {
 };
 std::mutex render_gate; // historical reference has global state; workers only.
 struct Request {
-    std::string text,sequence,lpc_frames,tract_score;
+    std::string text,sequence,lpc_frames,tract_score,klatt80_script,sc01_script,sp0256_script;
     bool sequence_mode=false;
     hyperdsp::TractGeometry tract_geometry=hyperdsp::TractGeometry::Illustrative;
     hyperdsp::TractVoice tract_voice;
-    int engine=0; // 0 SAM, 1–5 Klatt, 6 classic eSpeak, 7 Anika Robot, 8 TMS5220 LPC, 9 TMS5220 text, 10 vocal tract, -1 unknown
+    hyperdsp::Sc01Options sc01_options;
+    hyperdsp::Sp0256Options sp0256_options;
+    int engine=0; // 0 SAM, 1–5 Klatt, 6 classic eSpeak, 7 Anika Robot, 8 TMS5220 LPC, 9 TMS5220 text, 10 vocal tract, 11 vocal tract text, 12 Echo II, 13 Klatt-80, 14 SC-01-style, 15 SP0256-style, -1 unknown
     unsigned pitch=64,speed=72,mouth=128,throat=128;
     unsigned tract_expression=0,espeak_range=50,espeak_gap=0;
     bool sing=false,phonetic=false;
@@ -506,7 +511,40 @@ void run(State* s){
             if(!replay){
                 if(r.engine<0){s->report(g,"Unknown speech engine");continue;}
                 if(r.engine==0&&!s->backend.load()){s->report(g,unavailable);continue;}
-                if(r.engine==10){
+                if(r.engine==15){
+                    if(r.sequence_mode||r.sing||r.phonetic){
+                        s->report(g,"SP0256-style uses its own allophone script");continue;
+                    }
+                    s->report(g,"Rendering");
+                    std::vector<int16_t> candidate;
+                    if(!hyperdsp::render_sp0256(r.sp0256_script,r.sp0256_options,candidate,[&]{return s->current(g);})){
+                        s->report(g,"Invalid SP0256-style allophone script");continue;
+                    }
+                    if(!s->current(g))continue;
+                    last=std::move(candidate);last_rate=hyperdsp::sp0256_rate;
+                }else if(r.engine==14){
+                    if(r.sequence_mode||r.sing||r.phonetic){
+                        s->report(g,"SC-01-style uses its own phoneme script");continue;
+                    }
+                    s->report(g,"Rendering");
+                    std::vector<int16_t> candidate;
+                    if(!hyperdsp::render_sc01(r.sc01_script,r.sc01_options,candidate,[&]{return s->current(g);})){
+                        s->report(g,"Invalid SC-01-style phoneme script");continue;
+                    }
+                    if(!s->current(g))continue;
+                    last=std::move(candidate);last_rate=hyperdsp::sc01_rate;
+                }else if(r.engine==13){
+                    if(r.sequence_mode||r.sing||r.phonetic){
+                        s->report(g,"Klatt-80 uses its own frame script");continue;
+                    }
+                    s->report(g,"Rendering");
+                    std::vector<int16_t> candidate;
+                    if(!hyperdsp::render_klatt80(r.klatt80_script,candidate,[&]{return s->current(g);})){
+                        s->report(g,"Invalid Klatt-80 frame script");continue;
+                    }
+                    if(!s->current(g))continue;
+                    last=std::move(candidate);last_rate=hyperdsp::klatt_rate;
+                }else if(r.engine==10){
                     if(r.sequence_mode||r.sing||r.phonetic){
                         s->report(g,"Vocal tract uses its own phoneme score");continue;
                     }
@@ -623,6 +661,13 @@ void defaults(obs_data_t* d){
 #endif
     obs_data_set_default_string(d,"text","Hello from HyperDSP.");
     obs_data_set_default_string(d,"lpc_frames","");
+    obs_data_set_default_string(d,"klatt80_script",std::string(hyperdsp::klatt_default_script()).c_str());
+    obs_data_set_default_string(d,"sc01_script",std::string(hyperdsp::sc01_default_script()).c_str());
+    obs_data_set_default_double(d,"sc01_pitch",110.0);
+    obs_data_set_default_double(d,"sc01_rate",1.0);
+    obs_data_set_default_string(d,"sp0256_script",std::string(hyperdsp::sp0256_default_script()).c_str());
+    obs_data_set_default_double(d,"sp0256_pitch",115.0);
+    obs_data_set_default_double(d,"sp0256_rate",1.0);
     obs_data_set_default_string(d,"tract_geometry","illustrative");
     obs_data_set_default_bool(d,"tract_radiation",false);
     obs_data_set_default_bool(d,"tract_lateral",false);
@@ -643,7 +688,15 @@ void defaults(obs_data_t* d){
     obs_data_set_default_double(d,"volume",1);
 }
 Request read_request(obs_data_t* d){
-    Request r;r.text=obs_data_get_string(d,"text");r.lpc_frames=obs_data_get_string(d,"lpc_frames");r.tract_score=obs_data_get_string(d,"tract_score");
+    Request r;r.text=obs_data_get_string(d,"text");r.lpc_frames=obs_data_get_string(d,"lpc_frames");r.tract_score=obs_data_get_string(d,"tract_score");r.klatt80_script=obs_data_get_string(d,"klatt80_script");r.sc01_script=obs_data_get_string(d,"sc01_script");r.sp0256_script=obs_data_get_string(d,"sp0256_script");
+    const double sc01_pitch=obs_data_get_double(d,"sc01_pitch");
+    const double sc01_rate=obs_data_get_double(d,"sc01_rate");
+    r.sc01_options.base_pitch_hz=std::isfinite(sc01_pitch)?std::clamp(sc01_pitch,50.,320.):110.;
+    r.sc01_options.rate=std::isfinite(sc01_rate)?std::clamp(sc01_rate,0.5,2.0):1.0;
+    const double sp0256_pitch=obs_data_get_double(d,"sp0256_pitch");
+    const double sp0256_rate=obs_data_get_double(d,"sp0256_rate");
+    r.sp0256_options.base_pitch_hz=std::isfinite(sp0256_pitch)?std::clamp(sp0256_pitch,50.,320.):115.;
+    r.sp0256_options.rate=std::isfinite(sp0256_rate)?std::clamp(sp0256_rate,0.5,2.0):1.0;
     const std::string_view geometry=obs_data_get_string(d,"tract_geometry");
     if(geometry=="measured_anchors")r.tract_geometry=hyperdsp::TractGeometry::MeasuredAnchors;
     else if(geometry=="measured_high_resolution")r.tract_geometry=hyperdsp::TractGeometry::MeasuredHighResolution;
@@ -659,7 +712,7 @@ Request read_request(obs_data_t* d){
     r.tract_voice.length_cm=std::isfinite(length)?std::clamp(length,14.,22.):17.15;
     r.sequence_mode=obs_data_get_bool(d,"sequence_mode");r.sequence=obs_data_get_string(d,"sequence");
     const std::string_view engine=obs_data_get_string(d,"engine");
-    r.engine=engine=="sam"?0:engine.size()==6&&engine.starts_with("klatt")&&engine[5]>='1'&&engine[5]<='5'?engine[5]-'0':engine=="espeak"?6:engine=="espeak_robot"?7:engine=="tms5220_lpc"?8:engine=="tms5220_text"?9:engine=="kelly_lochbaum"?10:engine=="kelly_lochbaum_text"?11:engine=="echo_ii"?12:-1;
+    r.engine=engine=="sam"?0:engine.size()==6&&engine.starts_with("klatt")&&engine[5]>='1'&&engine[5]<='5'?engine[5]-'0':engine=="espeak"?6:engine=="espeak_robot"?7:engine=="tms5220_lpc"?8:engine=="tms5220_text"?9:engine=="kelly_lochbaum"?10:engine=="kelly_lochbaum_text"?11:engine=="echo_ii"?12:engine=="klatt80"?13:engine=="sc01_style"?14:engine=="sp0256_style"?15:-1;
     auto value=[&](const char* key){return unsigned(std::clamp<int64_t>(obs_data_get_int(d,key),1,255));};
     r.pitch=value("pitch");r.speed=value("speed");r.mouth=value("mouth");r.throat=value("throat");
     r.sing=obs_data_get_bool(d,"sing");r.phonetic=obs_data_get_bool(d,"phonetic");
@@ -695,13 +748,15 @@ bool stop(obs_properties_t* props,obs_property_t* prop,void* p){
 }
 bool speech_visibility(obs_properties_t* props,obs_property_t*,obs_data_t* d){
     const auto r=read_request(d);
-    const bool sam=r.engine==0,echo=r.engine==12,manual=r.engine==8||r.engine==10;
+    const bool sam=r.engine==0,echo=r.engine==12,manual=r.engine==8||r.engine==10||r.engine==13||r.engine==14||r.engine==15;
     const bool tract=r.engine==10||r.engine==11,espeak=(r.engine>=1&&r.engine<=7)||r.engine==9;
     auto show=[&](const char* key,bool visible){if(auto* p=obs_properties_get(props,key))obs_property_set_visible(p,visible);};
     for(auto suffix:{"runtime_location","runtime_import","runtime_download","runtime_folder"}){
         show((std::string("sam_")+suffix).c_str(),sam);show((std::string("echo_")+suffix).c_str(),echo);
     }
-    show("lpc_frames",r.engine==8);show("tract_score",r.engine==10);
+    show("lpc_frames",r.engine==8);show("tract_score",r.engine==10);show("klatt80_script",r.engine==13);
+    show("sc01_script",r.engine==14);show("sc01_pitch",r.engine==14);show("sc01_rate",r.engine==14);
+    show("sp0256_script",r.engine==15);show("sp0256_pitch",r.engine==15);show("sp0256_rate",r.engine==15);
     show("tract_geometry",tract);show("tract_voice",tract);show("tract_expression",r.engine==11);
     show("espeak_range",espeak);show("espeak_gap",espeak);
     show("sequence_mode",!manual||r.sequence_mode);
@@ -725,12 +780,25 @@ obs_properties_t* properties(void* p){
     obs_property_list_add_string(engine,"TI TMS5220 — text (new LPC encoder)","tms5220_text");
     obs_property_list_add_string(engine,"Kelly–Lochbaum — manual phoneme score","kelly_lochbaum");
     obs_property_list_add_string(engine,"Kelly–Lochbaum — text (experimental)","kelly_lochbaum_text");
+    obs_property_list_add_string(engine,"Klatt-80 — clean-room cascade/parallel frames","klatt80");
+    obs_property_list_add_string(engine,"SC-01-style — clean-room analog formants","sc01_style");
+    obs_property_list_add_string(engine,"SP0256-style — clean-room 12-pole LPC allophones","sp0256_style");
     obs_property_set_long_description(engine,"eSpeak voices use the renderer and voice data included in the HyperDSP package (Qt-enabled builds). They use pitch and speed; mouth, throat, singing and SAM phonetic input are SAM-specific. TMS5220 text uses eSpeak as an analysis input, then renders quantized LPC through the native chip core. It does not reproduce original Textalker voice tables. Echo II uses a separate historical helper and a locally supplied original disk; no substitute voice.");
     hyperdsp::obs_runtime::add(props,hyperdsp::obs_runtime::sam,"sam_");
     hyperdsp::obs_runtime::add(props,hyperdsp::obs_runtime::echo,"echo_");
     obs_properties_add_text(props,"text","Text / phonemes",OBS_TEXT_MULTILINE);
     auto* lpc=obs_properties_add_text(props,"lpc_frames","TMS5220 LPC bytes (hex)",OBS_TEXT_MULTILINE);
     obs_property_set_long_description(lpc,"Native 8 kHz chip synthesis from LSB-first SPEAK EXTERNAL frames, including a stop frame; not text-to-speech. Use 16-bit DAC to retain the native output.");
+    auto* klatt80=obs_properties_add_text(props,"klatt80_script","Klatt-80 frame script",OBS_TEXT_MULTILINE);
+    obs_property_set_long_description(klatt80,"One frame per line with key=value pairs (inherited across lines; # comments allowed). Keys: dur/ms (5–2000), f0 (0 or 40–500 Hz), av/avs/ah/af/ab/a1–a6 (0–80 dB), f1–f6/fnz/fnp (50–4950 Hz), b1–b6/bnz/bnp (10–2000 Hz), sw (0 cascade, 1 parallel). Up to 256 frames / 9 seconds at 10 kHz native rate. Clean-room implementation from Klatt (1980) JASA equations.");
+    auto* sc01=obs_properties_add_text(props,"sc01_script","SC-01-style phoneme script",OBS_TEXT_MULTILINE);
+    obs_property_set_long_description(sc01,"Whitespace-separated tokens: TOKEN, TOKEN:inflection(0–3), or TOKEN:inflection:dur_mult(0.25–4.0). Optional directives: pitch=50..320, rate/clock=0.5..2.0, infl=0..3; # comments allowed. Up to 128 tokens / 9 seconds at 10 kHz native rate. Clean-room SC-01-style model with original phoneme tables (no ROMs).");
+    obs_properties_add_float_slider(props,"sc01_pitch","SC-01 base pitch (Hz)",50.0,320.0,1.0);
+    obs_properties_add_float_slider(props,"sc01_rate","SC-01 clock / rate scale",0.5,2.0,0.05);
+    auto* sp0256=obs_properties_add_text(props,"sp0256_script","SP0256-style allophone script",OBS_TEXT_MULTILINE);
+    obs_property_set_long_description(sp0256,"Whitespace-separated tokens: TOKEN, TOKEN:pitch_mult(0.5–2.0), or TOKEN:pitch_mult:dur_mult(0.25–4.0). Optional directives: pitch=50..320, rate/clock=0.5..2.0; # comments allowed. Up to 128 tokens / 9 seconds at 10 kHz native rate. Clean-room 12-pole (6-stage) LPC model with original allophone tables (no ROMs).");
+    obs_properties_add_float_slider(props,"sp0256_pitch","SP0256 base pitch (Hz)",50.0,320.0,1.0);
+    obs_properties_add_float_slider(props,"sp0256_rate","SP0256 clock / rate scale",0.5,2.0,0.05);
     auto* tract=obs_properties_add_text(props,"tract_score","Vocal tract phoneme score",OBS_TEXT_MULTILINE);
     obs_property_set_long_description(tract,"PHONE:milliseconds:pitchHz or PHONE:milliseconds:startHz:endHz for a linear pitch glide, separated by spaces. AA AH AE EH IY IH OW UW UH L W Y HH S SH F M N NG Z ZH V TH DH P B T D K G R ER AO SIL. 20–2000 ms, 50–500 Hz; up to 64 cues / 9 seconds. Experimental original area shapes, not the recovered IBM 704/Dandy voice.");
     auto* geometry=obs_properties_add_list(props,"tract_geometry","Vocal tract geometry",OBS_COMBO_TYPE_LIST,OBS_COMBO_FORMAT_STRING);

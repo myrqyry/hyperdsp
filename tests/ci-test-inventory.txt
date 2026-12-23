@@ -89,7 +89,10 @@ properties-refresh-obs
 reactive-source
 realtime-handoff
 realtime-snapshot
+retro-klatt
 retro-prosody
+retro-sc01
+retro-sp0256
 retro-space
 retro-space-obs
 retro-speech-obs

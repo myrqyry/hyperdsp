@@ -79,6 +79,95 @@ unsigned PCM8, while eSpeak retains all 16 bits. Select 16-bit DAC
 resolution for full eSpeak playback precision; the existing 8-bit
 default and 3 dB playback headroom remain unchanged.
 
+## Klatt-80 cascade/parallel formant synthesizer
+
+**Klatt-80 — clean-room cascade/parallel frames** (engine ID `klatt80`) is a
+clean-room C++20 implementation of the published Klatt (1980) JASA
+cascade/parallel formant equations (*J. Acoust. Soc. Am.* 67(3), 971–995).
+It uses original default frame parameters and contains no third-party code or
+proprietary ROM/voice tables.
+
+The synthesizer renders mono PCM16 at the classic 10 kHz native rate on the
+background worker thread with cooperative cancellation and strict bounds
+(up to 256 frames, 9 seconds total, 32 KiB script). Its signal path includes:
+
+- Glottal voicing impulse train with low-pass/zero shaping resonators and
+  optional sinusoidal voicing (`f0`, `av`, `avs`).
+- Deterministic aspiration and frication noise sources (`ah`, `af`, `ab`).
+- Second-order digital resonators (`R1`–`R5` cascade, `R1`–`R6` parallel) and
+  nasal anti-resonator/resonator pair (`fnz`/`bnz`, `fnp`/`bnp`).
+- Cascade/parallel vocal tract switch (`sw=0` cascade with parallel frication,
+  `sw=1` all-parallel with alternating polarity), linear parameter
+  interpolation across each frame, and first-difference lip radiation.
+
+Each non-comment line in `klatt80_script` defines one frame of
+whitespace-separated `key=value` pairs (unspecified parameters inherit from the
+previous frame; `#` starts a comment): `dur`/`ms` (5–2000), `f0` (0 or
+40–500 Hz), `av`/`avs`/`ah`/`af`/`ab`/`a1`–`a6` (0–80 dB),
+`f1`–`f6`/`fnz`/`fnp` (50–4950 Hz), `b1`–`b6`/`bnz`/`bnp` (10–2000 Hz), and
+`sw` (0 or 1). Malformed or out-of-range scripts are rejected without replacing
+the cached render. Sequence, singing, and SAM phonetic modes are rejected for
+this manual frame engine.
+
+## SC-01-style analog formant synthesizer
+
+**SC-01-style — clean-room analog formants** (engine ID `sc01_style`) is a
+clean-room C++20 analog formant synthesizer inspired by published SC-01-style
+glottal and formant block diagrams. It uses original numeric phoneme parameter
+tables and contains no third-party code or proprietary mask ROM dumps.
+
+The synthesizer renders mono PCM16 at 10 kHz native rate on the background
+worker thread with cooperative cancellation and strict bounds (up to 128
+phoneme tokens, 9 seconds total, 8 KiB script). Its signal path includes:
+
+- Soft-clipped glottal-closure sawtooth voicing source with 2-bit-style stepped
+  inflection levels (`0`–`3`) scaled around `sc01_pitch` (50–320 Hz).
+- Clocked pseudo-random LFSR frication noise and aspiration excitation.
+- Four-formant analog-modeled cascade filter bank (`F1`–`F4`) with RC-style
+  transition smoothing, nasal pole/anti-resonator shaping, plosive closure and
+  release bursts, and first-difference lip radiation.
+
+Each whitespace-separated token in `sc01_script` accepts `TOKEN`,
+`TOKEN:inflection` (`0`–`3`), or `TOKEN:inflection:dur_mult` (`0.25`–`4.0`).
+Optional inline directives `pitch` (50–320 Hz), `rate`/`clock` (0.5–2.0), and
+`infl` (0–3) override defaults; `#` starts a comment. Supported classes include
+vowels (`AA`–`UW`), nasals (`M`, `N`, `NG`), fricatives (`F`–`HH`), plosives
+(`P`–`G`), affricates (`CH`, `JH`), liquids/glides (`L`, `R`, `W`, `Y`), and
+pauses (`PA0`, `PA1`, `PA2`, `SIL`). Malformed or out-of-range scripts are
+rejected without replacing the cached render. Sequence, singing, and SAM
+phonetic modes are rejected for this manual phoneme engine.
+
+## SP0256-style 12-pole LPC allophone synthesizer
+
+**SP0256-style — clean-room 12-pole LPC allophones** (engine ID `sp0256_style`)
+is a clean-room C++20 all-pole LPC allophone synthesizer inspired by published
+six-stage cascaded second-order (12-pole) architectures. It uses original
+numeric allophone coefficient tables derived from formant frequencies and
+bandwidths (`a1 = -2*r*cos(w)`, `a2 = r^2` with pole radius strictly below
+1) and contains no third-party code or proprietary SP0256 mask ROM data.
+
+The synthesizer renders mono PCM16 at 10 kHz native rate on the background
+worker thread with cooperative cancellation and strict bounds (up to 128
+allophone tokens, 9 seconds total, 8 KiB script). Its signal path includes:
+
+- Periodic glottal impulse/pulse excitation driven by pitch period in samples
+  and a deterministic pseudo-random LFSR noise source for unvoiced segments.
+- Six cascaded second-order all-pole LPC filter stages (12 poles total) with
+  per-sample coefficient interpolation between adjacent allophones and Schur
+  stability clamping.
+- Plosive stop closure and release bursts, plus mild first-difference output
+  radiation shaping.
+
+Each whitespace-separated token in `sp0256_script` accepts `TOKEN`,
+`TOKEN:pitch_mult` (`0.5`–`2.0`), or `TOKEN:pitch_mult:dur_mult` (`0.25`–`4.0`).
+Optional inline directives `pitch` (50–320 Hz) and `rate`/`clock` (0.5–2.0)
+override defaults; `#` starts a comment. Supported classes include pauses
+(`PA1`–`PA5`, `SIL`), vowels (`AA`–`UW`), nasals (`MM`, `NN`, `NG`), fricatives
+(`FF`–`HH`), plosives (`PP`–`GG`), affricates (`CH`, `JH`), and liquids/glides
+(`LL`, `RR`, `WW`, `YY`). Malformed or out-of-range scripts are rejected
+without replacing the cached render. Sequence, singing, and SAM phonetic modes
+are rejected for this manual allophone engine.
+
 ## Kelly–Lochbaum oral tract (experimental)
 
 A separate, self-contained native physical-model engine implements the

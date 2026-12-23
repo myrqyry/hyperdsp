@@ -81,7 +81,7 @@ int main(int argc,char** argv){
     }
     obs_data_set_string(d,"engine","sam");obs_source_update(s,d);
     auto* p=obs_source_properties(s);
-    for(auto key:{"engine","text","pitch","speed","mouth","throat","sing","phonetic","speak","stop","replay","status","repeat_count","repeat_gap","tract_expression","espeak_range","espeak_gap","dac_bits","sample_hold","volume","sequence_mode","sequence"})CHECK(obs_properties_get(p,key));
+    for(auto key:{"engine","text","pitch","speed","mouth","throat","sing","phonetic","speak","stop","replay","status","repeat_count","repeat_gap","tract_expression","espeak_range","espeak_gap","dac_bits","sample_hold","volume","sequence_mode","sequence","klatt80_script","sc01_script","sc01_pitch","sc01_rate","sp0256_script","sp0256_pitch","sp0256_rate"})CHECK(obs_properties_get(p,key));
     CHECK(obs_properties_get(p,"sam_runtime_location"));
     CHECK(obs_properties_get(p,"echo_runtime_location"));
 #ifdef HYPERDSP_EXPECT_RUNTIME_BUTTONS
@@ -89,10 +89,15 @@ int main(int argc,char** argv){
     CHECK(!obs_properties_get(p,"sam_runtime_download")&&obs_properties_get(p,"echo_runtime_download"));
 #endif
     auto* engineList=obs_properties_get(p,"engine");
-    bool echoListed=false;
-    for(size_t i=0;i<obs_property_list_item_count(engineList);++i)
-        echoListed|=std::string(obs_property_list_item_string(engineList,i))=="echo_ii";
-    CHECK(echoListed);
+    bool echoListed=false,klatt80Listed=false,sc01Listed=false,sp0256Listed=false;
+    for(size_t i=0;i<obs_property_list_item_count(engineList);++i){
+        const std::string id=obs_property_list_item_string(engineList,i);
+        echoListed|=id=="echo_ii";
+        klatt80Listed|=id=="klatt80";
+        sc01Listed|=id=="sc01_style";
+        sp0256Listed|=id=="sp0256_style";
+    }
+    CHECK(echoListed&&klatt80Listed&&sc01Listed&&sp0256Listed);
     auto* cold=obs_get_source_defaults("hyperdsp_retro_speech");
     CHECK(std::string(obs_data_get_string(cold,"text"))=="Hello from HyperDSP.");
     auto visible=[&](const char* key){auto* v=obs_properties_get(p,key);return v&&obs_property_visible(v);};
@@ -101,9 +106,15 @@ int main(int argc,char** argv){
     obs_data_set_bool(cold,"sequence_mode",true);obs_properties_apply_settings(p,cold);
     CHECK(visible("sequence")&&!visible("text"));
     obs_data_set_string(cold,"engine","tms5220_lpc");obs_properties_apply_settings(p,cold);
-    CHECK(visible("lpc_frames")&&!visible("sequence")&&!visible("text")&&visible("speech_mode_conflict"));
-    obs_data_set_bool(cold,"sequence_mode",false);obs_data_set_string(cold,"engine","sam");obs_properties_apply_settings(p,cold);
-    CHECK(visible("mouth")&&visible("sam_runtime_location")&&!visible("speech_mode_conflict")&&!visible("echo_runtime_location"));
+    CHECK(visible("lpc_frames")&&!visible("klatt80_script")&&!visible("sequence")&&!visible("text")&&visible("speech_mode_conflict"));
+    obs_data_set_bool(cold,"sequence_mode",false);obs_data_set_string(cold,"engine","klatt80");obs_properties_apply_settings(p,cold);
+    CHECK(visible("klatt80_script")&&!visible("sc01_script")&&!visible("text")&&!visible("sequence")&&!visible("lpc_frames")&&!visible("tract_score")&&!visible("speech_mode_conflict"));
+    obs_data_set_string(cold,"engine","sc01_style");obs_properties_apply_settings(p,cold);
+    CHECK(visible("sc01_script")&&visible("sc01_pitch")&&visible("sc01_rate")&&!visible("sp0256_script")&&!visible("klatt80_script")&&!visible("text")&&!visible("sequence")&&!visible("lpc_frames")&&!visible("tract_score")&&!visible("speech_mode_conflict"));
+    obs_data_set_string(cold,"engine","sp0256_style");obs_properties_apply_settings(p,cold);
+    CHECK(visible("sp0256_script")&&visible("sp0256_pitch")&&visible("sp0256_rate")&&!visible("sc01_script")&&!visible("klatt80_script")&&!visible("text")&&!visible("sequence")&&!visible("lpc_frames")&&!visible("tract_score")&&!visible("speech_mode_conflict"));
+    obs_data_set_string(cold,"engine","sam");obs_properties_apply_settings(p,cold);
+    CHECK(visible("mouth")&&visible("sam_runtime_location")&&!visible("klatt80_script")&&!visible("sc01_script")&&!visible("sp0256_script")&&!visible("speech_mode_conflict")&&!visible("echo_runtime_location"));
     obs_data_release(cold);
     obs_properties_destroy(p);
     CHECK(actions(s).find("speak")!=std::string::npos);
@@ -305,6 +316,68 @@ int main(int argc,char** argv){
         CHECK(wait_for([&]{return status(s)=="eSpeak NG backend unavailable";}));
         CHECK(c.frames==voiceBefore);
     }
+    // Clean-room Klatt-80 cascade/parallel frame synthesizer (10 kHz native rate).
+    obs_data_set_string(d,"engine","klatt80");
+    obs_data_set_bool(d,"sequence_mode",false);obs_data_set_bool(d,"sing",false);obs_data_set_bool(d,"phonetic",false);
+    obs_data_set_int(d,"dac_bits",16);obs_data_set_int(d,"sample_hold",1);
+    obs_data_set_int(d,"repeat_count",1);obs_data_set_double(d,"volume",1);
+    obs_data_set_string(d,"klatt80_script",obs_data_get_default_string(d,"klatt80_script"));
+    obs_source_update(s,d);
+    auto k80Before=c.frames.load(),k80Nonzero=c.nonzero.load();
+    CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+    auto k80Frames=c.frames.load()-k80Before;
+    // Default script is 690 ms -> ~33120 frames at 48 kHz.
+    CHECK(k80Frames>31000&&k80Frames<35500&&c.nonzero>k80Nonzero+5000&&c.invalid==0);
+    // Malformed script must reject cleanly without replacing cached Klatt-80 audio.
+    obs_data_set_string(d,"klatt80_script","dur=100 badparam=42\n");obs_source_update(s,d);
+    auto k80BadBefore=c.frames.load();
+    CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Invalid Klatt-80 frame script";}));
+    CHECK(c.frames==k80BadBefore);
+    CHECK(click(s,"replay"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+    CHECK(std::abs(double(c.frames.load()-k80BadBefore)-k80Frames)<300);
+    std::printf("RETRO_KLATT80_OBS frames=%u pass=1\n",k80Frames);
+    // Clean-room SC-01-style analog formant synthesizer (10 kHz native rate).
+    obs_data_set_string(d,"engine","sc01_style");
+    obs_data_set_bool(d,"sequence_mode",false);obs_data_set_bool(d,"sing",false);obs_data_set_bool(d,"phonetic",false);
+    obs_data_set_int(d,"dac_bits",16);obs_data_set_int(d,"sample_hold",1);
+    obs_data_set_int(d,"repeat_count",1);obs_data_set_double(d,"volume",1);
+    obs_data_set_double(d,"sc01_pitch",110.0);obs_data_set_double(d,"sc01_rate",1.0);
+    obs_data_set_string(d,"sc01_script",obs_data_get_default_string(d,"sc01_script"));
+    obs_source_update(s,d);
+    auto sc01Before=c.frames.load(),sc01Nonzero=c.nonzero.load();
+    CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+    auto sc01Frames=c.frames.load()-sc01Before;
+    // Default script is 920 ms -> ~44160 frames at 48 kHz.
+    CHECK(sc01Frames>41500&&sc01Frames<47000&&c.nonzero>sc01Nonzero+5000&&c.invalid==0);
+    // Malformed script must reject cleanly without replacing cached SC-01-style audio.
+    obs_data_set_string(d,"sc01_script","NO_SUCH_PHONEME:9");obs_source_update(s,d);
+    auto sc01BadBefore=c.frames.load();
+    CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Invalid SC-01-style phoneme script";}));
+    CHECK(c.frames==sc01BadBefore);
+    CHECK(click(s,"replay"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+    CHECK(std::abs(double(c.frames.load()-sc01BadBefore)-sc01Frames)<300);
+    std::printf("RETRO_SC01_OBS frames=%u pass=1\n",sc01Frames);
+    // Clean-room SP0256-style 12-pole LPC allophone synthesizer (10 kHz native rate).
+    obs_data_set_string(d,"engine","sp0256_style");
+    obs_data_set_bool(d,"sequence_mode",false);obs_data_set_bool(d,"sing",false);obs_data_set_bool(d,"phonetic",false);
+    obs_data_set_int(d,"dac_bits",16);obs_data_set_int(d,"sample_hold",1);
+    obs_data_set_int(d,"repeat_count",1);obs_data_set_double(d,"volume",1);
+    obs_data_set_double(d,"sp0256_pitch",115.0);obs_data_set_double(d,"sp0256_rate",1.0);
+    obs_data_set_string(d,"sp0256_script",obs_data_get_default_string(d,"sp0256_script"));
+    obs_source_update(s,d);
+    auto sp0256Before=c.frames.load(),sp0256Nonzero=c.nonzero.load();
+    CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+    auto sp0256Frames=c.frames.load()-sp0256Before;
+    // Default script is 675 ms -> ~32400 frames at 48 kHz.
+    CHECK(sp0256Frames>30000&&sp0256Frames<35000&&c.nonzero>sp0256Nonzero+5000&&c.invalid==0);
+    // Malformed script must reject cleanly without replacing cached SP0256-style audio.
+    obs_data_set_string(d,"sp0256_script","NO_SUCH_ALLOPHONE:9.0");obs_source_update(s,d);
+    auto sp0256BadBefore=c.frames.load();
+    CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Invalid SP0256-style allophone script";}));
+    CHECK(c.frames==sp0256BadBefore);
+    CHECK(click(s,"replay"));CHECK(wait_for([&]{return status(s)=="Finished";}));
+    CHECK(std::abs(double(c.frames.load()-sp0256BadBefore)-sp0256Frames)<300);
+    std::printf("RETRO_SP0256_OBS frames=%u pass=1\n",sp0256Frames);
     // Original synthetic LPC frames (no historical vocabulary ROM).
     const char* fixture="c328263cdc1c4f631ad398c634a6318d694c631ad398c634a6118062c223108108442002f0";
     std::vector<int16_t> native;
