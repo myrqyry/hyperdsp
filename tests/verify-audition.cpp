@@ -1,5 +1,9 @@
 #include "framework/dsp/graph_audition.hpp"
+#include "ui/ui_future.hpp"
 #include <cstdio>
+#include <chrono>
+#include <future>
+#include <thread>
 using namespace hyperdsp;
 int main(){
     const std::string gain=R"({"schema":1,"nodes":[{"effect":"gain","params":{"gain_db":-6},"inputs":[{"source":-1,"weight":1}]}],"output":0})";
@@ -58,6 +62,16 @@ int main(){
        wrong_byte_rate.error=="WAV must be mono/stereo, 8–192 kHz, complete PCM16 frames";
     ok=ok&&!audition_graph("{}",48000,2,AuditionSignal::Sine,1000,-12,{}).ok;
     ok=ok&&!audition_graph(R"({"schema":1,"nodes":[{"effect":"ladspa:/no.so\tbad","inputs":[{"source":-1,"weight":1}]}],"output":0})",48000,2,AuditionSignal::Sine,1000,-12,{}).ok;
+    std::promise<void> gate;
+    auto gateFuture=gate.get_future();
+    std::shared_future<void> pending=std::async(std::launch::async,[&]{gateFuture.wait();});
+    std::thread release([&]{std::this_thread::sleep_for(std::chrono::milliseconds(500));gate.set_value();});
+    ui::retain_ui_future(pending);
+    auto started=std::chrono::steady_clock::now();
+    pending = {};
+    const auto elapsed=std::chrono::steady_clock::now()-started;
+    release.join();
+    ok=ok&&elapsed<std::chrono::milliseconds(250);
     std::printf("AUDITION_CORE_PASS=%d ceiling_peak=%d file=%u/%u\n",ok,peak,file.rate,file.channels);
     return ok?0:1;
 }
