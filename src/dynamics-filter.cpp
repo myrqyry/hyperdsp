@@ -102,7 +102,7 @@ obs_audio_data* process(void* p,obs_audio_data* audio){
         unsigned pos=0;
         while(pos<audio->frames){
             const unsigned n=std::min(512u,audio->frames-pos);
-            const unsigned got=state->external.read_sidechain(sc,n);
+            const unsigned got=state->external.read_sidechain(sc,n,audio->timestamp);
             if(got<n)std::fill(sc+got,sc+n,0.f);
             std::array<float*,MAX_AUDIO_CHANNELS> slice{};
             for(unsigned c=0;c<f->channels;++c)if(buffers[c])slice[c]=buffers[c]+pos;
