@@ -2194,6 +2194,20 @@ void EffectBuilder::inspect(){
         replaceNode(node,true);redraw();
     });
     parameters_->addRow(bypass);
+    const QString nodeEffect=n.value("effect").toString();
+    if(nodeEffect.startsWith("faust:")||nodeEffect.startsWith("csound:")){
+        auto* trust=new QCheckBox("Allow trusted local DSP code (not sandboxed)");
+        trust->setObjectName("nodeTrustedScript");
+        trust->setChecked(n.value("trusted").toBool(false));
+        trust->setToolTip("Only enable for your own or reviewed scripts. Compilation and execution can consume resources or access local files.");
+        connect(trust,&QCheckBox::toggled,this,[this](bool checked){
+            auto nodes=draft_.value("nodes").toArray();if(selected_<0||selected_>=nodes.size())return;
+            auto node=nodes[selected_].toObject();
+            if(checked)node["trusted"]=true;else node.remove("trusted");
+            replaceNode(node);message("Script trust changed in draft. Apply to use it.");
+        });
+        parameters_->addRow(trust);
+    }
     auto params=n.value("params").toObject();
     const bool frozen=n.contains("clap_state");
     if(n.value("effect").toString().startsWith("clap:")){

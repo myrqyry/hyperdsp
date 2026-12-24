@@ -1,8 +1,15 @@
 #include "framework/dsp/effect_graph.hpp"
+#include "framework/dsp/graph_json.hpp"
 #include "framework/dsp/graph_transition.hpp"
 #include <cstdio>
 #include <cmath>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <limits>
+#ifdef __linux__
+#include <sys/stat.h>
+#endif
 using namespace hyperdsp;
 int main(){
     GraphSpec s;
@@ -482,6 +489,7 @@ int main(){
 #ifdef HYPERDSP_FAUST_GRAPH
     {
         GraphSpec f_spec{{{"faust:/nonexistent/hyperdsp_e47_test.dsp",{},{{-1,1}}}},0};
+        f_spec.nodes[0].trusted=true;
         bool f_ok=!PreparedGraph::prepare(f_spec,48000,2,error)&&!error.empty();
         std::printf("E47_FAUST_GUARD_PASS=%d err=%s\n",f_ok,error.c_str());
         e47_ok&=f_ok;
@@ -490,6 +498,7 @@ int main(){
 #ifdef HYPERDSP_CSOUND_GRAPH
     {
         GraphSpec c_spec{{{"csound:/nonexistent/hyperdsp_e47_test.csd",{},{{-1,1}}}},0};
+        c_spec.nodes[0].trusted=true;
         bool c_ok=!PreparedGraph::prepare(c_spec,48000,2,error)&&!error.empty();
         std::printf("E47_CSOUND_GUARD_PASS=%d err=%s\n",c_ok,error.c_str());
         e47_ok&=c_ok;
@@ -570,6 +579,68 @@ int main(){
         soft_bypass_lat_ok&=lat_ok;
     }
     ok=ok&&soft_bypass_lat_ok;
+    bool script_guard_ok=true;
+    {
+        auto parse=[&](const std::string& raw,GraphSpec& out){out={};return graph_json::parse(raw,out,error);};
+        const std::string untrusted=R"({"schema":1,"nodes":[{"effect":"faust:/nonexistent/guard.dsp","inputs":[{"source":-1,"weight":1}]}],"output":0})";
+        GraphSpec parsed;
+        script_guard_ok&=parse(untrusted,parsed)&&parsed.nodes.size()==1&&!parsed.nodes[0].trusted;
+        script_guard_ok&=!PreparedGraph::prepare(parsed,48000,2,error)&&error.find("trusted")!=std::string::npos;
+        const std::string trusted=R"({"schema":1,"nodes":[{"effect":"faust:/nonexistent/guard.dsp","trusted":true,"inputs":[{"source":-1,"weight":1}]}],"output":0})";
+        script_guard_ok&=parse(trusted,parsed)&&parsed.nodes.size()==1&&parsed.nodes[0].trusted;
+#ifdef HYPERDSP_FAUST_GRAPH
+        script_guard_ok&=!PreparedGraph::prepare(parsed,48000,2,error)&&error.find("regular file")!=std::string::npos;
+        auto relative=parsed;relative.nodes[0].effect="faust:relative.dsp";
+        script_guard_ok&=!PreparedGraph::prepare(relative,48000,2,error)&&error.find("absolute")!=std::string::npos;
+#endif
+        const std::string wrong_type=R"({"schema":1,"nodes":[{"effect":"faust:/nonexistent/guard.dsp","trusted":1,"inputs":[{"source":-1,"weight":1}]}],"output":0})";
+        script_guard_ok&=!parse(wrong_type,parsed);
+        const std::string native_trusted=R"({"schema":1,"nodes":[{"effect":"gain","trusted":true,"inputs":[{"source":-1,"weight":1}]}],"output":0})";
+        script_guard_ok&=parse(native_trusted,parsed)&&!PreparedGraph::prepare(parsed,48000,2,error);
+#ifdef HYPERDSP_CSOUND_GRAPH
+        GraphSpec csound{{{"csound:/nonexistent/guard.csd",{},{{-1,1}}}},0};
+        script_guard_ok&=!PreparedGraph::prepare(csound,48000,2,error)&&error.find("trusted")!=std::string::npos;
+        csound.nodes[0].trusted=true;
+        script_guard_ok&=!PreparedGraph::prepare(csound,48000,2,error)&&error.find("regular file")!=std::string::npos;
+#endif
+        GraphSpec patch_before{{{"gain",{},{{-1,1}}}},0},patch_after=patch_before;
+        patch_after.nodes[0].trusted=true;
+        PreparedGraph::ParameterSnapshot current{},next{};
+        script_guard_ok&=!PreparedGraph::prepare_parameter_patch(patch_before,patch_after,current,next,error);
+    }
+    {
+        const auto dir=std::filesystem::temp_directory_path()/("hyperdsp-script-guard-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        std::error_code ec;
+        std::filesystem::create_directories(dir,ec);
+        const auto read=[&](const std::filesystem::path& path,std::string_view extension){
+            try{return read_external_script(platform::utf8_path(path),extension).source;}catch(...){return std::string{};}
+        };
+        const auto good=dir/"good.dsp";
+        {std::ofstream out(good,std::ios::binary);out<<"process = _;";}
+        script_guard_ok&=read(good,".dsp")=="process = _;";
+        script_guard_ok&=read(good,".csd").empty();
+        script_guard_ok&=read(std::filesystem::path("relative.dsp"),".dsp").empty();
+        script_guard_ok&=read(dir/"missing.dsp",".dsp").empty();
+        std::filesystem::create_directory(dir/"folder.dsp",ec);
+        script_guard_ok&=read(dir/"folder.dsp",".dsp").empty();
+        const auto empty=dir/"empty.dsp";
+        {std::ofstream out(empty);}
+        script_guard_ok&=read(empty,".dsp").empty();
+        const auto large=dir/"large.dsp";
+        {std::ofstream out(large,std::ios::binary);out<<std::string(external_script_limit+1,'x');}
+        script_guard_ok&=read(large,".dsp").empty();
+        const auto exact=dir/"exact.dsp";
+        {std::ofstream out(exact,std::ios::binary);out<<std::string(external_script_limit,'x');}
+        script_guard_ok&=read(exact,".dsp").size()==external_script_limit;
+#ifdef __linux__
+        const auto fifo=dir/"pipe.dsp";
+        script_guard_ok&=::mkfifo(fifo.c_str(),0600)==0;
+        script_guard_ok&=read(fifo,".dsp").empty();
+#endif
+        std::filesystem::remove_all(dir,ec);
+    }
+    std::printf("SCRIPT_GUARD_PASS=%d\n",script_guard_ok);
+    ok=ok&&script_guard_ok;
     std::printf("GRAPH_CORE cancellation=%g latency=%u pass=%d\n",max_error,g.latency(),ok);
     return ok?0:1;
 }
