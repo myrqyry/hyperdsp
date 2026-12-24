@@ -1,6 +1,7 @@
 #include "effect_builder.hpp"
 #include "builder_graph_edit.hpp"
 #include "clap_editor_job.hpp"
+#include "ui_future.hpp"
 #include "filter_analysis.hpp"
 #include <QDialog>
 #include <QDockWidget>
@@ -963,7 +964,7 @@ protected:
 class PreviewPanel final:public QWidget {
     std::function<QByteArray()> draft_;
     QByteArray captured_;
-    std::future<GraphPreview> future_;
+    std::shared_future<GraphPreview> future_;
     GraphPreview result_;
     QTimer timer_;
     QPushButton* run_;
@@ -986,7 +987,7 @@ class PreviewPanel final:public QWidget {
         if(future_.valid()){
             if(future_.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
             try{result_=future_.get();}catch(const std::exception& e){result_={};result_.error=e.what();}
-            run_->setEnabled(true);completed_=true;
+            future_ = {};run_->setEnabled(true);completed_=true;
             if(!matches()){clearPlots();status_->setText("Draft or signal changed — run Preview again.");return;}
             if(!result_.ok){clearPlots();status_->setText("Error: "+qs(result_.error));return;}
             response_->setResponse(result_.response);tone_->clear();tone_->setFrame(result_.frame);
@@ -1004,7 +1005,7 @@ class PreviewPanel final:public QWidget {
         if(completed_&&!matches()){clearPlots();completed_=false;status_->setText("Draft or signal changed — run Preview again.");}
     }
     void run(){
-        if(future_.valid())return;
+        if(!ui::ui_futures_accepting()||future_.valid())return;
         obs_audio_info ai{};
         if(!obs_get_audio_info(&ai)){clearPlots();completed_=false;status_->setText("Error: OBS audio format unavailable");return;}
         rate_=ai.samples_per_sec;channels_=get_audio_channels(ai.speakers);
@@ -1015,6 +1016,7 @@ class PreviewPanel final:public QWidget {
                 return preview_graph(raw,rate,channels,hz,level,
                     draft_external_allowlist(raw));
             });
+            ui::retain_ui_future(future_);
         }catch(const std::exception& e){run_->setEnabled(true);status_->setText("Error: "+QString::fromUtf8(e.what()));}
     }
 public:
@@ -1035,6 +1037,7 @@ public:
         connect(run_,&QPushButton::clicked,this,[this]{run();});
         timer_.setInterval(50);connect(&timer_,&QTimer::timeout,this,[this]{poll();});
     }
+    ~PreviewPanel()override{timer_.stop();future_ = {};}
 protected:
     void showEvent(QShowEvent* e)override{QWidget::showEvent(e);poll();timer_.start();}
     void hideEvent(QHideEvent* e)override{timer_.stop();QWidget::hideEvent(e);}
@@ -2257,6 +2260,7 @@ void EffectBuilder::inspect(){
 #ifdef __linux__
             capture->setEnabled(!findChild<QTimer*>("clapEffectCaptureTimer"));
             connect(capture,&QPushButton::clicked,this,[this,capture]{
+                if(!ui::ui_futures_accepting())return;
                 if(findChild<QTimer*>("clapEffectCaptureTimer"))return;
                 obs_audio_info ai{};
                 if(!obs_get_audio_info(&ai)){message("OBS audio format unavailable",true);return;}
@@ -2270,22 +2274,24 @@ void EffectBuilder::inspect(){
                     params.emplace(it.key().toStdString(),it.value().toDouble());
                 }
                 using Result=std::pair<ClapState,std::string>;
-                std::shared_ptr<std::future<Result>> future;
+                std::shared_ptr<std::shared_future<Result>> future;
                 try{
-                    future=std::make_shared<std::future<Result>>(std::async(std::launch::async,
+                    future=std::make_shared<std::shared_future<Result>>(std::async(std::launch::async,
                         [id=n.value("effect").toString().toStdString(),params=std::move(params),rate=ai.samples_per_sec,channels=get_audio_channels(ai.speakers)]{
                             Result result;
                             capture_clap_effect_state(id,params,rate,channels,clap_effect_allowlist(),result.first,result.second);
                             return result;
                         }));
+                    ui::retain_ui_future(*future);
                 }catch(const std::exception& e){message(QString::fromUtf8(e.what()),true);return;}
                 auto* timer=new QTimer(this);timer->setObjectName("clapEffectCaptureTimer");
                 capture->setEnabled(false);message("Capturing a separate draft effect instance…");
-                connect(timer,&QTimer::timeout,this,[this,timer,future,before,index]{
+                connect(timer,&QTimer::timeout,this,[this,timer,future,before,index]() mutable{
                     if(future->wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
                     timer->stop();timer->setObjectName("");timer->deleteLater();
                     Result result;
                     try{result=future->get();}catch(const std::exception& e){result.second=e.what();}
+                    future.reset();
                     if(draft_!=before||selected_!=index){inspect();message("Draft changed; snapshot discarded.",true);return;}
                     if(!result.first){inspect();message(QString::fromStdString(result.second),true);return;}
                     auto nodes=before.value("nodes").toArray();auto n=nodes[index].toObject();
@@ -2319,6 +2325,7 @@ void EffectBuilder::inspect(){
 #ifdef __linux__
             capture->setEnabled(!findChild<QTimer*>("lv2EffectCaptureTimer"));
             connect(capture,&QPushButton::clicked,this,[this,capture]{
+                if(!ui::ui_futures_accepting())return;
                 if(findChild<QTimer*>("lv2EffectCaptureTimer"))return;
                 obs_audio_info ai{};if(!obs_get_audio_info(&ai)){message("OBS audio format unavailable",true);return;}
                 auto before=draft_;int index=selected_;auto nodes=before.value("nodes").toArray();
@@ -2330,19 +2337,20 @@ void EffectBuilder::inspect(){
                     params.emplace(it.key().toStdString(),it.value().toDouble());
                 }
                 using Result=std::pair<Lv2State,std::string>;
-                std::shared_ptr<std::future<Result>> future;
+                std::shared_ptr<std::shared_future<Result>> future;
                 try{
-                    future=std::make_shared<std::future<Result>>(std::async(std::launch::async,
+                    future=std::make_shared<std::shared_future<Result>>(std::async(std::launch::async,
                         [id=n.value("effect").toString().toStdString(),params=std::move(params),rate=ai.samples_per_sec,channels=get_audio_channels(ai.speakers)]{
                             Result result;capture_lv2_effect_state(id,params,rate,channels,lv2_effect_allowlist(),result.first,result.second);return result;
                         }));
+                    ui::retain_ui_future(*future);
                 }catch(const std::exception& e){message(QString::fromUtf8(e.what()),true);return;}
                 auto* timer=new QTimer(this);timer->setObjectName("lv2EffectCaptureTimer");
                 capture->setEnabled(false);message("Capturing separate LV2 draft instance…");
-                connect(timer,&QTimer::timeout,this,[this,timer,future,before,index]{
+                connect(timer,&QTimer::timeout,this,[this,timer,future,before,index]() mutable{
                     if(future->wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
                     timer->stop();timer->setObjectName("");timer->deleteLater();
-                    Result result;try{result=future->get();}catch(const std::exception& e){result.second=e.what();}
+                    Result result;try{result=future->get();}catch(const std::exception& e){result.second=e.what();}future.reset();
                     if(draft_!=before||selected_!=index){inspect();message("Draft changed; snapshot discarded.",true);return;}
                     if(!result.first){inspect();message(QString::fromStdString(result.second),true);return;}
                     auto nodes=before.value("nodes").toArray();auto n=nodes[index].toObject();
@@ -2899,7 +2907,7 @@ void frontend_event(enum obs_frontend_event event,void*){
     }else if(event==OBS_FRONTEND_EVENT_THEME_CHANGED&&dock){
         QTimer::singleShot(0,dock.data(),[]{if(dock)dock->refreshTheme();});
     }else if(event==OBS_FRONTEND_EVENT_EXIT){
-        close_filter_analysis();if(!dock)return;
+        ui::stop_ui_futures();close_filter_analysis();if(!dock)return;
         obs_frontend_remove_dock("hyperdsp.effect_builder");if(dock)delete dock.data();dock=nullptr;
     }
 }
