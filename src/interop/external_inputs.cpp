@@ -25,6 +25,7 @@ struct SidechainTap {
     std::atomic<uint64_t> snapshot{0};
     std::unique_ptr<SidechainRing> audio_ring;
     std::atomic<bool> muted{true};
+    std::atomic<std::uint32_t> sample_rate{0};
     explicit SidechainTap(bool audio_rate=false){
         if(audio_rate)audio_ring=std::make_unique<SidechainRing>();
     }
@@ -53,7 +54,7 @@ struct SidechainTap {
                     if(tap.audio_ring)mono[i]=chosen;
                     if(best>peak)peak=best;
                 }
-                if(tap.audio_ring)tap.audio_ring->write(mono,audio->timestamp,n);
+                if(tap.audio_ring)tap.audio_ring->write(mono,audio->timestamp,tap.sample_rate.load(std::memory_order_acquire),pos,n);
                 pos+=n;
             }
         }
@@ -73,6 +74,10 @@ struct SidechainTap {
         return true;
     }
     void update(const std::string& id){
+        if(audio_ring){
+            obs_audio_info ai{};
+            if(obs_get_audio_info(&ai))sample_rate.store(ai.samples_per_sec,std::memory_order_release);
+        }
         if(binding.attached()){
             auto* ref=binding.lock_source();
             const bool keep=eligible(ref);

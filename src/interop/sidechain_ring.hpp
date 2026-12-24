@@ -18,13 +18,17 @@ private:
     starter::runtime::SpscRing<SidechainSample,capacity> ring_;
     std::atomic<bool> overflow_{false};
 public:
-    bool write(const float* samples,std::uint64_t timestamp,std::size_t count) noexcept {
+    bool write(const float* samples,std::uint64_t timestamp,std::uint32_t rate,std::size_t frame_offset,std::size_t count) noexcept {
         if(!samples||!count)return true;
         std::array<SidechainSample,256> block{};
         bool complete=true;
         for(std::size_t pos=0;pos<count;){
             const auto n=std::min(block.size(),count-pos);
-            for(std::size_t i=0;i<n;++i)block[i]={samples[pos+i],timestamp};
+            for(std::size_t i=0;i<n;++i){
+                const auto frame=frame_offset+pos+i;
+                const auto sample_timestamp=rate?timestamp+std::uint64_t(frame)*1'000'000'000ULL/rate:timestamp;
+                block[i]={samples[pos+i],sample_timestamp};
+            }
             if(ring_.write(block.data(),n)!=n)complete=false;
             pos+=n;
         }
