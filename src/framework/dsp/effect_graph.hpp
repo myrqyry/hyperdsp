@@ -1,5 +1,6 @@
 #pragma once
 #include "parameter_schema.hpp"
+#include "external_script.hpp"
 #include "node_telemetry.hpp"
 #include "fractional_delay.hpp"
 #include "engines/mic_dsp_engine.hpp"
@@ -37,7 +38,7 @@
 #include <set>
 namespace hyperdsp {
 struct GraphEdge {int source=-1;double weight=1;bool operator==(const GraphEdge&)const=default;};
-struct GraphNode {std::string effect;Parameters params;std::vector<GraphEdge> inputs;ClapState clap_state={};Lv2State lv2_state={};bool bypass=false;};
+struct GraphNode {std::string effect;Parameters params;std::vector<GraphEdge> inputs;ClapState clap_state={};Lv2State lv2_state={};bool bypass=false;bool trusted=false;};
 struct GraphBinding {int node;std::string parameter;double low,high;bool operator==(const GraphBinding&)const=default;};
 struct GraphControl {std::string id,name;double initial=0;std::vector<GraphBinding> bindings;bool operator==(const GraphControl&)const=default;};
 struct GraphRoute {std::string control;RouteConfig config;std::string channel,category,formula;bool operator==(const GraphRoute&)const=default;};
@@ -482,7 +483,7 @@ public:
         bool changed=false;
         for(unsigned i=0;i<before.nodes.size();++i){
             const auto& old=before.nodes[i];const auto& node=after.nodes[i];
-            if(old.effect!=node.effect||old.inputs!=node.inputs||old.clap_state!=node.clap_state||old.lv2_state!=node.lv2_state){
+            if(old.effect!=node.effect||old.inputs!=node.inputs||old.clap_state!=node.clap_state||old.lv2_state!=node.lv2_state||old.trusted!=node.trusted){
                 error="Graph topology changed";return false;
             }
             if(old.params==node.params&&old.bypass==node.bypass)continue;
@@ -648,6 +649,8 @@ public:
         for(int i=0;i<count;++i){
             auto& n=s.nodes[i];
             if(n.inputs.empty()||n.inputs.size()>8||n.params.size()>((n.effect.starts_with("ladspa:")||n.effect.starts_with("clap:")||n.effect.starts_with("lv2:"))?259:(n.effect.starts_with("faust:")||n.effect.starts_with("csound:"))?64:24))return fail("Invalid node input or parameter count");
+            const bool external_script=n.effect.starts_with("faust:")||n.effect.starts_with("csound:");
+            if((external_script&&!n.trusted)||(n.trusted&&!external_script))return fail(external_script?"Faust/Csound graph nodes require explicit trusted opt-in":"Invalid trusted script flag");
             if(n.clap_state&&(!n.effect.starts_with("clap:")||!n.params.empty()||n.clap_state->size()>graph_clap_state_limit))return fail("Invalid CLAP native state");
             if(n.lv2_state&&(!n.effect.starts_with("lv2:")||n.lv2_state->empty()||n.lv2_state->size()>graph_lv2_state_limit))return fail("Invalid LV2 native state");
             edges+=n.inputs.size();if(edges>32)return fail("At most 32 edges");
@@ -919,11 +922,12 @@ public:
 #ifdef HYPERDSP_FAUST_GRAPH
             }else if(spec.effect.starts_with("faust:")){
                 const std::string path=spec.effect.substr(6);
-                std::ifstream in(path,std::ios::binary);
-                if(!in)return fail("Cannot open Faust DSP file: "+path);
-                std::string source((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
-                if(source.empty()||source.size()>256*1024)return fail("Invalid Faust DSP file size");
-                std::string inc=std::filesystem::path(path).parent_path().string();
+                std::string source,inc;
+                try{
+                    auto script=read_external_script(path,".dsp");
+                    source=std::move(script.source);
+                    inc=platform::utf8_path(script.path.parent_path());
+                }catch(const std::exception& e){return fail(std::string("Faust file rejected: ")+e.what());}
                 FaustNode fnode;
                 try{fnode.engine=FaustEffect::compile(source,inc,rate,channels);}
                 catch(const std::exception& e){return fail(std::string("Faust compile failed: ")+e.what());}
@@ -956,10 +960,8 @@ public:
 #ifdef HYPERDSP_CSOUND_GRAPH
             }else if(spec.effect.starts_with("csound:")){
                 const std::string path=spec.effect.substr(7);
-                std::ifstream in(path,std::ios::binary);
-                if(!in)return fail("Cannot open Csound CSD file: "+path);
-                std::string source((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
-                if(source.empty()||source.size()>256*1024)return fail("Invalid Csound CSD file size");
+                std::string source;
+                try{source=read_external_script(path,".csd").source;}catch(const std::exception& e){return fail(std::string("Csound file rejected: ")+e.what());}
                 CsoundNode cnode;
                 try{cnode.engine=CsoundEffect::compile(std::move(source),rate,channels);}
                 catch(const std::exception& e){return fail(std::string("Csound compile failed: ")+e.what());}
