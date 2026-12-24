@@ -233,7 +233,7 @@ public:
     ClapEngine& operator=(const ClapEngine&)=delete;
     ~ClapEngine(){if(opened_)clap_live::Service::instance().call([this]{close();});}
     bool open(const std::string& file,const std::string& id,unsigned rate,unsigned channels,bool instrument=false,const ClapState& state={},bool rawMidi=false){
-        if((state&&state->size()>clap_state_limit)||opened_||!platform::absolute_library_path(file)||id.empty()||channels<1||channels>8||!clap_live::Service::instance().ready())return false;
+        if((state&&state->size()>clap_state_limit)||opened_||!platform::absolute_library_path(file)||id.empty()||rate<8000||rate>192000||channels<1||channels>8||!clap_live::Service::instance().ready())return false;
         opened_=true;channels_=channels;instrument_=instrument;
         return clap_live::Service::instance().call([&,this]{
             owner_=std::this_thread::get_id();
