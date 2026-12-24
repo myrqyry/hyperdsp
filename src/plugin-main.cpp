@@ -14,6 +14,9 @@
 #include "ui/instrument_keyboard.hpp"
 #include "ui/song_composer_dialog.hpp"
 #include "ui/sound_pad_panel.hpp"
+#include "ui/ui_future.hpp"
+#include <chrono>
+#include <future>
 #endif
 
 extern "C" struct obs_source_info retro_speech_source;
@@ -107,10 +110,20 @@ bool obs_module_load(void)
 
 void obs_module_unload(void){
 #ifdef HYPERDSP_WITH_BUILDER
+    hyperdsp::ui::stop_ui_futures();
     hyperdsp::unregister_sound_pads();
     hyperdsp::close_song_composers();
     hyperdsp::close_instrument_keyboards();
     hyperdsp::close_vocoder_pitch();
     hyperdsp::unregister_effect_builder();
+    try{
+        auto drain=std::async(std::launch::async,[]{hyperdsp::ui::drain_ui_futures();});
+        while(drain.wait_for(std::chrono::milliseconds(10))!=std::future_status::ready){
+#ifdef HYPERDSP_CLAP_MAIN_OWNER
+            hyperdsp::clap_live::Service::instance().pump();
+#endif
+        }
+        drain.get();
+    }catch(const std::exception& e){blog(LOG_WARNING,"[HyperDSP] UI job drain failed: %s",e.what());}
 #endif
 hyperdsp::stop_properties_refresh();hyperdsp::stop_timeline_tempo();hyperdsp::CatalogScan::stop();hyperdsp::stop_external_polling();}

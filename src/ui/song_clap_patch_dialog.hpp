@@ -176,7 +176,7 @@ public:
         });
         connect(captureButton_,&QPushButton::clicked,this,[this]{
 #ifdef __linux__
-            if(capture_.valid()||state_)return;
+            if(!ui::ui_futures_accepting()||capture_.valid()||state_)return;
             obs_audio_info info{};
             unsigned rate=obs_get_audio_info(&info)?info.samples_per_sec:48000;
             try{

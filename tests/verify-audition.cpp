@@ -70,8 +70,10 @@ int main(){
     auto started=std::chrono::steady_clock::now();
     pending = {};
     const auto elapsed=std::chrono::steady_clock::now()-started;
+    ui::drain_ui_futures();
+    const auto drained=std::chrono::steady_clock::now()-started;
     release.join();
-    ok=ok&&elapsed<std::chrono::milliseconds(250);
+    ok=ok&&elapsed<std::chrono::milliseconds(250)&&drained>=std::chrono::milliseconds(400)&&!ui::ui_futures_accepting();
     std::printf("AUDITION_CORE_PASS=%d ceiling_peak=%d file=%u/%u\n",ok,peak,file.rate,file.channels);
     return ok?0:1;
 }

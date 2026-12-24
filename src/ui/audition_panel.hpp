@@ -138,7 +138,7 @@ class AuditionPanel final:public QWidget {
             std::chrono::steady_clock::now()>=rerenderAt_)render();
     }
     void render(){
-        if(future_.valid()||playback_.state()!=QProcess::NotRunning)return;
+        if(!ui::ui_futures_accepting()||future_.valid()||playback_.state()!=QProcess::NotRunning)return;
         autoRender_=true;rerenderPending_=false;observed_=signature();
         captured_=draft_();capturedPath_=path_;kind_=signal_->currentIndex();hz_=frequency_->value();db_=level_->value();
         obs_audio_info ai{};

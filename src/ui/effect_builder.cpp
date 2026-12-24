@@ -1005,7 +1005,7 @@ class PreviewPanel final:public QWidget {
         if(completed_&&!matches()){clearPlots();completed_=false;status_->setText("Draft or signal changed — run Preview again.");}
     }
     void run(){
-        if(future_.valid())return;
+        if(!ui::ui_futures_accepting()||future_.valid())return;
         obs_audio_info ai{};
         if(!obs_get_audio_info(&ai)){clearPlots();completed_=false;status_->setText("Error: OBS audio format unavailable");return;}
         rate_=ai.samples_per_sec;channels_=get_audio_channels(ai.speakers);
@@ -2260,6 +2260,7 @@ void EffectBuilder::inspect(){
 #ifdef __linux__
             capture->setEnabled(!findChild<QTimer*>("clapEffectCaptureTimer"));
             connect(capture,&QPushButton::clicked,this,[this,capture]{
+                if(!ui::ui_futures_accepting())return;
                 if(findChild<QTimer*>("clapEffectCaptureTimer"))return;
                 obs_audio_info ai{};
                 if(!obs_get_audio_info(&ai)){message("OBS audio format unavailable",true);return;}
@@ -2324,6 +2325,7 @@ void EffectBuilder::inspect(){
 #ifdef __linux__
             capture->setEnabled(!findChild<QTimer*>("lv2EffectCaptureTimer"));
             connect(capture,&QPushButton::clicked,this,[this,capture]{
+                if(!ui::ui_futures_accepting())return;
                 if(findChild<QTimer*>("lv2EffectCaptureTimer"))return;
                 obs_audio_info ai{};if(!obs_get_audio_info(&ai)){message("OBS audio format unavailable",true);return;}
                 auto before=draft_;int index=selected_;auto nodes=before.value("nodes").toArray();
@@ -2905,7 +2907,7 @@ void frontend_event(enum obs_frontend_event event,void*){
     }else if(event==OBS_FRONTEND_EVENT_THEME_CHANGED&&dock){
         QTimer::singleShot(0,dock.data(),[]{if(dock)dock->refreshTheme();});
     }else if(event==OBS_FRONTEND_EVENT_EXIT){
-        close_filter_analysis();if(!dock)return;
+        ui::stop_ui_futures();close_filter_analysis();if(!dock)return;
         obs_frontend_remove_dock("hyperdsp.effect_builder");if(dock)delete dock.data();dock=nullptr;
     }
 }
