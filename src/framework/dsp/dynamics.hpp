@@ -5,10 +5,12 @@
 
 namespace hyperdsp {
 enum class DynamicsMode { Bypass, Compressor, Expander, Gate, Limiter };
-struct DynamicsSettings {
+struct DynamicsSettingsBase {
     DynamicsMode mode=DynamicsMode::Compressor;
     float threshold=-18,ratio=4,knee=6,attack=10,release=100,range=60;
     float hold=20,hysteresis=3,makeup=0,wet=1,input_db=0,output_db=0;
+};
+struct DynamicsSettings:DynamicsSettingsBase {
     std::array<RouteConfig,modulation_slots> routes{};
 };
 // Linked peak dynamics. No allocations, lookahead or intersample peak claims.

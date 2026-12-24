@@ -11,7 +11,7 @@ enum class TimeMode { Bypass, Echo, PingPong, Chorus, Flanger, Vibrato, Pitch, B
 inline constexpr const char* time_tempo_labels[]={"Manual milliseconds","Timeline · quarter note","Timeline · eighth note",
     "Timeline · sixteenth note","Timeline · dotted eighth","Timeline · quarter triplet","Timeline · half note"};
 inline constexpr const char* time_retime_labels[]={"Automatic (sync crossfade)","Tape-style glide","Crossfade taps"};
-struct TimeSettings {
+struct TimeSettingsBase {
     TimeMode mode=TimeMode::Echo;
     float delay_ms=250,feedback=.35f,damping=0,depth_ms=2,rate_hz=.5f,stereo=1;
     float wet=.5f,input_db=0,output_db=0;
@@ -19,6 +19,8 @@ struct TimeSettings {
     float repeat_trigger=0,repeat_count=4,repeat_fade_ms=3;
     unsigned retime_mode=0; // automatic: tempo sync fades, manual sweeps
     unsigned tempo_division=0; // 0 manual, 1–6 note fractions
+};
+struct TimeSettings:TimeSettingsBase {
     std::array<RouteConfig,modulation_slots> routes{};
 };
 class TimeEffect {

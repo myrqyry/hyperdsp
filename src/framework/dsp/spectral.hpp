@@ -4,11 +4,13 @@
 #include <vector>
 namespace hyperdsp {
 enum class SpectralMode { Bypass, Gate, Freeze, Smear, Pitch, FrequencyShift };
-struct SpectralSettings {
+struct SpectralSettingsBase {
     SpectralMode mode=SpectralMode::Gate;
     float threshold=-45,range=60,attack=10,release=100,hold=0,smear_ms=200;
     float pitch=0,shift_hz=0;
     float wet=1,input_db=0,output_db=0;
+};
+struct SpectralSettings:SpectralSettingsBase {
     std::array<RouteConfig,modulation_slots> routes{};
 };
 class Spectral {

@@ -36,6 +36,7 @@
 #include <charconv>
 #include <chrono>
 #include <set>
+#include <type_traits>
 namespace hyperdsp {
 struct GraphEdge {int source=-1;double weight=1;bool operator==(const GraphEdge&)const=default;};
 struct GraphNode {std::string effect;Parameters params;std::vector<GraphEdge> inputs;ClapState clap_state={};Lv2State lv2_state={};bool bypass=false;bool trusted=false;};
@@ -158,6 +159,22 @@ inline bool graph_control_id(std::string_view id){
     for(char c:id)if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_'))return false;
     return true;
 }
+template<class T> struct GraphSnapshotType {using type=T;};
+template<> struct GraphSnapshotType<ColorSettings>{using type=ColorSettingsBase;};
+template<> struct GraphSnapshotType<SpectralSettings>{using type=SpectralSettingsBase;};
+template<> struct GraphSnapshotType<FilterSettings>{using type=FilterSettingsBase;};
+template<> struct GraphSnapshotType<DynamicsSettings>{using type=DynamicsSettingsBase;};
+template<> struct GraphSnapshotType<TimeSettings>{using type=TimeSettingsBase;};
+template<> struct GraphSnapshotType<SpaceSettings>{using type=SpaceSettingsBase;};
+template<> struct GraphSnapshotType<FormantSettings>{using type=FormantSettingsBase;};
+template<class T> struct GraphSnapshotVariant;
+template<class... Ts> struct GraphSnapshotVariant<std::variant<Ts...>>{using type=std::variant<typename GraphSnapshotType<Ts>::type...>;};
+template<class T>
+typename GraphSnapshotType<T>::type graph_snapshot_value(const T& value){
+    using S=typename GraphSnapshotType<T>::type;
+    if constexpr(std::is_same_v<S,T>)return value;
+    else return S(value);
+}
 class PreparedGraph {
     static constexpr unsigned chunk=256;
     // Graph edges have fixed integer latency, not fractional read heads.
@@ -246,12 +263,47 @@ public:
     ,RetroSpaceSettings
 #endif
     ,LadspaBase,ExternalBase>;
+    using SnapshotBaseSettings=typename GraphSnapshotVariant<BaseSettings>::type;
     struct ParameterEntry {BaseSettings base;uint64_t version=0;bool bypass=false;};
+    struct SnapshotParameterEntry {SnapshotBaseSettings base;uint64_t version=0;bool bypass=false;};
     struct ParameterSnapshot {
-        std::array<ParameterEntry,16> nodes{};
+        std::array<SnapshotParameterEntry,16> nodes{};
         uint64_t revision=0;
     };
     static_assert(std::is_trivially_copyable_v<ParameterSnapshot>);
+    static SnapshotBaseSettings snapshot_base(const BaseSettings& base){
+        return std::visit([](const auto& value)->SnapshotBaseSettings{return graph_snapshot_value(value);},base);
+    }
+    template<class Full,class Base>
+    static Full restore_base(const Base& value,const BaseSettings& current){
+        Full result;
+        if(auto* old=std::get_if<Full>(&current))result=*old;
+        static_cast<Base&>(result)=value;
+        return result;
+    }
+    static BaseSettings full_base(const SnapshotBaseSettings& base,const BaseSettings& current){
+        return std::visit([&](const auto& value)->BaseSettings{
+            using S=std::decay_t<decltype(value)>;
+            if constexpr(std::is_same_v<S,ColorSettingsBase>)return restore_base<ColorSettings>(value,current);
+            else if constexpr(std::is_same_v<S,SpectralSettingsBase>)return restore_base<SpectralSettings>(value,current);
+            else if constexpr(std::is_same_v<S,FilterSettingsBase>)return restore_base<FilterSettings>(value,current);
+            else if constexpr(std::is_same_v<S,DynamicsSettingsBase>)return restore_base<DynamicsSettings>(value,current);
+            else if constexpr(std::is_same_v<S,TimeSettingsBase>)return restore_base<TimeSettings>(value,current);
+            else if constexpr(std::is_same_v<S,SpaceSettingsBase>)return restore_base<SpaceSettings>(value,current);
+            else if constexpr(std::is_same_v<S,FormantSettingsBase>)return restore_base<FormantSettings>(value,current);
+            else return value;
+        },base);
+    }
+    static SnapshotParameterEntry snapshot_entry(const ParameterEntry& entry){
+        SnapshotParameterEntry result;
+        result.base=snapshot_base(entry.base);result.version=entry.version;result.bypass=entry.bypass;
+        return result;
+    }
+    static ParameterEntry full_entry(const SnapshotParameterEntry& entry,const ParameterEntry& current){
+        ParameterEntry result;
+        result.base=full_base(entry.base,current.base);result.version=entry.version;result.bypass=entry.bypass;
+        return result;
+    }
 private:
     struct Node {
         std::variant<GainNode,std::unique_ptr<Neural>,std::unique_ptr<Amp>,std::unique_ptr<Pedal>,std::unique_ptr<Color>,std::unique_ptr<Spectral>,std::unique_ptr<NativeFilter>,std::unique_ptr<Dynamics>,std::unique_ptr<Multiband>,std::unique_ptr<Stereo>,std::unique_ptr<Transient>,std::unique_ptr<BandTransient>,std::unique_ptr<DynamicEq>,std::unique_ptr<TimeEffect>,std::unique_ptr<Space>,std::unique_ptr<Formant>,std::unique_ptr<MicNode>,std::unique_ptr<LadspaEngine>,VocoderNode
@@ -469,7 +521,7 @@ public:
     // Initial snapshot is read only before publishing the prepared graph.
     ParameterSnapshot parameter_snapshot()const{
         ParameterSnapshot result;result.revision=parameter_revision_;
-        for(unsigned i=0;i<nodes_.size();++i)result.nodes[i]=nodes_[i].parameters;
+        for(unsigned i=0;i<nodes_.size();++i)result.nodes[i]=snapshot_entry(nodes_[i].parameters);
         return result;
     }
     static bool prepare_parameter_patch(const GraphSpec& before,const GraphSpec& after,
@@ -487,21 +539,22 @@ public:
                 error="Graph topology changed";return false;
             }
             if(old.params==node.params&&old.bypass==node.bypass)continue;
+            ParameterEntry full=full_entry(next.nodes[i],prepared&&prepared->nodes_.size()==before.nodes.size()?prepared->nodes_[i].parameters:ParameterEntry{});
             bool node_changed=false;
             if(old.bypass!=node.bypass){
-                next.nodes[i].bypass=node.bypass;
+                full.bypass=node.bypass;
                 node_changed=true;
             }
             if(old.params!=node.params){
                 bool valid=false;
                 const size_t max_params=(node.effect.starts_with("ladspa:")||node.effect.starts_with("clap:")||node.effect.starts_with("lv2:"))?259:(node.effect.starts_with("faust:")||node.effect.starts_with("csound:"))?64:24;
                 if(node.params.size()<=max_params){
-                    if(auto* base=std::get_if<LadspaBase>(&next.nodes[i].base)){
+                    if(auto* base=std::get_if<LadspaBase>(&full.base)){
                         if(prepared&&prepared->nodes_.size()==before.nodes.size()){
                             auto* e=std::get_if<std::unique_ptr<LadspaEngine>>(&prepared->nodes_[i].engine);
                             valid=e&&*e&&patch_ladspa(*base,**e,old.params,node.params);
                         }
-                    }else if(auto* ext=std::get_if<ExternalBase>(&next.nodes[i].base)){
+                    }else if(auto* ext=std::get_if<ExternalBase>(&full.base)){
                         if(prepared&&prepared->nodes_.size()==before.nodes.size()){
 #ifdef HYPERDSP_CLAP_ENGINE_AVAILABLE
                             if(auto* e=std::get_if<std::unique_ptr<ClapEngine>>(&prepared->nodes_[i].engine))
@@ -548,12 +601,12 @@ public:
                             }
 #endif
                         }
-                    }else valid=patch_node(next.nodes[i].base,old.params,node.params);
+                    }else valid=patch_node(full.base,old.params,node.params);
                 }
                 if(!valid){error="Invalid or fixed parameter change on node "+std::to_string(i+1);return false;}
                 node_changed=true;
             }
-            if(node_changed){++next.nodes[i].version;changed=true;}
+            if(node_changed){++full.version;next.nodes[i]=snapshot_entry(full);changed=true;}
         }
         if(changed)++next.revision;
         result=next;return true;
@@ -564,7 +617,7 @@ public:
             auto& node=nodes_[i];
             if(node.parameters.version==next.nodes[i].version)continue;
             const bool bypass_changed=node.soft_bypass!=next.nodes[i].bypass;
-            node.parameters=next.nodes[i];
+            node.parameters=full_entry(next.nodes[i],node.parameters);
             if(bypass_changed){
                 node.soft_bypass=node.parameters.bypass;
                 node.bypass_wet.set(node.soft_bypass?0.f:1.f,node.bypass_ramp);

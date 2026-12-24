@@ -12,6 +12,8 @@
 #endif
 using namespace hyperdsp;
 int main(){
+    static_assert(sizeof(PreparedGraph::ParameterSnapshot)<20000);
+    std::printf("PARAMETER_SNAPSHOT_SIZE=%zu\n",sizeof(PreparedGraph::ParameterSnapshot));
     GraphSpec s;
     s.nodes={{"gain",{{"gain_db",6}},{{-1,1}}},
              {"native:hyperdsp_color_filter:3",{{"drive",20}},{{0,1}}}};

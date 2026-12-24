@@ -12,7 +12,7 @@ enum class ModSource { Off, Lfo, Envelope, Bass, Mid, Treble, SoundCategory, Sig
 static_assert(int(ModSource::MusicSilenceTension)==music_source_last);
 enum class ModTarget { Cutoff, Resonance, Gain, Mix, Output };
 enum class WaveShape { Sine, Triangle, Square, Saw, Formula };
-struct FilterSettings {
+struct FilterSettingsBase {
     FilterMode mode=FilterMode::LowPass;
     float frequency=1000,q=.70710678f,gain_db=0,comb_depth=1;
     unsigned stages=1;
@@ -22,6 +22,8 @@ struct FilterSettings {
     ModTarget target=ModTarget::Cutoff;
     WaveShape shape=WaveShape::Sine;
     float hz=1,depth=0,attack_ms=10,release_ms=100,band_sensitivity=0;
+};
+struct FilterSettings:FilterSettingsBase {
     std::array<RouteConfig,modulation_slots-1> extra_routes{};
     FormulaCurve curve{};
 };
