@@ -10,10 +10,10 @@ missing, extra, skipped or failed tests. The caller derives the required
 inventory from tests/ci-test-inventory.txt and its target-specific rules.
 The shared preflight verifies exact configured test names before
 compilation; execution and the independent JUnit gate verify the
-required results. The common inventory contains 119 cases, including formula-curve and
-properties-refresh-obs. Linux requires 130 and macOS requires 120;
-Windows requires 119. The workflow minimum of 108 is a floor; the exact
-platform inventory is authoritative. The configured local 134-case build
+required results. The common inventory contains 120 cases, including formula-curve,
+properties-refresh-obs and sidechain-ring. Linux requires 131 and macOS requires 121;
+Windows requires 120. The workflow minimum of 108 is a floor; the exact
+platform inventory is authoritative. The configured local 135-case build
 includes four additional external-runtime tests (Csound/Faust core and
 OBS). Do not infer hosted-platform coverage from a local CTest count. Qt Builder, Clock Sync and the
 LADSPA amplifier fixture are required. The package checks cover the

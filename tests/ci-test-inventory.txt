@@ -96,6 +96,7 @@ retro-speech-obs
 runtime-missing-obs
 scan-process
 shape-obs
+sidechain-ring
 song-import-obs
 song-midi-import
 sound-pad-obs
