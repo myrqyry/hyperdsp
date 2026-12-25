@@ -539,7 +539,7 @@ public:
                 error="Graph topology changed";return false;
             }
             if(old.params==node.params&&old.bypass==node.bypass)continue;
-            ParameterEntry full=full_entry(next.nodes[i],prepared&&prepared->nodes_.size()==before.nodes.size()?prepared->nodes_[i].parameters:ParameterEntry{});
+            ParameterEntry full=full_entry(next.nodes[i],ParameterEntry{});
             bool node_changed=false;
             if(old.bypass!=node.bypass){
                 full.bypass=node.bypass;
