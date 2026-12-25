@@ -582,6 +582,14 @@ int main(){
     }
     ok=ok&&soft_bypass_lat_ok;
     bool script_guard_ok=true;
+    const auto dir=std::filesystem::temp_directory_path()/("hyperdsp-script-guard-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::error_code ec;
+    // Create our own empty directory. Missing-file checks must use a native
+    // absolute path; "/nonexistent" is root-relative, not absolute, on Windows.
+    if(!std::filesystem::create_directory(dir,ec)||ec){
+        std::fprintf(stderr,"Could not create script guard fixture directory\n");
+        return 1;
+    }
     {
         auto parse=[&](const std::string& raw,GraphSpec& out){out={};return graph_json::parse(raw,out,error);};
         const std::string untrusted=R"({"schema":1,"nodes":[{"effect":"faust:/nonexistent/guard.dsp","inputs":[{"source":-1,"weight":1}]}],"output":0})";
@@ -591,7 +599,11 @@ int main(){
         const std::string trusted=R"({"schema":1,"nodes":[{"effect":"faust:/nonexistent/guard.dsp","trusted":true,"inputs":[{"source":-1,"weight":1}]}],"output":0})";
         script_guard_ok&=parse(trusted,parsed)&&parsed.nodes.size()==1&&parsed.nodes[0].trusted;
 #ifdef HYPERDSP_FAUST_GRAPH
-        script_guard_ok&=!PreparedGraph::prepare(parsed,48000,2,error)&&error.find("regular file")!=std::string::npos;
+        const auto missing_faust=dir/"missing.dsp";
+        parsed.nodes[0].effect="faust:"+platform::utf8_path(missing_faust);
+        const bool missing_faust_ok=missing_faust.is_absolute()&&!PreparedGraph::prepare(parsed,48000,2,error)&&error.find("regular file")!=std::string::npos;
+        std::printf("FAUST_MISSING_NATIVE_PATH_PASS=%d\n",missing_faust_ok);
+        script_guard_ok&=missing_faust_ok;
         auto relative=parsed;relative.nodes[0].effect="faust:relative.dsp";
         script_guard_ok&=!PreparedGraph::prepare(relative,48000,2,error)&&error.find("absolute")!=std::string::npos;
 #endif
@@ -603,7 +615,13 @@ int main(){
         GraphSpec csound{{{"csound:/nonexistent/guard.csd",{},{{-1,1}}}},0};
         script_guard_ok&=!PreparedGraph::prepare(csound,48000,2,error)&&error.find("trusted")!=std::string::npos;
         csound.nodes[0].trusted=true;
-        script_guard_ok&=!PreparedGraph::prepare(csound,48000,2,error)&&error.find("regular file")!=std::string::npos;
+        const auto missing_csound=dir/"missing.csd";
+        csound.nodes[0].effect="csound:"+platform::utf8_path(missing_csound);
+        const bool missing_csound_ok=missing_csound.is_absolute()&&!PreparedGraph::prepare(csound,48000,2,error)&&error.find("regular file")!=std::string::npos;
+        std::printf("CSOUND_MISSING_NATIVE_PATH_PASS=%d\n",missing_csound_ok);
+        script_guard_ok&=missing_csound_ok;
+        csound.nodes[0].effect="csound:relative.csd";
+        script_guard_ok&=!PreparedGraph::prepare(csound,48000,2,error)&&error.find("absolute")!=std::string::npos;
 #endif
         GraphSpec patch_before{{{"gain",{},{{-1,1}}}},0},patch_after=patch_before;
         patch_after.nodes[0].trusted=true;
@@ -611,9 +629,6 @@ int main(){
         script_guard_ok&=!PreparedGraph::prepare_parameter_patch(patch_before,patch_after,current,next,error);
     }
     {
-        const auto dir=std::filesystem::temp_directory_path()/("hyperdsp-script-guard-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-        std::error_code ec;
-        std::filesystem::create_directories(dir,ec);
         const auto read=[&](const std::filesystem::path& path,std::string_view extension){
             try{return read_external_script(platform::utf8_path(path),extension).source;}catch(...){return std::string{};}
         };

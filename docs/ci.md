@@ -26,6 +26,23 @@ in a fresh process. Source is exported from HEAD without agent guidance and work
 
 ## Current qualification
 
+### Native script-guard portability (2026-12-24)
+
+[Run 51711260426](https://github.com/myrqyry/hyperdsp/actions/runs/51711260426)
+at d7f8f68 passed all 119 other Windows tests but failed graph-core on both
+OBS versions. The fixture used a POSIX root-only path for its missing-file
+assertions; on Windows the production guard correctly rejects that path
+as non-absolute before checking file existence. The native temp-directory
+fixture tests missing absolute paths and relative-path rejection separately
+for both Faust and Csound. The unchanged 256 KiB limit and trusted-script
+guard continue to be exercised. Isolated Linux graph-core passed including
+both native missing-path checks; a hosted Windows rerun remains necessary.
+
+Intel macOS logs also show repeated severe timestamp gaps across Chip,
+Pad, Composer and Keyboard. Their timing/capture failures are not proven
+to be script-guard defects or a chip-emulation regression. ARM runner
+cancellations without executed steps are separate from test failures.
+
 ### Hosted matrix repair (2026-12-19)
 
 [Run 50498722632](https://github.com/myrqyry/hyperdsp/actions/runs/50498722632)
