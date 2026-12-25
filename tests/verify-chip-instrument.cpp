@@ -55,7 +55,40 @@ static std::string vgm_fixture(bool opm){
     if(opm)append({0x54,8,0,0x54,8,0x78});else append({0x52,0x28,4,0x52,0x28,0xf4});
     append({0x66});put32(data,4,uint32_t(data.size()-4));return data;
 }
+// Panic is all-sounds-off, not merely an envelope release. Some hardware
+// cores emit an idle DAC reset transient even after the voices are cleared.
+static bool verify_panic_silence(){
+    bool ok=true;
+    for(unsigned model=0;model<chip_count;++model)for(bool mono:{false,true}){
+        ChipInstrument s(ChipKind(model),48000,.6f,0,{},mono);
+        s.midi({0x90,69,110});
+        const auto before=stereo_rms(s,35);
+        s.panic();
+        bool quiet=true;
+        for(unsigned b=0;b<24;++b){
+            const auto level=stereo_rms(s,1);
+            quiet&=level[0]==0&&level[1]==0;
+        }
+        s.midi({0xb0,7,100});
+        s.midi({0x90,69,0});
+        s.midi({0xe0,0,64});
+        const auto controls=stereo_rms(s,1);
+        quiet&=controls[0]==0&&controls[1]==0;
+        s.midi({0x90,69,110});
+        const auto resumed=stereo_rms(s,12);
+        s.panic();
+        s.midi({0x90,69,110});
+        const auto immediate=stereo_rms(s,12);
+        const bool passed=quiet&&std::max(before[0],before[1])>.005&&
+            std::max(resumed[0],resumed[1])>.005&&std::max(immediate[0],immediate[1])>.005;
+        if(!passed)std::printf("CHIP_PANIC_CASE model=%u mono=%d quiet=%d resumed=%g immediate=%g\n",model,mono,quiet,std::max(resumed[0],resumed[1]),std::max(immediate[0],immediate[1]));
+        ok&=passed;
+    }
+    std::printf("CHIP_PANIC_ALL_MODES_PASS=%d\n",ok);
+    return ok;
+}
 int main(){
+    if(!verify_panic_silence())return 120;
     for(bool opm:{false,true}){
         auto k=opm?ChipKind::YM2151:ChipKind::YM2612;
         auto fixture=vgm_fixture(opm);std::string error;

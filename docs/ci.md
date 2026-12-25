@@ -39,9 +39,21 @@ guard continue to be exercised. Isolated Linux graph-core passed including
 both native missing-path checks; a hosted Windows rerun remains necessary.
 
 Intel macOS logs also show repeated severe timestamp gaps across Chip,
-Pad, Composer and Keyboard. Their timing/capture failures are not proven
-to be script-guard defects or a chip-emulation regression. ARM runner
-cancellations without executed steps are separate from test failures.
+Pad, Composer and Keyboard. The new Chip OBS diagnostic reports each
+engine independently, retains every capture and RMS assertion, and records
+captured frame counts through Panic settling and maximum timestamp gaps.
+The general pacing failure remains unqualified. ARM runner cancellations
+without executed steps are separate from test failures.
+
+An independent exact-source test reproduced an explicit Panic defect:
+Game Boy and all four SID modes emitted reset/DC transients even with no
+held voices (peak 10ms RMS up to .25037); 10/72 chip/mono-poly cases
+exceeded .001. Explicit Panic now silences output until a positive-velocity
+note-on while continuing the hardware and resampler clocks. A complete
+chip-instrument test passes all 72 modes. A separate numerical A/B found
+identical resumed, immediate-retrigger and ordinary release waveform
+hashes for every case. The change does not extend to an ordinary key-off,
+change the long-stall policy, or establish a macOS pacing fix.
 
 ### Hosted matrix repair (2026-12-19)
 
