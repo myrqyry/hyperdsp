@@ -213,7 +213,7 @@ public:
         auto make=[&](const char* label,const char* name){auto* b=new QPushButton(label);b->setObjectName(name);transport->addWidget(b);return b;};
         render_=make("Render","renderAudition");dry_=make("A · Dry","playDry");wet_=make("B · Wet","playWet");stop_=make("Stop","stopAudition");root->addLayout(transport);
         status_=new QLabel("Render the draft once to enable automatic refresh. Select a playback device to listen.");status_->setObjectName("auditionStatus");status_->setWordWrap(true);status_->setTextFormat(Qt::PlainText);root->addWidget(status_);
-        auto* warning=new QLabel("Preview bypasses the OBS mixer. Desktop audio capture can still record the selected device. Use an uncaptured output. Both versions share a −12 dBFS digital peak ceiling; start quiet. Scanned CLAP effects run trusted code inside OBS on a separate draft instance (Linux).");
+        auto* warning=new QLabel("Preview bypasses the OBS mixer. Desktop audio capture can still record the selected device. Use an uncaptured output. Both versions share a −12 dBFS digital peak ceiling; start quiet. Scanned CLAP and qualified LV2 effects run trusted code inside OBS on a separate draft instance (Linux).");
         warning->setWordWrap(true);root->addWidget(warning);
         auto updateSignal=[=,this]{
             bool file=signal_->currentIndex()==int(AuditionSignal::File);

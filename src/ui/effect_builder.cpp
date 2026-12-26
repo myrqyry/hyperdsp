@@ -1032,7 +1032,7 @@ public:
         plots_=new QStackedWidget;response_=new ResponsePlot(this);tone_=new MonitorPlot(this);
         plots_->addWidget(response_);plots_->addWidget(tone_);plots_->setCurrentIndex(1);layout->addWidget(plots_,1);
         detail_=new QLabel;detail_->setTextFormat(Qt::PlainText);detail_->setWordWrap(true);layout->addWidget(detail_);
-        auto* hint=new QLabel("Synthetic 0.5 s tone · draft defaults · native + scanned CLAP (Linux) · silent preview. Separate instance, not a crash sandbox.");hint->setWordWrap(true);layout->addWidget(hint);
+        auto* hint=new QLabel("Synthetic 0.5 s tone · draft defaults · native + scanned CLAP / qualified LV2 (Linux) · silent preview. Separate instance, not a crash sandbox.");hint->setWordWrap(true);layout->addWidget(hint);
         connect(mode_,&QComboBox::currentIndexChanged,this,[this]{if(mode_->currentIndex()>=0)plots_->setCurrentIndex(mode_->currentData().toInt());});
         connect(run_,&QPushButton::clicked,this,[this]{run();});
         timer_.setInterval(50);connect(&timer_,&QTimer::timeout,this,[this]{poll();});
