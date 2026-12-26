@@ -1,5 +1,7 @@
 # HyperDSP
 
+![HyperDSP audio effects and DSP hosting](docs/banner.gif)
+
 [Project site](https://myrqyry.github.io/hyperdsp/) · [Effect Builder guide](docs/effect-builder.md) · [CI qualification](docs/ci.md)
 
 HyperDSP is a standalone deterministic audio effects and DSP hosting plugin for OBS Studio, the audio counterpart to HyperShader. It provides native DSP filters, an Effect Graph runtime with a Qt Effect Builder dock, external plugin hosting (LADSPA, CLAP, LV2, Faust, Csound/Cabbage), MIDI and chip-emulation instruments, a Song Composer and Sequencer, a Sound Pad sampler, and a retro speech synthesizer. It is not part of Live Latent Lab.

@@ -1,0 +1,269 @@
+{
+  "version": 2,
+  "canvas": {
+    "width": 960,
+    "height": 300,
+    "fps": 24,
+    "duration": 4
+  },
+  "assets": {
+    "bg": {
+      "format": "svg",
+      "data": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 960 300\">\n\n<rect x=\"0\" y=\"0\" width=\"960\" height=\"300\" fill=\"#111318\"/>\n<rect x=\"20\" y=\"20\" width=\"920\" height=\"260\" rx=\"14\" fill=\"#181C24\" stroke=\"#2D3545\" stroke-width=\"1.5\"/>\n<rect x=\"560\" y=\"56\" width=\"340\" height=\"188\" rx=\"12\" fill=\"#0E1116\" stroke=\"#2A3446\" stroke-width=\"1.5\"/>\n<path d=\"M560 103 H900 M560 150 H900 M560 197 H900 M645 56 V244 M730 56 V244 M815 56 V244\" stroke=\"#1B2230\" stroke-width=\"1\"/>\n<circle cx=\"44\" cy=\"44\" r=\"5\" fill=\"#4FD1C5\"/>\n<circle cx=\"62\" cy=\"44\" r=\"5\" fill=\"#F6AD55\"/>\n<circle cx=\"80\" cy=\"44\" r=\"5\" fill=\"#2D3545\"/>\n<rect x=\"76\" y=\"190\" width=\"84\" height=\"6\" rx=\"3\" fill=\"#4FD1C5\"/>\n<rect x=\"172\" y=\"190\" width=\"60\" height=\"6\" rx=\"3\" fill=\"#F6AD55\"/>\n<rect x=\"244\" y=\"190\" width=\"34\" height=\"6\" rx=\"3\" fill=\"#FF6B6B\"/>\n<rect x=\"76\" y=\"210\" width=\"248\" height=\"3\" rx=\"1.5\" fill=\"#2D3545\"/>\n\n</svg>"
+    },
+    "title": {
+      "format": "svg",
+      "data": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 960 300\">\n<g transform=\"translate(76.00 104.00) scale(3.850)\"><path d=\"M1 1 L1 14 M9 1 L9 14 M1 7.5 L9 7.5\" fill=\"none\" stroke=\"#E6EDF3\" stroke-width=\"1.80\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g>\n<g transform=\"translate(126.05 104.00) scale(3.850)\"><path d=\"M1 1 L5 7.5 L9 1 M5 7.5 L5 14\" fill=\"none\" stroke=\"#E6EDF3\" stroke-width=\"1.80\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g>\n<g transform=\"translate(176.10 104.00) scale(3.850)\"><path d=\"M1 14 L1 1 L6 1 Q9 1 9 4.5 Q9 8 6 8 L1 8\" fill=\"none\" stroke=\"#E6EDF3\" stroke-width=\"1.80\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g>\n<g transform=\"translate(226.15 104.00) scale(3.850)\"><path d=\"M9 1 L1 1 L1 14 L9 14 M1 7.5 L7.5 7.5\" fill=\"none\" stroke=\"#E6EDF3\" stroke-width=\"1.80\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g>\n<g transform=\"translate(276.20 104.00) scale(3.850)\"><path d=\"M1 14 L1 1 L6 1 Q9 1 9 4.5 Q9 8 6 8 L1 8 M5.5 8 L9 14\" fill=\"none\" stroke=\"#E6EDF3\" stroke-width=\"1.80\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g>\n<g transform=\"translate(326.25 104.00) scale(3.850)\"><path d=\"M1 1 L5 1 Q9 1 9 7.5 Q9 14 5 14 L1 14 Z\" fill=\"none\" stroke=\"#E6EDF3\" stroke-width=\"1.80\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g>\n<g transform=\"translate(376.30 104.00) scale(3.850)\"><path d=\"M8.8 3 Q7 1 4.8 1 Q1.2 1 1.2 4.2 Q1.2 7 5 7.5 Q9 8 9 11 Q9 14 5 14 Q2.2 14 1 12\" fill=\"none\" stroke=\"#E6EDF3\" stroke-width=\"1.80\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g>\n<g transform=\"translate(426.35 104.00) scale(3.850)\"><path d=\"M1 14 L1 1 L6 1 Q9 1 9 4.5 Q9 8 6 8 L1 8\" fill=\"none\" stroke=\"#E6EDF3\" stroke-width=\"1.80\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g>\n</svg>"
+    },
+    "wave_main": {
+      "format": "svg",
+      "data": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"560 70 340 160\">\n\n<path d=\"M572 150 C600 92, 628 92, 656 150 C684 208, 712 208, 740 150 C768 92, 796 92, 824 150 C852 208, 872 190, 888 150\" fill=\"none\" stroke=\"#4FD1C5\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M572 150 C600 116, 628 116, 656 150 C684 184, 712 184, 740 150 C768 116, 796 116, 824 150 C852 184, 872 172, 888 150\" fill=\"none\" stroke=\"#F6AD55\" stroke-width=\"2.5\" stroke-linecap=\"round\" opacity=\"0.82\"/>\n\n</svg>"
+    },
+    "m1": {
+      "format": "svg",
+      "data": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"570 206 28 30\">\n<rect x=\"576\" y=\"212\" width=\"16\" height=\"18\" rx=\"3\" fill=\"#4FD1C5\"/>\n</svg>"
+    },
+    "m2": {
+      "format": "svg",
+      "data": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"596 206 28 30\">\n<rect x=\"602\" y=\"212\" width=\"16\" height=\"18\" rx=\"3\" fill=\"#F6AD55\"/>\n</svg>"
+    },
+    "m3": {
+      "format": "svg",
+      "data": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"622 206 28 30\">\n<rect x=\"628\" y=\"212\" width=\"16\" height=\"18\" rx=\"3\" fill=\"#FF6B6B\"/>\n</svg>"
+    }
+  },
+  "nodes": {
+    "bg": {
+      "kind": "instance",
+      "asset": "bg",
+      "anchor": [
+        0,
+        0
+      ],
+      "position": [
+        0,
+        0
+      ],
+      "name": "DSP rack chassis"
+    },
+    "title": {
+      "kind": "instance",
+      "asset": "title",
+      "anchor": [
+        0,
+        0
+      ],
+      "position": [
+        0,
+        0
+      ],
+      "name": "HYPERDSP wordmark"
+    },
+    "wave_main": {
+      "kind": "instance",
+      "asset": "wave_main",
+      "anchor": [
+        0.5,
+        0.5
+      ],
+      "position": [
+        730,
+        150
+      ],
+      "name": "Oscilloscope trace",
+      "modifiers": [
+        {
+          "id": "osc",
+          "type": "wave",
+          "axis": "y",
+          "amplitude": 10,
+          "wavelength": 86,
+          "phase": 0,
+          "speed": 1.0
+        }
+      ]
+    },
+    "m1": {
+      "kind": "instance",
+      "asset": "m1",
+      "anchor": [
+        0.5,
+        1.0
+      ],
+      "position": [
+        584,
+        232
+      ],
+      "name": "Low meter"
+    },
+    "m2": {
+      "kind": "instance",
+      "asset": "m2",
+      "anchor": [
+        0.5,
+        1.0
+      ],
+      "position": [
+        610,
+        232
+      ],
+      "name": "Mid meter"
+    },
+    "m3": {
+      "kind": "instance",
+      "asset": "m3",
+      "anchor": [
+        0.5,
+        1.0
+      ],
+      "position": [
+        636,
+        232
+      ],
+      "name": "Peak meter"
+    }
+  },
+  "roots": [
+    "bg",
+    "title",
+    "wave_main",
+    "m1",
+    "m2",
+    "m3"
+  ],
+  "animations": [
+    {
+      "target": "wave_main",
+      "property": "modifiers.osc.amplitude",
+      "keyframes": [
+        {
+          "time": 0,
+          "value": 4
+        },
+        {
+          "time": 1,
+          "value": 15,
+          "easing": "ease-in-out"
+        },
+        {
+          "time": 2,
+          "value": 6,
+          "easing": "ease-in-out"
+        },
+        {
+          "time": 3,
+          "value": 13,
+          "easing": "ease-in-out"
+        },
+        {
+          "time": 4,
+          "value": 4,
+          "easing": "ease-in-out"
+        }
+      ]
+    },
+    {
+      "target": "m1",
+      "property": "scale",
+      "keyframes": [
+        {
+          "time": 0,
+          "value": [
+            1,
+            0.55
+          ]
+        },
+        {
+          "time": 2,
+          "value": [
+            1,
+            1.35
+          ],
+          "easing": "ease-in-out"
+        },
+        {
+          "time": 4,
+          "value": [
+            1,
+            0.55
+          ],
+          "easing": "ease-in-out"
+        }
+      ]
+    },
+    {
+      "target": "m2",
+      "property": "scale",
+      "keyframes": [
+        {
+          "time": 0,
+          "value": [
+            1,
+            1.1
+          ]
+        },
+        {
+          "time": 1,
+          "value": [
+            1,
+            0.45
+          ],
+          "easing": "ease-in-out"
+        },
+        {
+          "time": 3,
+          "value": [
+            1,
+            1.4
+          ],
+          "easing": "ease-in-out"
+        },
+        {
+          "time": 4,
+          "value": [
+            1,
+            1.1
+          ],
+          "easing": "ease-in-out"
+        }
+      ]
+    },
+    {
+      "target": "m3",
+      "property": "scale",
+      "keyframes": [
+        {
+          "time": 0,
+          "value": [
+            1,
+            0.4
+          ]
+        },
+        {
+          "time": 1.5,
+          "value": [
+            1,
+            1.25
+          ],
+          "easing": "ease-in-out"
+        },
+        {
+          "time": 3,
+          "value": [
+            1,
+            0.6
+          ],
+          "easing": "ease-in-out"
+        },
+        {
+          "time": 4,
+          "value": [
+            1,
+            0.4
+          ],
+          "easing": "ease-in-out"
+        }
+      ]
+    }
+  ]
+}
