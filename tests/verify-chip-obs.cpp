@@ -3,6 +3,8 @@
 #include <callback/calldata.h>
 #include <atomic>
 #include <array>
+#include <algorithm>
+#include <cstdint>
 #include <vector>
 #include <cmath>
 #include <chrono>
@@ -12,9 +14,15 @@
 using namespace std::chrono_literals;
 struct Capture{
     std::atomic<unsigned> frames{0},invalid{0};std::atomic<double> energy{0};
+    std::atomic<uint64_t> end{0},max_gap{0};
     static void callback(void* p,obs_source_t*,const audio_data* a,bool){
         auto& c=*static_cast<Capture*>(p);double sum=0;
         for(unsigned ch=0;ch<2;++ch){auto* x=reinterpret_cast<const float*>(a->data[ch]);if(!x)continue;for(unsigned i=0;i<a->frames;++i){if(!std::isfinite(x[i]))++c.invalid;else sum+=x[i]*x[i];}}
+        const auto previous=c.end.exchange(a->timestamp+uint64_t(a->frames)*1000000000ULL/48000);
+        if(previous&&a->timestamp>previous){
+            const auto gap=a->timestamp-previous;auto maximum=c.max_gap.load();
+            while(gap>maximum&&!c.max_gap.compare_exchange_weak(maximum,gap)){}
+        }
         c.energy.fetch_add(sum);c.frames.fetch_add(a->frames);
     }
 };
@@ -35,7 +43,15 @@ int main(int argc,char**argv){
         &&obs_properties_get(props,"chip_preset");if(props)obs_properties_destroy(props);
     auto midi=[&](int st,int a,int b){calldata_t d;calldata_init(&d);calldata_set_int(&d,"status",st);calldata_set_int(&d,"data1",a);calldata_set_int(&d,"data2",b);bool result=proc_handler_call(proc,"hyperdsp_instrument_midi_v1",&d)&&calldata_bool(&d,"accepted");calldata_free(&d);return result;};
     auto action=[&](const char* id){calldata_t d;calldata_init(&d);calldata_set_string(&d,"id",id);bool result=proc_handler_call(proc,"mqr_source_action_v1",&d)&&calldata_bool(&d,"accepted");calldata_free(&d);return result;};
-    auto measure=[&](unsigned ms){Capture c;obs_source_add_audio_capture_callback(source,Capture::callback,&c);std::this_thread::sleep_for(std::chrono::milliseconds(ms));obs_source_remove_audio_capture_callback(source,Capture::callback,&c);if(c.invalid||c.frames==0)ok=false;return std::sqrt(c.energy.load()/std::max(1u,2*c.frames.load()));};
+    struct Receipt{unsigned frames=0,invalid=0;uint64_t gap=0;bool valid()const{return frames>0&&!invalid;}};
+    auto measure=[&](unsigned ms,Receipt* receipt=nullptr,bool require_capture=true){
+        Capture c;obs_source_add_audio_capture_callback(source,Capture::callback,&c);
+        std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+        obs_source_remove_audio_capture_callback(source,Capture::callback,&c);
+        Receipt r{c.frames.load(),c.invalid.load(),c.max_gap.load()};if(receipt)*receipt=r;
+        if(require_capture&&!r.valid())ok=false;
+        return std::sqrt(c.energy.load()/std::max(1u,2*r.frames));
+    };
     const char* names[]={"YM2612","YM2151","YMF262","YM3438","YMF276","YM2164","YM3526","YM3812","Y8950","YMF289B","YM2203","YM2608","YM2610","YM2610B","YMF288","YM2149","SN76489","NES (2A03","Game Boy","PC Engine","SID 6581 (PAL)","SID 8580 (PAL)","SID 6581 (NTSC)","SID 8580 (NTSC)","Konami SCC","Konami SCC+","YM2413","YM2423","YMF281","Konami VRC7","YM2414","Konami VRC6","Atari POKEY","Namco 163","Sunsoft 5B","Atari TIA"};
     // Each model exposes only applicable hardware controls and the
     // appropriate range (OPL versus four-operator rates).
@@ -115,16 +131,23 @@ int main(int argc,char**argv){
     if(argc==4){obs_set_output_source(1,nullptr);obs_source_dec_active(source);obs_source_release(source);obs_data_release(s);obs_shutdown();return ok?0:6;}
     ok=check_properties(0)&&ok;
     for(unsigned engine=1;engine<=36;++engine){
-        ok=check_properties(engine)&&ok;
+        const bool properties_ok=check_properties(engine);ok=properties_ok&&ok;
         obs_data_set_int(s,"engine",engine);obs_data_set_int(s,"chip_preset",0);obs_source_update(source,s);
         bool ready=false;
         for(unsigned i=0;i<200&&!ready;++i){calldata_t d;calldata_init(&d);proc_handler_call(proc,"hyperdsp_instrument_status_v1",&d);const char* desc=calldata_string(&d,"status");ready=calldata_bool(&d,"ready")&&desc&&std::string(desc).find(names[engine-1])!=std::string::npos;calldata_free(&d);if(!ready)std::this_thread::sleep_for(10ms);}
         bool admitted=ready&&midi(0x90,69,110);
-        double tone=measure(350);
-        ok=action("panic")&&ok;std::this_thread::sleep_for(200ms);double quiet=measure(150);
-        ok=action("audition")&&ok;double audition=measure(300);
-        ok=ok&&admitted&&tone>.005&&quiet<.001&&audition>.005;
-        std::printf("CHIP_OBS engine=%s ready=%d rms=%g panic=%g audition=%g pass=%d\n",names[engine-1],ready,tone,quiet,audition,ok);
+        Receipt tone_frames,settle_frames,quiet_frames,audition_frames;
+        double tone=measure(350,&tone_frames);
+        const bool panicked=action("panic");ok=panicked&&ok;
+        measure(200,&settle_frames,false);double quiet=measure(150,&quiet_frames);
+        const bool auditioned=action("audition");ok=auditioned&&ok;
+        double audition=measure(300,&audition_frames);
+        const bool passed=properties_ok&&admitted&&panicked&&auditioned&&tone_frames.valid()&&quiet_frames.valid()&&audition_frames.valid()&&tone>.005&&quiet<.001&&audition>.005;
+        ok=ok&&passed;
+        std::printf("CHIP_OBS engine=%s ready=%d rms=%g panic=%g audition=%g pass=%d frames=%u/%u/%u/%u max_gap_ms=%.3f\n",
+            names[engine-1],ready,tone,quiet,audition,passed,tone_frames.frames,settle_frames.frames,quiet_frames.frames,audition_frames.frames,
+            double(std::max({tone_frames.gap,settle_frames.gap,quiet_frames.gap,audition_frames.gap}))/1000000);
+
     }
     // An actual OBS setting change must reach the hardware engine.
     obs_data_set_int(s,"engine",1);obs_data_set_int(s,"chip_preset",0);

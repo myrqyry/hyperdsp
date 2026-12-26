@@ -796,9 +796,7 @@ Qualification boundary: the real SAM-enabled OBS test passed with
 1,637,465 captured frames and zero invalid samples, with the actual EchoTalk
 helper available but no Textalker firmware. No authentic Echo II audio
 render or hardware parity claim is possible until a suitable disk is
-supplied and the integration is exercised against it. DECtalk, Votrax,
-SP0256 and the other historical families are not yet implemented. Their
-code licenses and original voice/ROM rights are separate.
+supplied and the integration is exercised against it. The SC-01-style and SP0256-style engines above are clean-room approximations, not original ROM-backed hardware emulations. Authentic historical ROM/voice data and other families such as DECtalk are outside this implementation; their code licenses and original voice/ROM rights are separate.
 
 ### Native POSIX speech subprocess
 

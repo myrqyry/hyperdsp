@@ -68,7 +68,7 @@ obs_audio_data* process(void* ptr,obs_audio_data* a){
         unsigned pos=0;
         while(pos<a->frames){
             const unsigned n=std::min(512u,a->frames-pos);
-            const unsigned got=state->external.read_sidechain(sc,n);
+            const unsigned got=state->external.read_sidechain(sc,n,a->timestamp);
             if(got<n)std::fill(sc+got,sc+n,0.f);
             std::array<float*,MAX_AUDIO_CHANNELS> slice{};
             for(unsigned c=0;c<f->channels;++c)if(p[c])slice[c]=p[c]+pos;

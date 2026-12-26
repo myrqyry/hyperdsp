@@ -5,6 +5,13 @@
 #include <set>
 
 namespace hyperdsp::builder_edit {
+// Trust applies to a particular script identity, never to a replacement path.
+inline void replaceScriptIdentity(QJsonObject& node,const QString& effect){
+    if(node.value("effect").toString()==effect)return;
+    node["effect"]=effect;
+    node.remove("trusted");
+}
+
 // These helpers operate only on a draft copy. They check topology and limits
 // without instantiating third-party DSP. Apply remains the authoritative
 // parameter/format/host validation boundary.

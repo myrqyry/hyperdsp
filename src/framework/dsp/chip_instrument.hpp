@@ -681,6 +681,9 @@ class ChipInstrument final:public Instrument {
     std::array<std::array<HeldKey,128>,16> mono_keys_{};
     int mono_slot_=-1;
     bool mono_gate_=false;
+    // Hardware reset can produce a DC transient even after all voices stop.
+    // Mute only the output; always advance native/resampler state.
+    bool panic_muted_=true;
     unsigned param(ChipSetting f,unsigned fallback)const{return settings_.get(kind_,f,fallback);}
     unsigned op_param(unsigned op,unsigned field,unsigned fallback)const{return param(ChipSetting(unsigned(ChipSetting::Op1Multiple)+op*6+field),fallback);}
     const ChipPreset& preset(unsigned program)const{return chip_presets(kind_)[program%chip_presets(kind_).size()];}
@@ -1140,14 +1143,14 @@ private:
     }
 public:
     void panic()override{
-        reset_chip();mono_keys_={};mono_slot_=-1;mono_gate_=false;
+        reset_chip();mono_keys_={};mono_slot_=-1;mono_gate_=false;panic_muted_=true;
         for(auto& c:channels_)c.sustain=false;
     }
     bool midi(MidiMessage m)override{
         if(!m.valid())return false;
         unsigned ch=m.status&15;auto& c=channels_[ch];
         switch(m.status&0xf0){
-        case 0x90:if(m.data2){note_on(ch,m.data1,m.data2);return true;}[[fallthrough]];
+        case 0x90:if(m.data2){note_on(ch,m.data1,m.data2);panic_muted_=false;return true;}[[fallthrough]];
         case 0x80:
             if(mono_){
                 auto& k=mono_keys_[ch][m.data1];
@@ -1185,8 +1188,8 @@ public:
             auto num=host_*int64_t(native_rate_);
             while(native_<=num/rate_)tick();
             auto center=num-int64_t(32)*rate_;
-            l[i]=std::clamp(sinc_.sample(history_[0],center,rate_)*gain_,-1.f,1.f);
-            r[i]=std::clamp(sinc_.sample(history_[1],center,rate_)*gain_,-1.f,1.f);
+            l[i]=panic_muted_?0.f:std::clamp(sinc_.sample(history_[0],center,rate_)*gain_,-1.f,1.f);
+            r[i]=panic_muted_?0.f:std::clamp(sinc_.sample(history_[1],center,rate_)*gain_,-1.f,1.f);
         }
         return true;
     }

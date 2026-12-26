@@ -28,7 +28,7 @@ These flags select additional tests, not different product features.
 Add **HyperDSP MIDI Instrument / Chip Lab** to an active OBS scene.
 For SoundFont playback, select the SoundFont engine and a trusted local SF2/SF3 bank; the worker loads it with a 512 MiB
 file-size cap, 16 MIDI channels, 128 voices, stereo output and one
-FluidSynth CPU core. Supported host sample rates are 8–96 kHz. The
+FluidSynth CPU core. Supported host sample rates are 8–96 kHz. Impulse and CLAP rendering accepts 8–192 kHz when the backend supports it. The
 Audition button plays middle C on the current channel-1 program for
 approximately 400 ms; All sounds off releases all channels and sustain.
 Use Refresh status to see the loaded/failed state.

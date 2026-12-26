@@ -631,7 +631,7 @@ obs_properties_t* properties(void* p){
     obs_property_set_long_description(cross,"Crossfade structural graph changes with equal known latency. Requires two graphs temporarily. Zero replaces immediately.");
     auto* budget=obs_properties_add_int(advanced,"graph_latency_samples","Fixed output latency (samples, 0 = native)",0,16384,1);
     obs_property_set_long_description(budget,"Set before performance. Pads native graph output to this latency so different known-latency graphs can crossfade. Changing this setting resets the graph and changes its delay; LADSPA/LV2 latency is unknown.");
-    std::string status="Native effects, gain and locally cataloged trusted LADSPA, CLAP and LV2 nodes. External latency is unknown. Invalid edits retain the active graph. Scene saves preserve its last accepted definition and base controls for recovery.";
+    std::string status="Native effects, gain and locally cataloged trusted LADSPA, CLAP and LV2 nodes. Faust and Csound nodes require explicit per-node trust. External latency is unknown. Invalid edits retain the active graph. Scene saves preserve its last accepted definition and base controls for recovery.";
     if(p){
         auto* f=static_cast<Source*>(p);
         std::vector<GraphControl> controls;

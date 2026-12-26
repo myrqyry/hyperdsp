@@ -1,6 +1,7 @@
 #pragma once
 #include "framework/dsp/graph_audition.hpp"
 #include "lv2-catalog.hpp"
+#include "ui_future.hpp"
 #include <obs-module.h>
 #include <QWidget>
 #include <QComboBox>
@@ -35,7 +36,7 @@ class AuditionPanel final:public QWidget {
     QLabel *fileLabel_,*status_;
     QProcess playback_,discovery_;
     QTimer timer_,discoveryDeadline_,playbackDeadline_;
-    std::future<GraphAudition> future_;
+    std::shared_future<GraphAudition> future_;
     GraphAudition result_;
     QByteArray captured_,pending_;
     QString path_,capturedPath_;
@@ -116,7 +117,7 @@ class AuditionPanel final:public QWidget {
         }
         if(future_.valid()&&future_.wait_for(std::chrono::seconds(0))==std::future_status::ready){
             try{result_=future_.get();}catch(const std::exception& e){result_={};result_.error=e.what();}
-            ready_=result_.ok&&matches();
+            future_ = {};ready_=result_.ok&&matches();
             if(!matches())status_->setText("Draft or signal changed — refreshing isolated A/B…");
             else if(!result_.ok)status_->setText("Error: "+QString::fromStdString(result_.error));
             else{
@@ -137,7 +138,7 @@ class AuditionPanel final:public QWidget {
             std::chrono::steady_clock::now()>=rerenderAt_)render();
     }
     void render(){
-        if(future_.valid()||playback_.state()!=QProcess::NotRunning)return;
+        if(!ui::ui_futures_accepting()||future_.valid()||playback_.state()!=QProcess::NotRunning)return;
         autoRender_=true;rerenderPending_=false;observed_=signature();
         captured_=draft_();capturedPath_=path_;kind_=signal_->currentIndex();hz_=frequency_->value();db_=level_->value();
         obs_audio_info ai{};
@@ -158,6 +159,7 @@ class AuditionPanel final:public QWidget {
                 return audition_graph(raw,rate,channels,AuditionSignal(kind),hz,db,bytes,
                     draft_external_allowlist(raw));
             });
+            ui::retain_ui_future(future_);
         }catch(const std::exception& e){status_->setText("Error: "+QString::fromUtf8(e.what()));}
         buttons();
     }
@@ -211,7 +213,7 @@ public:
         auto make=[&](const char* label,const char* name){auto* b=new QPushButton(label);b->setObjectName(name);transport->addWidget(b);return b;};
         render_=make("Render","renderAudition");dry_=make("A · Dry","playDry");wet_=make("B · Wet","playWet");stop_=make("Stop","stopAudition");root->addLayout(transport);
         status_=new QLabel("Render the draft once to enable automatic refresh. Select a playback device to listen.");status_->setObjectName("auditionStatus");status_->setWordWrap(true);status_->setTextFormat(Qt::PlainText);root->addWidget(status_);
-        auto* warning=new QLabel("Preview bypasses the OBS mixer. Desktop audio capture can still record the selected device. Use an uncaptured output. Both versions share a −12 dBFS digital peak ceiling; start quiet. Scanned CLAP effects run trusted code inside OBS on a separate draft instance (Linux).");
+        auto* warning=new QLabel("Preview bypasses the OBS mixer. Desktop audio capture can still record the selected device. Use an uncaptured output. Both versions share a −12 dBFS digital peak ceiling; start quiet. Scanned CLAP and qualified LV2 effects run trusted code inside OBS on a separate draft instance (Linux).");
         warning->setWordWrap(true);root->addWidget(warning);
         auto updateSignal=[=,this]{
             bool file=signal_->currentIndex()==int(AuditionSignal::File);
@@ -281,7 +283,7 @@ public:
         timer_.setInterval(50);connect(&timer_,&QTimer::timeout,this,[this]{poll();});buttons();
     }
     ~AuditionPanel()override{
-        timer_.stop();discoveryDeadline_.stop();playbackDeadline_.stop();playback_.disconnect(this);discovery_.disconnect(this);
+        future_ = {};timer_.stop();discoveryDeadline_.stop();playbackDeadline_.stop();playback_.disconnect(this);discovery_.disconnect(this);
         if(playback_.state()!=QProcess::NotRunning){playback_.kill();playback_.waitForFinished(250);}
         if(discovery_.state()!=QProcess::NotRunning){discovery_.kill();discovery_.waitForFinished(250);}
     }

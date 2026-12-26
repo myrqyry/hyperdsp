@@ -2,6 +2,7 @@
 #include "framework/dsp/modulation_matrix.hpp"
 #include <obs.h>
 #include <obs-properties.h>
+#include <cstdint>
 #include <memory>
 #include <string>
 namespace hyperdsp {
@@ -23,7 +24,7 @@ public:
     void configure(unsigned slot,int source,const char* channel,const char* category);
     void configure_sidechain(const char* channel);
     bool has_sidechain()const noexcept{return bool(sidechain_);}
-    unsigned read_sidechain(float* dst,unsigned frames)const noexcept;
+    unsigned read_sidechain(float* dst,unsigned frames,std::uint64_t timestamp)const noexcept;
     std::array<float,modulation_slots> snapshot()const;
 };
 // Properties-only discovery; keeps saved UUID even if absent.

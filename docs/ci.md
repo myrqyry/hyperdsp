@@ -10,10 +10,10 @@ missing, extra, skipped or failed tests. The caller derives the required
 inventory from tests/ci-test-inventory.txt and its target-specific rules.
 The shared preflight verifies exact configured test names before
 compilation; execution and the independent JUnit gate verify the
-required results. The common inventory contains 119 cases, including formula-curve and
-properties-refresh-obs. Linux requires 130 and macOS requires 120;
-Windows requires 119. The workflow minimum of 108 is a floor; the exact
-platform inventory is authoritative. The configured local 134-case build
+required results. The common inventory contains 120 cases, including formula-curve,
+properties-refresh-obs and sidechain-ring. Linux requires 131 and macOS requires 121;
+Windows requires 120. The workflow minimum of 108 is a floor; the exact
+platform inventory is authoritative. The configured local 135-case build
 includes four additional external-runtime tests (Csound/Faust core and
 OBS). Do not infer hosted-platform coverage from a local CTest count. Qt Builder, Clock Sync and the
 LADSPA amplifier fixture are required. The package checks cover the
@@ -25,6 +25,35 @@ extracted archive; Windows checks SDK DLL staging and loads the module
 in a fresh process. Source is exported from HEAD without agent guidance and workspace continuity files; the manifest verifies the binary archive payload.
 
 ## Current qualification
+
+### Native script-guard portability (2026-12-24)
+
+[Run 51711260426](https://github.com/myrqyry/hyperdsp/actions/runs/51711260426)
+at d7f8f68 passed all 119 other Windows tests but failed graph-core on both
+OBS versions. The fixture used a POSIX root-only path for its missing-file
+assertions; on Windows the production guard correctly rejects that path
+as non-absolute before checking file existence. The native temp-directory
+fixture tests missing absolute paths and relative-path rejection separately
+for both Faust and Csound. The unchanged 256 KiB limit and trusted-script
+guard continue to be exercised. Isolated Linux graph-core passed including
+both native missing-path checks; a hosted Windows rerun remains necessary.
+
+Intel macOS logs also show repeated severe timestamp gaps across Chip,
+Pad, Composer and Keyboard. The new Chip OBS diagnostic reports each
+engine independently, retains every capture and RMS assertion, and records
+captured frame counts through Panic settling and maximum timestamp gaps.
+The general pacing failure remains unqualified. ARM runner cancellations
+without executed steps are separate from test failures.
+
+An independent exact-source test reproduced an explicit Panic defect:
+Game Boy and all four SID modes emitted reset/DC transients even with no
+held voices (peak 10ms RMS up to .25037); 10/72 chip/mono-poly cases
+exceeded .001. Explicit Panic now silences output until a positive-velocity
+note-on while continuing the hardware and resampler clocks. A complete
+chip-instrument test passes all 72 modes. A separate numerical A/B found
+identical resumed, immediate-retrigger and ordinary release waveform
+hashes for every case. The change does not extend to an ordinary key-off,
+change the long-stall policy, or establish a macOS pacing fix.
 
 ### Hosted matrix repair (2026-12-19)
 

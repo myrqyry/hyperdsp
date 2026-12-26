@@ -6,10 +6,12 @@
 
 namespace hyperdsp {
 enum class ColorMode { Bypass, Saturation, SoftClip, HardClip, Fold, Crush, DampedFold };
-struct ColorSettings {
+struct ColorSettingsBase {
     ColorMode mode=ColorMode::Saturation;
     float drive=0,bits=8,reduce=4,wet=1,input_db=0,output_db=0;
     unsigned oversample=1;
+};
+struct ColorSettings:ColorSettingsBase {
     std::array<RouteConfig,modulation_slots> routes{};
 };
 // Integer-factor, linear-phase FIR interpolation and decimation.

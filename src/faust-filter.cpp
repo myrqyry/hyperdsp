@@ -2,9 +2,9 @@
 #include <obs-module.h>
 #include "framework/obs/runtime_properties.hpp"
 #include "framework/dsp/faust_effect.hpp"
+#include "framework/dsp/external_script.hpp"
 #include "framework/dsp/realtime_handoff.hpp"
 #include "platform/native_library.hpp"
-#include <fstream>
 namespace {
 using namespace hyperdsp;
 struct Packet {
@@ -19,14 +19,6 @@ struct Source {
     Packet accepted;
     RealtimeHandoff<Packet> handoff;
 };
-std::string read_code(const std::filesystem::path& path){
-    std::ifstream f(path,std::ios::binary|std::ios::ate);
-    auto size=f.tellg();
-    if(!f||size<=0||size>256*1024)throw std::runtime_error("Missing or oversized Faust file (256 KiB limit)");
-    std::string code(static_cast<size_t>(size),'\0');f.seekg(0);
-    if(!f.read(code.data(),size))throw std::runtime_error("Failed to read Faust file");
-    return code;
-}
 std::string key(const std::string& code,unsigned i){
     uint64_t hash=14695981039346656037ULL;
     for(unsigned char c:code){hash^=c;hash*=1099511628211ULL;}
@@ -46,14 +38,12 @@ void update(void* ptr,obs_data_t* s){
         Packet next=f->accepted;std::string code=f->accepted_code;
         if(!obs_data_get_bool(s,"trusted")||path.empty()){refresh=bool(next.engine);next.engine.reset();code.clear();path.clear();include.clear();}
         else{
-            auto native=platform::native_path(path);
-            if(!native.is_absolute()||native.extension()!=".dsp")throw std::runtime_error("Choose an absolute .dsp file");
             if(!include.empty()&&!platform::native_path(include).is_absolute())throw std::runtime_error("Include directory must be absolute");
             // Reading and compilation stay on the serialized control path.
             // Only compile when the source, directory or stream format changes.
-            auto incoming=read_code(native);
+            auto incoming=read_external_script(path,".dsp").source;
             if(!next.engine||path!=f->accepted_path||include!=f->accepted_include||incoming!=code||next.rate!=ai.samples_per_sec||next.channels!=channels){
-                auto directory=include.empty()?platform::utf8_path(native.parent_path()):include;
+                auto directory=include.empty()?platform::utf8_path(platform::native_path(path).parent_path()):include;
                 next.engine=FaustEffect::compile(incoming,directory,ai.samples_per_sec,channels);
                 code=std::move(incoming);refresh=true;
             }

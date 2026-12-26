@@ -3,11 +3,13 @@
 #include <array>
 namespace hyperdsp {
 enum class FormantMode { Bypass, Vowel, Custom };
-struct FormantSettings {
+struct FormantSettingsBase {
     FormantMode mode=FormantMode::Vowel;
     unsigned from=0,to=2;
     float morph=0,shift=0,width=1,wet=1,input_db=0,output_db=0;
     std::array<float,3> frequency{800,1150,2900},bandwidth{90,120,180},gain{0,-6,-12};
+};
+struct FormantSettings:FormantSettingsBase {
     std::array<RouteConfig,modulation_slots> routes{};
 };
 // Illustrative vowel targets, not speaker-specific measured formants.

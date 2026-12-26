@@ -7,12 +7,14 @@
 
 namespace hyperdsp {
 enum class SpaceMode { Bypass, Phaser, Reverb };
-struct SpaceSettings {
+struct SpaceSettingsBase {
     SpaceMode mode=SpaceMode::Phaser;
     float center=800,depth=2,rate_hz=.4f,feedback=.3f,width=1;
     unsigned stages=6;
     float predelay=15,decay=1.5f,damping=.35f,size=1;
     float wet=.5f,input_db=0,output_db=0;
+};
+struct SpaceSettings:SpaceSettingsBase {
     std::array<RouteConfig,modulation_slots> routes{};
 };
 // Four-line orthogonal feedback network per channel pair, with independent

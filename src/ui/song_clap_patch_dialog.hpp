@@ -2,6 +2,7 @@
 #include "clap-catalog.hpp"
 #include "clap_preset_storage.hpp"
 #include "clap_editor_job.hpp"
+#include "ui_future.hpp"
 #include <QComboBox>
 #include <QTimer>
 #include <future>
@@ -23,7 +24,7 @@ namespace hyperdsp::ui {
 class SongClapPatchDialog final:public QDialog{
     ClapPatch patch_;
     ClapState state_;
-    std::future<ClapState> capture_;
+    std::shared_future<ClapState> capture_;
     QTimer captureTimer_;
     QPushButton* captureButton_;
     struct Row{
@@ -175,7 +176,7 @@ public:
         });
         connect(captureButton_,&QPushButton::clicked,this,[this]{
 #ifdef __linux__
-            if(capture_.valid()||state_)return;
+            if(!ui::ui_futures_accepting()||capture_.valid()||state_)return;
             obs_audio_info info{};
             unsigned rate=obs_get_audio_info(&info)?info.samples_per_sec:48000;
             try{
@@ -185,6 +186,7 @@ public:
                     ClapInstrument instrument(id,rate,1,patch);
                     return instrument.snapshot();
                 });
+                retain_ui_future(capture_);
             }catch(const std::exception& e){status_->setText(QString::fromUtf8(e.what()));return;}
             status_->setText("Capturing a separate instrument instance…");setEnabled(false);captureTimer_.start(40);
 #endif
@@ -197,8 +199,10 @@ public:
                 if(captured){state_=std::move(captured);patch_.clear();showPatch();}
                 else{refresh();status_->setText("Native snapshot unavailable, failed or exceeds 64 KiB; numeric patch retained.");}
             }catch(const std::exception& e){refresh();status_->setText(QString::fromUtf8(e.what()));}
+            capture_ = {};
         });
         refreshPresets();
     }
+    ~SongClapPatchDialog()override{captureTimer_.stop();capture_ = {};}
 };
 }

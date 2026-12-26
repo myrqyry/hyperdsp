@@ -1287,6 +1287,12 @@ int main(int argc,char** argv){
         BuilderDocument d{parse(R"({"schema":1,"nodes":[{"effect":"gain","inputs":[{"source":-1,"weight":1}]},{"effect":"gain","inputs":[{"source":-1,"weight":0.5},{"source":0,"weight":-2}]},{"effect":"gain","inputs":[{"source":1,"weight":0.5}]},{"effect":"gain","inputs":[{"source":1,"weight":-1},{"source":2,"weight":1}]}],"output":3,"controls":[{"id":"shared","bindings":[{"node":1},{"node":3}]}],"routes":[{"control":"shared"}]})"),{{-1,{0,0}},{-2,{800,0}},{0,{100,0}},{1,{200,0}},{2,{300,0}},{3,{400,0}}},{}};
         QString error;
         bool core=builder_edit::eraseNode(d,1,error);
+        QJsonObject script{{"effect","faust:/reviewed.dsp"},{"trusted",true},{"params",QJsonObject{{"gain",.5}}}};
+        builder_edit::replaceScriptIdentity(script,"faust:/reviewed.dsp");
+        core&=script.value("trusted").toBool();
+        builder_edit::replaceScriptIdentity(script,"faust:/different.dsp");
+        core&=script.value("effect").toString()=="faust:/different.dsp"&&!script.contains("trusted")&&
+              script.value("params").toObject().value("gain").toDouble()==.5;
         auto n=d.graph.value("nodes").toArray();
         core&=n.size()==3&&d.graph.value("output")==2&&d.positions.at(1)==QPointF(300,0)&&d.positions.at(2)==QPointF(400,0)&&d.positions.size()==5;
         if(n.size()==3){

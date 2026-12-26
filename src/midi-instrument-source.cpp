@@ -15,12 +15,14 @@
 #ifdef HYPERDSP_WITH_ALSA_MIDI
 #include <alsa/asoundlib.h>
 #endif
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <condition_variable>
 #include <chrono>
 #include <mutex>
 #include <thread>
+#include <vector>
 #include <string_view>
 namespace {
 using namespace hyperdsp;
@@ -146,7 +148,7 @@ struct State{
         Config cfg;
         unsigned audition_remaining=0;
         bool was_active=false;
-        std::array<float,960> l{},r{};
+        std::vector<float> l,r;
         auto next=Clock::now();
         uint64_t timestamp=0,remainder=0;
         for(;;){
@@ -179,6 +181,7 @@ struct State{
                 std::string result="Select a SoundFont";
                 bool raw=false;
                 try{
+                    if(!valid_source_audio_rate(change.rate))throw std::runtime_error("Unsupported audio rate");
                     if(change.engine==impulse_engine_id){engine=std::make_unique<ImpulseInstrument>(change.gain);result="Impulse exciter ready · attach a Neural Resonator filter";}
                     else if(change.engine==clap_engine_id){
 #ifdef __linux__
@@ -214,8 +217,10 @@ struct State{
                 continue;
             }
             if(!engine||!playing)continue;
-            const unsigned frames=cfg.rate/100;
-            const auto interval=std::chrono::nanoseconds(uint64_t(frames)*1000000000/cfg.rate);
+            const unsigned frames=source_audio_frames(cfg.rate);
+            if(!frames){engine.reset();continue;}
+            if(l.size()!=frames){l.resize(frames);r.resize(frames);}
+            const auto interval=source_audio_interval(cfg.rate);
             const auto now=Clock::now();
             const auto pacing=hyperdsp::source_audio_pacing(was_active,now-next,interval);
             if(pacing!=hyperdsp::SourceAudioPacing::keep){
@@ -243,7 +248,7 @@ struct State{
                 std::lock_guard lock(mutex);
                 if(!closing&&revision==applied&&is_active())note_activity=snapshot;
             }
-            if(!engine->render(l.data(),r.data(),frames)){l.fill(0);r.fill(0);}
+            if(!engine->render(l.data(),r.data(),frames)){std::fill_n(l.data(),frames,0.f);std::fill_n(r.data(),frames,0.f);}
             if(!engine->healthy()){
                 engine.reset();events.panic();
                 bool refresh=false;
