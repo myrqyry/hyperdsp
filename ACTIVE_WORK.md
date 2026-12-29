@@ -1,3 +1,18 @@
+## Current branch state — `vibe/gap-bridge-0bafc0` (verified 2026-12-28)
+
+Outcome: Gap-aware modulation bridging is committed on this branch and awaiting integration with `main`.
+Why it matters: The modulation matrix now has a dedicated gap-bridging primitive; future modulation work must build on it rather than re-deriving gap handling.
+Current state:
+- **Branch context:** `6615216 Add gap-aware modulation bridging` (2026-12-27) — `src/framework/dsp/gap_bridge.hpp` (74 lines) + `tests/verify-modulation-matrix.cpp` (69 lines). This branch is 1 ahead / 1 behind `origin/main` (`3ccab03 Update hosted HyperDSP qualification boundary`); merge-base `5fda0e0`. It is not yet merged or pushed.
+- **Current working tree:** clean except untracked `docs/screenshots/` (4 PNGs: Effect Builder dock, Dynamics filter properties, OBS main with Effect Builder, graph filter properties). No staged or unstaged changes.
+- **Verification state:** Not independently re-run against this tree during the 2026-12-28 Meristem repair; see the committed test above. Structural substrate checks pass (doctor `ready`).
+Locked decisions: None new; see `.meristem/DECISIONS.md`.
+Constraints / do-not-regress: Do not fold the untracked screenshots into a commit without deciding whether they belong in the repo; do not merge this branch into `main` without reconciling the 1-behind `origin/main` commit.
+Current objective: Reconcile `vibe/gap-bridge-0bafc0` with `origin/main`, then decide screenshot disposition.
+Open uncertainty: Whether `gap_bridge.hpp` has further callers/tests beyond the modulation-matrix verification; whether the screenshots are intended as tracked documentation assets.
+
+---
+
 ## Hosted failures repair follow-up (2026-12-19)
 
 The Linux GCC 15.2 Surround failure and short native playback stall
