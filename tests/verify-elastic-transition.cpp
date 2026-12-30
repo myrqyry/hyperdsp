@@ -133,6 +133,14 @@ float max_derivative(const std::vector<float>& y, unsigned start = 0, unsigned e
     return md;
 }
 
+float rms_between(const std::vector<float>& y, unsigned start, unsigned end) {
+    if (end > y.size()) end = unsigned(y.size());
+    if (end <= start) return 0.f;
+    double sum = 0.0;
+    for (unsigned i = start; i < end; ++i) sum += double(y[i]) * double(y[i]);
+    return float(std::sqrt(sum / double(end - start)));
+}
+
 double max_cents_deviation(const std::vector<float>& y, unsigned start, unsigned end, double target_hz) {
     if (end > y.size()) end = unsigned(y.size());
     std::vector<double> crossings;
@@ -244,7 +252,9 @@ bool test_gapped_sine_0_to_1024() {
     const double c2 = max_cents_deviation(out, 3800, 9400, 440.0);
     const double c3 = max_cents_deviation(out, 11000, total, 440.0);
     const double dft_post = measure_chord_max_cents_deviation(out, completed_at, total, 440.0);
-    const bool ok = et.complete() && completed_at <= n_max + n_fade && max_d < 0.15f && dft_post < 5.0 && allocs == 0 &&
+    const double transition_cents = std::max({c1, c2, c3});
+    const bool ok = et.complete() && completed_at <= n_max + n_fade && max_d < 0.15f &&
+                    transition_cents < 5.0 && dft_post < 5.0 && allocs == 0 &&
                     et.current_delay_samples() == 0 && et.effective_latency_samples() == 1024;
     std::printf("TEST gapped_sine_0_to_1024 ok=%d completed_at=%u limit=%u max_deriv=%.5f@%u zc_cents(pre/mid/post)=%.2f/%.2f/%.2f dft_post=%.2f allocs=%llu\n",
                 ok, completed_at, n_max + n_fade, max_d, where, c1, c2, c3, dft_post, (unsigned long long)allocs);
@@ -297,12 +307,20 @@ bool test_post_drain_early_release(unsigned start_latency) {
     for (float v : out) if (!std::isfinite(v)) any_nan = true;
 
     const float max_d = max_derivative(out, start_latency + 100, total);
+    const double transition_cents = max_cents_deviation(out, start_latency + 100, start_latency + 400, 440.0);
+    const double post_cents = max_cents_deviation(out, completed_at, total, 440.0);
+    const float transition_rms = rms_between(out, start_latency + 100, completed_at);
+    const float post_rms = rms_between(out, completed_at, total);
+    const bool level_ok = transition_rms > 0.20f && transition_rms < 0.35f &&
+                          post_rms > 0.20f && post_rms < 0.35f;
     const bool ok = et.complete() && saw_post_drain && released_early &&
-                    a.calls_while_poisoned == 0 && !any_nan &&
+                    a.calls_while_poisoned == 0 && !any_nan && level_ok &&
+                    transition_cents < 5.0 && post_cents < 5.0 &&
                     completed_at <= start_latency + n_max + n_fade + kBlock &&
                     et.current_delay_samples() == 0 && et.effective_latency_samples() == 0;
-    std::printf("TEST post_drain_%u_to_0 ok=%d saw_post_drain=%d poisoned_calls=%llu completed_at=%u max_deriv=%.5f nan=%d\n",
-                start_latency, ok, saw_post_drain, (unsigned long long)a.calls_while_poisoned, completed_at, max_d, any_nan);
+    std::printf("TEST post_drain_%u_to_0 ok=%d saw_post_drain=%d poisoned_calls=%llu completed_at=%u max_deriv=%.5f nan=%d zc=%.2f/%.2f rms=%.4f/%.4f\n",
+                start_latency, ok, saw_post_drain, (unsigned long long)a.calls_while_poisoned, completed_at, max_d, any_nan,
+                transition_cents, post_cents, transition_rms, post_rms);
     return ok;
 }
 
@@ -397,18 +415,22 @@ bool test_rapid_retrigger_burst() {
     unsigned max_eff_seen = 0;
     bool active_b = false;
     bool target_b = false;
+    unsigned next_trigger = 0;
+    bool next_primed = false;
     DelayGraph* cur_old = &a;
     DelayGraph* cur_next = &b;
 
     for (unsigned at = 0; at < total; at += kBlock) {
-        if (at < bursts * period && (at % period) == 0) {
-            const unsigned old_l = active_b ? 1024u : 0u;
+        if (at < bursts * period && at >= next_trigger) {
+            next_trigger += period;
+            next_primed = false;
+            const unsigned old_l = target_b ? 1024u : 0u;
             target_b = !target_b;
             const unsigned new_l = target_b ? 1024u : 0u;
             cur_old = active_b ? &b : &a;
             cur_next = target_b ? &b : &a;
             const unsigned eff_before = et.effective_latency_samples();
-            et.trigger(old_l, new_l, n_fade, n_max);
+            if (!et.trigger(old_l, new_l, n_fade, n_max)) leff_valid = false;
             const unsigned eff_after = et.effective_latency_samples();
             if (at > 0 && eff_before != eff_after) leff_valid = false;
         }
@@ -419,9 +441,14 @@ bool test_rapid_retrigger_burst() {
             [&](float* const* p, unsigned ch, unsigned frames) { cur_old->process(p, ch, frames); },
             [&](float* const* p, unsigned ch, unsigned frames) { cur_next->process(p, ch, frames); });
         // In continuous mode, keep the standby graph primed when idle so its delay line isn't stale.
-        if (phase_before == ElasticTransition::Phase::PreEqualize && cur_next == &b) {
-            const float* hp_cur[] = {input.data() + at};
-            b.prime(hp_cur, 1, n);
+        if (phase_before == ElasticTransition::Phase::PreEqualize ||
+            (phase_before == ElasticTransition::Phase::Crossfade && !next_primed)) {
+            const unsigned d = cur_next->delay;
+            const unsigned start = at > d ? at - d : 0;
+            const float* hp_cur[] = {input.data() + start};
+            cur_next->prepare(d, 1);
+            cur_next->prime(hp_cur, 1, at - start);
+            next_primed = true;
         }
         if (et.complete() || et.phase() == ElasticTransition::Phase::PostDrain) {
             active_b = target_b;
@@ -433,10 +460,18 @@ bool test_rapid_retrigger_burst() {
 
     unsigned where = 0;
     const float max_d = max_derivative(out, 200, total, &where);
+    const double transition_cents = max_cents_deviation(out, 200, 1000, 440.0);
+    const double final_cents = max_cents_deviation(out, total - 2000, total, 440.0);
+    const float transition_rms = rms_between(out, 200, total);
+    const float final_rms = rms_between(out, total - 2000, total);
+    const bool level_ok = transition_rms > 0.20f && transition_rms < 0.35f &&
+                          final_rms > 0.20f && final_rms < 0.35f;
     const bool ok = leff_valid && et.complete() && et.current_delay_samples() == 0 &&
-                    max_eff_seen <= 1024u && max_d < 0.25f && prev_eff == 0;
-    std::printf("TEST rapid_retrigger_10hz ok=%d leff_continuous=%d max_eff=%u final_delay=%u final_eff=%u max_deriv=%.5f@%u complete=%d\n",
-                ok, leff_valid, max_eff_seen, et.current_delay_samples(), prev_eff, max_d, where, et.complete());
+                    max_eff_seen <= 1024u && max_d < 0.25f && prev_eff == 0 && level_ok &&
+                    transition_cents < 5.0 && final_cents < 5.0;
+    std::printf("TEST rapid_retrigger_10hz ok=%d leff_continuous=%d max_eff=%u final_delay=%u final_eff=%u max_deriv=%.5f@%u complete=%d zc=%.2f/%.2f rms=%.4f/%.4f\n",
+                ok, leff_valid, max_eff_seen, et.current_delay_samples(), prev_eff, max_d, where, et.complete(),
+                transition_cents, final_cents, transition_rms, final_rms);
     return ok;
 }
 
@@ -498,13 +533,16 @@ bool test_zero_allocations_process() {
     g_alloc_count.store(0);
     g_track_allocs.store(true);
 
-    et.trigger(0, 1024, 256, 4000);
+    const bool first_triggered = et.trigger(0, 1024, 256, 4000);
     for (unsigned i = 0; i < 60; ++i) {
         et.process(ptrs, 2, kBlock,
             [&](float* const* p, unsigned ch, unsigned frames) { a.process(p, ch, frames); },
             [&](float* const* p, unsigned ch, unsigned frames) { b.process(p, ch, frames); });
     }
-    et.trigger(1024, 0, 256, 4000);
+    const bool first_settled = et.complete() && et.current_delay_samples() == 0 &&
+                               et.effective_latency_samples() == 1024;
+    const unsigned second_old_latency = et.effective_latency_samples();
+    const bool second_triggered = et.trigger(second_old_latency, 0, 256, 4000);
     for (unsigned i = 0; i < 60; ++i) {
         et.process(ptrs, 2, kBlock,
             [&](float* const* p, unsigned ch, unsigned frames) { b.process(p, ch, frames); },
@@ -513,8 +551,219 @@ bool test_zero_allocations_process() {
 
     g_track_allocs.store(false);
     const uint64_t allocs = g_alloc_count.load();
-    const bool ok = allocs == 0;
-    std::printf("TEST zero_allocs_process ok=%d allocs=%llu\n", ok, (unsigned long long)allocs);
+    const bool ok = allocs == 0 && first_triggered && first_settled && second_triggered &&
+                    et.complete() && et.current_delay_samples() == 0 &&
+                    et.effective_latency_samples() == 0;
+    std::printf("TEST zero_allocs_process ok=%d allocs=%llu first_settled=%d second_old=%u\n",
+                ok, (unsigned long long)allocs, first_settled, second_old_latency);
+    return ok;
+}
+
+bool test_large_delta_and_equal_latency() {
+    constexpr unsigned total = 24000;
+    constexpr unsigned fade = 256;
+    constexpr unsigned max_slew = 16000;
+    ElasticTransition et;
+    et.prepare(ElasticTransition::kMaxDelta, 1, kRate);
+    DelayGraph a, b;
+    a.prepare(0, 1);
+    b.prepare(4096, 1);
+    std::vector<float> input(total), out(total);
+    for (unsigned i = 0; i < total; ++i)
+        input[i] = out[i] = float(0.35 * std::sin(2.0 * kPi * 440.0 * double(i) / double(kRate)));
+
+    const bool triggered = et.trigger(0, 4096, fade, max_slew);
+    unsigned completed_at = 0;
+    bool primed = false;
+    for (unsigned at = 0; at < total; at += kBlock) {
+        const unsigned n = std::min(kBlock, total - at);
+        if (!primed && et.phase() == ElasticTransition::Phase::Crossfade) {
+            const unsigned start = at > 4096 ? at - 4096 : 0;
+            const float* history[] = {input.data() + start};
+            b.prime(history, 1, at - start);
+            primed = true;
+        }
+        float* ptrs[] = {out.data() + at};
+        et.process(ptrs, 1, n,
+            [&](float* const* p, unsigned ch, unsigned frames) { a.process(p, ch, frames); },
+            [&](float* const* p, unsigned ch, unsigned frames) { b.process(p, ch, frames); });
+        if (!completed_at && et.complete()) completed_at = at + n;
+    }
+    bool finite = true;
+    for (float v : out) finite = finite && std::isfinite(v);
+    const bool large_ok = triggered && et.complete() && finite && primed &&
+                          completed_at <= max_slew + fade + kBlock &&
+                          et.current_delay_samples() == 0 && et.effective_latency_samples() == 4096;
+
+    constexpr unsigned equal_total = 6000;
+    ElasticTransition equal;
+    equal.prepare(ElasticTransition::kMaxDelta, 1, kRate);
+    DelayGraph ea, eb;
+    ea.prepare(512, 1);
+    eb.prepare(512, 1);
+    std::vector<float> equal_input(equal_total), equal_out(equal_total);
+    for (unsigned i = 0; i < equal_total; ++i)
+        equal_input[i] = equal_out[i] = float(0.3 * std::sin(2.0 * kPi * 440.0 * double(i) / double(kRate)));
+    std::vector<float> zeros(512, 0.f);
+    const float* history[] = {zeros.data()};
+    ea.prime(history, 1, 512);
+    eb.prime(history, 1, 512);
+    const bool equal_triggered = equal.trigger(512, 512, fade, 4000);
+    unsigned equal_completed = 0;
+    for (unsigned at = 0; at < equal_total; at += kBlock) {
+        const unsigned n = std::min(kBlock, equal_total - at);
+        float* ptrs[] = {equal_out.data() + at};
+        equal.process(ptrs, 1, n,
+            [&](float* const* p, unsigned ch, unsigned frames) { ea.process(p, ch, frames); },
+            [&](float* const* p, unsigned ch, unsigned frames) { eb.process(p, ch, frames); });
+        if (!equal_completed && equal.complete()) equal_completed = at + n;
+    }
+    const bool equal_ok = equal_triggered && equal.complete() && equal_completed <= fade + kBlock &&
+                          equal.current_delay_samples() == 0 && equal.effective_latency_samples() == 512;
+    std::printf("TEST large_equal large=%d completed=%u equal=%d equal_completed=%u\n",
+                large_ok, completed_at, equal_ok, equal_completed);
+    return large_ok && equal_ok;
+}
+
+bool test_rejected_delta_preserves_state() {
+    ElasticTransition increasing;
+    increasing.prepare(64, 1, kRate);
+    const bool accepted = increasing.trigger(0, 128, 256, 4000);
+    const bool increasing_ok = !accepted && increasing.complete() &&
+                               increasing.effective_latency_samples() == 0 &&
+                               increasing.phase() == ElasticTransition::Phase::Settled;
+
+    ElasticTransition decreasing;
+    decreasing.prepare(64, 1, kRate);
+    const bool equal_started = decreasing.trigger(128, 128, 1, 4000);
+    float sample = 0.f;
+    float* ptrs[] = {&sample};
+    decreasing.process(ptrs, 1, 1,
+        [](float* const*, unsigned, unsigned) {},
+        [](float* const*, unsigned, unsigned) {});
+    const bool settled = equal_started && decreasing.complete() &&
+                         decreasing.effective_latency_samples() == 128;
+    const bool decreasing_accepted = decreasing.trigger(128, 0, 256, 4000);
+    const bool decreasing_ok = settled && !decreasing_accepted && decreasing.complete() &&
+                               decreasing.effective_latency_samples() == 128 &&
+                               decreasing.phase() == ElasticTransition::Phase::Settled;
+    std::printf("TEST rejected_delta increasing=%d decreasing=%d\n", increasing_ok, decreasing_ok);
+    return increasing_ok && decreasing_ok;
+}
+
+bool test_eight_channels() {
+    constexpr unsigned channels = 8;
+    constexpr unsigned total = 12000;
+    constexpr unsigned fade = 256;
+    constexpr unsigned max_slew = 12000;
+    ElasticTransition et;
+    et.prepare(ElasticTransition::kMaxDelta, channels, kRate);
+    DelayGraph a, b;
+    a.prepare(0, channels);
+    b.prepare(1024, channels);
+    std::array<std::vector<float>, channels> input, out;
+    for (unsigned c = 0; c < channels; ++c) {
+        input[c].resize(total);
+        out[c].resize(total);
+        for (unsigned i = 0; i < total; ++i)
+            input[c][i] = out[c][i] = float(0.2 * std::sin(2.0 * kPi * 440.0 * double(i) / double(kRate) + 0.1 * c));
+    }
+    const bool triggered = et.trigger(0, 1024, fade, max_slew);
+    unsigned completed_at = 0;
+    bool primed = false;
+    for (unsigned at = 0; at < total; at += kBlock) {
+        const unsigned n = std::min(kBlock, total - at);
+        if (!primed && et.phase() == ElasticTransition::Phase::Crossfade) {
+            const unsigned start = at > 1024 ? at - 1024 : 0;
+            std::array<const float*, channels> history{};
+            for (unsigned c = 0; c < channels; ++c) history[c] = input[c].data() + start;
+            b.prime(history.data(), channels, at - start);
+            primed = true;
+        }
+        std::array<float*, channels> ptrs{};
+        for (unsigned c = 0; c < channels; ++c) ptrs[c] = out[c].data() + at;
+        et.process(ptrs.data(), channels, n,
+            [&](float* const* p, unsigned ch, unsigned frames) { a.process(p, ch, frames); },
+            [&](float* const* p, unsigned ch, unsigned frames) { b.process(p, ch, frames); });
+        if (!completed_at && et.complete()) completed_at = at + n;
+    }
+    bool finite = true;
+    for (unsigned c = 0; c < channels; ++c)
+        for (float v : out[c]) finite = finite && std::isfinite(v);
+    const bool ok = triggered && et.complete() && finite && primed &&
+                    completed_at <= max_slew + fade + kBlock &&
+                    et.current_delay_samples() == 0 && et.effective_latency_samples() == 1024;
+    std::printf("TEST eight_channels ok=%d completed=%u\n", ok, completed_at);
+    return ok;
+}
+
+bool test_silence_and_sample_rates() {
+    auto run_case = [](unsigned rate, bool silent) {
+        constexpr unsigned total = 12000;
+        constexpr unsigned fade = 256;
+        constexpr unsigned max_slew = 12000;
+        ElasticTransition et;
+        et.prepare(ElasticTransition::kMaxDelta, 1, rate);
+        DelayGraph a, b;
+        a.prepare(0, 1);
+        b.prepare(1024, 1);
+        std::vector<float> input(total, 0.f), out(total, 0.f);
+        if (!silent) {
+            for (unsigned i = 0; i < total; ++i)
+                input[i] = out[i] = float(0.3 * std::sin(2.0 * kPi * 440.0 * double(i) / double(rate)));
+        }
+        const bool triggered = et.trigger(0, 1024, fade, max_slew);
+        unsigned completed_at = 0;
+        bool primed = false;
+        for (unsigned at = 0; at < total; at += kBlock) {
+            const unsigned n = std::min(kBlock, total - at);
+            if (!primed && et.phase() == ElasticTransition::Phase::Crossfade) {
+                const unsigned start = at > 1024 ? at - 1024 : 0;
+                const float* history[] = {input.data() + start};
+                b.prime(history, 1, at - start);
+                primed = true;
+            }
+            float* ptrs[] = {out.data() + at};
+            et.process(ptrs, 1, n,
+                [&](float* const* p, unsigned ch, unsigned frames) { a.process(p, ch, frames); },
+                [&](float* const* p, unsigned ch, unsigned frames) { b.process(p, ch, frames); });
+            if (!completed_at && et.complete()) completed_at = at + n;
+        }
+        bool finite = true;
+        bool zero = true;
+        for (float v : out) {
+            finite = finite && std::isfinite(v);
+            zero = zero && v == 0.f;
+        }
+        const bool ok = triggered && et.complete() && finite && primed && (silent ? zero : true) &&
+                        completed_at <= max_slew + fade + kBlock &&
+                        et.current_delay_samples() == 0 && et.effective_latency_samples() == 1024;
+        std::printf("TEST rate_%u_silence_%d ok=%d completed=%u\n", rate, silent, ok, completed_at);
+        return ok;
+    };
+    const bool silence_ok = run_case(kRate, true);
+    const bool rate_441_ok = run_case(44100, false);
+    const bool rate_96_ok = run_case(96000, false);
+    return silence_ok && rate_441_ok && rate_96_ok;
+}
+
+bool test_frame_sizes() {
+    ElasticTransition et;
+    et.prepare(ElasticTransition::kMaxDelta, 2, kRate);
+    const bool triggered = et.trigger(0, 0, 256, 4000);
+    std::array<float, 512> left{}, right{};
+    float* ptrs[] = {left.data(), right.data()};
+    unsigned next_frames = 0;
+    const auto old_fn = [](float* const*, unsigned, unsigned) {};
+    const auto next_fn = [&](float* const*, unsigned, unsigned frames) { next_frames += frames; };
+    et.process(ptrs, 2, 0, old_fn, next_fn);
+    const bool zero_ok = next_frames == 0;
+    et.process(ptrs, 2, 256, old_fn, next_fn);
+    et.process(ptrs, 2, 37, old_fn, next_fn);
+    et.process(ptrs, 2, 300, old_fn, next_fn);
+    const bool ok = triggered && zero_ok && next_frames == 593 && et.complete() &&
+                    et.current_delay_samples() == 0 && et.effective_latency_samples() == 0;
+    std::printf("TEST frame_sizes ok=%d next_frames=%u\n", ok, next_frames);
     return ok;
 }
 
@@ -529,6 +778,11 @@ int main() {
     ok &= test_rapid_retrigger_burst();
     ok &= test_pink_noise_fallback();
     ok &= test_zero_allocations_process();
+    ok &= test_large_delta_and_equal_latency();
+    ok &= test_rejected_delta_preserves_state();
+    ok &= test_eight_channels();
+    ok &= test_silence_and_sample_rates();
+    ok &= test_frame_sizes();
     std::printf("ELASTIC_TRANSITION_ALL_OK=%d\n", ok);
     return ok ? 0 : 1;
 }

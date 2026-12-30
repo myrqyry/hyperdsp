@@ -304,10 +304,29 @@ private:
                     max_lag_active_ = 0;
                 }
 
-                // Expand rolling sums for newly available lags as history fills.
-                if (max_lag > max_lag_active_) {
+                const unsigned active_before = max_lag_active_;
+
+                // O(1) rolling update per lag for lags active before expansion.
+                if (amdf_warm_ < kWindowLen) {
+                    for (unsigned L = kMinLag; L <= active_before; ++L) {
+                        const unsigned d_other = growing ? base_d + L : base_d - L;
+                        amdf_[L] += pair_diff(base_d, d_other);
+                    }
+                    ++amdf_warm_;
+                } else {
+                    for (unsigned L = kMinLag; L <= active_before; ++L) {
+                        const unsigned d_other = growing ? base_d + L : base_d - L;
+                        const float enter = pair_diff(base_d, d_other);
+                        const float leave = pair_diff(base_d + kWindowLen, d_other + kWindowLen);
+                        float v = amdf_[L] + enter - leave;
+                        amdf_[L] = v > 0.f ? v : 0.f;
+                    }
+                }
+
+                // Seed only newly expanded lags from the window after this update.
+                if (max_lag > active_before) {
                     const unsigned fill_n = std::min(amdf_warm_, kWindowLen);
-                    for (unsigned L = std::max(kMinLag, max_lag_active_ + 1u); L <= max_lag; ++L) {
+                    for (unsigned L = std::max(kMinLag, active_before + 1u); L <= max_lag; ++L) {
                         float acc = 0.f;
                         const unsigned d_other = growing ? base_d + L : base_d - L;
                         for (unsigned k = 0; k < fill_n; ++k) {
@@ -318,25 +337,9 @@ private:
                     max_lag_active_ = max_lag;
                 }
 
-                // O(1) rolling update per lag.
-                if (amdf_warm_ < kWindowLen) {
-                    for (unsigned L = kMinLag; L <= max_lag_active_; ++L) {
-                        const unsigned d_other = growing ? base_d + L : base_d - L;
-                        amdf_[L] += pair_diff(base_d, d_other);
-                    }
-                    ++amdf_warm_;
-                } else {
-                    for (unsigned L = kMinLag; L <= max_lag_active_; ++L) {
-                        const unsigned d_other = growing ? base_d + L : base_d - L;
-                        const float enter = pair_diff(base_d, d_other);
-                        const float leave = pair_diff(base_d + kWindowLen, d_other + kWindowLen);
-                        float v = amdf_[L] + enter - leave;
-                        amdf_[L] = v > 0.f ? v : 0.f;
-                    }
-                }
-
                 // Search for best lag once window is warm.
-                if (amdf_warm_ >= kWindowLen) {
+                const unsigned full_search_lag = std::min(remaining, kMaxSearchLag);
+                if (amdf_warm_ >= kWindowLen && (max_lag_active_ >= full_search_lag || urgent)) {
                     unsigned best_lag = 0;
                     float best_cost = 1e9f;
                     for (unsigned L = kMinLag; L <= max_lag_active_; ++L) {
@@ -414,11 +417,10 @@ private:
             }
         }
 
-        chamber_.advance();
-
         if (!splice_active_) {
             update_and_maybe_hop();
         }
+        chamber_.advance();
     }
 
     void enter_crossfade(unsigned target_lat, unsigned fade_samples) noexcept {
@@ -428,18 +430,17 @@ private:
         fade_elapsed_ = 0;
         crossfade_delay_a_ = current_delay_;
 
-        if (target_lat <= eff) {
-            // Decreasing (or equal) latency: align B up to eff, then PostDrain.
-            const unsigned diff = std::min(eff - target_lat, max_delta_);
-            crossfade_delay_b_ = diff;
-            warm_remaining_ = diff;
-            pending_post_delay_ = diff;
-        } else {
-            // Already pre-equalized to target_lat.
-            crossfade_delay_b_ = 0;
-            warm_remaining_ = 0;
-            pending_post_delay_ = 0;
+        if (target_lat > eff) {
+            phase_ = Phase::PreEqualize;
+            init_slew(target_lat - active_latency_, slew_budget_);
+            return;
         }
+
+        // Decreasing (or equal) latency: align B up to eff, then PostDrain.
+        const unsigned diff = eff - target_lat;
+        crossfade_delay_b_ = diff;
+        warm_remaining_ = diff;
+        pending_post_delay_ = diff;
         alt_chamber_.clear();
         phase_ = Phase::Crossfade;
     }
@@ -470,22 +471,30 @@ public:
 
     // Begin (or re-trigger mid-transition) a transition from old_latency to new_latency.
     // Preserves L_eff(n) = L_active + d(n) across re-triggers with zero step clicks.
-    void trigger(unsigned old_latency, unsigned new_latency, unsigned fade_samples, unsigned max_slew_samples) noexcept {
+    // Returns false without changing state if the prepared delay budget cannot represent it.
+    bool trigger(unsigned old_latency, unsigned new_latency, unsigned fade_samples, unsigned max_slew_samples) noexcept {
+        const bool settled = phase_ == Phase::Settled;
+        const unsigned active = settled ? old_latency : active_latency_;
+        const uint64_t eff = settled ? old_latency : uint64_t(active_latency_) + current_delay_;
+        const uint64_t required = new_latency > eff
+            ? uint64_t(new_latency) - active
+            : eff - new_latency;
+        if (required > max_delta_) return false;
+
         // Initialize active_latency_ only when coming from Settled.
-        if (phase_ == Phase::Settled) {
+        if (settled) {
             active_latency_ = old_latency;
             current_delay_ = 0;
             target_delay_ = 0;
         }
 
-        const unsigned eff = active_latency_ + current_delay_;
         target_latency_ = new_latency;
         fade_duration_ = std::max(1u, fade_samples);
         slew_budget_ = std::max(1u, max_slew_samples);
 
         if (new_latency > eff) {
             // Need to grow bus delay so L_active + d == new_latency before crossfade.
-            const unsigned desired_delay = std::min(new_latency - active_latency_, max_delta_);
+            const unsigned desired_delay = new_latency - active_latency_;
             phase_ = Phase::PreEqualize;
             init_slew(desired_delay, slew_budget_);
         } else {
@@ -493,6 +502,7 @@ public:
             // then PostDrain while releasing old graph early.
             enter_crossfade(new_latency, fade_duration_);
         }
+        return true;
     }
 
     Phase phase() const noexcept { return phase_; }

@@ -164,7 +164,8 @@ struct Source {
                 auto elastic=std::make_unique<ElasticTransition>();
                 elastic->prepare(ElasticTransition::kMaxDelta,channels,rate);
                 const unsigned max_slew=std::max(samples,std::max(1u,rate/4u));
-                elastic->trigger(old_lat,new_lat,samples,max_slew);
+                if (!elastic->trigger(old_lat,new_lat,samples,max_slew))
+                    throw std::runtime_error("Elastic transition latency delta exceeds prepared bus limit");
                 fade=std::make_shared<Transition>(accepted_state,std::move(elastic));
             }
         }
