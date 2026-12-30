@@ -38,7 +38,7 @@ inline bool verify_elastic_graph() {
             pos+=n;
         }
         r.forced=transition.forced_splice();
-        r.ok=transition.complete()&&r.finished<=start+2*std::max(a,b)+128+budget+fade+512;
+        r.ok&=transition.complete()&&r.finished<=start+2*std::max(a,b)+128+budget+fade+512;
         for(unsigned i=start;i<total;++i) for(unsigned c=0;c<2;++c) {
             const float x=r.out[c][i],want=signal(i-b,c);
             r.ok&=std::isfinite(x)&&std::abs(x)<=.401f;
