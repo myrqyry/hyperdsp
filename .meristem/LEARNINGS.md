@@ -558,3 +558,40 @@ from scheduling conditions alone.
 
 Reference: [DSPark integration](../docs/dspark-integration.md)
 and [CI qualification](../docs/ci.md).
+
+## 2026-12-29 — Native elastic graph transitions (isolated implementation)
+
+A variable delay cannot simultaneously promise arbitrary-signal transparency,
+zero permanent added latency, and a fixed completion deadline. Keep fixed
+budget/default transitions unchanged; opt in to a separately bounded path.
+The hardened native implementation prewarms both graph outputs and their
+delay history, aligns only declared latency, and evaluates delay taps across
+all channels (mono cancellation is not silence). Stationary smooth splices
+are preferred, short remainders use at most 0.002 samples/sample slew, and
+a diagnostic flags an unmatched deadline splice. The old graph stops
+processing at fade completion, with deferred ownership release after
+settlement. Pending structural recalls reject rather than rebase an
+in-progress mixed output; explicit zero crossfade remains immediate
+replacement. The Graph monitor suppresses target-only analysis in transit.
+
+The original gap-bridge checkout had a separately evolving uncommitted
+elastic prototype. This implementation was isolated from main at 3ccab03;
+do not conflate the two implementations or overwrite the other worktree.
+No deployment, install, remote push, or host-global timestamp changes.
+See [the user-facing contract and repro commands](../docs/effect-graph.md).
+
+Local Release build passed; 138/138 configured Linux CTests passed in a
+single run (160.68 seconds), including actual graph-obs and ladspa-graph-obs
+admission/retention, both latency directions, pending rejection, and noise
+deadline diagnostic. The earlier 30-second LADSPA fixture timeout was from
+additional real-time-paced PCM; the test now has a 40-second wall-clock
+allowance and ran in 30.40 seconds without changing audio assertions.
+Standalone ASan/UBSan core passed, 54 allocation/free probes (1/2/8 channels,
+8/48/192 kHz, DC/tone/noise, both directions) counted zero C++ allocation or
+free calls while processing. Eight generated speech placements had no forced
+splice, no nonfinite output, and exact settled identity-path output (72.69–
+928.96 ms transition including warm+fade). On 440 Hz 1024-sample changes
+with a one-second adjustment allowance, observed periods were 108–110
+samples, minimum window RMS 0.282261, no forced splice. Measured isolated
+256-frame search overhead at 192 kHz/8 channels was up to 345 microseconds
+in this local bench; this is not a full graph CPU-deadline guarantee.

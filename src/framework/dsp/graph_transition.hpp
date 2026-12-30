@@ -60,3 +60,5 @@ public:
     }
 };
 }
+
+#include "elastic_graph_transition.hpp"

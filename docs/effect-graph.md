@@ -184,7 +184,7 @@ while one is pending is rejected, not silently truncated; wait for it
 to finish or explicitly set crossfade to zero for immediate replacement.
 A source that has not processed audio yet adopts its first graph directly.
 
-The two paths must have equal **known** output latency. To transition
+By default the two paths must have equal **known** output latency. To transition
 between graphs with different known native latencies, set **Fixed output
 latency (samples, 0 = native)** before performing (0–16384). Every
 admitted graph receives output padding so its declared fixed sample
@@ -192,8 +192,7 @@ delay equals this budget, including an empty graph. E.g. 1024 samples
 at 48 kHz is about 21.3 ms; zero-latency gain and 1024-sample Spectral
 can transition without inserting or removing delay during the fade.
 A graph exceeding the budget, or containing unknown-latency LADSPA,
-is rejected. Without a budget, a crossfade between unequal or unknown
-latencies is rejected. Changes to the configured budget or audio
+is rejected. Without a budget, unequal known latencies require the explicit elastic option below; unknown latencies are always rejected. Changes to the configured budget or audio
 format explicitly reset the graph and change its delay, without
 crossfade. No OBS-wide timestamp compensation, creative delay or
 frequency-dependent phase compensation is implied.
@@ -203,6 +202,69 @@ graphs. Known latency warmup is not complete reverb, dynamics or
 spectral history warmup. No hard CPU/deadline guarantee, arbitrary
 third-party latency inference, or click-free guarantee for all content.
 The default zero durations and zero budget preserve existing behavior.
+
+#### Experimental native-latency transitions
+
+In Graph Properties → **Advanced · Graph JSON & transitions**, enable
+**Elastic native-latency transitions (experimental)** with a nonzero
+**Graph crossfade (ms)** and **Fixed output latency** set to zero.
+Both native output latencies must be known and no greater than 16384
+samples. Equal-latency transitions and the fixed-budget mode still use
+the existing path; the new option defaults off.
+
+The transition warms both paths while playing the old graph, including
+history for the largest needed delay. For an increase, it adjusts the
+old path to the new latency, then crossfades aligned paths; for a decrease,
+it crossfades with the new path temporarily padded, stops processing the
+old graph, then drains the extra delay. Histories use preallocated integer
+taps and one channel-linked splice decision; quiet-to-quiet or
+slope/phase-compatible taps can move by a large step. A short remainder
+may use a fractional slew capped at 0.002 samples/sample (~3.5 cents).
+If no safe match is available, a bounded final splice completes the
+adjustment within one second of audio samples. Warmup and the configured
+crossfade are additional; for paused sources progress resumes with audio.
+The deadline splice is reported in Graph status and can be perceptible.
+
+This is a latency **alignment** mechanism, not a promise of perfect phase
+for different effects, arbitrary noise, or polyphonic content. In
+particular, changing latency necessarily repeats or skips some source
+history; crossfade cannot guarantee invisible timing changes for every
+signal. It does not change OBS timestamps or compensate video/other
+sources. For critical A/V sync or sustained material where any timing
+artifact is unacceptable, use the existing fixed budget.
+
+No extra delay remains at steady state, and the transition processor
+stops running. Memory is prepared off the audio callback; the existing
+handoff and deferred graph release retain previous graph ownership until
+safe reclamation. A pending second structural recall or parameter patch
+is rejected as before; explicit crossfade zero remains the immediate
+replacement escape hatch. Monitor capture is suppressed during elastic
+handoff because the target graph's individual readings do not yet
+describe the audible mixed output. Graph status continues to report the
+accepted target latency, with `crossfade_pending` indicating that the
+audio may still be at an intermediate delay.
+
+The existing `graph-core` and `graph-obs` tests exercise this path, including
+sample-exact alignment, phase-compatible sustained tones, antiphase channels,
+deadline reporting and native OBS admission. On Linux, the standalone
+allocation/free probe (not linked into OBS) is reproducible with:
+
+```sh
+c++ -std=c++20 -O2 -I src tests/verify-elastic-realtime.cpp -o /tmp/verify-elastic-realtime
+/tmp/verify-elastic-realtime
+```
+
+For an optional local speech fixture, use a short 48 kHz mono float32
+PCM file (4.2–30 seconds). This example synthesizes original test text:
+
+```sh
+espeak-ng -s 145 -w /tmp/elastic-speech.wav "The graph is ready. We can switch between the two audio paths, then return to normal latency. The microphone stays active during the transition."
+ffmpeg -hide_banner -loglevel error -y -i /tmp/elastic-speech.wav -ar 48000 -ac 1 -f f32le /tmp/elastic-speech.f32
+c++ -std=c++20 -O2 -I src tests/verify-elastic-speech.cpp -o /tmp/verify-elastic-speech
+/tmp/verify-elastic-speech /tmp/elastic-speech.f32
+```
+
+
 
 The [bundled presets](presets.md), including Parallel Color and Vowel Space, are installed under `data/graphs/`. Load them in the Effect Builder's Presets tab or use their plain graph JSON directly. They do not resolve portable external-package identities.
 
