@@ -33,33 +33,65 @@ struct GraphState {
     }
 };
 struct Transition final:DeferredGraphRelease {
-    // Audio borrows the previous state only while Busy. The worker can
-    // destroy it after a release-store of Finished, never on the callback.
-    enum : unsigned {Idle,Busy,Finished,Released};
+    // Audio borrows the previous state only while Busy and while the
+    // transition still requires it. For asymmetric ElasticTransition
+    // PostDrain, previous is released as soon as Draining is entered.
+    enum : unsigned {Idle,Busy,Draining,Finished,Released};
     std::shared_ptr<GraphState> previous;
     GraphCrossfade fade;
+    std::unique_ptr<ElasticTransition> elastic;
     std::atomic<unsigned> phase{Idle};
     std::atomic<bool> cancelled{false};
+    std::atomic<bool> old_released{false};
     Transition(std::shared_ptr<GraphState> old,unsigned warm,unsigned samples)
         :previous(std::move(old)),fade(warm,samples){}
+    Transition(std::shared_ptr<GraphState> old,std::unique_ptr<ElasticTransition> el)
+        :previous(std::move(old)),fade(0,0),elastic(std::move(el)){}
     bool complete()const{return phase.load(std::memory_order_acquire)>=Finished;}
+    bool requires_old_graph()const noexcept{
+        return elastic?elastic->requires_old_graph():!complete();
+    }
     bool begin()noexcept{
-        unsigned idle=Idle;return phase.compare_exchange_strong(idle,Busy,std::memory_order_acq_rel);
+        unsigned expected=Idle;
+        if(phase.compare_exchange_strong(expected,Busy,std::memory_order_acq_rel))return true;
+        if(expected==Draining)
+            return phase.compare_exchange_strong(expected,Busy,std::memory_order_acq_rel);
+        return false;
     }
     void end()noexcept{
-        phase.store(fade.complete()||cancelled.load(std::memory_order_acquire)?Finished:Idle,std::memory_order_release);
+        if(cancelled.load(std::memory_order_acquire)){
+            phase.store(Finished,std::memory_order_release);return;
+        }
+        if(elastic){
+            if(elastic->complete())phase.store(Finished,std::memory_order_release);
+            else if(!elastic->requires_old_graph())phase.store(Draining,std::memory_order_release);
+            else phase.store(Idle,std::memory_order_release);
+            return;
+        }
+        phase.store(fade.complete()?Finished:Idle,std::memory_order_release);
     }
     void cancel()noexcept{
         cancelled.store(true,std::memory_order_release);
-        unsigned idle=Idle;phase.compare_exchange_strong(idle,Finished,std::memory_order_acq_rel);
+        unsigned expected=Idle;
+        if(!phase.compare_exchange_strong(expected,Finished,std::memory_order_acq_rel)&&expected==Draining)
+            phase.compare_exchange_strong(expected,Finished,std::memory_order_acq_rel);
     }
     bool reclaim_if_ready()noexcept override{
         if(cancelled.load(std::memory_order_acquire)){
-            unsigned idle=Idle;phase.compare_exchange_strong(idle,Finished,std::memory_order_acq_rel);
+            unsigned expected=Idle;
+            if(!phase.compare_exchange_strong(expected,Finished,std::memory_order_acq_rel)&&expected==Draining)
+                phase.compare_exchange_strong(expected,Finished,std::memory_order_acq_rel);
+        }
+        const unsigned cur=phase.load(std::memory_order_acquire);
+        if(cur==Released)return true;
+        if(cur==Draining){
+            if(!old_released.exchange(true,std::memory_order_acq_rel))previous.reset();
+            return false; // keep watching until Finished so we transition cleanly to Released
         }
         unsigned finished=Finished;
         if(phase.compare_exchange_strong(finished,Released,std::memory_order_acq_rel)){
-            previous.reset();return true;
+            if(!old_released.exchange(true,std::memory_order_acq_rel))previous.reset();
+            return true;
         }
         return finished==Released;
     }
@@ -104,9 +136,12 @@ struct Source {
     const char* crossfade_error(const PreparedGraph& graph,unsigned budget)const{
         if((crossfade&&!crossfade->complete())||audio_revision.load()!=accepted_state->revision)
             return "Graph transition still pending; retry after it finishes or set crossfade to zero";
-        if(!accepted_state->graph->latency_known()||!graph.latency_known()||
-           accepted_state->latency()!=(budget?budget:graph.latency()))
-            return "Crossfade requires equal known output latency; select a fixed latency budget first";
+        if(!accepted_state->graph->latency_known()||!graph.latency_known())
+            return "Crossfade requires known output latency; select a fixed latency budget first";
+        const unsigned old_lat=accepted_state->latency(),new_lat=budget?budget:graph.latency();
+        const unsigned diff=old_lat>new_lat?old_lat-new_lat:new_lat-old_lat;
+        if(diff>ElasticTransition::kMaxDelta)
+            return "Crossfade latency delta exceeds elastic bus limit (16384 samples); select a fixed latency budget first";
         return nullptr;
     }
     void accept(std::unique_ptr<PreparedGraph> graph,ExternalInputs external,
@@ -122,7 +157,16 @@ struct Source {
         const unsigned samples=fade_samples(settings,"graph_crossfade_ms",rate);
         if(needs_crossfade(rate,channels,next->budget,samples)){
             if(auto why=crossfade_error(*next->graph,next->budget))throw std::runtime_error(why);
-            fade=std::make_shared<Transition>(accepted_state,next->latency(),samples);
+            const unsigned old_lat=accepted_state->latency(),new_lat=next->latency();
+            if(old_lat==new_lat){
+                fade=std::make_shared<Transition>(accepted_state,new_lat,samples);
+            }else{
+                auto elastic=std::make_unique<ElasticTransition>();
+                elastic->prepare(ElasticTransition::kMaxDelta,channels,rate);
+                const unsigned max_slew=std::max(samples,std::max(1u,rate/4u));
+                elastic->trigger(old_lat,new_lat,samples,max_slew);
+                fade=std::make_shared<Transition>(accepted_state,std::move(elastic));
+            }
         }
         if(next->graph->uses_timeline_tempo()){
             next->tempo=std::make_unique<TimelineTempoInterest>();
@@ -718,13 +762,25 @@ obs_audio_data* process(void* ptr,obs_audio_data* audio){
     graph.external_values(state.external.snapshot());
     auto* fade=packet->crossfade.get();
     if(fade&&fade->begin()){
-        auto& old=*fade->previous;
-        old.graph->external_values(old.external.snapshot());
-        const float bpm=(state.tempo||old.tempo)?timeline_tempo_bpm():0.f;
-        graph.set_transport_bpm(bpm);old.graph->set_transport_bpm(bpm);
-        fade->fade.process(p.data(),state.channels,audio->frames,
-            [&](float*const* data,unsigned count,unsigned frames){old.process(data,count,frames);},
-            [&](float*const* data,unsigned count,unsigned frames){state.process(data,count,frames);});
+        if(fade->elastic){
+            auto& el=*fade->elastic;
+            GraphState* old_ptr=el.requires_old_graph()?fade->previous.get():nullptr;
+            if(old_ptr)old_ptr->graph->external_values(old_ptr->external.snapshot());
+            const float bpm=(state.tempo||(old_ptr&&old_ptr->tempo))?timeline_tempo_bpm():0.f;
+            graph.set_transport_bpm(bpm);
+            if(old_ptr)old_ptr->graph->set_transport_bpm(bpm);
+            el.process(p.data(),state.channels,audio->frames,
+                [&](float*const* data,unsigned count,unsigned frames){if(old_ptr)old_ptr->process(data,count,frames);},
+                [&](float*const* data,unsigned count,unsigned frames){state.process(data,count,frames);});
+        }else{
+            auto& old=*fade->previous;
+            old.graph->external_values(old.external.snapshot());
+            const float bpm=(state.tempo||old.tempo)?timeline_tempo_bpm():0.f;
+            graph.set_transport_bpm(bpm);old.graph->set_transport_bpm(bpm);
+            fade->fade.process(p.data(),state.channels,audio->frames,
+                [&](float*const* data,unsigned count,unsigned frames){old.process(data,count,frames);},
+                [&](float*const* data,unsigned count,unsigned frames){state.process(data,count,frames);});
+        }
         fade->end();
     }else{if(state.tempo)graph.set_transport_bpm(timeline_tempo_bpm());state.process(p.data(),state.channels,audio->frames);}
     if(capture&&state.revision==f->revision.load()&&packet->parameters.revision==f->accepted_parameter_revision.load()){
