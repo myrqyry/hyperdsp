@@ -1,6 +1,10 @@
 #include "framework/dsp/modulation_matrix.hpp"
+#include "framework/dsp/gap_bridge.hpp"
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
+#include <limits>
 using namespace hyperdsp;
 int main(){
     ModulationMatrix matrix;
@@ -94,5 +98,70 @@ int main(){
         }else exact&=out.entries[i].destination==-1;
     }
     std::printf("ROUTE_HISTORY_PARITY_PASS=%d\n",exact);ok&=exact;
+    GapBridge bridge;
+    bridge.configure({48000,250,50,5,4,0});
+    bridge.reset(.25f);
+    bool gap_ok=true;
+    bridge.update(.75f,0);
+    for(unsigned i=0;i<4800;++i)bridge.next();
+    gap_ok&=near(bridge.value(),.75f)&&bridge.confidence()==1;
+    bridge.update(.9f,10'000'000ULL);
+    for(unsigned i=0;i<480;++i)bridge.next();
+    float previous=bridge.value(),max_step=0,peak=previous;
+    const float zero_snap=std::abs(previous);
+    unsigned onsets=0;
+    bool monotonic=true;
+    bridge.invalidate();
+    for(unsigned i=0;i<60000;++i){
+        const float prior_confidence=bridge.confidence();
+        const float v=bridge.next();
+        max_step=std::max(max_step,std::abs(v-previous));
+        previous=v;peak=std::max(peak,v);
+        onsets+=bridge.gap_onset();
+        monotonic&=bridge.confidence()<=prior_confidence;
+        gap_ok&=v>=0&&v<=1;
+    }
+    gap_ok&=onsets==1&&monotonic&&max_step<.01f&&max_step<zero_snap&&bridge.confidence()<.01f;
+    for(unsigned i=0;i<60000;++i)bridge.next();
+    gap_ok&=bridge.confidence()==0&&near(bridge.value(),0);
+    const float return_before=bridge.value();
+    bridge.update(.2f,20'000'000ULL);
+    gap_ok&=std::abs(bridge.next()-return_before)<.01f;
+    for(unsigned i=0;i<4800;++i)bridge.next();
+    gap_ok&=near(bridge.value(),.2f)&&bridge.confidence()==1;
+    bridge.update(.9f,20'000'000ULL);
+    gap_ok&=near(bridge.value(),.2f);
+    bridge.update(std::numeric_limits<float>::quiet_NaN(),30'000'000ULL);
+    bridge.next();
+    gap_ok&=bridge.gap_depth()>0;
+    const double pi=3.14159265358979323846;
+    const auto wave=[&](double t){return .5+.5*std::sin(2*pi*2*t);};
+    const double old_value=wave(0),last_value=wave(.1),actual=wave(.2);
+    const double linear=std::clamp(last_value+(last_value-old_value),0.,1.);
+    const bool adversarial=std::abs(linear-actual)>std::abs(last_value-actual);
+    GapBridge damped;
+    damped.configure({48000,250,50,5,4,0});
+    damped.reset(.5f);
+    damped.update(.5f,0);
+    for(unsigned i=0;i<4800;++i)damped.next();
+    damped.update(float(last_value),100'000'000ULL);
+    for(unsigned i=0;i<4800;++i)damped.next();
+    damped.invalidate();
+    bool railed=false;
+    for(unsigned i=0;i<4800;++i){damped.next();railed|=damped.value()>=1.f;}
+    gap_ok&=adversarial&&!railed;
+    ModulationMatrix gaps;
+    gaps.configure(0,48000,{6,0,0,1,1,20,350,0},true);
+    GapBridge gap_signal;
+    gap_signal.reset(1);
+    gap_signal.invalidate();
+    for(unsigned i=0;i<12000;++i)gap_signal.next();
+    gaps.external_values({gap_signal.gap_depth(),0,0,0});
+    float silence[]={0,0};
+    frame=gaps.next(silence,2);
+    for(unsigned i=0;i<480;++i)frame=gaps.next(silence,2);
+    gap_ok&=frame.entries[0].destination==0&&near(frame.sum(0),gap_signal.gap_depth());
+    std::printf("GAP_BRIDGE_PASS=%d max_step=%g peak=%g adversarial=%d railed=%d sizeof=%zu\n",gap_ok,max_step,peak,adversarial,railed,sizeof(GapBridge));
+    ok=ok&&gap_ok;
     std::printf("MOD_MATRIX_PASS=%d\n",ok);return ok?0:1;
 }
