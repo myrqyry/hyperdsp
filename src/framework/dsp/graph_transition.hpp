@@ -165,6 +165,7 @@ private:
     unsigned target_delay_ = 0;
 
     unsigned warm_remaining_ = 0;
+    unsigned next_native_warm_remaining_ = 0;
     unsigned fade_duration_ = 0;
     unsigned fade_elapsed_ = 0;
     unsigned crossfade_delay_a_ = 0;
@@ -184,6 +185,7 @@ private:
     unsigned splice_len_ = kMinSpliceLen;
     unsigned splice_target_delay_ = 0;
     bool amdf_initialized_ = false;
+    bool used_unlocked_splice_ = false;
 
     static float raised_cosine(float t) noexcept {
         t = std::clamp(t, 0.f, 1.f);
@@ -366,6 +368,7 @@ private:
                     if (search_wait_ >= patience || urgent) {
                         const unsigned hop = best_lag >= kMinLag ? best_lag : std::min(remaining, 256u);
                         const unsigned next_d = growing ? base_d + hop : base_d - hop;
+                        used_unlocked_splice_ = true;
                         begin_splice(next_d, kFallbackSpliceLen);
                         return;
                     }
@@ -380,6 +383,7 @@ private:
                 if (max_step > 0) {
                     const unsigned next_d = growing ? current_delay_ + max_step : current_delay_ - max_step;
                     const unsigned s_len = std::clamp(max_step, kMinSpliceLen, kMaxSpliceLen);
+                    used_unlocked_splice_ = true;
                     begin_splice(next_d, s_len);
                 }
             }
@@ -439,7 +443,9 @@ private:
         // Decreasing (or equal) latency: align B up to eff, then PostDrain.
         const unsigned diff = eff - target_lat;
         crossfade_delay_b_ = diff;
-        warm_remaining_ = diff;
+        // The candidate is freshly prepared: its native delay plus any
+        // temporary padding must both fill before audible crossfade.
+        warm_remaining_ = next_native_warm_remaining_ + diff;
         pending_post_delay_ = diff;
         alt_chamber_.clear();
         phase_ = Phase::Crossfade;
@@ -450,8 +456,9 @@ public:
         max_delta_ = std::clamp(max_delta, 1u, kMaxDelta);
         channels_ = std::clamp(channels, 1u, kMaxChannels);
         rate_ = std::max(1u, rate);
-        chamber_.prepare(max_delta_, channels_);
-        alt_chamber_.prepare(max_delta_, channels_);
+        // The AMDF window needs history beyond the maximum output tap.
+        chamber_.prepare(max_delta_ + kWindowLen + 2u, channels_);
+        alt_chamber_.prepare(max_delta_ + kWindowLen + 2u, channels_);
         amdf_.assign(kMaxSearchLag + 1u, 0.f);
         phase_ = Phase::Settled;
         active_latency_ = 0;
@@ -459,6 +466,7 @@ public:
         current_delay_ = 0;
         target_delay_ = 0;
         warm_remaining_ = 0;
+        next_native_warm_remaining_ = 0;
         fade_duration_ = 0;
         fade_elapsed_ = 0;
         crossfade_delay_a_ = 0;
@@ -466,6 +474,7 @@ public:
         pending_post_delay_ = 0;
         splice_active_ = false;
         splice_elapsed_ = 0;
+        used_unlocked_splice_ = false;
         reset_amdf();
     }
 
@@ -486,9 +495,15 @@ public:
             active_latency_ = old_latency;
             current_delay_ = 0;
             target_delay_ = 0;
+            used_unlocked_splice_ = false;
+            // Settled processing bypasses these rings; stale history from
+            // the last transaction must never seed a new delay change.
+            chamber_.clear();
+            alt_chamber_.clear();
         }
 
         target_latency_ = new_latency;
+        next_native_warm_remaining_ = new_latency;
         fade_duration_ = std::max(1u, fade_samples);
         slew_budget_ = std::max(1u, max_slew_samples);
 
@@ -507,6 +522,7 @@ public:
 
     Phase phase() const noexcept { return phase_; }
     bool complete() const noexcept { return phase_ == Phase::Settled; }
+    bool used_unlocked_splice() const noexcept { return used_unlocked_splice_; }
     bool is_slewing() const noexcept {
         return phase_ == Phase::PreEqualize || phase_ == Phase::PostDrain;
     }
@@ -537,22 +553,24 @@ public:
             }
 
             if (phase_ == Phase::PreEqualize) {
-                // Run only active/old graph A and hop chamber_ delay UP to target_delay_.
-                old_fn(input.data(), ch, n);
-                for (unsigned j = 0; j < n; ++j) {
-                    step_chamber_sample(input.data(), ch, j);
-                    if (current_delay_ == target_delay_ && !splice_active_) {
-                        // Advance remaining samples in this chunk into Crossfade cleanly.
-                        if (j + 1u < n) {
-                            // Keep already-processed samples [0..j], re-enter loop at at+j+1.
-                            enter_crossfade(target_latency_, fade_duration_);
-                            at += j + 1u;
-                            goto next_iter;
-                        }
-                        enter_crossfade(target_latency_, fade_duration_);
-                        break;
-                    }
+                // Warm the candidate on an independent copy of the original
+                // input while the old graph is audible. Both advance once.
+                std::array<float*, kMaxChannels> buf_b{};
+                for (unsigned c=0;c<ch;++c) {
+                    buf_b[c]=scratch_b_[c].data();
+                    if (input[c]) std::copy_n(input[c],n,buf_b[c]);
+                    else std::fill_n(buf_b[c],n,0.f);
                 }
+                next_fn(buf_b.data(),ch,n);
+                next_native_warm_remaining_ -= std::min(n,next_native_warm_remaining_);
+                old_fn(input.data(), ch, n);
+                // Old already processed this entire chunk in place. Finish
+                // the chunk at the aligned delay before crossing phase;
+                // re-entering mid-chunk would feed modified audio twice.
+                for (unsigned j = 0; j < n; ++j)
+                    step_chamber_sample(input.data(), ch, j);
+                if (current_delay_ == target_delay_ && !splice_active_)
+                    enter_crossfade(target_latency_, fade_duration_);
                 at += n;
                 continue;
             }
@@ -629,24 +647,19 @@ public:
             if (phase_ == Phase::PostDrain) {
                 // Graph A is already retired! Only B runs while draining down to d == 0.
                 next_fn(input.data(), ch, n);
-                for (unsigned j = 0; j < n; ++j) {
+                // Next has already processed all n frames, so complete its
+                // drain for this chunk instead of running its DSP twice.
+                for (unsigned j = 0; j < n; ++j)
                     step_chamber_sample(input.data(), ch, j);
-                    if (current_delay_ == 0 && !splice_active_) {
-                        phase_ = Phase::Settled;
-                        target_delay_ = 0;
-                        reset_amdf();
-                        if (j + 1u < n) {
-                            at += j + 1u;
-                            goto next_iter;
-                        }
-                        break;
-                    }
+                if (current_delay_ == 0 && !splice_active_) {
+                    phase_ = Phase::Settled;
+                    target_delay_ = 0;
+                    reset_amdf();
                 }
                 at += n;
                 continue;
             }
 
-        next_iter:
             continue;
         }
     }

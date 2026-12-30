@@ -223,19 +223,12 @@ bool test_gapped_sine_0_to_1024() {
     et.trigger(0, 1024, n_fade, n_max);
     std::vector<float> out = input;
     unsigned completed_at = 0;
-    bool b_primed = false;
 
     g_alloc_count.store(0);
     g_track_allocs.store(true);
     for (unsigned at = 0; at < total; at += kBlock) {
         const unsigned n = std::min(kBlock, total - at);
-        if (!b_primed && et.phase() == ElasticTransition::Phase::Crossfade) {
-            // Prime B with preceding history just before it enters Crossfade.
-            const unsigned start_p = at > 1024 ? at - 1024 : 0;
-            const float* hist_p[] = {input.data() + start_p};
-            b.prime(hist_p, 1, at - start_p);
-            b_primed = true;
-        }
+
         float* ptrs[] = {out.data() + at};
         et.process(ptrs, 1, n,
             [&](float* const* p, unsigned ch, unsigned frames) { a.process(p, ch, frames); },
@@ -347,18 +340,12 @@ bool test_organ_chord_0_to_1024() {
 
     et.trigger(0, 1024, n_fade, n_max);
     unsigned completed_at = 0;
-    bool b_primed = false;
 
     g_alloc_count.store(0);
     g_track_allocs.store(true);
     for (unsigned at = 0; at < total; at += kBlock) {
         const unsigned n = std::min(kBlock, total - at);
-        if (!b_primed && et.phase() == ElasticTransition::Phase::Crossfade) {
-            const unsigned start_p = at > 1024 ? at - 1024 : 0;
-            const float* hp[] = {input.data() + start_p, input.data() + start_p};
-            b.prime(hp, 2, at - start_p);
-            b_primed = true;
-        }
+
         float* ptrs[] = {left.data() + at, right.data() + at};
         et.process(ptrs, 2, n,
             [&](float* const* p, unsigned ch, unsigned frames) { a.process(p, ch, frames); },
@@ -416,40 +403,29 @@ bool test_rapid_retrigger_burst() {
     bool active_b = false;
     bool target_b = false;
     unsigned next_trigger = 0;
-    bool next_primed = false;
     DelayGraph* cur_old = &a;
     DelayGraph* cur_next = &b;
 
     for (unsigned at = 0; at < total; at += kBlock) {
         if (at < bursts * period && at >= next_trigger) {
             next_trigger += period;
-            next_primed = false;
             const unsigned old_l = target_b ? 1024u : 0u;
             target_b = !target_b;
             const unsigned new_l = target_b ? 1024u : 0u;
             cur_old = active_b ? &b : &a;
             cur_next = target_b ? &b : &a;
+            if (cur_next != cur_old) cur_next->prepare(new_l,1);
             const unsigned eff_before = et.effective_latency_samples();
             if (!et.trigger(old_l, new_l, n_fade, n_max)) leff_valid = false;
             const unsigned eff_after = et.effective_latency_samples();
             if (at > 0 && eff_before != eff_after) leff_valid = false;
         }
         const unsigned n = std::min(kBlock, total - at);
-        const auto phase_before = et.phase();
         float* ptrs[] = {out.data() + at};
         et.process(ptrs, 1, n,
             [&](float* const* p, unsigned ch, unsigned frames) { cur_old->process(p, ch, frames); },
             [&](float* const* p, unsigned ch, unsigned frames) { cur_next->process(p, ch, frames); });
-        // In continuous mode, keep the standby graph primed when idle so its delay line isn't stale.
-        if (phase_before == ElasticTransition::Phase::PreEqualize ||
-            (phase_before == ElasticTransition::Phase::Crossfade && !next_primed)) {
-            const unsigned d = cur_next->delay;
-            const unsigned start = at > d ? at - d : 0;
-            const float* hp_cur[] = {input.data() + start};
-            cur_next->prepare(d, 1);
-            cur_next->prime(hp_cur, 1, at - start);
-            next_primed = true;
-        }
+
         if (et.complete() || et.phase() == ElasticTransition::Phase::PostDrain) {
             active_b = target_b;
         }
@@ -577,12 +553,7 @@ bool test_large_delta_and_equal_latency() {
     bool primed = false;
     for (unsigned at = 0; at < total; at += kBlock) {
         const unsigned n = std::min(kBlock, total - at);
-        if (!primed && et.phase() == ElasticTransition::Phase::Crossfade) {
-            const unsigned start = at > 4096 ? at - 4096 : 0;
-            const float* history[] = {input.data() + start};
-            b.prime(history, 1, at - start);
-            primed = true;
-        }
+        if (et.phase() == ElasticTransition::Phase::Crossfade) primed = true;
         float* ptrs[] = {out.data() + at};
         et.process(ptrs, 1, n,
             [&](float* const* p, unsigned ch, unsigned frames) { a.process(p, ch, frames); },
@@ -618,7 +589,7 @@ bool test_large_delta_and_equal_latency() {
             [&](float* const* p, unsigned ch, unsigned frames) { eb.process(p, ch, frames); });
         if (!equal_completed && equal.complete()) equal_completed = at + n;
     }
-    const bool equal_ok = equal_triggered && equal.complete() && equal_completed <= fade + kBlock &&
+    const bool equal_ok = equal_triggered && equal.complete() && equal_completed <= 512 + fade + kBlock &&
                           equal.current_delay_samples() == 0 && equal.effective_latency_samples() == 512;
     std::printf("TEST large_equal large=%d completed=%u equal=%d equal_completed=%u\n",
                 large_ok, completed_at, equal_ok, equal_completed);
@@ -636,9 +607,9 @@ bool test_rejected_delta_preserves_state() {
     ElasticTransition decreasing;
     decreasing.prepare(64, 1, kRate);
     const bool equal_started = decreasing.trigger(128, 128, 1, 4000);
-    float sample = 0.f;
-    float* ptrs[] = {&sample};
-    decreasing.process(ptrs, 1, 1,
+    std::array<float,129> samples{};
+    float* ptrs[] = {samples.data()};
+    decreasing.process(ptrs, 1, samples.size(),
         [](float* const*, unsigned, unsigned) {},
         [](float* const*, unsigned, unsigned) {});
     const bool settled = equal_started && decreasing.complete() &&
@@ -673,13 +644,7 @@ bool test_eight_channels() {
     bool primed = false;
     for (unsigned at = 0; at < total; at += kBlock) {
         const unsigned n = std::min(kBlock, total - at);
-        if (!primed && et.phase() == ElasticTransition::Phase::Crossfade) {
-            const unsigned start = at > 1024 ? at - 1024 : 0;
-            std::array<const float*, channels> history{};
-            for (unsigned c = 0; c < channels; ++c) history[c] = input[c].data() + start;
-            b.prime(history.data(), channels, at - start);
-            primed = true;
-        }
+        if (et.phase() == ElasticTransition::Phase::Crossfade) primed = true;
         std::array<float*, channels> ptrs{};
         for (unsigned c = 0; c < channels; ++c) ptrs[c] = out[c].data() + at;
         et.process(ptrs.data(), channels, n,
@@ -717,12 +682,7 @@ bool test_silence_and_sample_rates() {
         bool primed = false;
         for (unsigned at = 0; at < total; at += kBlock) {
             const unsigned n = std::min(kBlock, total - at);
-            if (!primed && et.phase() == ElasticTransition::Phase::Crossfade) {
-                const unsigned start = at > 1024 ? at - 1024 : 0;
-                const float* history[] = {input.data() + start};
-                b.prime(history, 1, at - start);
-                primed = true;
-            }
+            if (et.phase() == ElasticTransition::Phase::Crossfade) primed = true;
             float* ptrs[] = {out.data() + at};
             et.process(ptrs, 1, n,
                 [&](float* const* p, unsigned ch, unsigned frames) { a.process(p, ch, frames); },
@@ -767,6 +727,85 @@ bool test_frame_sizes() {
     return ok;
 }
 
+// A real graph modifies its input in place and a newly prepared graph has
+// no history. Use distinguishable gains and a unique input ramp to catch
+// reprocessing at phase boundaries, corrupt inputs and cold-path dropouts.
+bool test_callback_sample_ownership() {
+    auto run = [](unsigned old_lat, unsigned new_lat) {
+        constexpr unsigned total = 26000, block = 173;
+        ElasticTransition et;
+        et.prepare(ElasticTransition::kMaxDelta, 1, kRate);
+        DelayGraph old, next;
+        old.prepare(old_lat, 1);
+        next.prepare(new_lat, 1);
+        auto signal = [](int i) { return .3f + float(i + 2048) * .000004f; };
+        std::vector<float> before(old_lat);
+        for (unsigned j=0;j<old_lat;++j) before[j]=signal(int(j)-int(old_lat));
+        const float* history[]={before.data()};
+        old.prime(history,1,old_lat);
+        std::vector<float> input(total), output(total);
+        for(unsigned i=0;i<total;++i) input[i]=output[i]=signal(int(i));
+        bool ok=et.trigger(old_lat,new_lat,480,12000);
+        unsigned old_at=0, next_at=0, settled=0;
+        bool next_started=false;
+        for(unsigned at=0;at<total;at+=block) {
+            const unsigned n=std::min(block,total-at);
+            float* p[]={output.data()+at};
+            auto process=[&](DelayGraph& g, float gain, unsigned& pos,
+                             float* const* samples,unsigned ch,unsigned frames) {
+                for(unsigned j=0;j<frames;++j) {
+                    if(pos>=total || samples[0][j]!=input[pos]) ok=false;
+                    ++pos;
+                }
+                g.process(samples,ch,frames);
+                for(unsigned j=0;j<frames;++j) samples[0][j]*=gain;
+            };
+            et.process(p,1,n,
+                [&](float*const* q,unsigned ch,unsigned f){process(old,.25f,old_at,q,ch,f);},
+                [&](float*const* q,unsigned ch,unsigned f){
+                    if(!next_started) {
+                        auto it=std::find(input.begin()+at,input.begin()+at+n,q[0][0]);
+                        if(it==input.begin()+at+n) {ok=false;next_at=at;}
+                        else next_at=unsigned(it-input.begin());
+                        next_started=true;
+                    }
+                    process(next,.75f,next_at,q,ch,f);
+                });
+            if(et.complete()&&!settled) settled=at+n;
+        }
+        float min_out=1.f, max_error=0.f;
+        for(unsigned j=0;j<total;++j) {
+            min_out=std::min(min_out,output[j]);
+            if(settled && j>settled+new_lat) max_error=std::max(max_error,
+                std::abs(output[j]-.75f*input[j-new_lat]));
+        }
+        ok &= settled>0 && next_started && next_at==total && old_at<total &&
+              min_out>.065f && max_error<1e-6f;
+        std::printf("TEST callback_ownership %u->%u ok=%d old=%u new=%u settled=%u min=%g err=%g\n",
+                    old_lat,new_lat,ok,old_at,next_at,settled,min_out,max_error);
+        return ok;
+    };
+    const bool rising=run(0,1024), falling=run(1024,0);
+    return rising&&falling;
+}
+
+bool test_full_delay_boundary() {
+    constexpr unsigned max=ElasticTransition::kMaxDelta;
+    ElasticTransition et;
+    et.prepare(max,1,kRate);
+    bool ok=et.trigger(0,max,256,48000);
+    std::array<float,173> zero{};
+    const auto no_op=[](float*const*,unsigned,unsigned){};
+    unsigned frames=0;
+    for(;frames<90000 && !et.complete();frames+=zero.size()) {
+        float* p[]={zero.data()};
+        et.process(p,1,zero.size(),no_op,no_op);
+    }
+    ok &= et.complete() && et.effective_latency_samples()==max;
+    std::printf("TEST full_delay_boundary ok=%d frames=%u\n",ok,frames);
+    return ok;
+}
+
 } // namespace
 
 int main() {
@@ -783,6 +822,8 @@ int main() {
     ok &= test_eight_channels();
     ok &= test_silence_and_sample_rates();
     ok &= test_frame_sizes();
+    ok &= test_callback_sample_ownership();
+    ok &= test_full_delay_boundary();
     std::printf("ELASTIC_TRANSITION_ALL_OK=%d\n", ok);
     return ok ? 0 : 1;
 }

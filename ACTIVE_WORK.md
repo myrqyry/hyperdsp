@@ -1,3 +1,30 @@
+## 2026-12-30 — Elastic transition production qualification
+
+On the current vibe/gap branch above ffb127e, reproduced native graph
+admission regression (unequal native latency accepted without opt-in)
+and deterministic DSP phase defects (the old/new graphs received
+already-processed frames twice; cold candidate produced zero amplitude).
+Preserve the AMDF implementation and restore the separately qualified
+experimental opt-in contract: default off, known native latencies at
+most 16384 samples, nonzero crossfade/no fixed budget. Both paths advance
+once on original input; warm the candidate, commit phase changes at
+chunk boundaries and clear stale history for a fresh transaction.
+Suppress target-only monitor telemetry while elastic is pending and
+report unlocked splices in status. No guarantee of perfect sync or
+click-free playback on arbitrary material.
+
+RED reproduced rising/falling duplicate processing; GREEN all elastic
+tests, including exact original-input callback sequence, no dropout,
+rapid retrigger and full 16384-sample delay boundary. Focused CTest
+10/10 including real libobs graph and LADSPA graph: default rejection
+retains 0.0710469 RMS, elastic high/low settle 0.282843 / 0.0710469,
+busy admission rejection, unlocked-splice diagnostic, unknown-latency
+rejection. Package stage and installation are separate gates. Live OBS
+was running during qualification; do not overwrite a mapped library.
+No sibling branch merge or push.
+
+---
+
 ## Current branch state — `vibe/gap-bridge-0bafc0` (verified 2026-12-28)
 
 Outcome: Gap-aware modulation bridging is committed on this branch and awaiting integration with `main`.

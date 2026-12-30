@@ -186,7 +186,7 @@ Do not install two plugin layouts together. Windows packages use the correspondi
 | Params per node | 259 (`ladspa:` / `clap:` / `lv2:`), 64 (`faust:` / `csound:`), 24 (native) |
 | Native state payload | 24 KiB raw (`clap_state` requires empty `params`; `lv2_state` uses `HDLV2S1` POD scalar format) |
 
-Filter-level settings (`src/graph-filter.cpp`): `graph_json` (default `{"schema":1,"nodes":[],"output":-1}`), `graph_transition_ms` (`0..10000`, default `0`), `graph_crossfade_ms` (`0..10000`, default `0`; requires equal known output latency), and `graph_latency_samples` (`0..16384`, default `0` = native). A/B snapshots reside in `graph_preset_a` / `graph_preset_b`, and the last accepted graph persists in `graph_last_good` / `graph_last_good_latency_samples` for startup recovery. Bundled presets live in [examples/graphs](examples/graphs/) and install under `data/graphs/`; see [Effect Graph](docs/effect-graph.md) and [Presets](docs/presets.md).
+Filter-level settings (`src/graph-filter.cpp`): `graph_json` (default `{"schema":1,"nodes":[],"output":-1}`), `graph_transition_ms` (`0..10000`, default `0`), `graph_crossfade_ms` (`0..10000`, default `0`; requires equal known output latency by default), `graph_elastic_transition` (experimental opt-in, default false; permits bounded known native-latency changes), and `graph_latency_samples` (`0..16384`, default `0` = native). A/B snapshots reside in `graph_preset_a` / `graph_preset_b`, and the last accepted graph persists in `graph_last_good` / `graph_last_good_latency_samples` for startup recovery. Bundled presets live in [examples/graphs](examples/graphs/) and install under `data/graphs/`; see [Effect Graph](docs/effect-graph.md) and [Presets](docs/presets.md).
 
 ### Supported Graph Node Prefixes
 
