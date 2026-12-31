@@ -134,6 +134,7 @@ public:
          budget_(std::max(1u,deadline)),a_(delta_,channels),b_(delta_,channels),
          remaining_(std::max(a,b)+delta_+window+2){}
     bool complete()const noexcept{return phase_==Phase::Settled;}
+    bool requires_old_graph()const noexcept{return phase_!=Phase::PostDrain&&phase_!=Phase::Settled;}
     Phase phase()const noexcept{return phase_;}
     bool forced_splice()const noexcept{return forced_;}
     template<class Old,class Next>
