@@ -1,6 +1,7 @@
 #include "framework/dsp/effect_graph.hpp"
 #include "framework/dsp/graph_json.hpp"
 #include "framework/dsp/graph_transition.hpp"
+#include "elastic-graph-fixture.hpp"
 #include <cstdio>
 #include <cmath>
 #include <chrono>
@@ -659,5 +660,6 @@ int main(){
     std::printf("SCRIPT_GUARD_PASS=%d\n",script_guard_ok);
     ok=ok&&script_guard_ok;
     std::printf("GRAPH_CORE cancellation=%g latency=%u pass=%d\n",max_error,g.latency(),ok);
+    ok &= verify_elastic_graph();
     return ok?0:1;
 }

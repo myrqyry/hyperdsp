@@ -39,14 +39,16 @@ struct Transition final:DeferredGraphRelease {
     enum : unsigned {Idle,Busy,Draining,Finished,Released};
     std::shared_ptr<GraphState> previous;
     GraphCrossfade fade;
-    std::unique_ptr<ElasticTransition> elastic;
+    std::unique_ptr<ElasticGraphCrossfade> elastic;
     std::atomic<unsigned> phase{Idle};
     std::atomic<bool> cancelled{false};
     std::atomic<bool> old_released{false};
     Transition(std::shared_ptr<GraphState> old,unsigned warm,unsigned samples)
         :previous(std::move(old)),fade(warm,samples){}
-    Transition(std::shared_ptr<GraphState> old,std::unique_ptr<ElasticTransition> el)
-        :previous(std::move(old)),fade(0,0),elastic(std::move(el)){}
+    Transition(std::shared_ptr<GraphState> old,const GraphState& next,unsigned samples)
+        :previous(std::move(old)),fade(0,0),
+         elastic(std::make_unique<ElasticGraphCrossfade>(previous->latency(),next.latency(),
+                 next.channels,next.rate,samples,next.rate)){}
     bool complete()const{return phase.load(std::memory_order_acquire)>=Finished;}
     bool requires_old_graph()const noexcept{
         return elastic?elastic->requires_old_graph():!complete();
@@ -116,7 +118,7 @@ struct Source {
     RealtimeHandoff<GraphPacket> handoff;
     std::atomic<uint64_t> revision{0};
     uint64_t applied_revision=0; // audio-only
-    std::atomic<uint64_t> audio_revision{0},accepted_parameter_revision{0};
+    std::atomic<uint64_t> audio_revision{0},accepted_parameter_revision{0},elastic_fallback_revision{0};
     GraphMonitor monitor;
     std::array<obs_hotkey_id,3> hotkeys{OBS_INVALID_HOTKEY_ID,OBS_INVALID_HOTKEY_ID,OBS_INVALID_HOTKEY_ID};
     std::atomic<unsigned> last_preset{0};
@@ -133,15 +135,17 @@ struct Source {
         return samples&&accepted_state&&accepted_state->rate==rate&&accepted_state->channels==channels&&
             accepted_state->budget==budget&&audio_revision.load(std::memory_order_acquire);
     }
-    const char* crossfade_error(const PreparedGraph& graph,unsigned budget)const{
+    const char* crossfade_error(const PreparedGraph& graph,unsigned budget,bool elastic_enabled)const{
         if((crossfade&&!crossfade->complete())||audio_revision.load()!=accepted_state->revision)
             return "Graph transition still pending; retry after it finishes or set crossfade to zero";
         if(!accepted_state->graph->latency_known()||!graph.latency_known())
-            return "Crossfade requires known output latency; select a fixed latency budget first";
-        const unsigned old_lat=accepted_state->latency(),new_lat=budget?budget:graph.latency();
-        const unsigned diff=old_lat>new_lat?old_lat-new_lat:new_lat-old_lat;
-        if(diff>ElasticTransition::kMaxDelta)
-            return "Crossfade latency delta exceeds elastic bus limit (16384 samples); select a fixed latency budget first";
+            return "Crossfade requires known output latency";
+        if(accepted_state->latency()!=(budget?budget:graph.latency())){
+            if(!elastic_enabled||budget)
+                return "Crossfade requires equal known output latency; select a fixed latency budget or enable elastic transitions";
+            if(accepted_state->latency()>ElasticGraphCrossfade::max_delta||graph.latency()>ElasticGraphCrossfade::max_delta)
+                return "Elastic transition requires native latency within 16384 samples";
+        }
         return nullptr;
     }
     void accept(std::unique_ptr<PreparedGraph> graph,ExternalInputs external,
@@ -156,18 +160,10 @@ struct Source {
         std::shared_ptr<Transition> fade;
         const unsigned samples=fade_samples(settings,"graph_crossfade_ms",rate);
         if(needs_crossfade(rate,channels,next->budget,samples)){
-            if(auto why=crossfade_error(*next->graph,next->budget))throw std::runtime_error(why);
-            const unsigned old_lat=accepted_state->latency(),new_lat=next->latency();
-            if(old_lat==new_lat){
-                fade=std::make_shared<Transition>(accepted_state,new_lat,samples);
-            }else{
-                auto elastic=std::make_unique<ElasticTransition>();
-                elastic->prepare(ElasticTransition::kMaxDelta,channels,rate);
-                const unsigned max_slew=std::max(samples,std::max(1u,rate/4u));
-                if (!elastic->trigger(old_lat,new_lat,samples,max_slew))
-                    throw std::runtime_error("Elastic transition latency delta exceeds prepared bus limit");
-                fade=std::make_shared<Transition>(accepted_state,std::move(elastic));
-            }
+            if(auto why=crossfade_error(*next->graph,next->budget,obs_data_get_bool(settings,"graph_elastic_transition")))throw std::runtime_error(why);
+            if(accepted_state->latency()!=next->latency())
+                fade=std::make_shared<Transition>(accepted_state,*next,samples);
+            else fade=std::make_shared<Transition>(accepted_state,next->latency(),samples);
         }
         if(next->graph->uses_timeline_tempo()){
             next->tempo=std::make_unique<TimelineTempoInterest>();
@@ -424,7 +420,7 @@ void builder_apply(void* ptr,calldata_t* data){
         f->accepted_state->channels==get_audio_channels(ai.speakers)&&f->accepted_state->budget==budget;
     if(!same&&f->needs_crossfade(ai.samples_per_sec,get_audio_channels(ai.speakers),budget,
                                 fade_samples(settings,"graph_crossfade_ms",ai.samples_per_sec))){
-        if(auto why=f->crossfade_error(*next.graph,budget)){calldata_set_string(data,"status",why);return;}
+        if(auto why=f->crossfade_error(*next.graph,budget,obs_data_get_bool(settings,"graph_elastic_transition"))){calldata_set_string(data,"status",why);return;}
     }
     std::string status="Validated · "+std::to_string(budget?budget:next.graph->latency())+" samples known latency";
     if(!next.graph->latency_known())status+="; external latency unknown";
@@ -481,7 +477,7 @@ void builder_patch(void* ptr,calldata_t* data){
         calldata_set_bool(data,"ok",true);calldata_set_string(data,"status","Live parameters accepted · DSP history retained");
     }catch(const std::exception& e){calldata_set_string(data,"status",e.what());}
 }
-void defaults(obs_data_t* s){obs_data_set_default_string(s,"graph_json",empty_graph);obs_data_set_default_int(s,"graph_transition_ms",0);obs_data_set_default_int(s,"graph_crossfade_ms",0);obs_data_set_default_int(s,"graph_latency_samples",0);}
+void defaults(obs_data_t* s){obs_data_set_default_string(s,"graph_json",empty_graph);obs_data_set_default_int(s,"graph_transition_ms",0);obs_data_set_default_int(s,"graph_crossfade_ms",0);obs_data_set_default_int(s,"graph_latency_samples",0);obs_data_set_default_bool(s,"graph_elastic_transition",false);}
 void monitor_read(void* ptr,calldata_t* data){
     auto* f=static_cast<Source*>(ptr);calldata_set_bool(data,"available",false);
     void* raw=nullptr;
@@ -535,6 +531,10 @@ void graph_status(void* ptr,calldata_t* data){
     calldata_set_int(data,"latency_samples",state?state->latency():0);
     calldata_set_string(data,"accepted_graph",f->accepted.c_str());
     auto error=f->error;
+    if(state&&f->elastic_fallback_revision.load(std::memory_order_acquire)==state->revision){
+        if(!error.empty())error+="; ";
+        error+="Elastic transition used a deadline splice; audible interruption is possible.";
+    }
     if(auto* format=state?state->graph->external_failure_format():nullptr){
         if(!error.empty())error+="; ";
         error+=std::string(format)+" processing stopped (error, latency change or restart request); affected node is silent. Apply to reinitialize.";
@@ -673,14 +673,16 @@ obs_properties_t* properties(void* p){
     auto* transition=obs_properties_add_int_slider(advanced,"graph_transition_ms","Control transition (ms)",0,10000,10);
     obs_property_set_long_description(transition,"Fade exposed controls in the current graph over this many audio milliseconds. Zero retains existing engine smoothing.");
     auto* cross=obs_properties_add_int_slider(advanced,"graph_crossfade_ms","Graph crossfade (ms)",0,10000,10);
-    obs_property_set_long_description(cross,"Crossfade structural graph changes with equal known latency. Requires two graphs temporarily. Zero replaces immediately.");
+    obs_property_set_long_description(cross,"Crossfade structural graph changes with known latency. Requires two graphs temporarily. Zero replaces immediately.");
+    auto* elastic=obs_properties_add_bool(advanced,"graph_elastic_transition","Elastic native-latency transitions (experimental)");
+    obs_property_set_long_description(elastic,"Opt in for unequal known native latencies up to 16384 samples with a nonzero crossfade and no fixed budget. Warms both paths, adjusts delay with coherent splices or gentle slew, then crossfades aligned paths. A one-second adjustment deadline may cause an audible splice. No OBS-wide A/V compensation. Pending recalls are rejected.");
     auto* budget=obs_properties_add_int(advanced,"graph_latency_samples","Fixed output latency (samples, 0 = native)",0,16384,1);
     obs_property_set_long_description(budget,"Set before performance. Pads native graph output to this latency so different known-latency graphs can crossfade. Changing this setting resets the graph and changes its delay; LADSPA/LV2 latency is unknown.");
     std::string status="Native effects, gain and locally cataloged trusted LADSPA, CLAP and LV2 nodes. Faust and Csound nodes require explicit per-node trust. External latency is unknown. Invalid edits retain the active graph. Scene saves preserve its last accepted definition and base controls for recovery.";
     if(p){
         auto* f=static_cast<Source*>(p);
         std::vector<GraphControl> controls;
-        bool has_graph=false,latency_known=false;
+        bool has_graph=false,latency_known=false,elastic_pending=false;
         std::array<bool,2> preset_valid{};
         auto* settings=obs_source_get_settings(f->source);
         if(settings){
@@ -695,6 +697,11 @@ obs_properties_t* properties(void* p){
             if(has_graph){
                 const auto& graph=*f->accepted_state->graph;
                 controls=graph.controls();latency=f->accepted_state->latency();
+                elastic_pending=f->crossfade&&f->crossfade->elastic&&!f->crossfade->complete();
+                if(f->elastic_fallback_revision.load(std::memory_order_acquire)==f->accepted_state->revision){
+                    if(!error.empty())error+="; ";
+                    error+="Elastic transition used a deadline splice; audible interruption is possible.";
+                }
                 auto root=std::unique_ptr<json_t,decltype(&json_decref)>(json_loads(f->accepted.c_str(),0,nullptr),json_decref);
                 if(root)nodes=unsigned(json_array_size(json_object_get(root.get(),"nodes")));rate=f->accepted_state->rate;latency_known=graph.latency_known();
                 if(auto* format=graph.external_failure_format()){if(!error.empty())error+="; ";error+=std::string(format)+" processing stopped; affected node is silent. Apply in Effect Builder to reinitialize.";}
@@ -702,7 +709,7 @@ obs_properties_t* properties(void* p){
         }
         if(has_graph){
             const auto text="Active graph: "+std::to_string(nodes)+" effect nodes"+(nodes?"":" (bypass)")+
-                ". Latency: "+std::to_string(latency)+" samples"+(latency_known?".": " (external latency unknown).");
+                ". "+std::string(elastic_pending?"Transition target latency: ":"Latency: ")+std::to_string(latency)+" samples"+(latency_known?".": " (external latency unknown).");
             obs_property_set_description(summary,text.c_str());
         }else obs_property_set_description(summary,"No accepted graph; audio passes through.");
         if(!error.empty()){
@@ -758,10 +765,12 @@ obs_audio_data* process(void* ptr,obs_audio_data* audio){
     graph.apply_validated_controls(packet->values,packet->transition_samples);
     std::array<float*,8> p{};for(unsigned c=0;c<state.channels;++c)p[c]=reinterpret_cast<float*>(audio->data[c]);
     const float* right=state.channels==2?p[1]:nullptr;
-    bool capture=state.revision==f->revision.load()&&packet->parameters.revision==f->accepted_parameter_revision.load()&&f->monitor.begin(p[0],audio->frames,state.rate,os_gettime_ns(),right);
+    auto* fade=packet->crossfade.get();
+    const bool elastic_pending=fade&&fade->elastic&&!fade->complete();
+    if(elastic_pending)f->monitor.invalidate();
+    bool capture=!elastic_pending&&state.revision==f->revision.load()&&packet->parameters.revision==f->accepted_parameter_revision.load()&&f->monitor.begin(p[0],audio->frames,state.rate,os_gettime_ns(),right);
     graph.set_profiling(capture);
     graph.external_values(state.external.snapshot());
-    auto* fade=packet->crossfade.get();
     if(fade&&fade->begin()){
         if(fade->elastic){
             auto& el=*fade->elastic;
@@ -773,6 +782,7 @@ obs_audio_data* process(void* ptr,obs_audio_data* audio){
             el.process(p.data(),state.channels,audio->frames,
                 [&](float*const* data,unsigned count,unsigned frames){if(old_ptr)old_ptr->process(data,count,frames);},
                 [&](float*const* data,unsigned count,unsigned frames){state.process(data,count,frames);});
+            if(el.forced_splice())f->elastic_fallback_revision.store(state.revision,std::memory_order_release);
         }else{
             auto& old=*fade->previous;
             old.graph->external_values(old.external.snapshot());

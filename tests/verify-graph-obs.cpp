@@ -58,8 +58,12 @@ static void stream(obs_source_t* source, int rounds, double hz) {
     for (int k=0;k<rounds;++k) {
         for (unsigned i=0;i<FRAMES;++i) {
             const float phase=float((uint64_t(k)*FRAMES+i)*6.283185307179586*hz/48000.0);
-            l[i]=.4f*std::sin(phase);
-            r[i]=.16f*std::sin(phase);
+            if(hz<0){
+                // Deterministic nonperiodic broad-band signal for deadline admission.
+                uint32_t seed=uint32_t(k*FRAMES+i)+1u;
+                seed^=seed>>16;seed*=0x7feb352du;seed^=seed>>15;seed*=0x846ca68bu;seed^=seed>>16;
+                l[i]=.4f*float(int(seed>>16)-32768)/32768.f;r[i]=.4f*l[i];
+            }else{l[i]=.4f*std::sin(phase);r[i]=.16f*std::sin(phase);}
         }
         obs_source_audio audio{};
         audio.data[0]=reinterpret_cast<uint8_t*>(l.data());
@@ -335,6 +339,59 @@ int main(int argc,char**argv){
     auto incompatible_audio=measure();
     ok=ok&&incompatible_rejected&&std::abs(incompatible_audio[0]-.0710469)<.002;
     std::printf("GRAPH_XFADE_REJECTION busy=%d incompatible=%d retained=%g\n",busy_rejected,incompatible_rejected,incompatible_audio[0]);
+    // Native latency, opt-in: validate/apply both directions on the real
+    // OBS filter, keep pending structural recalls rejected until settled.
+    obs_data_set_bool(settings,"graph_elastic_transition",true);
+    obs_data_set_int(settings,"graph_crossfade_ms",40);
+    obs_data_set_string(settings,"graph_json",cross_old);obs_source_update(filter,settings);
+    auto elastic_status=[&](unsigned latency,bool pending){
+        calldata_t call{};
+        bool found=proc_handler_call(obs_source_get_proc_handler(filter),"hyperdsp_graph_status_v1",&call);
+        bool good=found&&calldata_bool(&call,"available")&&calldata_bool(&call,"latency_known")&&
+           calldata_bool(&call,"crossfade_pending")==pending&&calldata_int(&call,"latency_samples")==latency;
+        calldata_free(&call);return good;
+    };
+    bool elastic_ok=validate(cross_new);
+    obs_data_set_string(settings,"graph_json",cross_new);obs_source_update(filter,settings);
+    elastic_ok&=elastic_status(1024,true)&&!validate(cross_old);
+    stream(source,135,1500);auto elastic_high=measure();
+    elastic_ok&=elastic_status(1024,false)&&validate(cross_old);
+    obs_data_set_string(settings,"graph_json",cross_old);obs_source_update(filter,settings);
+    elastic_ok&=elastic_status(0,true)&&!validate(cross_new);
+    stream(source,135,1500);auto elastic_low=measure();
+    elastic_ok&=elastic_status(0,false)&&std::abs(elastic_high[0]-.282843)<.002&&
+        std::abs(elastic_low[0]-.0710469)<.002&&std::abs(elastic_low[1]/elastic_low[0]-.4)<.003;
+    // An aperiodic stream must finish on its declared sample-clock budget,
+    // with the fallback trace visible rather than claiming a perfect lock.
+    obs_data_set_string(settings,"graph_json",cross_new);obs_source_update(filter,settings);
+    stream(source,40,-1);
+    bool noise_pending=elastic_status(1024,true)&&!validate(cross_old);
+    stream(source,100,-1);
+    calldata_t elastic_diag{};
+    bool diagnostic=proc_handler_call(obs_source_get_proc_handler(filter),"hyperdsp_graph_status_v1",&elastic_diag);
+    const char* last=calldata_string(&elastic_diag,"last_error");
+    diagnostic&=last&&std::strstr(last,"deadline splice")&&!calldata_bool(&elastic_diag,"crossfade_pending");
+    calldata_free(&elastic_diag);
+    elastic_ok&=noise_pending&&diagnostic;
+    if(argc==4){
+        // The plugin is really present in the approved local fixture catalog;
+        // unknown latency, rather than missing plugin resolution, rejects it.
+        const std::string id=std::string("ladspa:")+argv[3]+"\tamp_mono";
+        auto* id_data=obs_data_create();obs_data_set_string(id_data,"effect",id.c_str());
+        std::string node=obs_data_get_json(id_data);obs_data_release(id_data);node.pop_back();
+        node+=R"(,"params":{"port_0":0.5},"inputs":[{"source":-1,"weight":1}]})";
+        std::string unknown=R"({"schema":1,"nodes":[)"+node+R"(],"output":0})";
+        calldata_t call{};calldata_set_string(&call,"graph",unknown.c_str());calldata_set_bool(&call,"validate_only",true);
+        bool called=proc_handler_call(obs_source_get_proc_handler(filter),"hyperdsp_graph_apply_v1",&call);
+        const char* reason=calldata_string(&call,"status");
+        bool rejected=called&&!calldata_bool(&call,"ok")&&reason&&std::strstr(reason,"known output latency");
+        calldata_free(&call);
+        elastic_ok&=rejected&&elastic_status(1024,false);
+        std::printf("GRAPH_ELASTIC_UNKNOWN_LATENCY rejected=%d\n",rejected);
+    }
+    std::printf("GRAPH_ELASTIC_OBS high=%g low=%g busy=%d deadline=%d pass=%d\n",elastic_high[0],elastic_low[0],noise_pending,diagnostic,elastic_ok);
+    ok&=elastic_ok;
+    obs_data_set_bool(settings,"graph_elastic_transition",false);
     obs_data_set_int(settings,"graph_crossfade_ms",0);
     const char* latency_graph=R"({"schema":1,"nodes":[{"effect":"native:hyperdsp_spectral_filter:1","params":{"mix":0},"inputs":[{"source":-1,"weight":1}]}],"output":0,"controls":[{"id":"threshold","name":"Threshold","default":0.5,"bindings":[{"node":0,"parameter":"threshold","low":-50,"high":-30}]}]})";
     obs_data_set_string(settings,"graph_json",latency_graph);obs_source_update(filter,settings);
