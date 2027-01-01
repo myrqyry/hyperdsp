@@ -41,7 +41,7 @@ int main(int argc,char** argv){
                 }
                 double error=0;
                 for(unsigned i=0;i<l.size();++i){
-                    const float progress=std::min(1.f,float(voltage?i+1:i/16*16)/480);
+                    const float progress=std::min(1.f,float(voltage?i+1:i/16*16+8)/480);
                     const float expected=.2f*(1+progress);
                     error=std::max({error,double(std::abs(l[i]-expected)),double(std::abs(r[i]+.5f*expected))});
                 }
@@ -90,12 +90,13 @@ int main(int argc,char** argv){
         if(e.find("freewheel")>=0||fault<0||e.valid(fault,.5)||e.valid(fault,1,true))return 12;
         for(int k=0;k<3;++k){l.fill(NAN);r.fill(.2f);e.process(p,2,317);}
         if(l[0]!=0||std::abs(r[0]-.1f)>1e-6||e.failed())return 13;
-        e.set(fault,1);e.process(p,2,317);
-        if(!e.failed())return 14;
+        e.set(fault,1);l.fill(.4f);r.fill(.2f);e.process(p,2,317);
+        if(e.failed())return 14;
         for(unsigned j=0;j<317;++j)if(l[j]!=0||r[j]!=0)return 15;
-        // Fault remains latched until a newly prepared instance replaces it.
+        // Non-finite output is sanitized per sample, not latched:
+        // clearing the fault recovers on the same instance.
         e.set(fault,0);l.fill(.4f);r.fill(.2f);e.process(p,2,317);
-        if(l[0]!=0||r[0]!=0)return 16;
+        if(std::abs(l[0]-.2f)>1e-6||std::abs(r[0]-.1f)>1e-6||e.failed())return 16;
         std::printf("LV2_FAULT_PASS=1\n");
     }
     return 0;

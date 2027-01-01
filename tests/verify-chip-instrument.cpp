@@ -12,10 +12,19 @@ static std::vector<float> render(ChipInstrument& s,unsigned n,unsigned block){
 }
 static double rms(const std::vector<float>& a,unsigned start=0){double e=0;for(unsigned i=start;i<a.size();++i)e+=a[i]*a[i];return std::sqrt(e/(a.size()-start));}
 static double pitch(const std::vector<float>& a,unsigned rate){
-    unsigned start=rate/4,cross=0;double first=0,last=0;
-    for(unsigned i=start+1;i<a.size();++i)if(a[i-1]<=0&&a[i]>0){
-        double t=i-1-double(a[i-1])/(double(a[i])-a[i-1]);
-        if(!cross)first=t;last=t;++cross;
+    // Hysteresis: an upward crossing only counts after the signal has
+    // been well below zero, so DAC ripple near zero (visible when a
+    // high-native-rate chip is rendered at 192 kHz) cannot split a
+    // period into spurious crossings.
+    unsigned start=rate/4,cross=0;double first=0,last=0,peak=0;
+    for(unsigned i=start;i<a.size();++i)peak=std::max(peak,double(std::abs(a[i])));
+    bool armed=false;
+    for(unsigned i=start+1;i<a.size();++i){
+        if(a[i]<-0.25*peak)armed=true;
+        if(armed&&a[i-1]<=0&&a[i]>0){
+            double t=i-1-double(a[i-1])/(double(a[i])-a[i-1]);
+            if(!cross)first=t;last=t;++cross;armed=false;
+        }
     }
     return cross>1?(cross-1)*double(rate)/(last-first):0;
 }
@@ -222,7 +231,7 @@ int main(){
         pan.midi({0x80,69,0});stereo_rms(pan,100);auto released=stereo_rms(pan,30);
         if(released[0]>.001||released[1]>.001)return 13;
         std::printf("CHIP_PAN %u left=%g,%g right=%g,%g release=%g,%g\n",unsigned(chip),left[0],left[1],right[0],right[1],released[0],released[1]);
-        for(unsigned rate:{44100u,96000u}){ChipInstrument c(chip,rate,.6f,0);c.midi({0x90,69,110});auto z=render(c,rate,257);if(std::abs(pitch(z,rate)-440)>4)return 9;}
+        for(unsigned rate:{44100u,96000u,192000u}){ChipInstrument c(chip,rate,.6f,0);c.midi({0x90,69,110});auto z=render(c,rate,257);if(std::abs(pitch(z,rate)-440)>4)return 9;}
     }
     for(auto chip:{ChipKind::YM2149,ChipKind::SN76489}){
         ChipInstrument a(chip,48000,.6f),b(chip,48000,.6f);

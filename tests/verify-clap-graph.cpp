@@ -3,6 +3,8 @@
 #include <cstdio>
 #include <cmath>
 #include <thread>
+#include <chrono>
+#include <cstdlib>
 using namespace hyperdsp;
 int main(int argc,char** argv){
 #ifdef HYPERDSP_CLAP_MAIN_OWNER
@@ -59,13 +61,52 @@ int main(int argc,char** argv){
     if(!graph){std::fprintf(stderr,"Macro prepare failed: %s\n",error.c_str());return 4;}
     float l=.4f,r=-.16f;float* p[]={&l,&r};
     graph->process(p,2,1);ok=ok&&std::abs(l-.2)<1e-6;
+    // The fixture implements no CLAP latency extension, so its zero
+    // latency is unknown, not a known zero.
+    const bool clap_latency_unknown=graph->latency()==0&&!graph->latency_known();
+    std::printf("CLAP_UNKNOWN_LATENCY_PASS=%d\n",clap_latency_unknown);
+    ok=ok&&clap_latency_unknown;
     ok=ok&&graph->set_controls({{"level",.75}},error);
     l=.4f;r=-.16f;graph->process(p,2,1);ok=ok&&std::abs(l-.6)<1e-6;
+    // request_restart is graceful: audio continues at the prepared
+    // latency, flagged degraded, not failed/silenced.
     GraphSpec restart{{{id,{{"param_18",1}},{{-1,1}}}},0};
-    auto failed=PreparedGraph::prepare(restart,48000,2,error,allowed);
-    if(!failed)return 5;
-    l=.4f;r=-.16f;failed->process(p,2,1);
-    ok=ok&&l==0&&r==0&&failed->external_failed();
+    auto restarted=PreparedGraph::prepare(restart,48000,2,error,allowed);
+    if(!restarted)return 5;
+    l=.4f;r=-.16f;restarted->process(p,2,1);
+    ok=ok&&std::abs(l-.4f)<1e-6&&std::abs(r+.16f)<1e-6&&!restarted->external_failed()&&restarted->external_latency_degraded();
+    // constant_mask: constant input block, fixture writes only
+    // sample 0 (+sentinel); host must expand it to every frame.
+    {
+        GraphSpec plain{{{id,{{"param_17",.5}},{{-1,1}}}},0};
+        auto cg=PreparedGraph::prepare(plain,48000,2,error,allowed);
+        std::array<float,256> cl{},cr{};cl.fill(.4f);cr.fill(-.16f);
+        float* cp[]={cl.data(),cr.data()};
+        bool constant_ok=bool(cg);
+        if(cg){cg->process(cp,2,256);
+            for(unsigned i=0;i<256;++i)constant_ok&=std::abs(cl[i]-.2f)<1e-6&&std::abs(cr[i]+.08f)<1e-6;}
+        std::printf("CLAP_CONSTANT_MASK_PASS=%d\n",constant_ok);ok=ok&&constant_ok;
+    }
+    // One non-finite output sample silences only itself; clearing
+    // the fault recovers without rebuilding the graph.
+    {
+        GraphSpec fault{{{id,{{"param_19",1}},{{-1,1}}}},0};
+        auto fg=PreparedGraph::prepare(fault,48000,2,error,allowed);
+        bool fault_ok=bool(fg);
+        if(fg){
+            l=.4f;r=-.16f;fg->process(p,2,1);
+            std::printf("CLAP_FAULT first l=%g r=%g failed=%d\n",l,r,fg->external_failed());
+            fault_ok&=l==0&&r==0&&!fg->external_failed();
+            auto cleared=fault;cleared.nodes[0].params["param_19"]=0;
+            PreparedGraph::ParameterSnapshot snap{};
+            fault_ok&=PreparedGraph::prepare_parameter_patch(fault,cleared,fg->parameter_snapshot(),snap,error,fg.get());
+            fg->apply_validated_parameters(snap);
+            l=.4f;r=-.16f;fg->process(p,2,1);
+            std::printf("CLAP_FAULT recovered l=%g r=%g failed=%d error=%s\n",l,r,fg->external_failed(),error.c_str());
+            fault_ok&=std::abs(l-.4f)<1e-6&&std::abs(r+.16f)<1e-6&&!fg->external_failed();
+        }
+        std::printf("CLAP_NONFINITE_RECOVERY_PASS=%d\n",fault_ok);ok=ok&&fault_ok;
+    }
     auto json=[&](const char* parameter,double value){
         auto* root=json_pack("{s:i,s:i,s:[{s:s,s:{s:f},s:[{s:i,s:i}]}]}",
             "schema",1,"output",0,"nodes","effect",id.c_str(),"params",parameter,value,
@@ -81,8 +122,8 @@ int main(int argc,char** argv){
     for(size_t i=0;i<audition.dry.size();++i)if(std::abs(audition.wet[i]-.5f*audition.dry[i])>1e-7){ok=false;break;}
     ok=ok&&!audition_graph(raw,48000,2,AuditionSignal::Sine,1000,-12,{}).ok;
     auto restartJson=json("param_18",1);
-    ok=ok&&!preview_graph(restartJson,48000,2,1000,-12,allowed).ok&&
-        !audition_graph(restartJson,48000,2,AuditionSignal::Sine,1000,-12,{},allowed).ok;
+    ok=ok&&preview_graph(restartJson,48000,2,1000,-12,allowed).ok&&
+        audition_graph(restartJson,48000,2,AuditionSignal::Sine,1000,-12,{},allowed).ok;
     ok=ok&&measure(other,.5);
     std::printf("CLAP_PREVIEW_AUDITION preview=%d audition=%d independent=%d\n",preview.ok,audition.ok,ok);
     ClapState state;
@@ -137,5 +178,41 @@ int main(int argc,char** argv){
         bypass_json_ok&=!graph_json::parse(R"({"schema":1,"nodes":[{"effect":"gain","bypass":1,"inputs":[{"source":-1,"weight":1}]}],"output":0})",parsed_bad,error);
         std::printf("SOFT_BYPASS_JSON_PASS=%d\n",bypass_json_ok);ok=ok&&bypass_json_ok;
     }
+#ifndef HYPERDSP_CLAP_MAIN_OWNER
+    // Lifecycle timeout: a plugin hanging in init must fail open() in
+    // bounded time, mark the engine failed, and clean up deferred on the
+    // service worker once it wakes -- after which normal opens work.
+    {
+        setenv("HYPERDSP_TEST_CLAP_HANG_MS","2000",1);
+        bool hung_ok=false;
+        {
+            ClapEngine hung;
+            auto started=std::chrono::steady_clock::now();
+            bool opened=hung.open(argv[1],argv[2],48000,2,false,{},false,std::chrono::milliseconds(200));
+            auto elapsed=std::chrono::steady_clock::now()-started;
+            hung_ok=!opened&&hung.failed()&&elapsed<std::chrono::milliseconds(1500);
+            std::printf("CLAP_TIMEOUT_OPEN opened=%d failed=%d elapsed_ms=%lld\n",opened,hung.failed(),
+                (long long)std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
+        } // destructor close also times out bounded; cleanup stays deferred
+        unsetenv("HYPERDSP_TEST_CLAP_HANG_MS");
+        bool drained=false;
+        for(int i=0;i<100&&!drained;++i){
+            drained=clap_live::Service::instance().timed_out_jobs()==0;
+            if(!drained)std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        bool recovered=false;
+        {
+            ClapEngine engine;
+            recovered=engine.open(argv[1],argv[2],48000,2);
+            if(recovered){
+                float l=.4f,r=-.16f;float* p[]={&l,&r};
+                engine.process(p,2,1);
+                recovered=std::abs(l-.4f)<1e-6f&&std::abs(r+.16f)<1e-6f&&!engine.failed();
+            }
+        }
+        std::printf("CLAP_TIMEOUT_PASS=%d drained=%d recovered=%d\n",hung_ok&&drained&&recovered,drained,recovered);
+        ok=ok&&hung_ok&&drained&&recovered;
+    }
+#endif
     std::printf("CLAP_GRAPH_PASS=%d\n",ok);return ok?0:1;
 }

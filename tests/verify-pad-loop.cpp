@@ -1,4 +1,5 @@
 #include "framework/dsp/pad_loop.hpp"
+#include "framework/dsp/pad_voice.hpp"
 #include <cmath>
 #include <cstdio>
 #include <numbers>
@@ -20,7 +21,7 @@ int main(){
         const auto original=pcm;
         const auto p=pad_find_loop(pcm,rate);
         bool valid=p.valid()&&p.rate==rate&&p.sourceFrames==int64_t(n)&&p.end>=int64_t(n-rate/100)&&
-            p.fade==std::min(512u,rate/200)&&p.frames()==p.end-p.fade;
+            p.fade==std::min(512u,rate/200)&&p.frames()==p.end; // period preserved, fade does not shorten it
         check(valid,"bounded_plan");
         if(!valid)continue;
         auto out=pad_render_loop(pcm,p,64*1024*1024);
@@ -62,5 +63,23 @@ int main(){
     silence[0].resize(10);
     check(!pad_find_loop(silence,48000).valid(),"short_rejected");
     check(!pad_find_loop({},48000).valid(),"empty_rejected");
+    // Voice primitives: soft clamp, envelope ramp, hit queue.
+    check(hyperdsp::pad_soft_clamp(.5f)==.5f&&hyperdsp::pad_soft_clamp(2.f)<=1.f&&
+          hyperdsp::pad_soft_clamp(2.f)>.99f&&hyperdsp::pad_soft_clamp(-2.f)>=-1.f&&
+          hyperdsp::pad_soft_clamp(std::numeric_limits<float>::quiet_NaN())==0,"soft_clamp");
+    hyperdsp::PadEnvelope env;env.set_ramp(96);env.start(1);
+    float first=env.next(),level=first;
+    for(int i=0;i<200;++i)level=env.next();
+    check(first>0&&first<.02f&&level==1,"envelope_attack");
+    env.stop();for(int i=0;i<200;++i)level=env.next();
+    check(level==0&&!env.active(),"envelope_release");
+    struct Hit{int velocity=0;};
+    hyperdsp::PadHitQueue<Hit> queue;
+    queue.push({127});queue.push({-1}); // short gate tap: both survive
+    bool queue_ok=queue.count==2&&queue.front().velocity==127;
+    queue.pop_front();queue_ok&=queue.front().velocity==-1;
+    for(int i=0;i<10;++i)queue.push({i});
+    queue_ok&=queue.count==4&&queue.back().velocity==9;
+    check(queue_ok,"hit_queue_tap");
     return ok?0:1;
 }

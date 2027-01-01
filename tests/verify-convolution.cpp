@@ -5,6 +5,18 @@
 #include <limits>
 using namespace hyperdsp;
 int main(){
+    // Empty fftconvolver buffers own no storage; none of these may call
+    // memset/memcpy(nullptr, ..., 0), which is UB (UBSan nonnull-attribute).
+    {
+        fftconvolver::Buffer<float> empty, other;
+        empty.setZero();
+        empty.copyFrom(other);
+        fftconvolver::CopyAndPad<float>(empty, nullptr, 0);
+        fftconvolver::Buffer<float> padded(4);
+        padded[0] = 1;
+        fftconvolver::CopyAndPad<float>(padded, nullptr, 0);
+        if (padded[0] != 0 || padded[3] != 0) return 13;
+    }
     constexpr unsigned n=8192;
     std::vector<float> ir(4097), input(n), expected(n), left(n), right(n);
     for(unsigned i=0;i<ir.size();++i)ir[i]=.06f*std::cos(i*.12f)*std::exp(-float(i)/1800.0f);

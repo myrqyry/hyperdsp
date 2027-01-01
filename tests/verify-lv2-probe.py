@@ -34,7 +34,10 @@ assert {c["value"]: c["label"] for c in params["mode"]["choices"]} == {-1:"Half"
 delay = "urn:hyperdsp:lv2:delay"
 assert read("inspect", bundle, delay)["reports_latency"]
 assert read("check", bundle, delay, "delay", "23")["latency_samples"] == 23
-assert run("check", bundle, delay, "drift", "1").returncode != 0
+# Non-finite output is sanitized, not fatal.
+assert read("check", bundle, gain, "fault", "1")["output_rms"] == 0
+# Latency drift is degraded, not fatal: check succeeds and reports it.
+assert read("check", bundle, delay, "drift", "1")["latency_samples"] == 17  # prepared latency; drift is degraded, not fatal
 result = read("check", bundle, gain, "gain", ".5")
 assert result["frames"] == 16384 and result["channels"] == 2
 assert math.isclose(result["output_rms"] / result["input_rms"], .5, rel_tol=1e-6)
@@ -43,7 +46,6 @@ for args in [
     ("inspect", bundle, "urn:other"),
     ("check", bundle, gain, "gain", "nan"),
     ("check", bundle, gain, "gain", "99"),
-    ("check", bundle, gain, "fault", "1"),
     ("check", bundle, gain, "mode", "0"),
     ("check", bundle, gain, "scaled", "12000"),
     ("list", "relative.lv2"),
@@ -90,4 +92,18 @@ with tempfile.TemporaryDirectory() as tmp:
     assert subprocess.run([*scan, bundle, str(broken)], timeout=15).returncode == 0
     catalog = json.loads(output.read_text())
     assert len(catalog["plugins"]) == 3 and len(catalog["failed"]) == 1
+    # Corrupted probe output with an integer too large for float()
+    # must fail that entry, not abort the scan with OverflowError.
+    fake = Path(tmp) / "fake-probe"
+    fake.write_text("#!/usr/bin/env python3\nimport json,sys\n"
+                    "mode=sys.argv[1]\n"
+                    "print(json.dumps({'plugins':[{'id':'urn:fake','name':'Fake'}]}) if mode=='list' else "
+                    "json.dumps({'channels':2,'parameters':[{'key':'gain','name':'Gain','min':10**400,'default':1,'max':2,'stepped':False}]}))\n")
+    fake.chmod(0o755)
+    fake_output = Path(tmp) / "fake-catalog.json"
+    result = subprocess.run([sys.executable, scanner, "--probe", str(fake), "--output", str(fake_output), bundle],
+                            capture_output=True, text=True, timeout=15)
+    assert result.returncode == 0, result.stderr
+    fake_entries = json.loads(fake_output.read_text())["plugins"]
+    assert len(fake_entries) == 1 and not fake_entries[0]["qualified"] and fake_entries[0]["reason"]
 print("LV2_PROBE_AND_CATALOG_PASS")

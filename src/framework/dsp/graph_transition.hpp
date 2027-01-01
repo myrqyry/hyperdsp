@@ -12,13 +12,17 @@ namespace hyperdsp {
 // never changes its delay at the moment of a crossfade.
 class GraphOutputDelay {
     FractionalDelay line_;
-    unsigned extra_=0;
+    unsigned extra_=0,channels_=0;
 public:
     void prepare(unsigned extra,unsigned channels){
-        extra_=extra;if(extra_)line_.prepare_samples(extra_,channels);
+        extra_=extra;channels_=std::min(channels,8u);
+        if(extra_)line_.prepare_samples(extra_,channels_);
     }
     void process(float*const* p,unsigned channels,unsigned frames){
-        if(!extra_)return;
+        if(!extra_||!p)return;
+        // Never write past the prepared channel bound; surplus planes
+        // pass through untouched rather than corrupting the delay line.
+        channels=std::min(channels,channels_);
         for(unsigned j=0;j<frames;++j){
             for(unsigned c=0;c<channels;++c){
                 const float x=p[c]?p[c][j]:0.f;
@@ -38,6 +42,8 @@ public:
     bool complete()const{return !warm_&&elapsed_>=duration_;}
     template<class Old,class Next>
     void process(float*const* p,unsigned channels,unsigned frames,Old old,Next next){
+        if(!p)return;
+        channels=std::min(channels,8u); // scratch planes are fixed at 8
         for(unsigned at=0;at<frames;){
             unsigned n=std::min(chunk,frames-at);
             std::array<float*,8> input{},previous{};
@@ -95,9 +101,13 @@ private:
     static constexpr unsigned kWindowLen = 64;
     static constexpr unsigned kMinLag = 32;
     static constexpr unsigned kMaxSearchLag = 1024;
-    static constexpr unsigned kMinSpliceLen = 32;
-    static constexpr unsigned kMaxSpliceLen = 96;
-    static constexpr unsigned kFallbackSpliceLen = 64;
+    // A 128-sample raised-cosine splice bounds the extra step of a
+    // fully incoherent tap blend to ~pi/128 of the tap difference
+    // (measured 997 Hz decreasing-latency max step 0.157 -> 0.131,
+    // natural step 0.130); 32 samples allowed roughly 4x that.
+    static constexpr unsigned kMinSpliceLen = 128;
+    static constexpr unsigned kMaxSpliceLen = 192;
+    static constexpr unsigned kFallbackSpliceLen = 128;
     static constexpr float kSlopeWeight = 0.5f;
     static constexpr float kSilenceRms = 0.002f;      // ~ -54 dBFS
     static constexpr float kLockCostThreshold = 0.08f; // normalized AMDF lock
@@ -202,8 +212,8 @@ private:
         slew_budget_ = std::max(1u, max_slew_samples);
         slew_elapsed_ = 0;
         hops_since_reset_ = 0;
-        splice_active_ = false;
-        splice_elapsed_ = 0;
+        // An in-flight splice keeps blending to its target across a
+        // re-trigger; cancelling it would jump back to the old tap.
         reset_amdf();
     }
 
@@ -275,7 +285,7 @@ private:
                     : remaining;
                 if (step > 0) {
                     const unsigned next_d = growing ? current_delay_ + step : current_delay_ - step;
-                    begin_splice(next_d, std::min(kMinSpliceLen, std::max(8u, step)));
+                    begin_splice(next_d, kMinSpliceLen);
                     return;
                 }
             }
@@ -424,6 +434,13 @@ private:
     }
 
     void enter_crossfade(unsigned target_lat, unsigned fade_samples) noexcept {
+        if (splice_active_) {
+            // Crossfade reads a single tap; resolve to the nearer
+            // splice endpoint so the tap jump is at most half the blend.
+            if (splice_elapsed_ * 2u >= splice_len_) current_delay_ = splice_target_delay_;
+            splice_active_ = false;
+            splice_elapsed_ = 0;
+        }
         const unsigned eff = effective_latency_samples();
         target_latency_ = target_lat;
         fade_duration_ = std::max(1u, fade_samples);
@@ -537,23 +554,26 @@ public:
             }
 
             if (phase_ == Phase::PreEqualize) {
-                // Run only active/old graph A and hop chamber_ delay UP to target_delay_.
-                old_fn(input.data(), ch, n);
-                for (unsigned j = 0; j < n; ++j) {
+                if (current_delay_ == target_delay_ && !splice_active_) {
+                    enter_crossfade(target_latency_, fade_duration_);
+                    continue;
+                }
+                // Never let the final splice finish mid-chunk: the
+                // remaining raw samples would be re-processed by the
+                // crossfade graphs (double-advance / time skip).
+                unsigned m = n;
+                if (splice_active_ && splice_target_delay_ == target_delay_)
+                    m = std::min(m, splice_len_ - splice_elapsed_);
+                old_fn(input.data(), ch, m);
+                for (unsigned j = 0; j < m; ++j) {
                     step_chamber_sample(input.data(), ch, j);
                     if (current_delay_ == target_delay_ && !splice_active_) {
-                        // Advance remaining samples in this chunk into Crossfade cleanly.
-                        if (j + 1u < n) {
-                            // Keep already-processed samples [0..j], re-enter loop at at+j+1.
-                            enter_crossfade(target_latency_, fade_duration_);
-                            at += j + 1u;
-                            goto next_iter;
-                        }
                         enter_crossfade(target_latency_, fade_duration_);
-                        break;
+                        at += j + 1u;
+                        goto next_iter;
                     }
                 }
-                at += n;
+                at += m;
                 continue;
             }
 
@@ -628,21 +648,22 @@ public:
 
             if (phase_ == Phase::PostDrain) {
                 // Graph A is already retired! Only B runs while draining down to d == 0.
-                next_fn(input.data(), ch, n);
-                for (unsigned j = 0; j < n; ++j) {
+                // Same final-splice sub-chunk rule as PreEqualize.
+                unsigned m = n;
+                if (splice_active_ && splice_target_delay_ == 0)
+                    m = std::min(m, splice_len_ - splice_elapsed_);
+                next_fn(input.data(), ch, m);
+                for (unsigned j = 0; j < m; ++j) {
                     step_chamber_sample(input.data(), ch, j);
                     if (current_delay_ == 0 && !splice_active_) {
                         phase_ = Phase::Settled;
                         target_delay_ = 0;
                         reset_amdf();
-                        if (j + 1u < n) {
-                            at += j + 1u;
-                            goto next_iter;
-                        }
-                        break;
+                        at += j + 1u;
+                        goto next_iter;
                     }
                 }
-                at += n;
+                at += m;
                 continue;
             }
 

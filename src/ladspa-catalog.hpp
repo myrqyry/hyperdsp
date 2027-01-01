@@ -53,9 +53,17 @@ struct CatalogScan {
     static std::string status();
     static void stop();
 };
+// Catalog files are scanner-written and bounded (16 MiB, matching
+// the LV2 reader and scanner payload caps); refuse anything larger
+// before handing it to the JSON parser.
+inline bool catalog_file_within_limit(const std::string& path){
+    std::error_code ec;
+    auto size=std::filesystem::file_size(platform::native_path(path),ec);
+    return !ec&&size<=16*1024*1024+1;
+}
 inline Catalog read_catalog(const std::string& path){
     Catalog entries;
-    if(path.empty())return entries;
+    if(path.empty()||!catalog_file_within_limit(path))return entries;
     auto* root=obs_data_create_from_json_file(path.c_str());
     if(!root)return entries;
     if(obs_data_get_int(root,"schema")==1){

@@ -136,10 +136,11 @@ public:
             if(ramping_){
                 if(!quantum_left_){
                     quantum_left_=port_control_quantum;
-                    for(unsigned j=0;j<controls_.size();++j)if(auto left=ramps_[j].remaining()){
+                    for(unsigned j=0;j<controls_.size();++j)if(auto left=ramps_[j].remaining())
                         quantum_left_=std::min(quantum_left_,left);
-                        write(j,ramps_[j].current());
-                    }
+                    // Quantum midpoint value: no half-quantum lag.
+                    for(unsigned j=0;j<controls_.size();++j)if(ramps_[j].remaining())
+                        write(j,ramps_[j].current_after(quantum_left_/2));
                 }
                 n=std::min(n,quantum_left_);
             }

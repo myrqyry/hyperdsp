@@ -5,12 +5,14 @@
 #include <atomic>
 #include <cstdlib>
 #include <thread>
+#include <chrono>
+#include <limits>
 struct Gain {
     clap_plugin_t plugin{};
     bool synth=false,mono=false,restart_once=false;
     bool held[128]{};
     const clap_host_t* host;
-    double gain=1;
+    double gain=1;bool fault=false;
     bool active=false, processing=false, callback_seen=false;
     clap_id timer=CLAP_INVALID_ID;bool gui_created=false;std::atomic<bool> gui_change{false};
     const clap_host_thread_check_t* thread_check=nullptr;
@@ -30,9 +32,10 @@ static const clap_plugin_audio_ports_t ports{
     }
 };
 static const clap_plugin_params_t params{
-    [](const clap_plugin_t*){return uint32_t(2);},
+    [](const clap_plugin_t*){return uint32_t(3);},
     [](const clap_plugin_t*,uint32_t i,clap_param_info_t* p){
-        if(i>1)return false;
+        if(i>2)return false;
+        if(i==2){*p={};p->id=19;p->flags=32;std::strcpy(p->name,"Fault");p->min_value=0;p->max_value=1;return true;}
         if(i==1){*p={};p->id=18;p->flags=CLAP_PARAM_IS_STEPPED;std::strcpy(p->name,"Request restart");p->min_value=0;p->max_value=1;return true;}
         *p={};p->id=17;p->flags=CLAP_PARAM_IS_AUTOMATABLE;std::strcpy(p->name,"Gain");p->min_value=0;p->max_value=2;p->default_value=1;return true;
     },
@@ -43,7 +46,7 @@ static const clap_plugin_params_t params{
         auto& g=self(p);if(g.active||!g.thread_check->is_main_thread(g.host))return;
         for(uint32_t i=0;i<in->size(in);++i){
             auto* h=in->get(in,i);if(h->type==CLAP_EVENT_PARAM_VALUE&&h->size==sizeof(clap_event_param_value_t)){
-                auto* e=reinterpret_cast<const clap_event_param_value_t*>(h);if(e->param_id==17)g.gain=e->value;
+                auto* e=reinterpret_cast<const clap_event_param_value_t*>(h);if(e->param_id==17)g.gain=e->value;if(e->param_id==19)g.fault=e->value==1;
             }
         }
     }
@@ -55,6 +58,9 @@ extern "C" CLAP_EXPORT bool CLAP_ABI clap_fixture_lifecycle_thread(){return life
 extern "C" CLAP_EXPORT uint32_t CLAP_ABI clap_fixture_callback_count(){return callback_count.load();}
 extern "C" CLAP_EXPORT uint32_t CLAP_ABI clap_fixture_deinit_count(){return deinit_count.load();}
 static bool init(const clap_plugin_t* p){
+    if(const char* hang=std::getenv("HYPERDSP_TEST_CLAP_HANG_MS")){
+        int ms=std::atoi(hang);if(ms>0)std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+    }
     auto& g=self(p);g.restart_once=std::getenv("HYPERDSP_TEST_CLAP_RESTART_ONCE")!=nullptr;g.thread_check=static_cast<const clap_host_thread_check_t*>(g.host->get_extension(g.host,CLAP_EXT_THREAD_CHECK));
     if(!g.thread_check||!g.thread_check->is_main_thread(g.host)||g.thread_check->is_audio_thread(g.host))return false;
     g.host->request_callback(g.host);return true;
@@ -88,11 +94,20 @@ static clap_process_status process(const clap_plugin_t* p,const clap_process_t* 
             }
         }
         if(h->space_id==CLAP_CORE_EVENT_SPACE_ID&&h->type==CLAP_EVENT_PARAM_VALUE&&h->size==sizeof(clap_event_param_value_t)){
-            auto* e=reinterpret_cast<const clap_event_param_value_t*>(h);if(e->param_id==17){g.gain=e->value;g.host->request_callback(g.host);}
+            auto* e=reinterpret_cast<const clap_event_param_value_t*>(h);if(e->param_id==17){g.gain=e->value;g.host->request_callback(g.host);}if(e->param_id==19)g.fault=e->value==1;
             if(e->param_id==18&&e->value==1&&(!g.restart_once||!restart_sent.exchange(true)))g.host->request_restart(g.host);
         }
     }
-    for(unsigned ch=0;ch<(g.mono?1u:2u);++ch)for(unsigned i=0;i<data->frames_count;++i)data->audio_outputs[0].data32[ch][i]=g.synth?float(.05*g.gain*std::count(g.held,g.held+128,true)):float(data->audio_inputs[0].data32[ch][i]*g.gain);
+    for(unsigned ch=0;ch<(g.mono?1u:2u);++ch){
+        const bool constant=!g.synth&&((data->audio_inputs[0].constant_mask>>ch)&1);
+        if(constant)data->audio_outputs[0].constant_mask|=uint64_t(1)<<ch;
+        else data->audio_outputs[0].constant_mask&=~(uint64_t(1)<<ch);
+        for(unsigned i=0;i<data->frames_count;++i){
+            if(constant&&i){data->audio_outputs[0].data32[ch][i]=999.f;continue;}
+            data->audio_outputs[0].data32[ch][i]=g.fault?std::numeric_limits<float>::quiet_NaN():
+                g.synth?float(.05*g.gain*std::count(g.held,g.held+128,true)):float(data->audio_inputs[0].data32[ch][i]*g.gain);
+        }
+    }
     return CLAP_PROCESS_CONTINUE;
 }
 static const clap_plugin_note_ports_t notes{

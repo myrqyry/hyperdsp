@@ -18,6 +18,15 @@ public:
     float current()const noexcept{
         return left_?float(double(start_)+(double(target_)-start_)*double(total_-left_)/total_):target_;
     }
+    // Value `samples` ahead without advancing. Scalar ports are held
+    // for a control quantum; writing the quantum midpoint instead of
+    // its start removes the average half-quantum lag (staircase
+    // amplitude is unchanged, its phase error is halved).
+    float current_after(unsigned samples)const noexcept{
+        if(!left_)return target_;
+        const unsigned ahead=std::min(samples,left_);
+        return float(double(start_)+(double(target_)-start_)*double(total_-left_+ahead)/total_);
+    }
     void advance(unsigned samples)noexcept{left_-=std::min(left_,samples);}
     float next()noexcept{advance(1);return current();}
 };

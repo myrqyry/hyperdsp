@@ -52,6 +52,10 @@ struct Packet:Path {
     std::shared_ptr<Transition> transition;
 };
 struct Source {
+    // `prepare` serializes transactions; IR load/prepare runs holding
+    // only it. `control` is snapshot/commit only, so properties stay
+    // responsive during a long IR prepare. Order: prepare -> control.
+    std::mutex prepare;
     std::mutex control;
     obs_source_t* source=nullptr;
     std::string accepted_path,ir_summary,error;
@@ -73,20 +77,29 @@ void defaults(obs_data_t* s){
 }
 void apply(void* p,obs_data_t* s,bool force_reload){
     auto* f=static_cast<Source*>(p);if(!f)return;
-    std::unique_lock lock(f->control);
+    std::lock_guard prepare_lock(f->prepare);
     bool refresh=false;
     obs_audio_info ai{};if(!obs_get_audio_info(&ai))return;
     unsigned channels=get_audio_channels(ai.speakers);
     if(!channels||channels>MAX_AUDIO_CHANNELS||ai.samples_per_sec<8000||ai.samples_per_sec>192000)return;
+    // Snapshot accepted metadata, then prepare without `control`.
+    Packet accepted;std::string accepted_path,accepted_summary;
+    bool accepted_normalize=false,accepted_matrix=false;unsigned accepted_predelay=0;
+    {
+        std::lock_guard lock(f->control);
+        accepted=f->accepted;accepted_path=f->accepted_path;accepted_summary=f->ir_summary;
+        accepted_normalize=f->accepted_normalize;
+        accepted_matrix=f->accepted_matrix;accepted_predelay=f->accepted_predelay;
+    }
     try{
         std::string path=obs_data_get_string(s,"ir_path");
         const bool normalize=obs_data_get_bool(s,"normalize");
         const bool matrix=obs_data_get_bool(s,"true_stereo");
         const auto predelay=unsigned(std::clamp<long long>(obs_data_get_int(s,"predelay_ms"),0,200));
-        Packet next=f->accepted;
-        std::string summary=f->ir_summary;
-        const bool changed=force_reload||matrix!=f->accepted_matrix||predelay!=f->accepted_predelay||
-            normalize!=f->accepted_normalize||path!=f->accepted_path||next.rate!=ai.samples_per_sec||next.channels!=channels;
+        Packet next=accepted;
+        std::string summary=accepted_summary;
+        const bool changed=force_reload||matrix!=accepted_matrix||predelay!=accepted_predelay||
+            normalize!=accepted_normalize||path!=accepted_path||next.rate!=ai.samples_per_sec||next.channels!=channels;
         if(changed){
             const auto samples=unsigned(uint64_t(ai.samples_per_sec)*std::clamp<int64_t>(obs_data_get_int(s,"crossfade_ms"),0,1000)/1000);
             const auto applied=f->audio_revision.load(std::memory_order_acquire);
@@ -95,7 +108,7 @@ void apply(void* p,obs_data_t* s,bool force_reload){
             if(blend&&((next.transition&&!next.transition->complete())||applied!=next.revision))
                 throw std::runtime_error("IR transition pending; retry after it finishes or set crossfade to zero");
             next.transition.reset();
-            if(blend)next.transition=std::make_shared<Transition>(static_cast<const Path&>(f->accepted),samples);
+            if(blend)next.transition=std::make_shared<Transition>(static_cast<const Path&>(accepted),samples);
             ++next.revision;
             next.engine.reset();
             summary.clear();
@@ -117,16 +130,18 @@ void apply(void* p,obs_data_t* s,bool force_reload){
         next.gain=std::isfinite(db)?float(std::pow(10.0,std::clamp(db,-60.0,12.0)/20)):1;
         if(next.transition&&next.transition->complete())next.transition.reset();
         auto packet=std::make_unique<Packet>(next);
+        // Commit under `control`: bounded swap + handoff publication.
+        std::lock_guard lock(f->control);
         if(changed&&next.transition)watch_graph_release(next.transition);
         if(changed&&f->accepted.transition)f->accepted.transition->cancel();
         f->accepted=std::move(next);f->accepted_path=std::move(path);f->accepted_normalize=normalize;f->accepted_matrix=matrix;f->accepted_predelay=predelay;
         refresh=changed||!f->error.empty();f->error.clear();f->ir_summary=std::move(summary);
         f->handoff.publish(std::move(packet));
     }catch(const std::exception& e){
+        std::lock_guard lock(f->control);
         refresh=f->error!=e.what();f->error=e.what();
         blog(LOG_WARNING,"[HyperDSP Convolution] IR rejected; preserving last valid processor: %s",e.what());
     }
-    lock.unlock();
     if(refresh&&f->source)hyperdsp::request_properties_refresh(f->source);
 }
 void update(void* p,obs_data_t* s){apply(p,s,false);}

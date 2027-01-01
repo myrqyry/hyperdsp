@@ -11,8 +11,12 @@ class FractionalDelay {
 public:
     void prepare(unsigned rate,unsigned channels){prepare_samples(2*rate,channels);}
     void prepare_samples(unsigned max_delay,unsigned channels){
-        length_=std::max(1u,max_delay)+2;channels_=channels;data_.assign(size_t(length_)*channels_,0);pos_=history_=0;
+        // Prepared channel count is a hard bound (OBS graphs carry at
+        // most 8); writers past it are ignored, never out of bounds.
+        length_=std::max(1u,max_delay)+2;channels_=std::min(channels,8u);
+        data_.assign(size_t(length_)*channels_,0);pos_=history_=0;
     }
+    unsigned channels()const noexcept{return channels_;}
     // All writers write every channel before advancing. Hide old history
     // instead of clearing megabytes on a mode change in the audio callback.
     void clear() noexcept {pos_=history_=0;}
@@ -26,7 +30,7 @@ public:
         const float first=row[a],second=n<history_?row[b]:0;
         return first+frac*(second-first);
     }
-    void write(unsigned c,float value){data_[size_t(c)*length_+pos_]=value;}
+    void write(unsigned c,float value)noexcept{if(c<channels_&&length_)data_[size_t(c)*length_+pos_]=value;}
     void advance(){if(++pos_==length_)pos_=0;if(history_<length_-1)++history_;}
 };
 }

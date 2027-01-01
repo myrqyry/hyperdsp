@@ -79,7 +79,7 @@ class BassInstrument final:public Instrument{
     }
 public:
     BassInstrument(unsigned rate,float gain,unsigned program=0,BassSettings settings={}):overrides_(settings),gain_(gain){
-        if(rate<8000||rate>96000||!std::isfinite(gain)||gain<0||gain>1)throw std::invalid_argument("Invalid bass rate or gain");
+        if(rate<8000||rate>192000||!std::isfinite(gain)||gain<0||gain>1)throw std::invalid_argument("Invalid bass rate or gain");
         for(auto& c:channels_)c.program=program%bass_presets.size();
         voice_.prepare(rate);patch(channels_[0].program);
     }

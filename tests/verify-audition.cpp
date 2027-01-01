@@ -74,6 +74,13 @@ int main(){
     const auto drained=std::chrono::steady_clock::now()-started;
     release.join();
     ok=ok&&elapsed<std::chrono::milliseconds(250)&&drained>=std::chrono::milliseconds(400)&&!ui::ui_futures_accepting();
+    // Stop/start symmetry: a restarted module accepts retained futures again.
+    ui::start_ui_futures();
+    std::shared_future<void> ready=std::async(std::launch::async,[]{});
+    ui::retain_ui_future(ready);
+    ui::drain_ui_futures();
+    ui::start_ui_futures();
+    ok=ok&&ui::ui_futures_accepting();
     std::printf("AUDITION_CORE_PASS=%d ceiling_peak=%d file=%u/%u\n",ok,peak,file.rate,file.channels);
     return ok?0:1;
 }

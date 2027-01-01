@@ -290,10 +290,11 @@ class Lv2Engine {
         if(!scalar_ramping_)return n;
         if(!scalar_quantum_left_){
             scalar_quantum_left_=port_control_quantum;
-            for(const auto& c:layout_.controls)if(!c.cv)if(auto left=port_ramps_[c.port].remaining()){
+            for(const auto& c:layout_.controls)if(!c.cv)if(auto left=port_ramps_[c.port].remaining())
                 scalar_quantum_left_=std::min(scalar_quantum_left_,left);
-                write_port(c.port,port_ramps_[c.port].current());
-            }
+            // Hold the quantum midpoint, not its start (half-quantum lag).
+            for(const auto& c:layout_.controls)if(!c.cv&&port_ramps_[c.port].remaining())
+                write_port(c.port,port_ramps_[c.port].current_after(scalar_quantum_left_/2));
         }
         return std::min(n,scalar_quantum_left_);
     }
@@ -321,6 +322,13 @@ class Lv2Engine {
     }
     static bool valid_latency(float x){return std::isfinite(x)&&x>=0&&x<=16384&&std::floor(x)==x;}
     std::atomic<bool> failed_{false};
+    // Mid-stream latency change: audio keeps flowing at the prepared
+    // alignment (stale by the reported delta) instead of silencing
+    // the whole block and latching failure. Status can surface it;
+    // a graph rebuild re-prepares exact alignment.
+    std::atomic<bool> latency_changed_{false};
+    std::atomic<unsigned> reported_latency_{0};
+    std::atomic<uint64_t> sanitized_{0};
     void clear(){
         for(auto& v:voices_)if(v->instance){
             if(v->activated)lilv_instance_deactivate(v->instance);
@@ -495,6 +503,9 @@ public:
         latency_ready_=true;return true;
     }
     bool failed()const noexcept{return failed_.load(std::memory_order_relaxed);}
+    bool latency_changed()const noexcept{return latency_changed_.load(std::memory_order_relaxed);}
+    unsigned reported_latency()const noexcept{return reported_latency_.load(std::memory_order_relaxed);}
+    uint64_t sanitized_samples()const noexcept{return sanitized_.load(std::memory_order_relaxed);}
     void process(float*const* p,unsigned channels,unsigned frames){
         if(!p||channels!=channels_||!channels)return;
         if(failed()||(layout_.latency_port>=0&&!latency_ready_)){for(unsigned c=0;c<channels;++c)std::fill_n(p[c],frames,0.f);return;}
@@ -511,14 +522,17 @@ public:
                 lilv_instance_run(v.instance,n);
                 if(latency_known()){
                     const auto reported=v.values[unsigned(layout_.latency_port)];
-                    if(!valid_latency(reported)||unsigned(reported)!=latency_)failed_=true;
+                    if(!valid_latency(reported)||unsigned(reported)!=latency_){
+                        latency_changed_=true;
+                        if(valid_latency(reported))reported_latency_=unsigned(reported);
+                    }
                 }
                 for(unsigned c=0;c<w;++c)for(unsigned j=0;j<n;++j){
-                    float x=v.output[c][j];if(!std::isfinite(x)){failed_=true;x=0;}
+                    float x=v.output[c][j];
+                    if(!std::isfinite(x)){x=0;sanitized_.fetch_add(1,std::memory_order_relaxed);}
                     p[i*w+c][at+j]=x;
                 }
             }
-            if(failed()){for(unsigned c=0;c<channels;++c)std::fill_n(p[c],frames,0.f);return;}
             advance_scalar(n);at+=n;
         }
     }

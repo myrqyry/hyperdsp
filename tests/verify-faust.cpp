@@ -20,7 +20,8 @@ int main(){
         for(unsigned i=0;i<l.size();){unsigned count=std::min(block,unsigned(l.size())-i);float* q[]={l.data()+i,r.data()+i};f->process(q,2,count,values);i+=count;}
         double error=0;
         for(unsigned i=0;i<l.size();++i){
-            float expected=.4f*(.5f+std::min(1.f,float(i/16*16)/n));
+            const unsigned qs=i/16*16,qq=std::min(16u,n-qs);
+            float expected=.4f*(.5f+std::min(1.f,float(qs+qq/2)/n));
             if(i>=n)expected=.6f;
             error=std::max({error,double(std::abs(l[i]-expected)),double(std::abs(r[i]+.5f*expected))});
         }

@@ -19,6 +19,8 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <variant>
 #include <thread>
 #ifndef _WIN32
 #include <pthread.h>
@@ -58,6 +60,7 @@ class Service {
     std::vector<std::function<void()>> jobs_;
     std::map<std::string,std::weak_ptr<Library>> libraries_;
     std::map<void*,std::function<void()>> callbacks_;
+    std::shared_ptr<std::atomic<int>> timed_out_jobs_=std::make_shared<std::atomic<int>>(0);
     std::thread worker_;
 #ifdef HYPERDSP_CLAP_MAIN_OWNER
     std::thread::id main_owner_{};
@@ -72,8 +75,10 @@ class Service {
                 if(stop_&&jobs_.empty())return;
                 jobs.swap(jobs_);
             }
-            for(auto& job:jobs)job();
-            for(auto& [_,cb]:callbacks_)cb();
+            // A throwing job/callback must not terminate the process;
+            // packaged_task jobs already capture into their future.
+            for(auto& job:jobs){try{job();}catch(...){}}
+            for(auto& [_,cb]:callbacks_){try{cb();}catch(...){}}
         }
     }
 #endif
@@ -102,8 +107,8 @@ public:
             if(main_owner_!=std::this_thread::get_id())return false;
             jobs.swap(jobs_);
         }
-        for(auto& job:jobs)job();
-        for(auto& [_,cb]:callbacks_)cb();
+        for(auto& job:jobs){try{job();}catch(...){}}
+        for(auto& [_,cb]:callbacks_){try{cb();}catch(...){}}
         return true;
     }
 #else
@@ -112,7 +117,20 @@ public:
     bool ready()const noexcept{return true;}
 #endif
     static Service& instance(){static Service service;return service;}
-    template<class Fn> auto call(Fn fn){
+    // Bounded wait for a lifecycle job. On timeout the caller fails
+    // honestly instead of hanging graph prep, polling or unload; the job
+    // itself is never abandoned unsafely -- it retains everything it
+    // touches (callers capture shared ownership) and runs to completion
+    // when the worker reaches it, performing deferred cleanup then.
+    // A plugin that hangs forever wedges this one lifecycle worker (CLAP
+    // main-thread ownership forbids a second one), so later calls queue
+    // behind it and each times out in bounded time rather than hanging.
+    // In main-owner mode a call from the owner thread runs inline and
+    // cannot be timed out; queued calls from other threads can.
+    int timed_out_jobs()const noexcept{return timed_out_jobs_->load(std::memory_order_acquire);}
+    template<class Fn> auto call_timeout(Fn fn,std::chrono::milliseconds timeout){
+        using R=decltype(fn());
+        using Result=std::conditional_t<std::is_void_v<R>,std::monostate,R>;
 #ifdef HYPERDSP_CLAP_MAIN_OWNER
         bool owner=false;
         {
@@ -120,12 +138,34 @@ public:
             if(main_owner_==std::thread::id{})throw std::logic_error("CLAP main owner not bound");
             owner=main_owner_==std::this_thread::get_id();
         }
-        if(owner)return fn();
+        if(owner){
+            if constexpr(std::is_void_v<R>){fn();return std::optional<Result>{std::monostate{}};}
+            else return std::optional<Result>{fn()};
+        }
 #endif
-        auto task=std::make_shared<std::packaged_task<decltype(fn())()>>(std::move(fn));
+        // 0=pending, 1=finished, 2=caller timed out (job still owned).
+        auto state=std::make_shared<std::atomic<int>>(0);
+        auto task=std::make_shared<std::packaged_task<R()>>(std::move(fn));
         auto result=task->get_future();
-        {std::lock_guard lock(mutex_);jobs_.emplace_back([task]{(*task)();});}
-        cv_.notify_one();return result.get();
+        auto counter=timed_out_jobs_;
+        {std::lock_guard lock(mutex_);jobs_.emplace_back([task,state,counter]{
+            (*task)();
+            int expected=2;
+            if(state->compare_exchange_strong(expected,1,std::memory_order_acq_rel))
+                counter->fetch_sub(1,std::memory_order_acq_rel);
+            else state->store(1,std::memory_order_release);
+        });}
+        cv_.notify_one();
+        if(result.wait_for(timeout)!=std::future_status::ready){
+            int expected=0;
+            if(state->compare_exchange_strong(expected,2,std::memory_order_acq_rel)){
+                timed_out_jobs_->fetch_add(1,std::memory_order_acq_rel);
+                return std::optional<Result>{};
+            }
+            // Finished concurrently with the deadline; take the result.
+        }
+        if constexpr(std::is_void_v<R>){result.get();return std::optional<Result>{std::monostate{}};}
+        else return std::optional<Result>{result.get()};
     }
     // Service-thread only. Canonical identities prevent multiple entry.init
     // calls while other instances from the same DSO may be processing.
@@ -149,22 +189,43 @@ public:
 };
 }
 class ClapEngine {
+public:
+    struct Parameter {clap_id id;double min,max,initial;bool stepped,automatable;};
+    std::vector<Parameter> parameters;
+    // Lifecycle calls (open/snapshot/close) wait at most this long for
+    // the CLAP service worker before failing the engine.
+    static constexpr std::chrono::milliseconds default_lifecycle_timeout{10000};
+private:
+    // All plugin state lives in a shared Impl so a lifecycle job that
+    // outlives its caller's timeout keeps the plugin, host and buffers
+    // alive until it runs and cleans up -- timeout never creates a
+    // use-after-free, it only defers destruction to the service worker.
+    struct Impl:std::enable_shared_from_this<Impl> {
+        std::vector<Parameter> parameters;
     static constexpr unsigned block=256,max_params=256;
     // A symbolic audio owner may migrate between serialized calls. Avoid
     // first-use dynamic TLS allocation on the host callback.
     static_assert(std::atomic<clap_live::AudioThreadId>::is_always_lock_free);
     std::atomic<clap_live::AudioThreadId> audio_owner_{};
     struct AudioScope {
-        ClapEngine* self;
-        explicit AudioScope(ClapEngine* engine):self(engine){self->audio_owner_.store(clap_live::current_audio_thread(),std::memory_order_release);}
+        Impl* self;
+        explicit AudioScope(Impl* engine):self(engine){self->audio_owner_.store(clap_live::current_audio_thread(),std::memory_order_release);}
         ~AudioScope(){self->audio_owner_.store(clap_live::AudioThreadId{},std::memory_order_release);}
     };
     std::thread::id owner_;
     std::shared_ptr<clap_live::Library> library_;
     const clap_plugin_t* plugin_=nullptr;
-    bool active_=false,processing_=false,opened_=false;
+    bool active_=false,processing_=false;
+    std::atomic<bool> abandoned_{false},ready_{false};
     std::atomic<bool> callback_{false},failed_{false};
+    // request_restart is not a failure: CLAP latency/port layout may
+    // only change while deactivated, so the current configuration
+    // stays valid until the host rebuilds the graph. Audio continues
+    // at the prepared latency; the flag lets status report staleness.
+    std::atomic<bool> restart_requested_{false};
+    std::atomic<uint64_t> sanitized_{0};
     unsigned channels_=0,latency_=0,note_dialect_=0;
+    bool latency_known_=false;
     bool instrument_=false;
     struct NoteEvent {clap_event_note_t note{};clap_event_midi_t midi{};};
     std::array<NoteEvent,512> notes_{};
@@ -176,7 +237,7 @@ class ClapEngine {
     clap_event_note_t choke_{};
     unsigned panic_count_=0;
     int64_t time_=0;
-    static ClapEngine& self(const clap_host_t* h){return *static_cast<ClapEngine*>(h->host_data);}
+    static Impl& self(const clap_host_t* h){return *static_cast<Impl*>(h->host_data);}
     static const void* extension(const clap_host_t*,const char* id){
         static const clap_host_thread_check_t thread{
             [](const clap_host_t* h){return std::this_thread::get_id()==self(h).owner_;},
@@ -185,7 +246,7 @@ class ClapEngine {
         return id&&!std::strcmp(id,CLAP_EXT_THREAD_CHECK)?&thread:nullptr;
     }
     clap_host_t host_{CLAP_VERSION,this,"HyperDSP","HyperDSP","https://github.com/myrqyry/hyperdsp","0.1",extension,
-        [](const clap_host_t* h){self(h).failed_.store(true,std::memory_order_release);},
+        [](const clap_host_t* h){self(h).restart_requested_.store(true,std::memory_order_release);},
         [](const clap_host_t*){}, // continuous processing
         [](const clap_host_t* h){self(h).callback_.store(true,std::memory_order_release);}};
     std::array<clap_event_param_value_t,max_params> pending_{};
@@ -193,16 +254,16 @@ class ClapEngine {
     std::array<unsigned,max_params> indexes_{};
     unsigned event_count_=0;
     clap_input_events_t input_events_{this,
-        [](const clap_input_events_t* e){return static_cast<ClapEngine*>(e->ctx)->event_count_+static_cast<ClapEngine*>(e->ctx)->panic_count_+static_cast<ClapEngine*>(e->ctx)->note_count_;},
+        [](const clap_input_events_t* e){return static_cast<Impl*>(e->ctx)->event_count_+static_cast<Impl*>(e->ctx)->panic_count_+static_cast<Impl*>(e->ctx)->note_count_;},
         [](const clap_input_events_t* e,uint32_t i)->const clap_event_header_t*{
-            auto& s=*static_cast<ClapEngine*>(e->ctx);if(i<s.event_count_)return &s.pending_[s.indexes_[i]].header;
+            auto& s=*static_cast<Impl*>(e->ctx);if(i<s.event_count_)return &s.pending_[s.indexes_[i]].header;
             i-=s.event_count_;
             if(i<s.panic_count_)return s.raw_midi()?&s.panic_midi_[i].header:&s.choke_.header;
             i-=s.panic_count_;if(i>=s.note_count_)return nullptr;
             return s.note_dialect_==CLAP_NOTE_DIALECT_CLAP?&s.notes_[i].note.header:&s.notes_[i].midi.header;
         }};
     clap_output_events_t output_events_{nullptr,[](const clap_output_events_t*,const clap_event_header_t* e){return e&&e->size>=sizeof(clap_event_header_t);}};
-    std::array<std::array<float,block>,8> output_{};
+    std::array<std::array<float,block>,8> output_{},input_{};
     void callbacks(){
         if(callback_.exchange(false,std::memory_order_acq_rel)){
             if(plugin_&&plugin_->on_main_thread)plugin_->on_main_thread(plugin_);
@@ -223,19 +284,11 @@ class ClapEngine {
             if(active_)plugin_->deactivate(plugin_);
             plugin_->destroy(plugin_);plugin_=nullptr;
         }
+        active_=processing_=false;ready_.store(false,std::memory_order_release);
         library_.reset();
     }
-public:
-    struct Parameter {clap_id id;double min,max,initial;bool stepped,automatable;};
-    std::vector<Parameter> parameters;
-    ClapEngine()=default;
-    ClapEngine(const ClapEngine&)=delete;
-    ClapEngine& operator=(const ClapEngine&)=delete;
-    ~ClapEngine(){if(opened_)clap_live::Service::instance().call([this]{close();});}
-    bool open(const std::string& file,const std::string& id,unsigned rate,unsigned channels,bool instrument=false,const ClapState& state={},bool rawMidi=false){
-        if((state&&state->size()>clap_state_limit)||opened_||!platform::absolute_library_path(file)||id.empty()||rate<8000||rate>192000||channels<1||channels>8||!clap_live::Service::instance().ready())return false;
-        opened_=true;channels_=channels;instrument_=instrument;
-        return clap_live::Service::instance().call([&,this]{
+        bool open_body(const std::string& file,const std::string& id,unsigned rate,unsigned channels,bool instrument,const ClapState& state,bool rawMidi){
+            channels_=channels;instrument_=instrument;
             owner_=std::this_thread::get_id();
             library_=clap_live::Service::instance().library(file);
             if(!library_)return false;
@@ -297,18 +350,17 @@ public:
             auto* latency=static_cast<const clap_plugin_latency_t*>(plugin_->get_extension(plugin_,CLAP_EXT_LATENCY));
             if(latency&&!latency->get)return false;
             latency_=latency?latency->get(plugin_):0;
+            latency_known_=latency!=nullptr;
             if(latency_>16384||(instrument_&&latency_!=0))return false;
             {AudioScope scope(this);processing_=plugin_->start_processing(plugin_);}
             if(!processing_||!drain_callbacks())return false;
-            clap_live::Service::instance().watch(this,[this]{callbacks();});
+            clap_live::Service::instance().watch(this,[weak=weak_from_this()]{
+                if(auto self=weak.lock())self->callbacks();
+            });
+            ready_.store(true,std::memory_order_release);
             return true;
-        });
-    }
-    // Only call on an unpublished, exclusively owned instance. No audio
-    // callback may be running while this synchronous lifecycle job executes.
-    ClapState snapshot(){
-        if(!plugin_||failed())return {};
-        return clap_live::Service::instance().call([this]()->ClapState{
+        }
+        ClapState snapshot_body(){
             auto* ext=static_cast<const clap_plugin_state_t*>(plugin_->get_extension(plugin_,CLAP_EXT_STATE));
             if(!ext||!ext->save)return {};
             struct Writer{std::string bytes;bool error=false;} writer;
@@ -321,11 +373,15 @@ public:
             }};
             if(!ext->save(plugin_,&stream)||writer.error||!drain_callbacks())return {};
             return std::move(writer.bytes);
-        });
-    }
+        }
     unsigned latency()const{return latency_;}
+    // Without CLAP_EXT_LATENCY the plugin may still delay audio;
+    // latency() is then a placeholder zero, not a known zero.
+    bool latency_known()const{return latency_known_;}
     unsigned channels()const{return channels_;}
     bool failed()const{return failed_.load(std::memory_order_acquire);}
+    bool restart_requested()const{return restart_requested_.load(std::memory_order_acquire);}
+    uint64_t sanitized_samples()const{return sanitized_.load(std::memory_order_relaxed);}
     int find(std::string_view key)const{
         if(!key.starts_with("param_"))return -1;
         auto id=key.substr(6);
@@ -383,10 +439,23 @@ public:
         auto silence=[&]{for(unsigned c=0;c<channels;++c)std::fill_n(audio[c],frames,0.f);};
         if(failed_.load(std::memory_order_acquire)){silence();return;}
         std::array<float*,8> in{},out{};
-        for(unsigned c=0;c<channels;++c){in[c]=audio[c];out[c]=output_[c].data();std::fill_n(out[c],frames,0.f);}
+        uint64_t constant_mask=0;
+        for(unsigned c=0;c<channels;++c){
+            in[c]=input_[c].data();out[c]=output_[c].data();std::fill_n(out[c],frames,0.f);
+            // Sanitize into scratch: a non-finite input sample must not
+            // poison plugin state, and constant channels are declared
+            // so the plugin may use the constant_mask fast path.
+            bool constant=true;
+            for(unsigned i=0;i<frames;++i){
+                const float x=audio[c][i];
+                in[c][i]=std::isfinite(x)?x:0.f;
+                if(in[c][i]!=in[c][0])constant=false;
+            }
+            if(constant)constant_mask|=uint64_t(1)<<c;
+        }
         event_count_=0;
         for(unsigned i=0;i<parameters.size();++i)if(dirty_[i]){indexes_[event_count_++]=i;dirty_[i]=false;}
-        clap_audio_buffer_t ib{in.data(),nullptr,channels,0,0},ob{out.data(),nullptr,channels,0,0};
+        clap_audio_buffer_t ib{in.data(),nullptr,channels,0,constant_mask},ob{out.data(),nullptr,channels,0,0};
         clap_process_t data{time_,frames,nullptr,instrument_?nullptr:&ib,&ob,instrument_?0u:1u,1,&input_events_,&output_events_};
         clap_process_status status;
         {AudioScope scope(this);status=plugin_->process(plugin_,&data);}
@@ -402,11 +471,83 @@ public:
         if(status<CLAP_PROCESS_CONTINUE||status>CLAP_PROCESS_SLEEP||failed_.load(std::memory_order_acquire)){
             failed_.store(true,std::memory_order_release);silence();return;
         }
-        for(unsigned c=0;c<channels;++c)for(unsigned i=0;i<frames;++i){
-            if(!std::isfinite(out[c][i])){failed_.store(true,std::memory_order_release);silence();return;}
-            audio[c][i]=out[c][i];
+        for(unsigned c=0;c<channels;++c){
+            // Honor output constant_mask: only sample 0 is valid, the
+            // rest of the plane may hold stale data.
+            const bool constant=(ob.constant_mask>>c)&1;
+            for(unsigned i=0;i<frames;++i){
+                float x=constant?out[c][0]:out[c][i];
+                // One non-finite sample silences only itself; the
+                // engine recovers on the next finite sample instead of
+                // failing permanently.
+                if(!std::isfinite(x)){x=0.f;sanitized_.fetch_add(1,std::memory_order_relaxed);}
+                audio[c][i]=x;
+            }
         }
     }
+    };
+    std::shared_ptr<Impl> impl_=std::make_shared<Impl>();
+    bool opened_=false;
+    std::chrono::milliseconds timeout_=default_lifecycle_timeout;
+public:
+    ClapEngine()=default;
+    ClapEngine(const ClapEngine&)=delete;
+    ClapEngine& operator=(const ClapEngine&)=delete;
+    ~ClapEngine(){
+        if(!opened_)return;
+        // Mark abandoned first: a still-queued/running open job closes
+        // the plugin itself when it finishes. The close job retains the
+        // Impl, so a timeout here defers destruction, never dangles it.
+        impl_->abandoned_.store(true,std::memory_order_release);
+        auto impl=impl_;
+        clap_live::Service::instance().call_timeout([impl]{impl->close();},timeout_);
+    }
+    bool open(const std::string& file,const std::string& id,unsigned rate,unsigned channels,bool instrument=false,const ClapState& state={},bool rawMidi=false,
+              std::chrono::milliseconds timeout=default_lifecycle_timeout){
+        if((state&&state->size()>clap_state_limit)||opened_||!platform::absolute_library_path(file)||id.empty()||rate<8000||rate>192000||channels<1||channels>8||!clap_live::Service::instance().ready())return false;
+        opened_=true;timeout_=timeout;
+        auto impl=impl_;
+        // The job owns copies of every argument plus the Impl, so the
+        // caller may time out and destroy this engine safely.
+        auto result=clap_live::Service::instance().call_timeout(
+            [impl,file,id,rate,channels,instrument,state,rawMidi]{
+                bool ok=impl->open_body(file,id,rate,channels,instrument,state,rawMidi);
+                if(impl->abandoned_.load(std::memory_order_acquire)){impl->close();return false;}
+                return ok;
+            },timeout_);
+        if(!result||!*result){
+            impl_->failed_.store(true,std::memory_order_release);
+            return false;
+        }
+        parameters=impl_->parameters;
+        return true;
+    }
+    // Only call on an unpublished, exclusively owned instance. No audio
+    // callback may be running while this synchronous lifecycle job executes.
+    ClapState snapshot(){
+        if(!impl_->ready_.load(std::memory_order_acquire)||failed())return {};
+        auto impl=impl_;
+        auto result=clap_live::Service::instance().call_timeout(
+            [impl]{return impl->snapshot_body();},timeout_);
+        if(!result){
+            impl_->failed_.store(true,std::memory_order_release);
+            return {};
+        }
+        return *result;
+    }
+    unsigned latency()const{return impl_->latency();}
+    bool latency_known()const{return impl_->latency_known();}
+    unsigned channels()const{return impl_->channels();}
+    bool failed()const{return impl_->failed();}
+    bool restart_requested()const{return impl_->restart_requested();}
+    uint64_t sanitized_samples()const{return impl_->sanitized_samples();}
+    int find(std::string_view key)const{return impl_->find(key);}
+    bool valid(unsigned index,double value,bool macro=false)const{return impl_->valid(index,value,macro);}
+    void set(unsigned index,double value){impl_->set(index,value);}
+    bool raw_midi()const{return impl_->raw_midi();}
+    bool note(unsigned status,unsigned key,unsigned velocity){return impl_->note(status,key,velocity);}
+    void panic(){impl_->panic();}
+    void process(float*const* audio,unsigned channels,unsigned frames){impl_->process(audio,channels,frames);}
 };
 }
 #endif

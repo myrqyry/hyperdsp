@@ -96,11 +96,11 @@ int main(int argc,char** argv){
     auto stopped=measure();
     calldata_t data{};calldata_init(&data);
     bool reported=proc_handler_call(obs_source_get_proc_handler(filter),"hyperdsp_graph_status_v1",&data)&&
-        std::string(calldata_string(&data,"last_error")).find("CLAP processing stopped")!=std::string::npos;
+        std::string(calldata_string(&data,"last_error")).find("requested restart")!=std::string::npos;
     calldata_free(&data);
     obs_data_set_string(settings,"graph_json",graph(id,.5).c_str());obs_source_update(filter,settings);
     auto recovered=measure();
-    ok=ok&&stopped[0]<.0001&&reported&&std::abs(recovered[0]-.141421)<.003;
+    ok=ok&&std::abs(stopped[0]-.282843)<.003&&reported&&std::abs(recovered[0]-.141421)<.003; // restart is graceful, not silence
     // Same-JSON preset recall must recreate a faulted plugin. The fixture
     // requests one restart across both instances, then processes normally.
     setenv("HYPERDSP_TEST_CLAP_RESTART_ONCE","1",1);
@@ -115,7 +115,7 @@ int main(int argc,char** argv){
     bool recalled=proc_handler_call(obs_source_get_proc_handler(filter),"mqr_source_action_v1",&recall)&&calldata_bool(&recall,"accepted");
     calldata_free(&recall);
     auto afterRecall=measure();unsetenv("HYPERDSP_TEST_CLAP_RESTART_ONCE");
-    bool recoveryOk=saved&&recalled&&faulted[0]<.0001&&std::abs(afterRecall[0]-.282843)<.003;
+    bool recoveryOk=saved&&recalled&&std::abs(faulted[0]-.282843)<.003&&std::abs(afterRecall[0]-.282843)<.003;
     std::printf("CLAP_SAME_PRESET_RECOVERY fault=%g recovered=%g pass=%d\n",faulted[0],afterRecall[0],recoveryOk);
     ok=ok&&recoveryOk;
     // Fixture state format is its native double, streamed byte by byte.

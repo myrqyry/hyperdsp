@@ -54,19 +54,40 @@ PadLoopPlan pad_find_loop(const std::vector<std::vector<float>>& pcm,unsigned ra
     const auto first=exactPeriod?n:n-rate/100;
     const auto result=dspark::LoopFinder<float>().find(audio,{0,0},{first,n},first,n,s);
     if(!result)return {};
-    return {rate,n,result.end,result.crossfadeLength,result.seamCost};
+    PadLoopPlan plan{rate,n,result.end,result.crossfadeLength,0,result.seamCost};
+    plan.period=exactPeriod?exactPeriod:result.end;
+    return plan;
 }
 std::vector<std::vector<float>> pad_render_loop(const std::vector<std::vector<float>>& pcm,const PadLoopPlan& p,size_t budget){
     if(!p.valid()||!geometry(pcm,p.rate)||p.sourceFrames!=std::int64_t(pcm.front().size())||
        p.fade>512||p.end<p.sourceFrames-p.rate/100||size_t(p.frames())>budget/(pcm.size()*sizeof(float)))
         throw std::invalid_argument("Invalid or over-budget loop preparation");
+    const std::int64_t rendered=p.end-p.fade;
     const float* src[2]{};float* dst[2]{};
-    std::vector<std::vector<float>> out(pcm.size(),std::vector<float>(size_t(p.frames())));
+    std::vector<std::vector<float>> out(pcm.size(),std::vector<float>(size_t(rendered)));
     for(size_t c=0;c<pcm.size();++c){src[c]=pcm[c].data();dst[c]=out[c].data();}
     using Finder=dspark::LoopFinder<float>;
     Finder::Result result{Finder::Status::Success,0,p.end,int(p.fade),p.cost};
-    const auto status=Finder::renderLoop({src,int(pcm.size()),int(p.sourceFrames)},result,{dst,int(pcm.size()),int(p.frames())});
+    const auto status=Finder::renderLoop({src,int(pcm.size()),int(p.sourceFrames)},result,{dst,int(pcm.size()),int(rendered)});
     if(status!=Finder::Status::Success)throw std::runtime_error("Loop render failed");
-    return out;
+    if(p.period==rendered)return out;
+    // Free seam: resample the crossfaded loop from end-fade back to
+    // the full period `end` (<=~1% at these lengths) so repeats stay
+    // on the region's tempo instead of drifting by the fade length.
+    // Periodic Catmull-Rom keeps the seam continuous by construction.
+    std::vector<std::vector<float>> resampled(pcm.size(),std::vector<float>(size_t(p.period)));
+    const double step=double(rendered)/double(p.period);
+    for(size_t c=0;c<pcm.size();++c){
+        const auto& src=out[c];auto& dst=resampled[c];
+        for(int64_t i=0;i<p.period;++i){
+            const double pos=i*step;
+            const int64_t base=int64_t(pos);
+            const double frac=pos-double(base);
+            auto at=[&](int64_t k){return double(src[size_t(((k%rendered)+rendered)%rendered)]);};
+            const double p0=at(base-1),p1=at(base),p2=at(base+1),p3=at(base+2);
+            dst[size_t(i)]=float(p1+.5*frac*(p2-p0+frac*(2*p0-5*p1+4*p2-p3+frac*(3*(p1-p2)+p3-p0))));
+        }
+    }
+    return resampled;
 }
 }

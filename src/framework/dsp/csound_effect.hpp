@@ -158,7 +158,7 @@ public:
             // A callback arriving halfway through ksmps cannot rewrite
             // the already buffered quantum's continuous settings.
             if(!position_)for(unsigned j=0;j<controls_.size();++j)
-                held_[j]=ramps_[j].current();
+                held_[j]=ramps_[j].current_after(block_/2); // ksmps midpoint
             const unsigned n=std::min(block_-position_,frames-offset);
             for(unsigned i=0;i<n;++i)for(unsigned c=0;c<channels;++c){
                 auto index=(position_+i)*channels+c;

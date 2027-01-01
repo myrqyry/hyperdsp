@@ -51,6 +51,9 @@ struct LadspaEngine {
         base_values[port]=value;
         for(auto& v:voices)v->values[port]=value;
     }
+    void write_voice_control(unsigned port,float value){
+        for(auto& v:voices)v->values[port]=value;
+    }
     void set_control(const Control& c,float value){
         if(!process_started||c.integer||c.toggle){
             port_ramps[c.port].reset(value);write_control(c.port,value);
@@ -58,16 +61,25 @@ struct LadspaEngine {
             auto& ramp=port_ramps[c.port];
             if(ramp.set(value,std::max(1u,rate/100))){
                 port_ramping=true;port_quantum_left=0;
-            }else write_control(c.port,ramp.remaining()?base_values[c.port]:value);
+            }else if(!ramp.remaining())write_control(c.port,value);
+            // Same-target re-set while ramping: leave the quantum
+            // midpoint in the voice; overwriting it with the stale
+            // base would fight the ramp (and any routed modulation).
         }
     }
     unsigned port_segment(unsigned n){
         if(!port_ramping)return n;
         if(!port_quantum_left){
             port_quantum_left=port_control_quantum;
-            for(const auto& c:controls)if(auto left=port_ramps[c.port].remaining()){
+            for(const auto& c:controls)if(auto left=port_ramps[c.port].remaining())
                 port_quantum_left=std::min(port_quantum_left,left);
-                write_control(c.port,port_ramps[c.port].current());
+            for(const auto& c:controls)if(port_ramps[c.port].remaining()){
+                // Base tracks the ramp start (modulation adds to it);
+                // the voice holds the quantum midpoint. A modulated
+                // port is overwritten by the route sum below, which
+                // starts from this same base, so ramp and route agree.
+                base_values[c.port]=port_ramps[c.port].current();
+                write_voice_control(c.port,port_ramps[c.port].current_after(port_quantum_left/2));
             }
         }
         return std::min(n,port_quantum_left);
@@ -143,7 +155,10 @@ struct LadspaEngine {
             for(unsigned j=0;j<n;++j){
                 auto mix=modulation.next();
                 if(any_route){
-                    for(unsigned c=0;c<channels;++c)detector_input[c]=audio[c][off+j];
+                    for(unsigned c=0;c<channels;++c){
+                        const float x=audio[c][off+j];
+                        detector_input[c]=std::isfinite(x)?x:0.f;
+                    }
                     const auto frame=matrix.next(detector_input.data(),channels);
                     for(unsigned slot=0;slot<route_count;++slot)
                         if(frame.entries[slot].destination>=2)port_sums[slot]+=frame.entries[slot].value;
@@ -161,19 +176,33 @@ struct LadspaEngine {
                 float sum=port_sums[slot];
                 for(unsigned k=slot+1;k<route_count;++k)
                     if(routes[k].source&&routes[k].port==r.port)sum+=port_sums[k];
-                const float value=std::clamp(base_values[r.port]+sum/float(n),r.min,r.max);
+                // Route sum rides on the live ramp value, not a stale
+                // pre-ramp base.
+                const float base=port_ramps[r.port].remaining()?port_ramps[r.port].current_after(port_quantum_left/2):base_values[r.port];
+                const float value=std::clamp(base+sum/float(n),r.min,r.max);
                 for(auto& v:voices)v->values[r.port]=value;
             }
             for(unsigned i=0;i<voices.size();++i){
                 auto& v=*voices[i];
                 for(unsigned c=0;c<in.size();++c){
                     auto* samples=audio[i*in.size()+c]+off;
-                    for(unsigned j=0;j<n;++j)v.input[c][j]=mix_frames[j].input(samples[j]);
+                    // Standalone NaN sanitize: non-finite input never
+                    // reaches the plugin, non-finite output silences
+                    // only itself and the engine recovers next sample.
+                    for(unsigned j=0;j<n;++j){
+                        const float x=std::isfinite(samples[j])?samples[j]:0.f;
+                        v.input[c][j]=mix_frames[j].input(x);
+                    }
                 }
                 descriptor->run(v.handle,n);
                 for(unsigned c=0;c<out.size();++c){
                     auto* samples=audio[i*in.size()+c]+off;
-                    for(unsigned j=0;j<n;++j)samples[j]=mix_frames[j].output(samples[j],mix_frames[j].input(samples[j]),v.scratch[c][j]);
+                    for(unsigned j=0;j<n;++j){
+                        const float dry=std::isfinite(samples[j])?samples[j]:0.f;
+                        const float wet=std::isfinite(v.scratch[c][j])?v.scratch[c][j]:0.f;
+                        const float y=mix_frames[j].output(dry,mix_frames[j].input(dry),wet);
+                        samples[j]=std::isfinite(y)?y:0.f;
+                    }
                 }
             }
             advance_ports(n);off+=n;

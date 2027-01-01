@@ -2,11 +2,83 @@
 """Discover trusted CLAP descriptors in isolated native probe processes."""
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
+
+MAX_OUTPUT = 2 * 1024 * 1024
+MAX_PLUGINS = 20000
+
+
+def text(value, limit=4096):
+    return isinstance(value, str) and 0 < len(value) <= limit and not any(c in value for c in "\0\t\r\n")
+
+
+def finite_number(value):
+    if type(value) not in (int, float):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def probe(program, *args):
+    # Bounded probe: cap stdout/stderr, stop timed-out probes, then
+    # validate JSON instead of copying it barely checked.
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        p = subprocess.Popen([str(program), *map(str, args)], stdout=out, stderr=err,
+                             cwd=tempfile.gettempdir())
+        deadline = time.monotonic() + 5
+        try:
+            while p.poll() is None:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("probe timeout")
+                if max(os.fstat(out.fileno()).st_size, os.fstat(err.fileno()).st_size) > MAX_OUTPUT:
+                    raise ValueError("probe output limit")
+                time.sleep(.01)
+        finally:
+            if p.poll() is None:
+                try:
+                    p.kill()
+                except ProcessLookupError:
+                    pass
+                p.wait()
+        if p.returncode:
+            raise ValueError(f"probe exit {p.returncode}")
+        out.seek(0)
+        raw = out.read(MAX_OUTPUT + 1)
+        if len(raw) > MAX_OUTPUT:
+            raise ValueError("probe output limit")
+        result = json.loads(raw)
+        if not isinstance(result, dict):
+            raise ValueError("invalid probe result")
+        return result
+
+
+def valid_parameters(params):
+    if not isinstance(params, list) or len(params) > 4096:
+        return False
+    seen = set()
+    for p in params:
+        if not isinstance(p, dict):
+            return False
+        pid, flags = p.get("id"), p.get("flags")
+        if type(pid) is not int or not 0 <= pid < 0xFFFFFFFF or pid in seen:
+            return False
+        if type(flags) is not int or not 0 <= flags <= 0xFFFFFFFF:
+            return False
+        if not text(p.get("name"), 1024) or not isinstance(p.get("module", ""), str) or len(p.get("module", "")) > 1024:
+            return False
+        values = [p.get(k) for k in ("min", "default", "max")]
+        if any(not finite_number(v) for v in values) or not values[0] <= values[1] <= values[2]:
+            return False
+        seen.add(pid)
+    return True
 
 
 def default_roots():
@@ -80,8 +152,8 @@ def main():
     parser.add_argument("--inspect", action="store_true", help="Inspect effect layouts and parameters in separate processes")
     parser.add_argument("paths", type=Path, nargs="*")
     args = parser.parse_args()
-    probe = args.probe.resolve()
-    if not probe.is_file():
+    probe_path = args.probe.resolve()
+    if not probe_path.is_file():
         parser.error("Build hyperdsp-clap-probe or pass --probe")
     roots = args.paths or default_roots()
     if args.paths and any(not p.exists() for p in roots):
@@ -95,57 +167,54 @@ def main():
     plugins, failed, completed = [], [], 0
     for path in paths:
         try:
-            result = subprocess.run([str(probe), "list", str(path)], capture_output=True,
-                                    text=True, encoding="utf-8", errors="replace", timeout=5,
-                                    cwd=tempfile.gettempdir())
-        except OSError as exc:
-            print(f"Could not launch CLAP probe: {exc}; catalog unchanged", file=sys.stderr)
-            return 1
-        except subprocess.TimeoutExpired:
-            failed.append({"path": path.as_posix(), "reason": "timeout"})
-            continue
-        if result.returncode:
-            failed.append({"path": path.as_posix(), "reason": f"probe exit {result.returncode}"})
-            continue
-        try:
-            entries = json.loads(result.stdout)["plugins"]
+            entries = probe(probe_path, "list", path)["plugins"]
             if not isinstance(entries, list) or len(entries) > 4096:
                 raise ValueError("invalid descriptor list")
             ids = set()
             for entry in entries:
-                if not isinstance(entry, dict) or any(not isinstance(entry.get(k), str) for k in ("id", "name", "vendor")) or not entry["id"] or not entry["name"] or entry["id"] in ids:
+                if not isinstance(entry, dict) or not text(entry.get("id")) or not text(entry.get("name")) or not isinstance(entry.get("vendor"), str) or len(entry["vendor"]) > 4096 or entry["id"] in ids:
                     raise ValueError("invalid descriptor")
                 ids.add(entry["id"])
+        except OSError as exc:
+            print(f"Could not launch CLAP probe: {exc}; catalog unchanged", file=sys.stderr)
+            return 1
+        except TimeoutError:
+            failed.append({"path": path.as_posix(), "reason": "timeout"})
+            continue
         except (ValueError, KeyError, TypeError):
             failed.append({"path": path.as_posix(), "reason": "invalid probe output"})
             continue
         completed += 1
+        if len(plugins) + len(entries) > MAX_PLUGINS:
+            print("CLAP catalog descriptor limit exceeded; catalog unchanged", file=sys.stderr)
+            return 1
         plugins.extend(dict(path=path.as_posix(), id=e["id"], name=e["name"], vendor=e["vendor"]) for e in entries)
     if args.inspect:
         for entry in plugins:
             entry["inspected"] = False
             try:
-                detail = subprocess.run([str(probe), "inspect", entry["path"], entry["id"]],
-                                        capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                        timeout=5, cwd=tempfile.gettempdir())
+                info = probe(probe_path, "inspect", entry["path"], entry["id"])
             except OSError as exc:
                 print(f"Could not launch CLAP inspection: {exc}; catalog unchanged", file=sys.stderr)
                 return 1
-            except subprocess.TimeoutExpired:
+            except TimeoutError:
                 entry["inspection_error"] = "timeout"
                 continue
-            if detail.returncode:
-                entry["inspection_error"] = f"probe exit {detail.returncode}"
-                continue
             try:
-                info = json.loads(detail.stdout)
+                if type(info.get("effect_layout_supported")) is not bool or type(info.get("instrument_layout_supported", False)) is not bool:
+                    raise ValueError("invalid layout flags")
                 if not info["effect_layout_supported"] and not info.get("instrument_layout_supported", False):
                     entry["inspection_error"] = "not a matching audio effect or instrument"
                     continue
+                outputs = info.get("outputs")
+                if not isinstance(outputs, list) or len(outputs) != 1 or type(outputs[0]) is not int or not 1 <= outputs[0] <= 8:
+                    raise ValueError("invalid output layout")
+                if not valid_parameters(info.get("parameters")):
+                    raise ValueError("invalid parameters")
                 params = [p for p in info["parameters"] if not p["flags"] & 12] # hidden or readonly
                 if len(params) > 256 and not info.get("instrument_layout_supported", False):
                     raise ValueError("too many writable parameters")
-                entry.update(inspected=True, channels=info["outputs"][0], parameters=params[:256], instrument=bool(info.get("instrument_layout_supported", False)))
+                entry.update(inspected=True, channels=outputs[0], parameters=params[:256], instrument=bool(info.get("instrument_layout_supported", False)))
             except (ValueError, KeyError, TypeError, IndexError):
                 entry["inspection_error"] = "invalid inspection output"
     failed.extend({"path": p.as_posix(), "reason": "macOS bundle loading not supported by this probe"} for p in unsupported)
@@ -158,7 +227,11 @@ def main():
     try:
         with tempfile.NamedTemporaryFile(mode="w", dir=args.output.parent, delete=False, encoding="utf-8") as handle:
             temp = Path(handle.name)
-            json.dump(dict(schema=1, plugins=plugins, failed=failed), handle, ensure_ascii=True)
+            payload = json.dumps(dict(schema=1, plugins=plugins, failed=failed), ensure_ascii=True, allow_nan=False)
+            if len(payload) > 16 * 1024 * 1024:
+                print("CLAP catalog size limit exceeded; catalog unchanged", file=sys.stderr)
+                return 1
+            handle.write(payload)
         os.replace(temp, args.output)
     finally:
         if temp is not None:

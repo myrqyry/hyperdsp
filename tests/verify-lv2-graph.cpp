@@ -1,6 +1,7 @@
 #include "framework/dsp/graph_preview.hpp"
 #include "framework/dsp/graph_audition.hpp"
 #include <cstdio>
+#include <algorithm>
 using namespace hyperdsp;
 int main(int argc,char** argv){
     if(argc!=2)return 2;
@@ -53,7 +54,7 @@ int main(int argc,char** argv){
     ok=ok&&!graph->latency_known()&&std::abs(l-.2)<1e-6;
     ok=ok&&graph->set_controls({{"level",.75}},error);
     l=.4f;r=-.16f;graph->process(p,2,1);
-    ok=ok&&std::abs(l-.2)<1e-6;
+    ok=ok&&std::abs(l-.4*(.5+8./480))<1e-6; // quantum midpoint, no half-quantum lag
     for(unsigned i=0;i<480;++i){l=.4f;r=-.16f;graph->process(p,2,1);}
     ok=ok&&std::abs(l-.6)<1e-6&&measure(.5);
     auto cvSpec=s;cvSpec.controls={{"voltage","CV",.25,{{0,"cv",-1,1}}}};
@@ -79,7 +80,11 @@ int main(int argc,char** argv){
     for(size_t i=0;i<audition.wet.size();++i)if(std::abs(audition.wet[i]-.5f*audition.dry[i])>1e-7)ok=false;
     ok=ok&&!preview_graph(json,48000,2,1000,-12).ok&&!audition_graph(json,48000,2,AuditionSignal::Sine,1000,-12,{}).ok;
     auto fault=raw("fault",1);
-    ok=ok&&!preview_graph(fault,48000,2,1000,-12,allowed).ok&&!audition_graph(fault,48000,2,AuditionSignal::Sine,1000,-12,{},allowed).ok;
+    // Sanitized silence, not a latched failure: preview/audition
+    // complete with silent wet output.
+    auto faultAudition=audition_graph(fault,48000,2,AuditionSignal::Sine,1000,-12,{},allowed);
+    ok=ok&&preview_graph(fault,48000,2,1000,-12,allowed).ok&&faultAudition.ok&&
+        std::all_of(faultAudition.wet.begin(),faultAudition.wet.end(),[](float v){return v==0;});
     auto* doc=json_loads(json.c_str(),0,nullptr);
     auto* node=json_array_get(json_object_get(doc,"nodes"),0);
     json_object_set_new(node,"lv2_state",json_string(encode_clap_state(*captured).c_str()));
@@ -117,9 +122,27 @@ int main(int argc,char** argv){
     if(!dynamic)return 7;
     ok=ok&&dynamic->latency_known()&&dynamic->latency()==17&&dynamic->set_controls({{"drift",1}},error);
     dl.fill(.4f);dr.fill(.2f);dynamic->process(dp,2,317);
-    ok=ok&&dynamic->external_failed();
-    for(unsigned j=0;j<dl.size();++j)ok=ok&&dl[j]==0&&dr[j]==0;
-    std::printf("LV2_LATENCY_PASS=%d delay=%u fault=%d\n",ok,delayed->latency(),dynamic->external_failed());
+    // Mid-stream latency change: block is not silenced, engine is
+    // degraded (stale alignment), not failed.
+    ok=ok&&!dynamic->external_failed()&&dynamic->external_latency_degraded();
+    bool audible=false;for(unsigned j=0;j<dl.size();++j)audible|=dl[j]!=0||dr[j]!=0;
+    ok=ok&&audible;
+    std::printf("LV2_LATENCY_PASS=%d delay=%u degraded=%d failed=%d audible=%d error=%s\n",ok,delayed->latency(),dynamic->external_latency_degraded(),dynamic->external_failed(),audible,error.c_str());
+    // Total graph latency cap: 8x16384 is exactly at the cap, 9 exceeds it.
+    {
+        auto chain=[&](unsigned nodes){
+            GraphSpec spec;spec.output=int(nodes)-1;
+            for(unsigned i=0;i<nodes;++i)
+                spec.nodes.push_back({delayId,{{"delay",16384}},{{i?int(i)-1:-1,1}}});
+            return PreparedGraph::prepare(spec,48000,2,error,allowed);
+        };
+        auto atCap=chain(8);
+        bool cap_ok=atCap&&atCap->latency()==131072;
+        auto overCap=chain(9);
+        cap_ok&=!overCap&&error.find("cap")!=std::string::npos;
+        std::printf("GRAPH_LATENCY_CAP_PASS=%d error=%s\n",cap_ok,error.c_str());
+        ok=ok&&cap_ok;
+    }
     {
         GraphSpec live_before{{{id,{{"gain",.5}},{{-1,1}}}},0};
         auto live_graph=PreparedGraph::prepare(live_before,48000,2,error,allowed);

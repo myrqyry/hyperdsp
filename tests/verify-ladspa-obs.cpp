@@ -174,7 +174,7 @@ int main(int argc,char**argv) {
     obs_source_remove_audio_capture_callback(source,RampCapture::receive,&ramp);
     double ramp_error=0;
     for(unsigned i=0;i<ramp.count;++i){
-        const float gain=.5f+.5f*std::min(1.f,float(i/16*16)/480);
+        const float gain=.5f+.5f*std::min(1.f,float(i/16*16+8)/480);
         ramp_error=std::max({ramp_error,double(std::abs(ramp.l[i]-.4f*gain)),double(std::abs(ramp.r[i]-.16f*gain))});
     }
     const bool ramp_ok=ramp.count==ramp.l.size()&&ramp_error<1e-5;

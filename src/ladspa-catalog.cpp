@@ -9,6 +9,11 @@ namespace hyperdsp {
 enum class ScanFormat {ladspa,clap,lv2};
 namespace {
 std::mutex mutex;
+// Serializes start_scan against stop() so the monitor jthread is
+// never created, joined, or observed joinable concurrently (the
+// stop/start race: a scan could run with no monitor, or stop could
+// join a monitor a concurrent start had just created).
+std::mutex lifecycle_mutex;
 std::condition_variable cv;
 platform::ScanProcess child;
 std::string state="Ready to scan trusted installed effects.";
@@ -26,6 +31,7 @@ void watch(obs_source_t* source){
 }
 void monitor_scans(std::stop_token stop){
     using namespace std::chrono_literals;
+    try{
     std::unique_lock lock(mutex);
     while(!stop.stop_requested()){
         cv.wait_for(lock,100ms,[&]{return stop.stop_requested()||running;});
@@ -48,10 +54,17 @@ void monitor_scans(std::stop_token stop){
         }
         lock.lock();
     }
+    }catch(...){
+        // Top-level guard: a throwing poll/notify must not terminate
+        // OBS. Mark the scan finished so a later start can retry.
+        std::lock_guard lock(mutex);
+        if(running){running=false;++revision;state="Scan monitor failed. Previous catalog preserved if available; see OBS log.";}
+    }
 }
 }
 static std::string start_scan(ScanFormat format,obs_source_t* source=nullptr){
     const bool clap=format==ScanFormat::clap,lv2=format==ScanFormat::lv2;
+    std::lock_guard lifecycle(lifecycle_mutex);
     std::lock_guard lock(mutex);
     if(running){if(format==activeFormat)watch(source);return state;}
     namespace fs=std::filesystem;
@@ -105,6 +118,12 @@ std::string CatalogScan::start_lv2(){return start_scan(ScanFormat::lv2);}
 CatalogScan::Snapshot CatalogScan::snapshot(){std::lock_guard lock(mutex);return {revision,running,state};}
 std::string CatalogScan::status(){return snapshot().status;}
 void CatalogScan::stop(){
+    // Join bound: the monitor wakes within 100 ms of stop; after that
+    // it can only block in one watcher notification (OBS property
+    // update, host-controlled) and child.stop() kill/wait. There is
+    // no safe way to abandon the jthread, so the join is documented
+    // rather than timed out into a use-after-free.
+    std::lock_guard lifecycle(lifecycle_mutex);
     if(monitor.joinable()){monitor.request_stop();cv.notify_all();monitor.join();}
     std::lock_guard lock(mutex);
     child.stop();

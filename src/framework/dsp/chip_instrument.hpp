@@ -1054,7 +1054,7 @@ class ChipInstrument final:public Instrument {
     }
 public:
     ChipInstrument(ChipKind kind,unsigned rate,float gain,unsigned preset=0,ChipSettings settings={},bool monophonic=false):kind_(kind),rate_(rate),initial_patch_(std::min<unsigned>(preset,chip_presets(kind).size()-1)),gain_(gain),settings_(settings),mono_(monophonic){
-        if(rate<8000||rate>96000||!std::isfinite(gain)||gain<0||gain>1)throw std::invalid_argument("Invalid chip rate or gain");
+        if(rate<8000||rate>192000||!std::isfinite(gain)||gain<0||gain>1)throw std::invalid_argument("Invalid chip rate or gain");
         for(unsigned i=0;i<physical_.size();++i)physical_[i]=i;
         switch(kind){
         case ChipKind::YM2612:make<ymfm::ym2612>(Layout::OPN,7670454,6);break;

@@ -20,8 +20,8 @@ with tempfile.TemporaryDirectory() as tmp:
     def run(*paths, worker=probe):
         return subprocess.run([sys.executable, str(scanner), "--probe", str(worker),
                                "--output", str(output), *map(str, paths)], capture_output=True, text=True)
-    def success(*paths):
-        result = run(*paths)
+    def success(*paths, worker=probe):
+        result = run(*paths, worker=worker)
         assert result.returncode == 0, result.stderr
         return json.loads(output.read_text())
     data = success(root)
@@ -48,4 +48,15 @@ with tempfile.TemporaryDirectory() as tmp:
     empty = root/"empty"
     empty.mkdir()
     assert success(empty)["plugins"] == []
+    # Barely-validated probe output must not enter the catalog:
+    # invalid channels / oversized parameter values fail inspection.
+    fake = root / "fake-probe"
+    fake.write_text("#!/usr/bin/env python3\nimport json,sys\n"
+                    "mode=sys.argv[1]\n"
+                    "print(json.dumps({'plugins':[{'id':'urn:fake','name':'Fake','vendor':'F'}]}) if mode=='list' else "
+                    "json.dumps({'effect_layout_supported':True,'instrument_layout_supported':False,'outputs':[99],"
+                    "'parameters':[{'id':1,'flags':0,'name':'Gain','module':'','min':0,'default':10**400,'max':2}]}))\n")
+    fake.chmod(0o755)
+    fake_data = success("--inspect", root, worker=fake)
+    assert fake_data["plugins"] and all(not p["inspected"] and p["inspection_error"] for p in fake_data["plugins"]), fake_data
     print("CLAP_DISCOVERY_PASS=1")

@@ -23,6 +23,10 @@ struct Packet {
     void process(float*const* p,unsigned n,unsigned frames)const noexcept{if(engine)engine->process(p,n,frames);}
 };
 struct Source {
+    // `prepare` serializes transactions; model load + qualification
+    // trial runs holding only it. `control` is snapshot/commit only, so
+    // status/properties stay responsive. Order: prepare -> control.
+    std::mutex prepare;
     std::mutex control;
     obs_source_t* source=nullptr;
     Packet accepted;
@@ -44,58 +48,65 @@ void apply(void* ptr,obs_data_t* s,bool force){
     obs_audio_info ai{};if(!obs_get_audio_info(&ai))return;
     const auto channels=get_audio_channels(ai.speakers);
     if(!channels||channels>8)return;
+    std::lock_guard prepare_lock(f->prepare);
+    Packet accepted;std::string accepted_path,accepted_status;
     {
         std::lock_guard lock(f->control);
-        try{
-            NeuralSettings settings;settings.mode=unsigned(obs_data_get_int(s,"mode"));
-            if(settings.mode>3)throw std::runtime_error("Unknown model selection");
-            obs_parameters::read(s,settings,neural_parameters);
-            const std::string path=obs_data_get_string(s,"model_path");
-            Packet next=f->accepted;
-            const bool changed=force||next.rate!=ai.samples_per_sec||next.channels!=channels||
-                next.settings.mode!=settings.mode||f->path!=path;
-            if(changed){
-                const auto adopted=f->audio_revision.load(std::memory_order_acquire);
-                const bool same=next.rate==ai.samples_per_sec&&next.channels==channels;
-                const bool blend=adopted&&same&&(next.engine||settings.mode||!path.empty());
-                if(blend&&(adopted!=next.revision||(next.transition&&!next.transition->complete.load(std::memory_order_acquire))))
-                    throw std::runtime_error("Previous model change is pending; retry after it is adopted");
-                next.transition=blend?std::make_shared<Transition>(next.engine):nullptr;
-                ++next.revision;
-                next.engine.reset();
-                if(settings.mode||!path.empty()){
-                    if(ai.samples_per_sec!=48000)throw std::runtime_error("Model requires 48 kHz OBS audio");
-                    auto model=path.empty()?neural_builtin(settings.mode):load_neural_model(platform::native_path(path));
-                    const auto hidden=model.hidden,layers=model.layers;
-                    auto engine=std::make_shared<Neural>();engine->reset_model(ai.samples_per_sec,channels,settings,std::move(model));
-                    if(!engine->ready())throw std::runtime_error("Invalid model");
-                    // Qualify the actual selected channel count off audio. A measured
-                    // budget is a rejection guard, not a hard realtime guarantee.
-                    std::array<std::array<float,256>,8> audio{};
-                    std::array<float*,8> p{};for(unsigned c=0;c<channels;c++)p[c]=audio[c].data();
-                    auto trial=*engine;
-                    for(unsigned i=0;i<256;i++)for(unsigned c=0;c<channels;c++)audio[c][i]=.4f*std::sin(i*.07f+c*.2f);
-                    for(int b=0;b<2;b++)trial.process(p.data(),channels,256);
-                    double ms=0;
-                    for(int b=0;b<8;b++){
-                        const auto start=std::chrono::steady_clock::now();
-                        trial.process(p.data(),channels,256);
-                        ms=std::max(ms,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
-                    }
-                    if(ms>256.0/48.0*.4)throw std::runtime_error("Model exceeds measured callback budget; select a smaller network");
-                    next.engine=std::move(engine);
-                    f->status=std::to_string(hidden)+" units, "+std::to_string(layers)+" layers; 48 kHz; measured "+std::to_string(ms)+" ms max / 256 frames";
-                }else f->status="Bypassed";
-            }else if(f->status.starts_with("Rejected:"))f->status=next.engine?"Previous accepted model active":"Bypassed";
-            if(next.transition&&next.transition->complete.load(std::memory_order_acquire))next.transition.reset();
-            next.rate=ai.samples_per_sec;next.channels=channels;next.settings=settings;++next.generation;
-            auto packet=std::make_unique<Packet>(next);
-            f->accepted=std::move(next);f->path=path;
-            f->handoff.publish(std::move(packet));
-        }catch(const std::exception& e){
-            f->status=std::string("Rejected: ")+e.what()+"; previous compatible processor retained";
-            blog(LOG_WARNING,"[HyperDSP Neural] %s",f->status.c_str());
-        }
+        accepted=f->accepted;accepted_path=f->path;accepted_status=f->status;
+    }
+    try{
+        NeuralSettings settings;settings.mode=unsigned(obs_data_get_int(s,"mode"));
+        if(settings.mode>3)throw std::runtime_error("Unknown model selection");
+        obs_parameters::read(s,settings,neural_parameters);
+        const std::string path=obs_data_get_string(s,"model_path");
+        Packet next=accepted;
+        std::string status=accepted_status;
+        const bool changed=force||next.rate!=ai.samples_per_sec||next.channels!=channels||
+            next.settings.mode!=settings.mode||accepted_path!=path;
+        if(changed){
+            const auto adopted=f->audio_revision.load(std::memory_order_acquire);
+            const bool same=next.rate==ai.samples_per_sec&&next.channels==channels;
+            const bool blend=adopted&&same&&(next.engine||settings.mode||!path.empty());
+            if(blend&&(adopted!=next.revision||(next.transition&&!next.transition->complete.load(std::memory_order_acquire))))
+                throw std::runtime_error("Previous model change is pending; retry after it is adopted");
+            next.transition=blend?std::make_shared<Transition>(next.engine):nullptr;
+            ++next.revision;
+            next.engine.reset();
+            if(settings.mode||!path.empty()){
+                if(ai.samples_per_sec!=48000)throw std::runtime_error("Model requires 48 kHz OBS audio");
+                auto model=path.empty()?neural_builtin(settings.mode):load_neural_model(platform::native_path(path));
+                const auto hidden=model.hidden,layers=model.layers;
+                auto engine=std::make_shared<Neural>();engine->reset_model(ai.samples_per_sec,channels,settings,std::move(model));
+                if(!engine->ready())throw std::runtime_error("Invalid model");
+                // Qualify the actual selected channel count off audio. A measured
+                // budget is a rejection guard, not a hard realtime guarantee.
+                std::array<std::array<float,256>,8> audio{};
+                std::array<float*,8> p{};for(unsigned c=0;c<channels;c++)p[c]=audio[c].data();
+                auto trial=*engine;
+                for(unsigned i=0;i<256;i++)for(unsigned c=0;c<channels;c++)audio[c][i]=.4f*std::sin(i*.07f+c*.2f);
+                for(int b=0;b<2;b++)trial.process(p.data(),channels,256);
+                double ms=0;
+                for(int b=0;b<8;b++){
+                    const auto start=std::chrono::steady_clock::now();
+                    trial.process(p.data(),channels,256);
+                    ms=std::max(ms,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
+                }
+                if(ms>256.0/48.0*.4)throw std::runtime_error("Model exceeds measured callback budget; select a smaller network");
+                next.engine=std::move(engine);
+                status=std::to_string(hidden)+" units, "+std::to_string(layers)+" layers; 48 kHz; measured "+std::to_string(ms)+" ms max / 256 frames";
+            }else status="Bypassed";
+        }else if(status.starts_with("Rejected:"))status=next.engine?"Previous accepted model active":"Bypassed";
+        if(next.transition&&next.transition->complete.load(std::memory_order_acquire))next.transition.reset();
+        next.rate=ai.samples_per_sec;next.channels=channels;next.settings=settings;++next.generation;
+        auto packet=std::make_unique<Packet>(next);
+        // Commit under `control`: bounded swap + handoff publication.
+        std::lock_guard lock(f->control);
+        f->accepted=std::move(next);f->path=path;f->status=std::move(status);
+        f->handoff.publish(std::move(packet));
+    }catch(const std::exception& e){
+        std::lock_guard lock(f->control);
+        f->status=std::string("Rejected: ")+e.what()+"; previous compatible processor retained";
+        blog(LOG_WARNING,"[HyperDSP Neural] %s",f->status.c_str());
     }
     // Do not emit update_properties from the synchronous source update:
     // OBS 32 may destroy the WidgetInfo currently dispatching the edit.

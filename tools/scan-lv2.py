@@ -75,6 +75,17 @@ def text(value, limit=4096):
     return isinstance(value, str) and 0 < len(value) <= limit and not any(c in value for c in "\0\t\r\n")
 
 
+def finite_number(value):
+    # JSON can carry integers too large for float(); math.isfinite on
+    # those raises OverflowError and would abort the whole scan.
+    if type(value) not in (int, float):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def details(info):
     params = info.get("parameters")
     if type(info.get("channels")) is not int or not 1 <= info["channels"] <= 8 or not isinstance(params, list) or len(params) > 256:
@@ -84,7 +95,7 @@ def details(info):
         if not isinstance(p, dict) or not text(p.get("key"), 64) or not text(p.get("name")) or p["key"] in keys:
             raise ValueError("invalid parameter identity")
         values = [p.get(k) for k in ("min", "default", "max")]
-        if any(type(v) not in (int, float) or not math.isfinite(v) for v in values) or not values[0] <= values[1] <= values[2] or type(p.get("stepped")) is not bool:
+        if any(not finite_number(v) for v in values) or not values[0] <= values[1] <= values[2] or type(p.get("stepped")) is not bool:
             raise ValueError("invalid parameter range")
         if type(p.get("cv", False)) is not bool:
             raise ValueError("invalid CV control flag")
@@ -98,7 +109,7 @@ def details(info):
                 if not isinstance(c, dict) or not text(c.get("label"), 256):
                     raise ValueError("invalid choice label")
                 v = c.get("value")
-                if type(v) not in (int, float) or not math.isfinite(v) or not values[0] <= v <= values[2] or v in seen or (p["stepped"] and v != round(v)):
+                if not finite_number(v) or not values[0] <= v <= values[2] or v in seen or (p["stepped"] and v != round(v)):
                     raise ValueError("invalid choice value")
                 seen.add(v)
             if values[1] not in seen:
@@ -152,7 +163,7 @@ def main():
                     if pcm.get("frames") != 16384 or pcm.get("channels") != max(2, meta["channels"]):
                         raise ValueError("invalid PCM qualification result")
                     for field in ("input_rms", "output_rms"):
-                        if type(pcm.get(field)) not in (float, int) or not math.isfinite(pcm[field]) or pcm[field] < 0:
+                        if not finite_number(pcm.get(field)) or pcm[field] < 0:
                             raise ValueError("invalid PCM RMS")
                     if pcm["input_rms"] <= 0:
                         raise ValueError("invalid input RMS")

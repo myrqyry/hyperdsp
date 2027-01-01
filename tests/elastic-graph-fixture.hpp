@@ -20,6 +20,7 @@ inline bool verify_elastic_graph() {
             if(kind==0)return sign*.25f;
             if(kind==1)return sign*.4f*std::sin(6.283185307179586*i/120.0);
             if(kind==4)return sign*.4f*std::sin(6.283185307179586*i*440.0/rate);
+            if(kind==5)return sign*std::sin(6.283185307179586*i*997.0/rate);
             if(kind==2)return sign*((i%4000<2400)?0.f:.4f*std::sin(.071*i));
             return sign*.35f*std::sin(.019*i+.000071*i*i);
         };
@@ -41,7 +42,7 @@ inline bool verify_elastic_graph() {
         r.ok&=transition.complete()&&r.finished<=start+2*std::max(a,b)+128+budget+fade+512;
         for(unsigned i=start;i<total;++i) for(unsigned c=0;c<2;++c) {
             const float x=r.out[c][i],want=signal(i-b,c);
-            r.ok&=std::isfinite(x)&&std::abs(x)<=.401f;
+            r.ok&=std::isfinite(x)&&std::abs(x)<=(kind==5?1.001f:.401f);
             if(kind==0)r.ok&=std::abs(x-signal(i,c))<1e-6f;
             if(i>=r.finished&&r.finished)r.ok&=std::abs(x-want)<1e-6f;
             r.ok&=std::abs(r.out[0][i]+r.out[1][i])<1e-6f;
@@ -104,6 +105,18 @@ inline bool verify_elastic_graph() {
         }
         ok&=f.complete();
     }
+    // 997 Hz production splice step (natural 0.1304), including a
+    // short-deadline forced splice.
+    bool step997=true;
+    for(auto [a,b,limit]:{std::tuple{0u,1024u,48000u},std::tuple{1024u,0u,48000u},std::tuple{1024u,0u,4800u}}){
+        auto r=run(a,b,256,5,48000,limit);
+        double step=0;
+        for(unsigned i=1537;i<r.out[0].size();++i)
+            step=std::max(step,double(std::abs(r.out[0][i]-r.out[0][i-1])));
+        std::printf("ELASTIC_GRAPH_997 %u->%u limit=%u max_step=%.4f forced=%d\n",a,b,limit,step,r.forced);
+        step997&=r.ok&&step<0.145;
+    }
+    ok&=step997;
     bool rejected=false;
     try{ElasticGraphCrossfade invalid(0,16385,2,48000,384,48000);}catch(const std::invalid_argument&){rejected=true;}
     return ok&&tonal&&tone440&&rejected;

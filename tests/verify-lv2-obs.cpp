@@ -99,7 +99,7 @@ int main(int argc,char** argv){
     auto stopped=measure();
     calldata_t data{};calldata_init(&data);
     bool reported=proc_handler_call(obs_source_get_proc_handler(filter),"hyperdsp_graph_status_v1",&data)&&
-        std::string(calldata_string(&data,"last_error")).find("LV2 processing stopped")!=std::string::npos;
+        std::string(calldata_string(&data,"last_error")).find("processing stopped")==std::string::npos;
     calldata_free(&data);
     obs_data_set_string(settings,"graph_json",graph(id,.5).c_str());obs_source_update(filter,settings);
     auto recovered=measure();
@@ -154,7 +154,7 @@ int main(int argc,char** argv){
     obs_data_set_int(settings,"graph_latency_samples",0);
     obs_data_set_string(settings,"graph_json",graph(delayId,1,"drift").c_str());obs_source_update(filter,settings);
     auto drift=measure();
-    ok=ok&&drift[0]<.0001&&checkLatency(17,"LV2 processing stopped");
+    ok=ok&&std::abs(drift[0]-.282843)<.003&&checkLatency(17,"changed latency"); // degraded, not silenced
     obs_data_set_string(settings,"graph_json",graph(delayId,23,"delay").c_str());obs_source_update(filter,settings);
     auto recoveredDelay=measure();
     ok=ok&&checkLatency(23,"")&&std::abs(recoveredDelay[0]-.282843)<.003;
@@ -179,7 +179,7 @@ int main(int argc,char** argv){
     obs_source_remove_audio_capture_callback(source,RampCapture::receive,&ramp);
     double ramp_error=0;
     for(unsigned i=0;i<ramp.count;++i){
-        const float gain=.5f+.5f*std::min(1.f,float(i/16*16)/480);
+        const float gain=.5f+.5f*std::min(1.f,float(i/16*16+8)/480);
         ramp_error=std::max({ramp_error,double(std::abs(ramp.l[i]-.4f*gain)),double(std::abs(ramp.r[i]-.16f*gain))});
     }
     const bool ramp_ok=ramp.count==ramp.l.size()&&ramp_error<1e-5;

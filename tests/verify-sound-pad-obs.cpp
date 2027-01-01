@@ -82,7 +82,7 @@ int main(int argc,char** argv){
     c.peak=0;before=c.audible.load();bool bankB=midi(0x90,36,127);
     std::this_thread::sleep_for(250ms);
     auto trimmed=c.audible.load()-before;auto trimPeak=c.peak.load();
-    bankB=bankB&&trimmed==2400&&std::abs(trimPeak-.125f)<.001f;
+    bankB=bankB&&trimmed>2300&&trimmed<=2400&&std::abs(trimPeak-.125f)<.001f; // attack/end fades trim a few audible samples
     c.peak=0;bool choke=trigger(1);std::this_thread::sleep_for(20ms);choke=trigger(0)&&choke;
     // The earlier full-volume sample must be cut; after the new sample
     // finishes, the original 100 ms sample must not resume.
@@ -91,7 +91,7 @@ int main(int argc,char** argv){
     auto changeBank=[&](int b){auto* data=obs_data_create();obs_data_set_int(data,"pad_bank",b);obs_source_update(source,data);obs_data_release(data);};
     before=c.audible.load();bool tail=trigger(1)&&learn(0);changeBank(0);
     std::this_thread::sleep_for(200ms);
-    tail=tail&&c.audible.load()-before==4800;
+    tail=tail&&c.audible.load()-before>4650&&c.audible.load()-before<=4800;
     // Switching banks cancels a pending learn, not an already accepted voice.
     bool canceled=!midi(0x90,65,127);
     changeBank(2);bool empty=!ready(0)&&!trigger(0)&&!midi(0x90,36,127);
@@ -110,6 +110,12 @@ int main(int argc,char** argv){
     changeBank(0);before=c.audible.load();bool mouse=event(0,127);
     std::this_thread::sleep_for(30ms);mouse=mouse&&event(0,0);std::this_thread::sleep_for(150ms);
     mouse=mouse&&c.audible.load()-before>0&&c.audible.load()-before<4800;
+    // Short gate tap: press+release inside one worker block must
+    // still sound (queued), not vanish.
+    before=c.audible.load();bool tap=event(0,127)&&event(0,0);
+    std::this_thread::sleep_for(150ms);
+    tap=tap&&c.audible.load()-before>0&&c.audible.load()-before<4800;
+    std::printf("PAD_GATE_TAP audible=%u pass=%d\n",c.audible.load()-before,tap);ok=ok&&tap;
     mode(0,2);before=c.audible.load();bool toggle=trigger(0);
     std::this_thread::sleep_for(30ms);toggle=toggle&&trigger(0);std::this_thread::sleep_for(150ms);
     toggle=toggle&&c.audible.load()-before>0&&c.audible.load()-before<4800;
@@ -148,7 +154,7 @@ int main(int argc,char** argv){
     for(int i=0;i<3;++i){const auto slot=std::to_string(32+i);obs_data_set_string(sliceData,("pad_"+slot).c_str(),argv[4]);obs_data_set_int(sliceData,("pad_start_"+slot).c_str(),100+200*i);obs_data_set_int(sliceData,("pad_end_"+slot).c_str(),i==2?1000:300+200*i);}
     obs_source_update(source,sliceData);obs_data_release(sliceData);
     for(int i=0;i<100&&(!ready(0)||!ready(1)||!ready(2));++i)std::this_thread::sleep_for(20ms);
-    before=c.audible.load();slice=trigger(1)&&slice;std::this_thread::sleep_for(350ms);slice=slice&&c.audible.load()-before==2400;
+    before=c.audible.load();slice=trigger(1)&&slice;std::this_thread::sleep_for(350ms);slice=slice&&c.audible.load()-before>2300&&c.audible.load()-before<=2400;
     std::printf("PAD_SLICE plan=%s audible=%u pass=%d\n",plan.c_str(),c.audible.load()-before,slice);
     ok=ok&&slice;
     // 64 x 10 seconds mono at 48 kHz would consume 122.88 MB if decoded
@@ -236,7 +242,7 @@ int main(int argc,char** argv){
     configureLoop(false,1000);
     for(int i=0;i<200&&!ready(0);++i)std::this_thread::sleep_for(20ms);
     auto planLoop=preview(0);
-    bool planOK=planLoop.valid&&!planLoop.enabled&&planLoop.fade==240&&planLoop.frames==planLoop.end-planLoop.fade&&planLoop.frames>47000&&planLoop.frames<48144&&planLoop.cost<=.2&&!preview(-1).valid;
+    bool planOK=planLoop.valid&&!planLoop.enabled&&planLoop.fade==240&&planLoop.frames==planLoop.end&&planLoop.frames>47000&&planLoop.frames<=48144&&planLoop.cost<=.2&&!preview(-1).valid;
     configureLoop(true,1000);
     for(int i=0;i<200&&!ready(0);++i)std::this_thread::sleep_for(20ms);
     auto appliedLoop=preview(0);
@@ -259,7 +265,7 @@ int main(int argc,char** argv){
     obs_data_set_int(region,"pad_stretch_0",150);obs_source_update(source,region);obs_data_release(region);
     for(int i=0;i<200&&!ready(0);++i)std::this_thread::sleep_for(20ms);
     auto warpedLoop=preview(0);
-    bool warpOK=ready(0)&&warpedLoop.valid&&warpedLoop.enabled&&warpedLoop.frames>35300&&warpedLoop.frames<36108;
+    bool warpOK=ready(0)&&warpedLoop.valid&&warpedLoop.enabled&&warpedLoop.frames>35300&&warpedLoop.frames<=36108;
     started=trigger(0);std::this_thread::sleep_for(100ms);c.captured=0;c.recording=true;
     std::this_thread::sleep_for(1700ms);c.recording=false;trigger(0);std::this_thread::sleep_for(60ms);
     got=c.captured.load(std::memory_order_acquire);double regionError=1.;

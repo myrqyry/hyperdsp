@@ -15,7 +15,9 @@ public:
     static constexpr unsigned max_delta=16384;
     enum class Phase { Warm, PreEqualize, Fade, PostDrain, Settled };
 private:
-    static constexpr unsigned chunk=256, window=32, probe_interval=128, splice_samples=128;
+    // 256-sample smoothstep splice: halves the blend-derivative term
+    // of an incoherent (forced/deadline) splice vs 128 samples.
+    static constexpr unsigned chunk=256, window=32, probe_interval=128, splice_samples=256;
     struct History {
         std::vector<float> samples;
         unsigned length, channels, pos=0;

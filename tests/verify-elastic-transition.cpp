@@ -440,14 +440,16 @@ bool test_rapid_retrigger_burst() {
         et.process(ptrs, 1, n,
             [&](float* const* p, unsigned ch, unsigned frames) { cur_old->process(p, ch, frames); },
             [&](float* const* p, unsigned ch, unsigned frames) { cur_next->process(p, ch, frames); });
-        // In continuous mode, keep the standby graph primed when idle so its delay line isn't stale.
-        if (phase_before == ElasticTransition::Phase::PreEqualize ||
-            (phase_before == ElasticTransition::Phase::Crossfade && !next_primed)) {
+        // Prime the standby graph when the crossfade begins, with
+        // history up to the end of this block; priming at trigger
+        // time goes stale during the slew.
+        if (!next_primed && et.phase() == ElasticTransition::Phase::Crossfade) {
             const unsigned d = cur_next->delay;
-            const unsigned start = at > d ? at - d : 0;
+            const unsigned end = at + n;
+            const unsigned start = end > d ? end - d : 0;
             const float* hp_cur[] = {input.data() + start};
             cur_next->prepare(d, 1);
-            cur_next->prime(hp_cur, 1, at - start);
+            cur_next->prime(hp_cur, 1, end - start);
             next_primed = true;
         }
         if (et.complete() || et.phase() == ElasticTransition::Phase::PostDrain) {
@@ -767,6 +769,39 @@ bool test_frame_sizes() {
     return ok;
 }
 
+// 997 Hz splice-step metric: natural step is 0.1304. With 32-sample
+// splices the decreasing-latency transition measured 0.157; the
+// 128-sample splice must stay close to natural in both directions.
+bool test_997_splice_step() {
+    bool ok = true;
+    for (auto [old_lat, new_lat] : {std::pair{0u, 1024u}, std::pair{1024u, 0u}}) {
+        ElasticTransition et;
+        et.prepare(ElasticTransition::kMaxDelta, 1, kRate);
+        std::vector<float> out;
+        unsigned long long n = 0;
+        auto run = [&](unsigned frames) {
+            std::vector<float> buf(frames);
+            for (unsigned j = 0; j < frames; ++j)
+                buf[j] = float(std::sin(2.0 * kPi * 997.0 * double(n + j) / kRate));
+            float* ptrs[] = {buf.data()};
+            auto identity = [](float* const*, unsigned, unsigned) {};
+            et.process(ptrs, 1, frames, identity, identity);
+            out.insert(out.end(), buf.begin(), buf.end());
+            n += frames;
+        };
+        run(48000);
+        const unsigned start = unsigned(out.size());
+        ok &= et.trigger(old_lat, new_lat, 960, 48000);
+        for (int i = 0; i < 200 && !et.complete(); ++i) run(256);
+        run(4800);
+        const float step = max_derivative(out, start);
+        std::printf("ELASTIC_997 %u->%u max_step=%.4f natural=0.1304 complete=%d\n",
+                    old_lat, new_lat, step, et.complete());
+        ok &= et.complete() && step < 0.145f;
+    }
+    return ok;
+}
+
 } // namespace
 
 int main() {
@@ -783,6 +818,7 @@ int main() {
     ok &= test_eight_channels();
     ok &= test_silence_and_sample_rates();
     ok &= test_frame_sizes();
+    ok &= test_997_splice_step();
     std::printf("ELASTIC_TRANSITION_ALL_OK=%d\n", ok);
     return ok ? 0 : 1;
 }

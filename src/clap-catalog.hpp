@@ -24,7 +24,7 @@ inline std::string clap_catalog_path(){
 }
 inline std::vector<ClapCatalogEntry> read_clap_catalog(const std::string& path){
     std::vector<ClapCatalogEntry> entries;
-    if(path.empty())return entries;
+    if(path.empty()||!catalog_file_within_limit(path))return entries;
     auto* root=obs_data_create_from_json_file(path.c_str());
     if(!root)return entries;
     if(obs_data_get_int(root,"schema")==1){

@@ -5,6 +5,7 @@
 #include "framework/dsp/pad_slices.hpp"
 #include "framework/dsp/pad_stretch.hpp"
 #include "framework/dsp/pad_spectral.hpp"
+#include "framework/dsp/pad_voice.hpp"
 #include <tuple>
 #include "interop/timeline_tempo.hpp"
 #include <map>
@@ -38,7 +39,7 @@ struct PadSource {
     Paths paths,slicePlans;
     std::array<hyperdsp::PadAnalysis,count> analyses;
     std::array<bool,count> ready{};
-    std::array<Hit,count> pending{};
+    std::array<hyperdsp::PadHitQueue<Hit>,count> pending{};
     std::array<Playback,count> playback{};
     std::array<Preparation,count> preparation{};
     unsigned bank=0,quantize=0;uint64_t hitOrder=0;
@@ -85,11 +86,11 @@ struct PadSource {
         if(bank!=selected){bank=selected;learning=-1;}
         if(next==paths&&r==rate&&prep==preparation)return;
         if(r!=rate){
-            ready.fill(false);pending.fill({});gateOwner.fill(noOwner);
+            ready.fill(false);for(auto& q:pending)q.clear();gateOwner.fill(noOwner);
         }else{
             for(unsigned i=0;i<count;++i){
                 if(next[i]!=paths[i]||prep[i]!=preparation[i]){
-                    ready[i]=false;pending[i]={};gateOwner[i]=noOwner;
+                    ready[i]=false;pending[i].clear();gateOwner[i]=noOwner;
                 }
             }
         }
@@ -97,7 +98,7 @@ struct PadSource {
         paths=std::move(next);rate=r;++revision;cv.notify_all();
     }
     void cancelQueued(){
-        for(unsigned i=0;i<count;++i)if(pending[i].epoch){pending[i]={};gateOwner[i]=noOwner;}
+        for(unsigned i=0;i<count;++i)if(!pending[i].empty()&&pending[i].front().epoch){pending[i].clear();gateOwner[i]=noOwner;}
     }
     // Called with mutex held. A gate belongs to the accepted press, not
     // the currently displayed bank or subsequently edited MIDI mapping.
@@ -116,13 +117,14 @@ struct PadSource {
         }
         gateOwner[slot]=mode==1?owner:noOwner;
         // Preserve toggle parity for two identical pending presses.
-        if(mode>=2&&pending[slot].velocity>0&&pending[slot].mode==mode&&pending[slot].epoch==epoch&&pending[slot].targetMs==target)pending[slot]={};
-        else pending[slot]={velocity,++hitOrder,mode,target,epoch};
+        auto& queue=pending[slot];
+        if(mode>=2&&!queue.empty()&&queue.back().velocity>0&&queue.back().mode==mode&&queue.back().epoch==epoch&&queue.back().targetMs==target)queue.pop_back();
+        else queue.push({velocity,++hitOrder,mode,target,epoch});
         cv.notify_all();return true;
     }
     bool release(unsigned slot,int owner){
         if(gateOwner[slot]!=owner)return false;
-        gateOwner[slot]=noOwner;pending[slot]={-1,++hitOrder,1};cv.notify_all();return true;
+        gateOwner[slot]=noOwner;pending[slot].push({-1,++hitOrder,1});cv.notify_all();return true;
     }
     bool trigger(int64_t pad,int64_t velocity){
         std::lock_guard lock(mutex);
@@ -147,7 +149,7 @@ struct PadSource {
             std::lock_guard lock(mutex);
             if(closing||!active())return false;
             if(Clock::now()>=learnUntil)learning=-1;
-            if((status&0xf0)==0xb0&&(note==120||note==123)){pending.fill({});gateOwner.fill(noOwner);++stopEpoch;learning=-1;cv.notify_all();return true;}
+            if((status&0xf0)==0xb0&&(note==120||note==123)){for(auto& q:pending)q.clear();gateOwner.fill(noOwner);++stopEpoch;learning=-1;cv.notify_all();return true;}
             const int owner=channel*128+int(note);
             if((status&0xf0)==0x80||((status&0xf0)==0x90&&!velocity)){
                 bool accepted=false;
@@ -169,7 +171,7 @@ struct PadSource {
         obs_data_set_int(data,("midi_channel_"+suffix).c_str(),channel);
         obs_source_update(source,data);obs_data_release(data);return true;
     }
-    void stop(){std::lock_guard lock(mutex);pending.fill({});gateOwner.fill(noOwner);++stopEpoch;learning=-1;cv.notify_all();}
+    void stop(){std::lock_guard lock(mutex);for(auto& q:pending)q.clear();gateOwner.fill(noOwner);++stopEpoch;learning=-1;cv.notify_all();}
     void run(){
         using CacheKey=std::tuple<std::string,unsigned,unsigned,unsigned,bool,unsigned,unsigned>;
         std::array<std::shared_ptr<const Sample>,count> samples;
@@ -181,7 +183,13 @@ struct PadSource {
         std::map<std::string,hyperdsp::PadAnalysis> analysisCache;
         std::array<size_t,count> cursor{},startFrame{},endFrame{};
         std::array<unsigned,count> voiceChoke{},voiceMode{};
-        std::array<float,count> gain{};
+        std::array<hyperdsp::PadEnvelope,count> env{};
+        // One fading tail per pad so a retrigger crossfades instead of
+        // stepping from the old cursor position to the new one.
+        struct Tail {std::shared_ptr<const Sample> sample;size_t cursor=0,start=0,end=0;unsigned mode=0;hyperdsp::PadEnvelope env;};
+        std::array<Tail,count> tails{};
+        auto silenceAll=[&]{for(auto& e:env)e.silence();for(auto& t:tails){t.env.silence();t.sample.reset();}};
+        auto fadeAll=[&]{for(auto& e:env)e.stop();for(auto& t:tails)t.env.stop();};
         std::array<float,1920> left{},right{};
         uint64_t applied=0,seenStop=0,timestamp=0,remainder=0;
         unsigned r=48000,appliedRate=0;bool wasActive=false;
@@ -193,26 +201,29 @@ struct PadSource {
                 if(closing)return;
                 if(applied!=revision){draft=paths;draftPrep=preparation;rev=revision;r=rate;}
                 else if(!active()){
-                    gain.fill(0);pending.fill({});gateOwner.fill(noOwner);wasActive=false;
+                    silenceAll();for(auto& q:pending)q.clear();gateOwner.fill(noOwner);wasActive=false;
                     cv.wait_for(lock,std::chrono::milliseconds(20));continue;
                 }else if(wasActive&&Clock::now()<next){cv.wait_until(lock,next);continue;}
                 else{
-                    if(stopEpoch!=seenStop){gain.fill(0);seenStop=stopEpoch;}
+                    if(stopEpoch!=seenStop){fadeAll();seenStop=stopEpoch;}
                     hyperdsp::TimelineLaunchClock clock;
                     const bool clockValid=quantize&&hyperdsp::timeline_launch_clock(clock);
                     for(unsigned p=0;p<count;++p){
-                        const auto& hit=pending[p];
+                        if(pending[p].empty())continue;
+                        const auto hit=pending[p].front();
                         if(hit.epoch){
                             if(!clockValid||clock.epoch!=hit.epoch){
-                                pending[p]={};gateOwner[p]=noOwner;continue;
+                                pending[p].clear();gateOwner[p]=noOwner;continue;
                             }
                             if(clock.position_ms<hit.targetMs)continue;
                             // A delayed worker must not fire an old boundary.
                             if(clock.position_ms-hit.targetMs>50.0){
-                                pending[p]={};gateOwner[p]=noOwner;continue;
+                                pending[p].clear();gateOwner[p]=noOwner;continue;
                             }
                         }
-                        events[p]=hit;pending[p]={};
+                        // One queued event per pad per block: a gate
+                        // press+release tap sounds at least one block.
+                        events[p]=hit;pending[p].pop_front();
                     }
                     controls=playback;
                 }
@@ -223,13 +234,13 @@ struct PadSource {
                     cache.clear();analysisCache.clear();
                     samples.fill(nullptr);loaded.fill(false);
                     plans={};spectra={};
-                    gain.fill(0);wasActive=false;
+                    silenceAll();wasActive=false;
                 }else{
                     for(unsigned i=0;i<count;++i){
                         if(draft[i]!=appliedPaths[i]||draftPrep[i]!=appliedPrep[i]){
                             samples[i].reset();loaded[i]=false;
                             plans[i].clear();spectra[i]={};
-                            gain[i]=0;voiceChoke[i]=0;voiceMode[i]=0;cursor[i]=startFrame[i]=endFrame[i]=0;
+                            env[i].silence();tails[i].env.silence();tails[i].sample.reset();voiceChoke[i]=0;voiceMode[i]=0;cursor[i]=startFrame[i]=endFrame[i]=0;
                         }
                     }
                     // Retain only samples and analyses still needed by unchanged or incoming slots.
@@ -302,13 +313,14 @@ struct PadSource {
                 }
                 continue;
             }
-            const unsigned frames=r/100;
+            // 2 ms blocks: hit quantization ~2 ms instead of 10 ms.
+            const unsigned frames=std::max(1u,r/500);
             const auto interval=std::chrono::nanoseconds(uint64_t(frames)*1000000000/r);
             const auto now=Clock::now();
             const auto pacing=hyperdsp::source_audio_pacing(wasActive,now-next,interval);
             if(pacing!=hyperdsp::SourceAudioPacing::keep){
                 next=now;timestamp=os_gettime_ns();remainder=0;
-                if(pacing==hyperdsp::SourceAudioPacing::restart)gain.fill(0);
+                if(pacing==hyperdsp::SourceAudioPacing::restart)silenceAll();
             }
             wasActive=true;
             // Process same-block hits in arrival order, so the newest hit
@@ -317,29 +329,62 @@ struct PadSource {
             unsigned hits=0;
             for(unsigned p=0;p<count;++p)if(events[p].velocity&&samples[p])order[hits++]=p;
             std::sort(order.begin(),order.begin()+hits,[&](unsigned a,unsigned b){return events[a].order<events[b].order;});
+            const unsigned ramp=std::clamp(r/500,16u,512u); // ~2 ms anti-click ramp
             for(unsigned i=0;i<hits;++i){
                 const auto p=order[i];const auto& c=controls[p];const auto size=samples[p]->pcm[0].size();
                 const auto mode=events[p].mode;
-                if(events[p].velocity<0){gain[p]=0;continue;}
-                if(mode>=2&&gain[p]>0&&voiceMode[p]==mode){gain[p]=0;continue;}
-                if(c.choke)for(unsigned q=0;q<count;++q)if(voiceChoke[q]==c.choke)gain[q]=0;
+                env[p].set_ramp(ramp);
+                if(events[p].velocity<0){env[p].stop();continue;}
+                if(mode>=2&&env[p].target>0&&voiceMode[p]==mode){env[p].stop();continue;}
+                if(c.choke)for(unsigned q=0;q<count;++q)if(q!=p&&voiceChoke[q]==c.choke){env[q].set_ramp(ramp);env[q].stop();}
+                if(env[p].active()&&samples[p]){
+                    tails[p]={samples[p],cursor[p],startFrame[p],endFrame[p],voiceMode[p],env[p]};
+                    tails[p].env.set_ramp(ramp);tails[p].env.stop();
+                }
                 cursor[p]=startFrame[p]=samples[p]->trimmed?0:size*c.start/1000;
                 endFrame[p]=samples[p]->trimmed?size:std::clamp(size*c.end/1000,cursor[p]+1,size);
-                voiceChoke[p]=c.choke;voiceMode[p]=mode;gain[p]=float(events[p].velocity)/127*c.gain;
+                voiceChoke[p]=c.choke;voiceMode[p]=mode;
+                env[p].level=0;env[p].start(float(events[p].velocity)/127*c.gain);
             }
             std::fill_n(left.data(),frames,0);std::fill_n(right.data(),frames,0);
-            for(unsigned p=0;p<count;++p)if(gain[p]>0&&samples[p]){
-                const auto& pcm=samples[p]->pcm;const auto& l=pcm[0];const auto& rr=pcm[pcm.size()-1];
+            auto renderVoice=[&](const Sample& sample,size_t& cur,size_t start,size_t end,unsigned mode,
+                                 hyperdsp::PadEnvelope& voiceEnv,bool prepared){
+                const auto& pcm=sample.pcm;const auto& l=pcm[0];const auto& rr=pcm[pcm.size()-1];
+                const size_t span=end>start?end-start:0;
+                // Free (unprepared) loop seam: crossfade the last fade
+                // samples into the head segment and resume after it, so
+                // the loop period stays exactly end-start.
+                const size_t seam=(mode==3&&!prepared&&span>64)?std::min<size_t>(256,span/4):0;
                 for(unsigned i=0;i<frames;++i){
-                    if(cursor[p]>=endFrame[p]){
-                        if(voiceMode[p]==3)cursor[p]=startFrame[p];
-                        else{gain[p]=0;break;}
+                    if(cur>=end){
+                        if(mode==3)cur=start+seam;
+                        else{voiceEnv.silence();break;}
                     }
-                    left[i]+=l[cursor[p]]*gain[p];right[i]+=rr[cursor[p]]*gain[p];++cursor[p];
+                    float x=l[cur],y=rr[cur];
+                    if(seam&&cur>=end-seam){
+                        const float w=float(cur-(end-seam)+1)/float(seam+1);
+                        const size_t head=start+(cur-(end-seam));
+                        x=std::lerp(x,l[head],w);y=std::lerp(y,rr[head],w);
+                    }
+                    float g=voiceEnv.next();
+                    if(mode!=3&&end-cur<voiceEnv.ramp)g*=float(end-cur)/float(voiceEnv.ramp);
+                    left[i]+=x*g;right[i]+=y*g;++cur;
                 }
-                if(cursor[p]>=endFrame[p]&&voiceMode[p]!=3)gain[p]=0;
+                if(cur>=end&&mode!=3)voiceEnv.silence();
+            };
+            for(unsigned p=0;p<count;++p){
+                if(env[p].active()&&samples[p])
+                    renderVoice(*samples[p],cursor[p],startFrame[p],endFrame[p],voiceMode[p],env[p],samples[p]->trimmed);
+                auto& tail=tails[p];
+                if(tail.env.active()&&tail.sample){
+                    renderVoice(*tail.sample,tail.cursor,tail.start,tail.end,tail.mode,tail.env,tail.sample->trimmed);
+                    if(!tail.env.active())tail.sample.reset();
+                }
             }
-            for(unsigned i=0;i<frames;++i){left[i]=std::clamp(left[i],-1.f,1.f);right[i]=std::clamp(right[i],-1.f,1.f);}
+            for(unsigned i=0;i<frames;++i){
+                left[i]=hyperdsp::pad_soft_clamp(left[i]);
+                right[i]=hyperdsp::pad_soft_clamp(right[i]);
+            }
             obs_source_audio a{};a.data[0]=reinterpret_cast<uint8_t*>(left.data());a.data[1]=reinterpret_cast<uint8_t*>(right.data());
             a.frames=frames;a.samples_per_sec=r;a.speakers=SPEAKERS_STEREO;a.format=AUDIO_FORMAT_FLOAT_PLANAR;a.timestamp=timestamp;
             bool emit;{std::lock_guard lock(mutex);emit=!closing&&revision==applied&&stopEpoch==seenStop;}
@@ -438,7 +483,7 @@ void* create(obs_data_t* s,obs_source_t* source){
             auto& p=*static_cast<PadSource*>(v);std::lock_guard lock(p.mutex);
             hyperdsp::TimelineLaunchClock clock;
             calldata_set_bool(d,"clock_ready",p.quantize&&hyperdsp::timeline_launch_clock(clock));
-            int mask=0;for(unsigned i=0;i<padsPerBank;++i)if(p.pending[p.bank*padsPerBank+i].epoch)mask|=1<<i;
+            int mask=0;for(unsigned i=0;i<padsPerBank;++i){auto& q=p.pending[p.bank*padsPerBank+i];if(!q.empty()&&q.front().epoch)mask|=1<<i;}
             calldata_set_int(d,"queued",mask);
         },p.get());
         proc_handler_add(h,"void hyperdsp_pad_status_v1(int pad, out bool ready)",[](void* v,calldata_t* d){auto& p=*static_cast<PadSource*>(v);auto i=calldata_int(d,"pad");std::lock_guard lock(p.mutex);calldata_set_bool(d,"ready",i>=0&&i<padsPerBank&&p.ready[p.bank*padsPerBank+unsigned(i)]);},p.get());
