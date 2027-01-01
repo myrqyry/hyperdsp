@@ -321,7 +321,7 @@ int main(int argc,char** argv){
     obs_data_set_bool(d,"sequence_mode",false);obs_data_set_bool(d,"sing",false);obs_data_set_bool(d,"phonetic",false);
     obs_data_set_int(d,"dac_bits",16);obs_data_set_int(d,"sample_hold",1);
     obs_data_set_int(d,"repeat_count",1);obs_data_set_double(d,"volume",1);
-    obs_data_set_string(d,"klatt80_script",obs_data_get_default_string(d,"klatt80_script"));
+    {const std::string script=obs_data_get_default_string(d,"klatt80_script");obs_data_set_string(d,"klatt80_script",script.c_str());} // copy first: aliased set is a heap-UAF in libobs
     obs_source_update(s,d);
     auto k80Before=c.frames.load(),k80Nonzero=c.nonzero.load();
     CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
@@ -358,7 +358,7 @@ int main(int argc,char** argv){
     obs_data_set_int(d,"repeat_count",1);obs_data_set_double(d,"volume",1);
     obs_data_set_double(d,"sc01_pitch",110.0);obs_data_set_double(d,"sc01_rate",1.0);
     obs_data_set_double(d,"sc01_formant_shift",1.0);obs_data_set_double(d,"sc01_smooth",1.0);obs_data_set_double(d,"sc01_inflection_depth",1.0);
-    obs_data_set_string(d,"sc01_script",obs_data_get_default_string(d,"sc01_script"));
+    {const std::string script=obs_data_get_default_string(d,"sc01_script");obs_data_set_string(d,"sc01_script",script.c_str());} // copy first: aliased set is a heap-UAF in libobs
     obs_source_update(s,d);
     auto sc01Before=c.frames.load(),sc01Nonzero=c.nonzero.load();
     CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));
@@ -390,7 +390,7 @@ int main(int argc,char** argv){
     obs_data_set_int(d,"repeat_count",1);obs_data_set_double(d,"volume",1);
     obs_data_set_double(d,"sp0256_pitch",115.0);obs_data_set_double(d,"sp0256_rate",1.0);
     obs_data_set_double(d,"sp0256_formant_shift",1.0);obs_data_set_double(d,"sp0256_bandwidth_scale",1.0);obs_data_set_double(d,"sp0256_noise_level",1.0);
-    obs_data_set_string(d,"sp0256_script",obs_data_get_default_string(d,"sp0256_script"));
+    {const std::string script=obs_data_get_default_string(d,"sp0256_script");obs_data_set_string(d,"sp0256_script",script.c_str());} // copy first: aliased set is a heap-UAF in libobs
     obs_source_update(s,d);
     auto sp0256Before=c.frames.load(),sp0256Nonzero=c.nonzero.load();
     CHECK(click(s,"speak"));CHECK(wait_for([&]{return status(s)=="Finished";}));

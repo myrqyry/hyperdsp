@@ -181,6 +181,8 @@ public:
 
         const int chCount  = std::min(numChannels_, src.getNumChannels());
         const int nSamples = std::min(numSamples_, src.getNumSamples());
+        // memmove on null channel pointers is UB even with a zero length.
+        if (chCount <= 0 || nSamples <= 0) return;
 
         for (int ch = 0; ch < chCount; ++ch)
         {

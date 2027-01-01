@@ -108,13 +108,17 @@ public:
 
   void setZero()
   {
-    ::memset(_data, 0, _size * sizeof(T));
+    // memset(nullptr, 0, 0) is UB; an empty buffer owns no storage.
+    if (_size > 0)
+    {
+      ::memset(_data, 0, _size * sizeof(T));
+    }
   }
 
   void copyFrom(const Buffer<T>& other)
   {
     assert(_size == other._size);
-    if (this != &other)
+    if (this != &other && _size > 0)
     {
       ::memcpy(_data, other._data, _size * sizeof(T));
     }
@@ -319,8 +323,16 @@ template<typename T>
 void CopyAndPad(Buffer<T>& dest, const T* src, size_t srcSize)
 {
   assert(dest.size() >= srcSize);
-  ::memcpy(dest.data(), src, srcSize * sizeof(T));
-  ::memset(dest.data() + srcSize, 0, (dest.size()-srcSize) * sizeof(T));
+  // Guard both calls: null pointers with a zero length are UB, and
+  // dest.data() + srcSize must not do arithmetic on a null pointer.
+  if (srcSize > 0)
+  {
+    ::memcpy(dest.data(), src, srcSize * sizeof(T));
+  }
+  if (dest.size() > srcSize)
+  {
+    ::memset(dest.data() + srcSize, 0, (dest.size()-srcSize) * sizeof(T));
+  }
 }
 
 
