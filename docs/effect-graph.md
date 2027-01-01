@@ -380,7 +380,11 @@ reject the optional field. See the [Builder](effect-builder.md#rack-audio-bypass
   (default `false`, omitted when false). Toggling it dispatches through the
   lock-free `prepare_parameter_patch` path with a ~10 ms wet/dry crossfade
   preserving dry pass-through, without rebuilding the graph. Distinct from
-  compile-time/structural `bypass_racks`.
+  compile-time/structural `bypass_racks`. A settled soft-bypassed engine
+  keeps processing muted, so delay/reverb tails decay and detectors track
+  the live input instead of freezing and replaying stale state on
+  unbypass; soft bypass therefore does not save that node's CPU (rack
+  bypass remains the structural skip).
 - **Live CLAP and LV2 parameter patching:** Continuous/numeric parameters on
   CLAP and LV2 graph nodes can now be patched in place via
   `prepare_parameter_patch` alongside LADSPA nodes, keeping running instances,

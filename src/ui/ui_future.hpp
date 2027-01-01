@@ -22,6 +22,9 @@ inline std::vector<std::shared_ptr<UiFutureJob>>& ui_future_jobs(){static std::v
 inline bool& ui_future_stopping(){static bool value=false;return value;}
 inline bool ui_futures_accepting(){std::lock_guard lock(ui_future_mutex());return !ui_future_stopping();}
 inline void stop_ui_futures(){std::lock_guard lock(ui_future_mutex());ui_future_stopping()=true;}
+// Symmetric with stop/drain so an in-process module restart accepts
+// retained futures again instead of detaching every waiter forever.
+inline void start_ui_futures(){std::lock_guard lock(ui_future_mutex());ui_future_stopping()=false;}
 inline void reap_ui_futures(){
     std::lock_guard lock(ui_future_mutex());
     auto& jobs=ui_future_jobs();

@@ -42,6 +42,7 @@ void publishLaunch(const mqr_musical_transport_v1& s,uint64_t now){
 static_assert(std::atomic<uint64_t>::is_always_lock_free);
 void poll(){
     std::unique_lock lock(guard);
+    try{
     while(!stopping){
         wake.wait(lock,[]{return stopping||users;});
         if(stopping)break;
@@ -66,6 +67,7 @@ void poll(){
         }
         wake.wait_for(lock,std::chrono::milliseconds(20),[]{return stopping||!users;});
     }
+    }catch(...){} // top-level guard: never terminate from the poll worker
 }
 }
 TimelineTempoInterest::~TimelineTempoInterest(){configure(false);}
@@ -73,8 +75,9 @@ void TimelineTempoInterest::configure(bool enabled){
     std::lock_guard lock(guard);
     if(enabled==enabled_)return;
     if(enabled){
-        if(stopping)return;
-        if(!worker.joinable()){
+        // Register even while stopped; start_timeline_tempo() spawns the
+        // worker. Returning early here would strand the interest disabled.
+        if(!stopping&&!worker.joinable()){
             try{worker=std::thread(poll);}catch(...){return;}
         }
         ++users;
@@ -96,7 +99,16 @@ bool timeline_launch_clock(TimelineLaunchClock& out) noexcept{
          launchState.end_ms,launchState.bpm,launchState.beats_per_bar,launchEpoch};
     return true;
 }
+void start_timeline_tempo(){
+    std::lock_guard lock(guard);
+    stopping=false;
+    if(users&&!worker.joinable()){
+        try{worker=std::thread(poll);}catch(...){}
+    }
+    wake.notify_all();
+}
 void stop_timeline_tempo(){
+    // Join bound: one provider read plus the 20 ms poll wait.
     {std::lock_guard lock(guard);stopping=true;snapshot.store(0,std::memory_order_release);clearLaunch();}
     wake.notify_all();
     if(worker.joinable())worker.join();

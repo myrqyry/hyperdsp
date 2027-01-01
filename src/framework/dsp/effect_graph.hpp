@@ -653,6 +653,24 @@ public:
         return nullptr;
     }
     bool external_failed()const{return external_failure_format()!=nullptr;}
+    // Non-fatal staleness: a CLAP restart request or an LV2 latency
+    // report change. Audio continues at prepared alignment; a graph
+    // rebuild restores exact latency. Distinct from external_failed.
+    bool external_latency_degraded()const{
+#ifdef HYPERDSP_CLAP_ENGINE_AVAILABLE
+        for(auto& n:nodes_)if(auto* e=std::get_if<std::unique_ptr<ClapEngine>>(&n.engine);!n.bypassed&&e&&(*e)->restart_requested())return true;
+#endif
+#ifdef __linux__
+        for(auto& n:nodes_)if(auto* e=std::get_if<std::unique_ptr<Lv2Engine>>(&n.engine);!n.bypassed&&e&&(*e)->latency_changed())return true;
+#endif
+        return false;
+    }
+    // Total graph latency and delay-line memory caps, enforced at
+    // prepare with an honest error instead of unbounded allocation
+    // (16 nodes x 16384-sample external latency plus parallel dry
+    // edges could otherwise allocate hundreds of MB).
+    static constexpr unsigned max_total_latency=131072;
+    static constexpr size_t max_delay_bytes=64*1024*1024;
     static std::unique_ptr<PreparedGraph> prepare(const GraphSpec& s,unsigned rate,unsigned channels,std::string& error,const std::vector<std::string>& allowed={},const Parameters& overrides={}){
         error.clear();
         auto fail=[&](std::string why)->std::unique_ptr<PreparedGraph>{error=std::move(why);return nullptr;};
@@ -722,6 +740,7 @@ public:
         if(g->order_.size()!=s.nodes.size())return fail("Every node must contribute to output");
         std::vector<RackBypassPlan> bypass;
         if(!resolve_rack_bypass(s,bypass,error))return nullptr;
+        size_t delay_bytes=0;
         for(auto i:g->order_){
             auto& n=g->nodes_[i];auto& spec=s.nodes[i];
             unsigned input_latency=0,own_latency=0;
@@ -1002,6 +1021,10 @@ public:
                 }
                 n.parameters.base=base;n.mapped=!bindings.empty();
                 n.engine=std::move(fnode);
+                // Faust programs may contain arbitrary delays and the
+                // interpreter exposes no latency contract, so the
+                // assumed zero own_latency is unknown, like LADSPA.
+                g->unknown_latency_=true;
                 auto* fn=std::get_if<FaustNode>(&n.engine);
                 n.apply=[fn,bindings,&n](const Values& v){
                     const auto& cur=std::get<ExternalBase>(n.parameters.base);
@@ -1087,7 +1110,9 @@ public:
                     auto apply=[e=engine.get(),bindings](const Values& v){for(auto& [index,b]:bindings)e->set(index,b.value(v));};
                     apply(g->values_);n.mapped=true;n.apply=std::move(apply);
                 }
-                own_latency=engine->latency();n.engine=std::move(engine);
+                own_latency=engine->latency();
+                if(!engine->latency_known())g->unknown_latency_=true;
+                n.engine=std::move(engine);
 #endif
 #ifdef __linux__
             }else if(spec.effect.starts_with("lv2:")){
@@ -1193,6 +1218,17 @@ public:
                 g->unknown_latency_=true;
                 // LADSPA has no universal latency contract. Do not invent latency.
             }else return fail("Unsupported graph effect: "+spec.effect);
+            if(uint64_t(input_latency)+own_latency>max_total_latency)
+                return fail("Graph latency "+std::to_string(uint64_t(input_latency)+own_latency)+
+                            " samples exceeds the "+std::to_string(max_total_latency)+"-sample total cap");
+            {
+                size_t node_delay=own_latency;
+                for(auto& e:spec.inputs)
+                    node_delay+=input_latency-(e.source<0?0:g->nodes_[e.source].latency);
+                delay_bytes+=node_delay*channels*sizeof(float);
+                if(delay_bytes>max_delay_bytes)
+                    return fail("Graph delay-line memory exceeds the 64 MiB cap");
+            }
             n.latency=input_latency+own_latency;
             n.own_latency=own_latency;
             n.bypass_ramp=std::max(1u,rate/100);
@@ -1218,6 +1254,8 @@ public:
             unsigned upstream=rack.input<0?0:g->nodes_[rack.input].latency;
             if(out.latency<upstream)return fail("Invalid bypass latency");
             unsigned delay=out.latency-upstream;
+            if(size_t(delay)*channels*sizeof(float)>max_delay_bytes)
+                return fail("Graph delay-line memory exceeds the 64 MiB cap");
             Edge edge{rack.input,float(rack.weight),delay,{}};
             if(delay)edge.history.assign(size_t(delay)*channels,0.f);
             out.inputs.clear();out.inputs.push_back(std::move(edge));
@@ -1352,11 +1390,14 @@ public:
                     }
                     node.dry_pos=(node.dry_pos+size)%node.own_latency;
                 }
-                if(!node.bypassed&&settled_bypass&&node.own_latency){
-                    for(unsigned c=0;c<channels;++c)
-                        std::copy_n(node.dry.data()+c*chunk,size,node.audio.data()+c*chunk);
-                }else if(!node.bypassed&&!settled_bypass){
-                    if(needs_fade&&!node.own_latency)for(unsigned c=0;c<channels;++c)
+                // Soft-bypass policy: the engine keeps processing (muted)
+                // while settled-bypassed, so delay/reverb tails decay and
+                // detectors track the live input instead of freezing and
+                // replaying stale state on unbypass. This trades the CPU
+                // a bypass might have saved for state continuity; rack
+                // bypass (node.bypassed) remains a structural skip.
+                if(!node.bypassed){
+                    if((needs_fade||settled_bypass)&&!node.own_latency)for(unsigned c=0;c<channels;++c)
                         std::copy_n(node.audio.data()+c*chunk,size,node.dry.data()+c*chunk);
                     if(profile_){
                         const auto t0=std::chrono::steady_clock::now();
@@ -1393,7 +1434,10 @@ public:
                         )engine.process(ptr.data(),channels,size);
                         else engine->process(ptr.data(),channels,size);
                     },node.engine);
-                    if(needs_fade){
+                    if(settled_bypass){
+                        for(unsigned c=0;c<channels;++c)
+                            std::copy_n(node.dry.data()+c*chunk,size,node.audio.data()+c*chunk);
+                    }else if(needs_fade){
                         for(unsigned j=0;j<size;++j){
                             const float w=node.bypass_wet.next();
                             const float d=1.f-w;

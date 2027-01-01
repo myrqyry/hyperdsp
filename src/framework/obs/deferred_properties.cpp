@@ -16,6 +16,7 @@ bool stopping=true;
 constexpr size_t limit=256;
 void dispatch(){
     std::unique_lock lock(mutex);
+    try{
     while(!stopping){
         wake.wait(lock,[]{return stopping||!pending.empty();});
         if(stopping)break;
@@ -30,6 +31,7 @@ void dispatch(){
         work.clear();
         lock.lock();
     }
+    }catch(...){} // top-level guard: never terminate from the worker
 }
 }
 void start_properties_refresh(){
@@ -51,6 +53,7 @@ void request_properties_refresh(obs_source_t* source) noexcept{
     wake.notify_one();
 }
 void stop_properties_refresh() noexcept{
+    // Join bound: one batch of OBS property updates (host-controlled).
     {std::lock_guard lock(mutex);stopping=true;}
     wake.notify_all();
     if(worker.joinable())worker.join();

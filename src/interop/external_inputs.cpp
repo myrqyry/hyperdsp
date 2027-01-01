@@ -5,6 +5,7 @@
 #include "music-intent-v1.h"
 #include <callback/proc.h>
 #include <callback/signal.h>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -104,9 +105,51 @@ namespace {
 std::mutex guard;
 std::condition_variable wake;
 std::vector<std::weak_ptr<ExternalSubscription>> jobs;
-std::vector<std::weak_ptr<DeferredGraphRelease>> retire_jobs;
 std::thread worker;
 bool stopping=false;
+// Deferred graph/convolution teardown runs on its own worker so a slow
+// CLAP/LV2 destructor never stalls external-input polling. Jobs are weak:
+// owners keep transitions alive, and unready jobs survive a stop/start
+// cycle instead of being dropped.
+std::mutex retire_guard;
+std::condition_variable retire_wake;
+std::vector<std::weak_ptr<DeferredGraphRelease>> retire_jobs;
+std::thread retire_worker;
+bool retire_stopping=false;
+void retire_loop(){
+    std::vector<std::weak_ptr<DeferredGraphRelease>> retiring;
+    std::unique_lock lock(retire_guard);
+    for(;;){
+        if(!retire_jobs.empty()){
+            retiring.insert(retiring.end(),retire_jobs.begin(),retire_jobs.end());
+            retire_jobs.clear();
+        }
+        if(retire_stopping)break;
+        if(retiring.empty()){
+            retire_wake.wait(lock,[]{return retire_stopping||!retire_jobs.empty();});
+            continue;
+        }
+        lock.unlock();
+        std::erase_if(retiring,[](auto& weak){
+            try{auto job=weak.lock();return !job||job->reclaim_if_ready();}
+            catch(...){return true;} // a throwing teardown drops its job, never the worker
+        });
+        lock.lock();
+        if(!retiring.empty()&&retire_jobs.empty()&&!retire_stopping)
+            retire_wake.wait_for(lock,std::chrono::milliseconds(100),
+                []{return retire_stopping||!retire_jobs.empty();});
+    }
+    // One final pass so finished transitions are reclaimed on this worker
+    // before unload completes; anything still leased stays queued for the
+    // next start rather than being destroyed under its audio borrower.
+    lock.unlock();
+    std::erase_if(retiring,[](auto& weak){
+        try{auto job=weak.lock();return !job||job->reclaim_if_ready();}
+        catch(...){return true;}
+    });
+    std::lock_guard hold(retire_guard);
+    retire_jobs.insert(retire_jobs.end(),retiring.begin(),retiring.end());
+}
 bool producer(obs_source_t* s,int source){
     const char* id=s?obs_source_get_unversioned_id(s):nullptr;
     if(!id)return false;
@@ -224,21 +267,18 @@ void poll(){
     struct HandSample {const std::string* channel;uint64_t stamp;std::array<float,3> values;};
     std::vector<HandSample> hands;
     std::vector<std::shared_ptr<SidechainTap>> taps;
-    std::vector<std::weak_ptr<DeferredGraphRelease>> retiring;
     auto nextSlow=Clock::time_point{};
     std::unique_lock lock(guard);
+    try{
     while(!stopping){
         std::vector<std::shared_ptr<ExternalSubscription>> work;
         for(auto it=jobs.begin();it!=jobs.end();){
             if(auto job=it->lock()){work.push_back(std::move(job));++it;}
             else it=jobs.erase(it);
         }
-        if(!retire_jobs.empty()){
-            retiring.insert(retiring.end(),retire_jobs.begin(),retire_jobs.end());retire_jobs.clear();
-        }
-        if(work.empty()&&taps.empty()&&retiring.empty()){
+        if(work.empty()&&taps.empty()){
             lock.unlock();reader.reset();lock.lock();
-            wake.wait(lock,[&]{return stopping||!jobs.empty()||!retire_jobs.empty();});continue;
+            wake.wait(lock,[&]{return stopping||!jobs.empty();});continue;
         }
         lock.unlock();
         // Read all requested musical lanes from one producer observation.
@@ -256,13 +296,10 @@ void poll(){
                 job->snapshot.store(packed,std::memory_order_release);
             }
         }
-        // The legacy slow provider and retirement cadence stays at 100 ms.
+        // The legacy slow provider cadence stays at 100 ms.
         // Music-only polling does not multiply classifier or Sight requests.
         if(!music||Clock::now()>=nextSlow){
             nextSlow=Clock::now()+std::chrono::milliseconds(100);
-            std::erase_if(retiring,[](auto& weak){
-                auto job=weak.lock();return !job||job->reclaim_if_ready();
-            });
             const bool needs_hand=std::any_of(work.begin(),work.end(),[](const auto& job){
                 return job->source>=8&&job->source<=10;
             });
@@ -313,7 +350,7 @@ void poll(){
             hands.clear();
             work.clear();
             for(auto it=taps.begin();it!=taps.end();){
-                if(it->use_count()==1&&(*it)->detach())it=taps.erase(it);
+                if(it->use_count()==1&&(*it)->detach()){(*it)->tracked=false;it=taps.erase(it);}
                 else ++it;
             }
         }
@@ -321,12 +358,23 @@ void poll(){
         lock.lock();
         wake.wait_for(lock,std::chrono::milliseconds(music?20:100));
     }
-    lock.unlock();
+    }catch(const std::exception& e){
+        // Top-level guard: log and fall through to tap cleanup rather
+        // than terminating OBS from the poll worker.
+        blog(LOG_WARNING,"[HyperDSP] External input polling failed: %s",e.what());
+    }catch(...){
+        blog(LOG_WARNING,"[HyperDSP] External input polling failed");
+    }
+    if(lock.owns_lock())lock.unlock();
     reader.reset();
     // Module unload must remove every live callback, or wait for the
     // host's deferred destroy signal if a source is already dying.
-    for(auto& tap:taps)
+    for(auto& tap:taps){
         while(!tap->detach())std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        // Reset so a later start re-tracks (and can re-attach/detach) the
+        // same subscription instead of leaving it untracked forever.
+        tap->tracked=false;
+    }
 }
 struct Choices {obs_property_t* prop;std::string saved;bool found=false;int source=6;};
 void list_filter(obs_source_t* parent,obs_source_t* filter,void* p){
@@ -350,18 +398,36 @@ bool list_source(void* p,obs_source_t* source){
 }
 }
 void start_external_polling(){
+    {
+        std::lock_guard lock(retire_guard);
+        if(!retire_worker.joinable()){
+            retire_stopping=false;
+            try{retire_worker=std::thread(retire_loop);}
+            catch(...){retire_stopping=true;blog(LOG_WARNING,"[HyperDSP] Graph teardown worker unavailable; releases stay queued");}
+        }
+    }
     std::lock_guard lock(guard);
     if(!worker.joinable()){stopping=false;worker=std::thread(poll);}
 }
 void stop_external_polling(){
+    // Join bounds: poll wakes immediately; its only unbounded wait is
+    // tap detach, which waits for OBS's own capture-callback
+    // quiescence/destroy signal (host-controlled, cannot be timed
+    // out without risking a callback into freed state). The retire
+    // join is bounded by one reclaim pass over queued jobs.
     {std::lock_guard lock(guard);stopping=true;}
     wake.notify_all();
     if(worker.joinable())worker.join();
-    std::lock_guard lock(guard);jobs.clear();retire_jobs.clear();
+    // Subscription weak_ptrs stay registered so existing ExternalInputs
+    // resume polling after a restart; expired entries prune themselves.
+    {std::lock_guard lock(retire_guard);retire_stopping=true;}
+    retire_wake.notify_all();
+    if(retire_worker.joinable())retire_worker.join();
 }
 void watch_graph_release(const std::shared_ptr<DeferredGraphRelease>& job){
-    {std::lock_guard lock(guard);retire_jobs.emplace_back(job);}
-    wake.notify_one();
+    // Retained even while stopped; the next start reclaims it.
+    {std::lock_guard lock(retire_guard);retire_jobs.emplace_back(job);}
+    retire_wake.notify_one();
 }
 void ExternalInputs::configure(unsigned slot,int source,const char* channel,const char* category){
     if(slot>=slots_.size())return;
@@ -402,12 +468,24 @@ void ExternalInputs::configure_sidechain(const char* channel){
     }
     wake.notify_one();
 }
-unsigned ExternalInputs::read_sidechain(float* dst,unsigned frames,std::uint64_t timestamp)const noexcept{
-    if(!sidechain_||!sidechain_->sidechain||!dst||!frames)return 0;
+unsigned ExternalInputs::read_sidechain(float* dst,bool* available,unsigned frames,std::uint64_t timestamp,std::uint32_t rate)const noexcept{
+    if(!dst||!available||!frames)return 0;
+    std::fill_n(dst,frames,0.f);
+    std::fill_n(available,frames,false);
+    if(!sidechain_||!sidechain_->sidechain)return 0;
     auto& tap=*sidechain_->sidechain;
     if(!tap.audio_ring)return 0;
-    if(tap.binding.removed()||tap.muted.load(std::memory_order_acquire)){tap.audio_ring->discard();return 0;}
-    return tap.audio_ring->read(dst,frames,timestamp);
+    // Removed/not yet attached: no sidechain data at all, so every
+    // frame stays unmarked and the main detector takes over.
+    if(tap.binding.removed()){tap.audio_ring->discard();return 0;}
+    // Present but muted is a real silent signal: mark every frame so
+    // the detector sees silence (a gate closes) instead of falling back.
+    if(tap.muted.load(std::memory_order_acquire)){
+        tap.audio_ring->discard();
+        std::fill_n(available,frames,true);
+        return frames;
+    }
+    return tap.audio_ring->read(dst,available,frames,timestamp,rate);
 }
 std::array<float,modulation_slots> ExternalInputs::snapshot()const{
     std::array<float,modulation_slots> result{};

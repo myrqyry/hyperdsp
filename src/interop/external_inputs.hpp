@@ -10,7 +10,9 @@ struct ExternalSubscription;
 struct SidechainTap;
 void start_external_polling();
 void stop_external_polling();
-// Existing non-audio polling worker also reclaims completed graph leases.
+// A dedicated teardown worker (not the polling worker) reclaims
+// completed graph leases, so slow plugin destructors cannot stall
+// external modulation. Registrations survive a stop/start cycle.
 struct DeferredGraphRelease {
     virtual ~DeferredGraphRelease()=default;
     virtual bool reclaim_if_ready() noexcept=0;
@@ -24,7 +26,11 @@ public:
     void configure(unsigned slot,int source,const char* channel,const char* category);
     void configure_sidechain(const char* channel);
     bool has_sidechain()const noexcept{return bool(sidechain_);}
-    unsigned read_sidechain(float* dst,unsigned frames,std::uint64_t timestamp)const noexcept;
+    // Aligned sidechain read for a main block starting at timestamp.
+    // available[] marks frames backed by sidechain data (silence and
+    // mute included); unmarked frames have no data and the caller
+    // falls back to the main detector. Returns marked frame count.
+    unsigned read_sidechain(float* dst,bool* available,unsigned frames,std::uint64_t timestamp,std::uint32_t rate)const noexcept;
     std::array<float,modulation_slots> snapshot()const;
 };
 // Properties-only discovery; keeps saved UUID even if absent.

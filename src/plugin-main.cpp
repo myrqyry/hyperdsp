@@ -66,6 +66,10 @@ bool obs_module_load(void)
 #endif
     hyperdsp::start_properties_refresh();
     hyperdsp::start_external_polling();
+    hyperdsp::start_timeline_tempo();
+#ifdef HYPERDSP_WITH_BUILDER
+    hyperdsp::ui::start_ui_futures();
+#endif
     obs_register_source(&retro_speech_source);
     obs_register_source(&midi_instrument_source);
     obs_register_source(&midi_keyboard_source);

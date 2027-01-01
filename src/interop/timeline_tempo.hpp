@@ -21,5 +21,10 @@ struct TimelineLaunchClock {
     uint64_t epoch=0;
 };
 bool timeline_launch_clock(TimelineLaunchClock&) noexcept;
+// Stop/start are symmetric: stop joins the worker and clears the
+// snapshot, start clears the stopping flag and respawns the worker if
+// interests are still registered, so an in-process module restart
+// resumes tempo polling instead of leaving it dead.
+void start_timeline_tempo();
 void stop_timeline_tempo();
 }
