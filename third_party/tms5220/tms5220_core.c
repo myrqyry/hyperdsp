@@ -337,14 +337,14 @@ int16_t tms5220_clip_analog(tms5220_state *tms, int16_t cliptemp)
 	// input:  ssss snnn nnnn nnnn
 	// N taps:       ^^^ ^         = 0x0780
 	// output: snnn nnnn nnnn NNNN
-	return (cliptemp << 4)|((cliptemp&0x780)>>7); // upshift and range adjust
+	return (int16_t)(((uint32_t)(int32_t)cliptemp << 4)|((cliptemp&0x780)>>7)); // upshift and range adjust
 #else
 	cliptemp &= ~0xF;
 	// input:  ssss snnn nnnn 0000
 	// N taps:       ^^^ ^^^^      = 0x07F0
 	// P taps:       ^             = 0x0400
 	// output: snnn nnnn NNNN NNNP
-	return (cliptemp << 4)|((cliptemp&0x7F0)>>3)|((cliptemp&0x400)>>10); // upshift and range adjust
+	return (int16_t)(((uint32_t)(int32_t)cliptemp << 4)|((cliptemp&0x7F0)>>3)|((cliptemp&0x400)>>10)); // upshift and range adjust
 #endif
 }
 
@@ -372,7 +372,7 @@ int32_t tms5220_lattice_filter(tms5220_state *tms)
 	  bn = tms->m_x[n-1]
 	 */
 	/*
-	    int ep = tms5220_matrix_multiply(tms, tms->m_previous_energy, (tms->m_excitation_data<<6));  //Y(11)
+	    int ep = tms5220_matrix_multiply(tms, tms->m_previous_energy, ((int32_t)((uint32_t)(int32_t)tms->m_excitation_data<<6)));  //Y(11)
 	     tms->m_u[10] = ep;
 	    for (int i = 0; i < 10; i++)
 	    {
@@ -386,7 +386,7 @@ int32_t tms5220_lattice_filter(tms5220_state *tms)
 	    }
 	tms->m_x[0] = ep; // feed the last section of the top of the lattice directly to the bottom of the lattice
 	*/
-		tms->m_u[10] = tms5220_matrix_multiply(tms, tms->m_previous_energy, (tms->m_excitation_data<<6));  //Y(11)
+		tms->m_u[10] = tms5220_matrix_multiply(tms, tms->m_previous_energy, ((int32_t)((uint32_t)(int32_t)tms->m_excitation_data<<6)));  //Y(11)
 		tms->m_u[9] = tms->m_u[10] - tms5220_matrix_multiply(tms, tms->m_current_k[9], tms->m_x[9]);
 		tms->m_u[8] = tms->m_u[9] - tms5220_matrix_multiply(tms, tms->m_current_k[8], tms->m_x[8]);
 		tms->m_u[7] = tms->m_u[8] - tms5220_matrix_multiply(tms, tms->m_current_k[7], tms->m_x[7]);
@@ -713,13 +713,13 @@ void tms5220_process(tms5220_state *tms, int16_t *buffer, unsigned int size)
 				// input:  ssss ssss ssss ssss ssnn nnnn nnnn nnnn
 				// N taps:                       ^                 = 0x2000;
 				// output: ssss ssss ssss ssss snnn nnnn nnnn nnnN
-				buffer[buf_count] = (this_sample<<1)|((this_sample&0x2000)>>13);
+				buffer[buf_count] = (int16_t)(((uint32_t)this_sample<<1)|((this_sample&0x2000)>>13));
 #else
 				this_sample &= ~0xF;
 				// input:  ssss ssss ssss ssss ssnn nnnn nnnn 0000
 				// N taps:                       ^^ ^^^            = 0x3E00;
 				// output: ssss ssss ssss ssss snnn nnnn nnnN NNNN
-				buffer[buf_count] = (this_sample<<1)|((this_sample&0x3E00)>>9);
+				buffer[buf_count] = (int16_t)(((uint32_t)this_sample<<1)|((this_sample&0x3E00)>>9));
 #endif
 			}
 			// Update all counts

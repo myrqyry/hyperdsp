@@ -79,7 +79,10 @@ public:
     void process(float* const* p,unsigned channels,unsigned frames){
         process(p,channels,frames,nullptr,0);
     }
-    void process(float* const* p,unsigned channels,unsigned frames,const float* sidechain,unsigned sidechain_frames){
+    // sidechain_available (when given) marks frames backed by real
+    // sidechain data, including silence; unmarked frames fall back to
+    // the main detector instead of detecting zero.
+    void process(float* const* p,unsigned channels,unsigned frames,const float* sidechain,unsigned sidechain_frames,const bool* sidechain_available=nullptr){
         if(!p||channels>8)return;
         for(unsigned i=0;i<frames;++i){
             auto mix=mixer_.next();
@@ -100,8 +103,8 @@ public:
                 if(std::isfinite(x))main_instant=std::max(main_instant,std::abs(mix.input(x)));
             }
             float instant=main_instant;
-            if(sidechain&&sidechain_frames){
-                instant=(i<sidechain_frames&&std::isfinite(sidechain[i]))?std::abs(sidechain[i]):0.f;
+            if(sidechain&&i<sidechain_frames&&(!sidechain_available||sidechain_available[i])){
+                instant=std::isfinite(sidechain[i])?std::abs(sidechain[i]):0.f;
             }
             // Peak detector has instant rise and exponential release.
             peak_=std::max(instant,peak_*release_c_);

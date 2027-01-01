@@ -98,15 +98,15 @@ obs_audio_data* process(void* p,obs_audio_data* audio){
     for(unsigned c=0;c<f->channels;++c)buffers[c]=reinterpret_cast<float*>(audio->data[c]);
     f->engine.external_values(state->external.snapshot());
     if(state->external.has_sidechain()&&audio->frames){
-        float sc[512];
+        float sc[512];bool sc_available[512];
         unsigned pos=0;
         while(pos<audio->frames){
             const unsigned n=std::min(512u,audio->frames-pos);
-            const unsigned got=state->external.read_sidechain(sc,n,audio->timestamp);
-            if(got<n)std::fill(sc+got,sc+n,0.f);
+            const auto chunk_timestamp=audio->timestamp+(f->rate?std::uint64_t(pos)*1'000'000'000ULL/f->rate:0);
+            state->external.read_sidechain(sc,sc_available,n,chunk_timestamp,f->rate);
             std::array<float*,MAX_AUDIO_CHANNELS> slice{};
             for(unsigned c=0;c<f->channels;++c)if(buffers[c])slice[c]=buffers[c]+pos;
-            f->engine.process(slice.data(),f->channels,n,sc,n);
+            f->engine.process(slice.data(),f->channels,n,sc,n,sc_available);
             pos+=n;
         }
     }else f->engine.process(buffers.data(),f->channels,audio->frames);

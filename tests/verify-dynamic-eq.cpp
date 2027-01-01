@@ -1,6 +1,7 @@
 #include "framework/dsp/dynamic_eq.hpp"
 #include "framework/dsp/effect_graph.hpp"
 #include <cstdio>
+#include <memory>
 #include <numbers>
 using namespace hyperdsp;
 static double measure(unsigned rate,double hz,double amplitude,DynamicEqSettings s){
@@ -78,7 +79,8 @@ int main(){
         const float scGain=scEq.dynamic_gain_db();
         ok=ok&&scGain<-8.f;
         std::printf("DYNAMIC_EQ_SIDECHAIN gain_db=%g pass=%d\n",scGain,scGain<-8.f);
-        // Zero-filled sidechain (e.g. muted/stale/underrun) must detect silence, not fall back to main input.
+        // Zero-filled sidechain marked available (present but silent
+        // or muted) must detect silence, not fall back to main input.
         scEq.reset(48000,scs);
         mainSig=scSig;std::fill(scSig.begin(),scSig.end(),0.f);
         scEq.process(sp,1,unsigned(mainSig.size()),scSig.data(),unsigned(scSig.size()));
@@ -86,6 +88,15 @@ int main(){
         const bool silentScOk=std::abs(silentScGain)<1e-6f;
         ok=ok&&silentScOk;
         std::printf("DYNAMIC_EQ_SIDECHAIN_SILENT gain_db=%g pass=%d\n",silentScGain,silentScOk);
+        // No sidechain data at all (availability mask clear) falls
+        // back to the main band detector.
+        scEq.reset(48000,scs);
+        auto no_data=std::make_unique<bool[]>(scSig.size());
+        scEq.process(sp,1,unsigned(mainSig.size()),scSig.data(),unsigned(scSig.size()),no_data.get());
+        const float fallbackGain=scEq.dynamic_gain_db();
+        const bool fallbackOk=fallbackGain<-8.f;
+        ok=ok&&fallbackOk;
+        std::printf("DYNAMIC_EQ_SIDECHAIN_FALLBACK gain_db=%g pass=%d\n",fallbackGain,fallbackOk);
     }
     std::printf("DYNAMIC_EQ_PASS=%d\n",ok);return ok?0:1;
 }

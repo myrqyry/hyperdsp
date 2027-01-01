@@ -342,7 +342,7 @@ int main(int argc,char** argv){
     if(cursor!=midi.size())return 51;
     std::puts("COMPOSER_MIDI format/tempo/tracks/absolute ticks/gate pass");
     // Compare the exported PCM against a separately rendered player.
-    for(unsigned rate:{44100u,48000u,96000u}){
+    for(unsigned rate:{44100u,48000u,96000u,192000u}){
         std::string wav;
         auto frames=song_render_frames(song,rate);
         auto write=[&](std::string_view bytes){wav.append(bytes);return true;};
@@ -413,7 +413,7 @@ int main(int argc,char** argv){
         if(rms(cleared,edge,edge*2)>.00001){std::printf("COMPOSER_LIVE restart residual=%g\n",rms(cleared,edge,edge*2));return 31;}
     }
     std::puts("COMPOSER_LIVE exact step boundary, latest wins, invalid rejection and stop pass");
-    for(unsigned rate:{44100u,48000u,96000u}){
+    for(unsigned rate:{44100u,48000u,96000u,192000u}){
         SongPlayer a(song,rate),b(song,rate);
         a.start(-1,false);b.start(-1,false);
         unsigned bar=unsigned(uint64_t(rate)*240/123),total=bar*2+rate;

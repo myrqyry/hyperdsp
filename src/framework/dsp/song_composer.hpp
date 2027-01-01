@@ -356,7 +356,8 @@ class SongPlayer{
     }
 public:
     SongPlayer(const Song& song,unsigned rate,const std::vector<std::string>& allowed={}):song_(song),rate_(rate){
-        if(!valid_song(song)||rate<8000||rate>96000)throw std::invalid_argument("Invalid song or sample rate");
+        if(!valid_song(song))throw std::invalid_argument("Invalid song");
+        if(rate<8000||rate>192000)throw std::invalid_argument("Unsupported song sample rate: "+std::to_string(rate)+" Hz (supported 8000-192000 Hz)");
         for(auto& h:held_)h.fill(-1);
         mix_=song_mix(song);targets();current_=target_;
         for(unsigned t=0;t<song_tracks;++t){auto v=song.tracks[t];

@@ -4,7 +4,7 @@ namespace hyperdsp {
 // Render the same rational clock as live song mode. No wall-clock wait,
 // OBS access, large output allocation, or file I/O in the synth core.
 inline uint64_t song_render_frames(const Song& song,unsigned rate){
-    if(!valid_song(song)||rate<8000||rate>96000)return 0;
+    if(!valid_song(song)||rate<8000||rate>192000)return 0;
     return uint64_t(song.bars)*240*rate/song.bpm;
 }
 template<class Writer,class Progress>

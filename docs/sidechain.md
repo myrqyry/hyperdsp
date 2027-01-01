@@ -64,12 +64,19 @@ the detector. Only the music is processed; the mic is not mixed into it.
 
 The detector reads audio samples rather than a single peak for the
 block through a lock-free audio-rate sidechain ring buffer bus in
-`external_inputs.cpp` wired into `Dynamics` and `DynamicEq`. An empty
-selector or an empty sidechain buffer uses the main input for that
-processing chunk. The sidechain crosses between OBS sources using a
-bounded lock-free sample queue; it does not guarantee sample alignment.
-Graph nodes do not expose this source selector. Their **Sidechain audio
-peak** modulation routes remain separate.
+`external_inputs.cpp` wired into `Dynamics` and `DynamicEq`. Samples
+carry their OBS timestamps and are aligned to the main block's
+timestamp frame by frame; samples ahead of the block are held for the
+next block. When OBS delivers the sidechain capture after the main
+filter for the same interval, the most recent samples inside a 100 ms
+stale window drive the detector instead, so it runs one delivery
+interval late rather than not at all. A present but silent or muted
+sidechain is a real detector signal (a gate closes). Frames with no
+sidechain data at all — empty selector, absent or removed source,
+underrun, or stale/overflow discard — fall back to the main input
+detector for those frames. Graph nodes do not expose this source
+selector. Their **Sidechain audio peak** modulation routes remain
+separate.
 
 ## Example: voice-controlled ducking with peak modulation
 

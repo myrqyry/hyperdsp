@@ -47,7 +47,9 @@ public:
     void process(float*const* p,unsigned channels,unsigned frames){
         process(p,channels,frames,nullptr,0);
     }
-    void process(float*const* p,unsigned channels,unsigned frames,const float* sidechain,unsigned sidechain_frames){
+    // See Dynamics::process: unmarked sidechain frames fall back to
+    // the main band detector; marked silence is a real detector input.
+    void process(float*const* p,unsigned channels,unsigned frames,const float* sidechain,unsigned sidechain_frames,const bool* sidechain_available=nullptr){
         if(!enabled_||!p||!channels||channels>8)return;
         for(unsigned j=0;j<frames;++j){
             auto mix=mixer_.next();
@@ -64,9 +66,14 @@ public:
                 band[c]=state_[c].run(input[c],coeff_);
                 instant=std::max(instant,std::abs(band[c]));
             }
-            if(sidechain&&sidechain_frames){
-                const float sc_x=(j<sidechain_frames&&std::isfinite(sidechain[j]))?sidechain[j]:0.f;
+            if(sidechain&&j<sidechain_frames&&(!sidechain_available||sidechain_available[j])){
+                const float sc_x=std::isfinite(sidechain[j])?sidechain[j]:0.f;
                 instant=std::abs(sc_state_.run(sc_x,coeff_));
+            }else if(sidechain&&sidechain_available){
+                // No sidechain data this frame: main band drives the
+                // detector above; decay the sidechain band state toward
+                // silence so a later resume is not a stale burst.
+                sc_state_.run(0.f,coeff_);
             }
             peak_=std::max(instant,peak_*peak_c_);if(peak_<1e-20f)peak_=0;
             float level=20*std::log10(std::max(peak_,1e-8f));

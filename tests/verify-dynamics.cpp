@@ -67,7 +67,8 @@ int main(){
         const float scGr=scd.gain_reduction_db();
         ok=ok&&scGr>10.f;
         std::printf("DYNAMICS_SIDECHAIN gr_db=%g pass=%d\n",scGr,scGr>10.f);
-        // Zero-filled sidechain (e.g. muted/stale/underrun) must detect silence, not fall back to main input.
+        // Zero-filled sidechain marked available (present but silent
+        // or muted) must detect silence, not fall back to main input.
         scd.reset(48000,scs);
         mainL.fill(0.8f);mainR.fill(0.8f);scBuf.fill(0.f);
         scd.process(sp,2,4800,scBuf.data(),4800);
@@ -75,6 +76,16 @@ int main(){
         const bool silentScOk=silentScGr==0.f;
         ok=ok&&silentScOk;
         std::printf("DYNAMICS_SIDECHAIN_SILENT gr_db=%g pass=%d\n",silentScGr,silentScOk);
+        // No sidechain data at all (availability mask clear) falls
+        // back to the main detector: loud main compresses again.
+        scd.reset(48000,scs);
+        mainL.fill(0.8f);mainR.fill(0.8f);scBuf.fill(0.f);
+        std::array<bool,4800> unavailable{};
+        scd.process(sp,2,4800,scBuf.data(),4800,unavailable.data());
+        const float fallbackGr=scd.gain_reduction_db();
+        const bool fallbackOk=fallbackGr>10.f;
+        ok=ok&&fallbackOk;
+        std::printf("DYNAMICS_SIDECHAIN_FALLBACK gr_db=%g pass=%d\n",fallbackGr,fallbackOk);
     }
     std::printf("DYNAMICS_GATE open=%g hysteresis=%g hold=%g closed=%g\n",opened,hysteresis,held,closed);
     std::printf("DYNAMICS_CORE comp=%g quiet=%g exp=%g gate=%g external=%g pass=%d\n",comp,quiet,exp,gate,external,ok);

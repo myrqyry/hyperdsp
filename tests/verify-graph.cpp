@@ -188,6 +188,23 @@ int main(){
         }
         return err;
     };
+    // Channel-bound hardening: surplus planes past the prepared/8
+    // bound must not write out of bounds (ASan) and pass untouched.
+    {
+        GraphOutputDelay delay;delay.prepare(16,2);
+        GraphCrossfade fade(0,16);
+        std::array<std::array<float,32>,16> planes{};
+        std::array<float*,16> ptrs{};
+        for(unsigned c=0;c<16;++c){planes[c].fill(float(c));ptrs[c]=planes[c].data();}
+        delay.process(ptrs.data(),16,32);
+        bool bound_ok=planes[15][0]==15.f&&planes[2][0]==2.f;
+        auto identity=[](float*const*,unsigned,unsigned){};
+        fade.process(ptrs.data(),16,32,identity,identity);
+        FractionalDelay ring;ring.prepare_samples(4,2);
+        ring.write(15,1.f);ring.write(0,.5f);ring.advance();
+        bound_ok&=ring.read(15,1)==0;
+        std::printf("CHANNEL_BOUND_PASS=%d\n",bound_ok);ok=ok&&bound_ok;
+    }
     // Two independent note divisions use the same BPM; manual and invalid
     // snapshots retain the authored millisecond fallback.
     GraphSpec tempo{{{"native:hyperdsp_time_filter:1",{{"delay_ms",10},{"tempo_division",2},{"feedback",0},{"mix",1}},{{-1,1}}},
@@ -427,6 +444,35 @@ int main(){
         }
     }
     ok=ok&&soft_bypass_ok;
+    // Settled soft bypass keeps the engine processing muted: a delay tail
+    // queued before bypass must decay during bypass, not replay stale on
+    // unbypass, and settled output stays dry.
+    bool soft_bypass_stale_ok=false;
+    {
+        GraphSpec delay_spec{{{"native:hyperdsp_time_filter:1",{{"delay_ms",10},{"feedback",0},{"mix",1}},{{-1,1}}}},0};
+        auto delay_graph=PreparedGraph::prepare(delay_spec,48000,1,error);
+        if(delay_graph){
+            std::vector<float> buf(480,0.f);float* p[]={buf.data()};
+            buf[0]=1.f;delay_graph->process(p,1,240); // impulse queued, echo at 480 not yet emitted
+            GraphSpec bypassed=delay_spec;bypassed.nodes[0].bypass=true;
+            PreparedGraph::ParameterSnapshot snap{};
+            bool patched=PreparedGraph::prepare_parameter_patch(delay_spec,bypassed,delay_graph->parameter_snapshot(),snap,error,delay_graph.get());
+            delay_graph->apply_validated_parameters(snap);
+            std::fill(buf.begin(),buf.end(),0.f);delay_graph->process(p,1,480); // fade-out ramp
+            float settled_peak=0;
+            for(int k=0;k<20;++k){std::fill(buf.begin(),buf.end(),0.f);delay_graph->process(p,1,480);
+                for(float v:buf)settled_peak=std::max(settled_peak,std::abs(v));}
+            PreparedGraph::ParameterSnapshot back{};
+            bool unpatched=PreparedGraph::prepare_parameter_patch(bypassed,delay_spec,snap,back,error,delay_graph.get());
+            delay_graph->apply_validated_parameters(back);
+            float replay_peak=0;
+            for(int k=0;k<10;++k){std::fill(buf.begin(),buf.end(),0.f);delay_graph->process(p,1,480);
+                for(float v:buf)replay_peak=std::max(replay_peak,std::abs(v));}
+            soft_bypass_stale_ok=patched&&unpatched&&settled_peak<1e-6f&&replay_peak<1e-6f;
+            std::printf("SOFT_BYPASS_STALE_PASS=%d settled_peak=%g replay_peak=%g\n",soft_bypass_stale_ok,settled_peak,replay_peak);
+        }
+    }
+    ok=ok&&soft_bypass_stale_ok;
     // E-47: Vocoder, RetroSpace, Convolution, Faust, and Csound inside PreparedGraph.
     bool e47_ok=true;
     {
@@ -520,7 +566,8 @@ int main(){
             PreparedGraph::ParameterSnapshot next{};
             voc_ok&=PreparedGraph::prepare_parameter_patch(voc_spec,voc_after,voc_g->parameter_snapshot(),next,error,voc_g.get());
             voc_g->apply_validated_parameters(next);
-            const auto& vs=std::get<VocoderSettings>(voc_g->parameter_snapshot().nodes[0].base);
+            const auto voc_snapshot=voc_g->parameter_snapshot();
+            const auto& vs=std::get<VocoderSettings>(voc_snapshot.nodes[0].base);
             voc_ok&=vs.wet==VocoderSettings{}.wet&&vs.bands==8;
         }
         std::printf("BUG1_VOCODER_DEFAULT_PASS=%d\n",voc_ok);
@@ -537,7 +584,8 @@ int main(){
             PreparedGraph::ParameterSnapshot next{};
             rs_ok&=PreparedGraph::prepare_parameter_patch(rs_spec,rs_after,rs_g->parameter_snapshot(),next,error,rs_g.get());
             rs_g->apply_validated_parameters(next);
-            const auto& rss=std::get<RetroSpaceSettings>(rs_g->parameter_snapshot().nodes[0].base);
+            const auto rs_snapshot=rs_g->parameter_snapshot();
+            const auto& rss=std::get<RetroSpaceSettings>(rs_snapshot.nodes[0].base);
             rs_ok&=rss.mix==RetroSpaceSettings{}.mix&&rss.character==4;
         }
         std::printf("BUG1_RETRO_SPACE_DEFAULT_PASS=%d\n",rs_ok);
@@ -636,6 +684,18 @@ int main(){
         const auto good=dir/"good.dsp";
         {std::ofstream out(good,std::ios::binary);out<<"process = _;";}
         script_guard_ok&=read(good,".dsp")=="process = _;";
+#ifdef HYPERDSP_FAUST_GRAPH
+        {
+            GraphSpec faust_spec{{{"faust:"+platform::utf8_path(good),{},{{-1,1}}}},0};
+            faust_spec.nodes[0].trusted=true;
+            auto faust_graph=PreparedGraph::prepare(faust_spec,48000,2,error);
+            // Faust exposes no latency contract: assumed zero own
+            // latency must be reported as unknown.
+            const bool faust_latency_unknown=faust_graph&&faust_graph->latency()==0&&!faust_graph->latency_known();
+            std::printf("FAUST_UNKNOWN_LATENCY_PASS=%d err=%s\n",faust_latency_unknown,error.c_str());
+            script_guard_ok&=faust_latency_unknown;
+        }
+#endif
         script_guard_ok&=read(good,".csd").empty();
         script_guard_ok&=read(std::filesystem::path("relative.dsp"),".dsp").empty();
         script_guard_ok&=read(dir/"missing.dsp",".dsp").empty();

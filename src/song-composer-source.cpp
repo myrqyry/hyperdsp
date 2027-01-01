@@ -57,7 +57,7 @@ struct Composer{
         uint64_t applied=0,seen=0,appliedPatterns=0,appliedMix=0,timestamp=0,remainder=0;
         unsigned r=48000;
         auto next=Clock::now();bool wasActive=false;
-        std::array<float,960> left{},right{};
+        std::array<float,1920> left{},right{}; // 10 ms at the 192 kHz ceiling
         for(;;){
             Song draft;std::optional<SongPatterns> edits;std::optional<SongMix> mix;uint64_t rev=0,cmd=0,patrev=0,mixrev=0;bool start=false,repeat=false;int selected=-1;
             {
@@ -84,7 +84,7 @@ struct Composer{
                 if(revision==rev){ready=bool(player);playing=false;message=ready?"Ready":error;if(!ready)requested=false;}
                 continue;
             }
-            unsigned frames=r/100;
+            unsigned frames=std::min<unsigned>(unsigned(left.size()),source_audio_frames(r));
             auto interval=std::chrono::nanoseconds(uint64_t(frames)*1000000000/r);
             const auto now=Clock::now();
             const auto pacing=hyperdsp::source_audio_pacing(wasActive,now-next,interval);
