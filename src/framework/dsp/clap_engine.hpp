@@ -376,7 +376,7 @@ private:
         }
     unsigned latency()const{return latency_;}
     // Without CLAP_EXT_LATENCY the plugin may still delay audio;
-    // latency() is then a placeholder zero, not a known zero.
+    // latency() is then a nominal zero, not a known zero.
     bool latency_known()const{return latency_known_;}
     unsigned channels()const{return channels_;}
     bool failed()const{return failed_.load(std::memory_order_acquire);}
