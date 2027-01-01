@@ -57,6 +57,7 @@ ladspa-graph
 ladspa-graph-obs
 ladspa-obs
 library-cli
+mic-channel-bound
 mic-engine
 mic-obs
 modulation
