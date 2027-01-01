@@ -83,7 +83,7 @@ obs_audio_data* filter_audio(void* ptr, obs_audio_data* frame) {
         data->generation=state->generation;
     }
     if(!data->profile)return frame;
-    for (size_t channel = 0; channel < MAX_AUDIO_CHANNELS; ++channel) {
+    for (size_t channel = 0; channel < state->channels; ++channel) {
         if (frame->data[channel]) {
             data->channels[channel].process(
                 reinterpret_cast<float*>(frame->data[channel]), frame->frames);
